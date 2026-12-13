@@ -1,4 +1,8 @@
+thought
+<|channel>thought
+<channel|>```
 # Scrinium (Document Manager)
+
 ## Overview
 A high-performance, scalable document management system named **Scrinium**, designed for desktop (Avalonia) and web (WASM) clients, utilizing distributed storage, relational metadata, and enterprise search.
 
@@ -27,7 +31,7 @@ To ensure high-performance, secure searching, the system uses a **Polymorphic Se
 
 ### Phase 1: Foundation
 - [ ] Setup Docker Compose (PostgreSQL, SeaweedFS, Solr, Backend).
-- [ ] Define Core Domain Models (Document, Tag, User, ACL).
+- [ ] Define Core Domain Models (Bundle, Sheet, Tag, User, ACL).
 - [ ] Implement `IStorageService` (SeaweedFS) and `IDatabaseService` (PostgreSQL).
 - [ ] Implement **Outbox Pattern** (Outbox table and Background Worker).
 - [ ] Implement **`DocumentGenerator.Console`** for automated ingestion and stress testing.
@@ -35,7 +39,7 @@ To ensure high-performance, secure searching, the system uses a **Polymorphic Se
 
 ### Phase 2: Ingestion & Storage
 - [ ] Implement API-based File Upload workflow.
-- [ ] ] Implement Page-Splitting and Hierarchy logic.
+- [ ] Implement **Bundle/Sheet Splitting** and Hierarchy logic.
 - [ ] Implement Metadata management via PostgreSQL.
 - [ ] Implement basic file browsing in UI.
 

@@ -11,42 +11,39 @@ This document defines the mandatory workflow for any file entering the **Scriniu
 - **Size Constraint:** Files must not exceed the configured maximum size (default: 50MB).
 - **Normalization:** All valid incoming files must be converted to a standardized PDF format before further processing.
 
-## 3. Splitting & Hierarchy Logic
-Every multi-page document must be decomposed into a hierarchical structure:
-- **Page Splitting:** The normalized PDF is split into individual pages.
-- **Parent-Child Relationship:**
-    - **Page 1** is designated as the **Parent Document**.
-    - **Page 2 through $N$** are designated as **Child Documents** of the Parent.
-- **Constraints:**
-    - A document can only be a `Parent` or a `Child`.
-    - A `Child` cannot have its own children (no deep nesting).
-    - The hierarchy allows for "re-parenting" (moving a child to a different parent) in future operations.
-- **Positional Indexing:**
-    - Every page must carry a `PageOrder` integer (Parent = 1, Children = $2 \dots N$) to preserve original sequence.
+## 3. Splitting & Media Generation
+Upon receiving a multi-page document, the system performs "Virtual Splitting":
+- **Page Boundary Detection:** The normalized PDF is split into individual pages.
+- **Media Generation:** For every individual page, the following assets are generated and stored in **SeaweedFS**:
+    - **Thumbnail:** Small, highly compressed image for grid/list views.
+    - **Preview:** Medium-resolution image for quick side-panel viewing.
+    - **High-Res:** The full-quality version used for viewing and bundle assembly.
+- **Provenance Tracking:** Every page must carry an `OriginalBundleID` to track its physical origin, regardless of how it is later re-organized.
 
 ## 4. Hierarchy & Organization
-Documents are managed through a logical hierarchy in **PostgreSQL**:
+Documents (Sheets) are managed through a logical hierarchy in **PostgreSQL**:
 - **Logical Assignment:**
-    - **Parent Document:** A document where `ParentID` is `NULL`.
-    - **Child Document:** A document where `ParentID` refers to another `DocumentID`.
+    - **Bundle:** A logical grouping where the `BundleID` is `NULL` (the top-level container).
+    - **Sheet:** A document that belongs to a Bundle (has a `BundleID`).
 - **State Transitions (Promotion/Demotion):**
-    - **Promotion:** A `Child` can be promoted to a `Parent` by setting its `ParentID` to `NULL`.
-    - **Demotion:** A `Parent` can be demoted to a `Child` by assigning it a valid `ParentID`.
+    - **Promotion:** A `Sheet` can be promoted to a `Bundle` by setting its `BundleID` to `NULL`.
+    - **Demotion:** A `Bundle` can be demoted to a `Sheet` by assigning it a valid `BundleID`.
 - **Constraints:**
-    - **The Invariant:** Every document must be either a `Parent` or a `Child`.
+    - **The Invariant:** Every document must be either a `Bundle` or a `Sheet`.
     - **No Deep Nesting:** A document cannot have a parent that is also a child. All hierarchies are strictly 1-level deep.
-- **Positional Indexing:** Every page must carry a `PageOrder` integer to preserve sequence within its current logical group.
+- **Positional Indexing:** Every sheet must carry a `SheetOrder` integer to preserve sequence within its current logical group.
 - **Re-assembly:** The system must support "Virtual Assembly," where a PDF can be generated on-the-fly by stitching together High-Res assets based on their current logical hierarchy.
+
 ## 5. Intelligence Pipeline
-Once split, each page undergoes the following asynchronous pipeline:
+Each individual sheet undergoes an asynchronous processing pipeline:
 1. **OCR:** Extract text from the page.
-2. **Metadata Extraction:** Identify **Date**, **Correspondent**, and **Document Type** from the text.
-3. **Inheritance:** Child documents inherit metadata from their Parent unless unique/conflicting data is found on the child page.
+2. **Metadata Extraction:** Identify **Date**, **Correspondent**, and **Document Type**.
+3. **Inheritance:** Sheets inherit metadata from their parent Bundle unless unique/conflicting data is found on the sheet.
 4. **Tagging:** Automatically apply tags based on extracted entities.
 
 ## 6. Persistence & Synchronization
 Data must be saved following the **Single Source of Truth** principle:
-1. **Storage:** Individual pages are saved as unique blobs in **SeaweedFS**.
-2. **Relational Storage:** Metadata, hierarchy (Parent/Child/Order), and tags are stored in **PostgreSQL** (ensuring ACID compliance).
-3. **Search Projection:** Upon successful PostgreSQL commit, the document metadata and OCR text are synchronized to **Apache Solr** for full-text search.
+1. **Storage:** Assets are stored in **SeaweedFS**.
+2. **Relational Storage:** Metadata, hierarchy, provenance, and tags are stored in **PostgreSQL** (ensuring ACID compliance).
+3. **Search Projection:** Upon successful PostgreSQL commit, the document metadata and OCR text are synchronized to **Apache Solr** via the **Transactional Outbox pattern**.
 
