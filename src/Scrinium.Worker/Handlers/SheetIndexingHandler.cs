@@ -24,7 +24,7 @@ public class SheetIndexingHandler(
     try
     {
       using JsonDocument doc = JsonDocument.Parse(payload);
-      if (!doc.RootElement.TryGetProperty("id", out var idProperty))
+      if (!doc.RootElement.TryGetProperty("id", out JsonElement idProperty))
       {
         logger.LogError("Payload missing 'id' property: {Payload}", payload);
         return;
@@ -33,7 +33,7 @@ public class SheetIndexingHandler(
       string idString = idProperty.GetString() ?? throw new InvalidOperationException("ID is null");
       var sheetId = new Identity(Guid.Parse(idString));
 
-      var sheet = await sheetRepository.GetByIdAsync(sheetId, ct);
+      Sheet? sheet = await sheetRepository.GetByIdAsync(sheetId, ct);
       if (sheet == null)
       {
         logger.LogWarning("Sheet with ID {Id} not found for indexing.", sheetId);

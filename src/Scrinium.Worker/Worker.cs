@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Models;
 
 namespace Scrinium.Worker;
 
@@ -18,17 +19,17 @@ public class Worker(
       {
         using (IServiceScope scope = scopeFactory.CreateScope())
         {
-          var outboxRepository = scope.ServiceProvider.GetRequiredService<IOutboxRepository>();
-          var unprocessedMessages = await outboxRepository.GetUnprocessedAsync(10, stoppingToken);
+          IOutboxRepository outboxRepository = scope.ServiceProvider.GetRequiredService<IOutboxRepository>();
+          IEnumerable<OutboxMessage> unprocessedMessages = await outboxRepository.GetUnprocessedAsync(10, stoppingToken);
 
-          foreach (var message in unprocessedMessages)
+          foreach (OutboxMessage message in unprocessedMessages)
           {
             if (logger.IsEnabled(LogLevel.Information))
             {
               logger.LogInformation("Processing outbox message: {Type} (ID: {Id})", message.Type, message.Id);
             }
 
-            var handler = handlers.FirstOrDefault(h => h.MessageType == message.Type);
+            IOutboxMessageHandler? handler = handlers.FirstOrDefault(h => h.MessageType == message.Type);
             if (handler != null)
             {
               try

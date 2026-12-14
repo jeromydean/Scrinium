@@ -44,7 +44,7 @@ public class BundleRepository : IBundleRepository
 
   public async Task DeleteAsync(Identity id, CancellationToken ct = default)
   {
-    var bundle = await GetByIdAsync(id, ct);
+    Bundle? bundle = await GetByIdAsync(id, ct);
     if (bundle != null)
     {
       _context.Bundles.Remove(bundle);

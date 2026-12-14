@@ -32,17 +32,17 @@ public class SolrSearchService : ISearchService
     using (JsonDocument doc = JsonDocument.Parse(jsonResponse))
     {
       List<Sheet> sheets = new List<Sheet>();
-    if (doc.RootElement.TryGetProperty("response", out JsonElement responseElement) &&
-        responseElement.TryGetProperty("docs", out JsonElement docsElement))
-    {
-      foreach (JsonElement docElem in docsElement.EnumerateArray())
+      if (doc.RootElement.TryGetProperty("response", out JsonElement responseElement) &&
+          responseElement.TryGetProperty("docs", out JsonElement docsElement))
       {
-        sheets.Add(ParseSheet(docElem));
+        foreach (JsonElement docElem in docsElement.EnumerateArray())
+        {
+          sheets.Add(ParseSheet(docElem));
+        }
       }
-    }
 
-    return sheets;
-  }
+      return sheets;
+    }
 
   public async Task<IEnumerable<Bundle>> SearchBundlesAsync(string query, CancellationToken ct = default)
   {

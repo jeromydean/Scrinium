@@ -13,7 +13,7 @@ public static class BundleEndpoints
 {
   public static void MapBundleEndpoints(this IEndpointRouteBuilder app)
   {
-    var group = app.MapGroup("/api/bundles");
+    RouteGroupBuilder group = app.MapGroup("/api/bundles");
 
     group.MapPost("/", CreateBundle);
     group.MapGet("/", GetAllBundles);
@@ -43,7 +43,7 @@ public static class BundleEndpoints
 
   private static async Task<IResult> GetAllBundles(IBundleRepository repository)
   {
-    var bundles = await repository.GetAllAsync();
+    IEnumerable<Bundle> bundles = await repository.GetAllAsync();
     return Results.Ok(bundles);
   }
 
@@ -51,7 +51,7 @@ public static class BundleEndpoints
       IBundleRepository repository,
       Identity id)
   {
-    var bundle = await repository.GetWithSheetsAsync(id);
+    Bundle? bundle = await repository.GetWithSheetsAsync(id);
     return bundle is not null ? Results.Ok(bundle) : Results.NotFound();
   }
 

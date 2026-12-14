@@ -44,7 +44,7 @@ public class SheetRepository : ISheetRepository
 
   public async Task DeleteAsync(Identity id, CancellationToken ct = default)
   {
-    var sheet = await GetByIdAsync(id, ct);
+    Sheet? sheet = await GetByIdAsync(id, ct);
     if (sheet != null)
     {
       _context.Sheets.Remove(sheet);

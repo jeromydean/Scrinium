@@ -21,7 +21,7 @@ public class SheetRemovalHandler(
     try
     {
       using JsonDocument doc = JsonDocument.Parse(payload);
-      if (!doc.RootElement.TryGetProperty("id", out var idProperty))
+      if (!doc.RootElement.TryGetProperty("id", out JsonElement idProperty))
       {
         logger.LogError("Payload missing 'id' property: {Payload}", payload);
         return;
