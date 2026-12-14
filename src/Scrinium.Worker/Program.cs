@@ -1,7 +1,37 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Scrinium.Core.Interfaces;
+using Scrinium.Infrastructure.Persistence;
+using Scrinium.Infrastructure.Persistence.Repositories;
+using Scrinium.Infrastructure.Search.Solr;
 using Scrinium.Worker;
+using Scrinium.Worker.Handlers;
 
 HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
+
+// 1. Persistence - PostgreSQL
+string connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+  ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
+
+builder.Services.AddDbContext<ScriniumDbContext>(options =>
+  options.UseNpgsql(connectionString));
+
+// 2. Repositories
+builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
+builder.Services.AddScoped<ISheetRepository, SheetRepository>();
+
+// 3. Search Service
+builder.Services.AddHttpClient<ISearchService, SolrSearchService>(client =>
+{
+  client.BaseAddress = new Uri("http://localhost:8983/solr");
+});
+
+// 4. Outbox Handlers
+builder.Services.AddScoped<IOutboxMessageHandler, SheetIndexingHandler>();
+builder.Services.AddScoped<IOutboxMessageHandler, SheetRemovalHandler>();
+
+// 5. Hosted Services
 builder.Services.AddHostedService<Worker>();
 
 IHost host = builder.Build();

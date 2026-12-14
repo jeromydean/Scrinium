@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Scrinium.Core.ValueObjects;
 
@@ -10,7 +10,7 @@ public class Bundle
   public string Name { get; private set; }
   public DateTime CreatedAt { get; private set; }
   public DateTime UpdatedAt { get; private set; }
-  
+
   private readonly List<Sheet> _sheets = new();
   public IReadOnlyCollection<Sheet> Sheets => _sheets.AsReadOnly();
 

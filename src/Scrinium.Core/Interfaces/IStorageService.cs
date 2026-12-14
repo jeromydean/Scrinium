@@ -1,5 +1,5 @@
-﻿using System.Threading;
 using System.IO;
+using System.Threading;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Interfaces;
