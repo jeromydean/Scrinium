@@ -1,0 +1,11 @@
+@Scrinium.API_HostAddress = http://localhost:5233
+
+GET {{Scrinium.API_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###
+
+GET {{Scrinium.API_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

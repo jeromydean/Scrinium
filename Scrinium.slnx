@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Scrinium.API/Scrinium.API.csproj" />
+    <Project Path="src/Scrinium.Core/Scrinium.Core.csproj" />
+    <Project Path="src/Scrinium.Infrastructure/Scrinium.Infrastructure.csproj" />
+    <Project Path="src/Scrinium.Ingestion/Scrinium.Ingestion.csproj" />
+    <Project Path="src/Scrinium.Worker/Scrinium.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Scrinium.Core.Tests/Scrinium.Core.Tests.csproj" />
+    <Project Path="tests/Scrinium.Infrastructure.Tests/Scrinium.Infrastructure.Tests.csproj" />
+    <Project Path="tests/Scrinium.Ingestion.Tests/Scrinium.Ingestion.Tests.csproj" />
+  </Folder>
+</Solution>

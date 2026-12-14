@@ -1,0 +1,12 @@
+﻿version: '3.8'
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: scrinium-db
+    environment:
+      POSTGRES_USER: scrinium_user
+      POSTGRES_PASSWORD: scrinium_password
+      POSTGRES_DB: scrinium_metadata
+    ports:
+      - " 5432:5432\

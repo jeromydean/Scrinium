@@ -1,0 +1,31 @@
+﻿using System;
+using System.Collections.Generic;
+using Scrinium.Core.ValueObjects;
+
+namespace Scrinium.Core.Models;
+
+public class Bundle
+{
+  public Identity Id { get; private set; }
+  public string Name { get; private set; }
+  public DateTime CreatedAt { get; private set; }
+  public DateTime UpdatedAt { get; private set; }
+  
+  private readonly List<Sheet> _sheets = new();
+  public IReadOnlyCollection<Sheet> Sheets => _sheets.AsReadOnly();
+
+  protected Bundle() { }
+
+  public Bundle(Identity id, string name)
+  {
+    Id = id;
+    Name = name;
+    CreatedAt = DateTime.UtcNow;
+    UpdatedAt = DateTime.UtcNow;
+  }
+
+  public void AddSheet(Sheet sheet)
+  {
+    if (sheet.BundleId != Id)
+    {
+      throw new ArgumentException(" Sheet must belong to this Bundle.\);
