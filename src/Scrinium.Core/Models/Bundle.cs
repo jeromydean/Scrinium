@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Scrinium.Core.ValueObjects;
 
@@ -28,4 +28,8 @@ public class Bundle
   {
     if (sheet.BundleId != Id)
     {
-      throw new ArgumentException(" Sheet must belong to this Bundle.\);
+      throw new ArgumentException("Sheet must belong to this Bundle.");
+    }
+    _sheets.Add(sheet);
+  }
+}

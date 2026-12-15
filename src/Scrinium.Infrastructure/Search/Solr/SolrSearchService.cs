@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Text;
@@ -23,7 +23,7 @@ public class SolrSearchService : ISearchService
   public async Task<IEnumerable<Sheet>> SearchSheetsAsync(string query, CancellationToken ct = default)
   {
     // Note: We use a simplified search. In production, this would handle more complex queries and security tokens.
-    string url = $"/select?q=id:*\\\"{query}\\\"*&wt=json";
+    string url = $"/select?q=id:*\"\"{query}\"\"*&wt=json";
 
     HttpResponseMessage response = await _httpClient.GetAsync(url, ct);
     response.EnsureSuccessStatusCode();
@@ -43,10 +43,11 @@ public class SolrSearchService : ISearchService
 
       return sheets;
     }
+  }
 
   public async Task<IEnumerable<Bundle>> SearchBundlesAsync(string query, CancellationToken ct = default)
   {
-    string url = $"/select?q=name:*\\\"{query}\\\"*&wt=json";
+    string url = $"/select?q=name:*\"\"{query}\"\"*&wt=json";
 
     HttpResponseMessage response = await _httpClient.GetAsync(url, ct);
     response.EnsureSuccessStatusCode();
@@ -56,7 +57,7 @@ public class SolrSearchService : ISearchService
 
     List<Bundle> bundles = new List<Bundle>();
     if (doc.RootElement.TryGetProperty("response", out JsonElement responseElement) &&
-        responseElement.TryGetProperty("docs", out JsonElement docsElement))
+        doc.RootElement.TryGetProperty("docs", out JsonElement docsElement))
     {
       foreach (JsonElement docElem in docsElement.EnumerateArray())
       {

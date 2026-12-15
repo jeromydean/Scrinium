@@ -1,0 +1,65 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Scrinium.Core.Interfaces;
+using Scrinium.Core.ValueObjects;
+
+namespace Scrinium.API.Endpoints;
+
+public static class DocumentEndpoints
+{
+  public static void MapDocumentEndpoints(this IEndpointRouteBuilder app)
+  {
+    var group = app.MapGroup("/api/documents");
+
+    group.MapPost("/upload", async (HttpContext context, IDocumentIngestionService ingestionService) =>
+    {
+      var form = await context.Request.ReadFormAsync();
+      var file = form.Files.GetFile("file");
+
+      if (file == null || file.Length == 0)
+      {
+        return Results.BadRequest("No file uploaded or file is empty.");
+      }
+
+      // Validate file size (50MB as per INGESTION.md)
+      const long maxFileSize = 50 * 1024 * 1024;
+      if (file.Length > maxFileSize)
+      {
+        return Results.BadRequest("File size exceeds the limit of 50MB.");
+      }
+
+      // Check MIME type (simplified for now)
+      var allowedTypes = new[] { "application/pdf", "image/jpeg", "image/png", "image/tiff" };
+      if (!allowedTypes.Contains(file.ContentType.ToLower()))
+      {
+        return Results.BadRequest($"Invalid file type: {file.ContentType}. Allowed types are: {string.Join(", ", allowedTypes)}");
+      }
+
+      var bundleIdStr = form["bundleId"].ToString();
+      Identity bundleId;
+      if (string.IsNullOrWhiteSpace(bundleIdStr))
+      {
+        // If no bundleId is provided, we create a new one for the document.
+        // However, our service expects a bundleId to work with. 
+        // We'll generate a new identity here.
+        bundleId = Identity.New();
+      }
+      else
+      {
+        if (!Guid.TryParse(bundleIdStr, out Guid guid))
+        {
+          return Results.BadRequest("Invalid BundleId format.");
+        }
+        bundleId = new Identity(guid);
+      }
+
+      using (var stream = file.OpenReadStream())
+      {
+        await ingestionService.IngestDocumentAsync(stream, file.FileName, bundleId);
+      }
+
+      return Results.Ok(new { BundleId = bundleId });
+    });
+  }
+}

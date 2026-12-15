@@ -1,10 +1,13 @@
+using System;
 using Microsoft.EntityFrameworkCore;
+using Scrinium.API.Endpoints;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Search.Solr;
+using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Storage.SeaweedFS;
 
 public partial class Program
@@ -45,6 +48,9 @@ public partial class Program
       client.BaseAddress = new Uri(baseUrl);
     });
 
+    // 5. Ingestion
+    builder.Services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
+
     WebApplication app = builder.Build();
 
     // Configure the HTTP request pipeline.
@@ -63,17 +69,18 @@ public partial class Program
           (
               DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
               Random.Shared.Next(-20, 55)
-          ),
-          predictingTemperature: true);
+          ));
       return forecast;
     })
     .WithName("GetWeatherForecast");
+
+    app.MapDocumentEndpoints();
 
     app.Run();
   }
 }
 
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
+record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary = "Sunny")
 {
   public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
 }

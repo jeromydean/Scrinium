@@ -51,7 +51,7 @@ To ensure high-performance, secure searching, the system uses a **Polymorphic Se
 
 ### 4. API & Ingestion (In Progress)
 - [x] Codebase formatting compliant with `.editorconfig` (No `var` usage).
-- [ ] API Layer / Controllers implementation.
+- [x] API Layer / Controllers implementation.
 - [ ] File Upload workflow orchestration (API -> SeaweedFS -> DB).
 - [ ] DocumentGenerator Console for automated ingestion and stress testing.
 
