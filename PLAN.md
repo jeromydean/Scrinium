@@ -1,6 +1,3 @@
-thought
-<|channel>thought
-<channel|>```
 # Scrinium (Document Manager) - Project Roadmap & Progress
 
 ## Overview
@@ -29,7 +26,7 @@ To ensure high-performance, secure searching, the system uses a **Polymorphic Se
 
 ## Project Status
 **Current Phase:** Transitioning from Infrastructure to API & Ingestion Implementation.  
-**Last Milestone:** Infrastructure implementation finished (SeaweedFS, Solr, Outbox Pattern). Note: Search functionality is currently *unsecured*.
+**Last Milestone:** Infrastructure implementation finished (SeaweedFS, Solr, Outbox Pattern). Note: Search functionality is currently *unsecured*. **Codebase reformatting complete.**
 
 ## Feature Checklist & Roadmap
 
@@ -52,7 +49,8 @@ To ensure high-performance, secure searching, the system uses a **Polymorphic Se
 - [x] Docker Compose (Postgres, SeaweedFS (pinned to v3), Solr)
 - [ ] CI/CD Pipeline
 
-### 4. API & Ingestion (Next Up)
+### 4. API & Ingestion (In Progress)
+- [x] Codebase formatting compliant with `.editorconfig` (No `var` usage).
 - [ ] API Layer / Controllers implementation.
 - [ ] File Upload workflow orchestration (API -> SeaweedFS -> DB).
 - [ ] DocumentGenerator Console for automated ingestion and stress testing.
@@ -93,8 +91,7 @@ To ensure high-performance, secure searching, the system uses a **Polymorphic Se
 3. Implement CI/CD Pipeline.
 
 ## ≡ Hand-off Note for Next Session
-Infrastructure is fully implemented and adheres to coding standards (no `var`). The Outbox pattern is functional. However, the search functionality lacks security; it does not currently apply ACLs during indexing or querying. The next priority is either the API layer or bridging the security gap in Solr.
+Infrastructure is fully implemented and adheres to coding standards (no `var`). The Outbox pattern is functional. However, the search functionality lacks security; it does not currently apply ACLs during indexing or querying. **The codebase has been reformatted to remove all `var` usage.** The next priority is either the API layer or bridging the security gap in Solr.
 
 ## Ingestion Rules
 *(See INGESTION.md)*
-

@@ -24,6 +24,7 @@ AI Coding Agent Guidelines (.NET / C#)
 • Never read build artifacts (bin/, obj/), IDE folders (.vs/), test result dumps (TestResults/), lockfiles (packages.lock.json), or minified web assets (wwwroot/lib/).
 • Read the .csproj file first when working in a new project to check TargetFramework, <Nullable>, <ImplicitUsings>, and installed NuGet packages before writing code.
 • For large .cs files (300+ lines), search for the specific class or method first and read targeted line ranges instead of loading the entire file.
+• If an editor call fails due to "text not found" when attempting a full-file rewrite, do NOT retry the same text. Instead, write the new content to a temporary file (e.g., `filename.ext.new`) and use a PowerShell command (`Move-Item -Force`) to overwrite the original file.
 
 5. File Editing & Loop Prevention
 
