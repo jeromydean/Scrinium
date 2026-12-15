@@ -1,7 +1,7 @@
 thought
 <|channel>thought
 <channel|>```
-# Scrinium (Document Manager)
+# Scrinium (Document Manager) - Project Roadmap & Progress
 
 ## Overview
 A high-performance, scalable document management system named **Scrinium**, designed for desktop (Avalonia) and web (WASM) clients, utilizing distributed storage, relational metadata, and enterprise search.
@@ -27,33 +27,73 @@ To ensure high-performance, secure searching, the system uses a **Polymorphic Se
 - **Identity Expansion:** The API layer expands the user's identity (from Keycloak/Internal) into a set of tokens *before* querying Solr.
 - **Search-Level Security:** Solr filters results at the index level using the expanded tokens, preventing "Leaky Search" and ensuring sub-millisecond authorization.
 
-## Roadmap
+## Project Status
+**Current Phase:** Transitioning from Infrastructure to API & Ingestion Implementation.  
+**Last Milestone:** Infrastructure implementation finished (SeaweedFS, Solr, Outbox Pattern). Note: Search functionality is currently *unsecured*.
 
-### Phase 1: Foundation
-- [ ] Setup Docker Compose (PostgreSQL, SeaweedFS, Solr, Backend).
-- [ ] Define Core Domain Models (Bundle, Sheet, Tag, User, ACL).
-- [ ] Implement `IStorageService` (SeaweedFS) and `IDatabaseService` (PostgreSQL).
-- [ ] Implement **Outbox Pattern** (Outbox table and Background Worker).
-- [ ] Implement **`DocumentGenerator.Console`** for automated ingestion and stress testing.
-- [ ] Basic Avalonia UI scaffold.
+## Feature Checklist & Roadmap
 
-### Phase 2: Ingestion & Storage
+### 1. Core Domain
+- [x] Identity Value Object
+- [x] Bundle Model
+- [x] Sheet Model
+- [x] Tag Model
+- [x] Repository Interfaces
+
+### 2. Infrastructure (Completed)
+- [x] PostgreSQL DbContext (EF Core)
+- [x] Bundle Repository
+- [x] Sheet Repository
+- [x] SeaweedFS Storage Service (Implemented)
+- [x] Solr Search Integration (Basic implementation complete, *Requires Security Upgrade*)
+- [x] Transactional Outbox Pattern (Outbox table + Background Worker)
+
+### 3. DevOps & Environment
+- [x] Docker Compose (Postgres, SeaweedFS (pinned to v3), Solr)
+- [ ] CI/CD Pipeline
+
+### 4. API & Ingestion (Next Up)
+- [ ] API Layer / Controllers implementation.
+- [ ] File Upload workflow orchestration (API -> SeaweedFS -> DB).
+- [ ] DocumentGenerator Console for automated ingestion and stress testing.
+
+### 5. Security & Search (High Priority)
+- [ ] **Identity-Aware Search Implementation:** 
+    - [ ] Update Solr indexing to include `allowed_access_tokens`.
+    - [ ] Implement Token Injection in search queries.
+
+### 6. Phase 2: Ingestion & Storage (Detailed Roadmap)
 - [ ] Implement API-based File Upload workflow.
 - [ ] Implement **Bundle/Sheet Splitting** and Hierarchy logic.
 - [ ] Implement Metadata management via PostgreSQL.
 - [ ] Implement basic file browsing in UI.
 
-### Phase 3: OCR & Search
+### 7. Phase 3: OCR & Search (Detailed Roadmap)
 - [ ] Integrate OCR engine into the ingestion pipeline.
-- [ ] Implement Solr synchronization logic (via **Outbox Worker**).
 - [ ] Implement **Identity-Aware Search** (Token Injection).
 - [ ] Implement Full-text search in UI.
 
-### Phase 4: Advanced Features & Automation
+### 8. Phase 4: Advanced Features & Automation
 - [ ] Document Tagging & Organization.
 - [ ] PDF/Image Viewer integration in Avalonia.
 - [ ] **Workflow Automation (Elsa Workflows):** Allow users to define rules triggered by metadata/tag changes.
 - [ ] WebAssembly (WASM) deployment support.
+
+## Architectural Decisions
+- **Identity:** Uses a custom Identity record wrapping a Guid for type safety across the system.
+- **Hierarchy:** Bundles contain Sheets; Sheets are ordered by SequenceNumber.
+- **Persistence:** EF Core with explicit mapping for Identity value object conversion.
+- **Indentation:** Strict 2-space indentation as per .editorconfig.
+- **Containerization:** Images pinned to stable major versions (Postgres 17, SeaweedFS 3, Solr 9) to ensure environment reproducibility.
+- **Coding Style:** Explicit types used throughout (no `var` keyword) per project standards.
+
+## Next Steps
+1. Implement the API layer/Controllers.
+2. Start work on Identity-Aware Search (indexing ACLs).
+3. Implement CI/CD Pipeline.
+
+## ≡ Hand-off Note for Next Session
+Infrastructure is fully implemented and adheres to coding standards (no `var`). The Outbox pattern is functional. However, the search functionality lacks security; it does not currently apply ACLs during indexing or querying. The next priority is either the API layer or bridging the security gap in Solr.
 
 ## Ingestion Rules
 *(See INGESTION.md)*
