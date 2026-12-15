@@ -1,7 +1,13 @@
+# Paths Cline should treat as ignored (gitignore syntax).
+# Note: in Cline 4.1.28 the search_codebase tool already skips bin/ and obj/ and uses
+# .gitignore via ripgrep; this file mainly affects Cline's file lists and @-mentions.
 bin/
 obj/
-.vs/
+artifacts/
 TestResults/
+.vs/
+.git/
 *.user
 *.suo
-packages.lock.json
+*.nupkg
+*.snupkg
