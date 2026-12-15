@@ -1,26 +1,37 @@
-AI Coding Agent Guidelines
+AI Coding Agent Guidelines (.NET / C#)
 
 
-1. Code Formatting (.editorconfig)
+1. Project Overview & .NET Commands
 
-• Before editing or creating any code files, read .editorconfig (in the workspace or repository root) if you have not already read it in this session.
-• Strictly match its indent_style (tabs vs. spaces), indent_size, end_of_line (lf vs. crlf), trim_trailing_whitespace, and insert_final_newline settings on every change.
+• Tech Stack: .NET / C# (check .csproj / Directory.Build.props for target framework and nullable/implicit-usings settings).
+• Build (Fast / Low Output): dotnet build --no-restore --verbosity minimal (use dotnet build --verbosity minimal only if NuGet packages changed).
+• Test (Single Class / Filter): dotnet test --no-build --filter "FullyQualifiedName~YourTestClassName" --verbosity minimal
+• Format: dotnet format --verify-no-changes (or dotnet format to auto-apply .editorconfig rules).
 
-2. File Editing & Loop Prevention
+2. Code Formatting & .editorconfig
 
-To avoid getting stuck in tool loops or mangling files during edits, follow these rules strictly:
+• Before editing or creating any .cs, .csproj, or config files, read .editorconfig (in the workspace or repository root) if you have not already read it in this session.
+• Strictly obey .editorconfig rules—especially indent_style, indent_size, end_of_line (crlf vs. lf), file-scoped vs. block-scoped namespaces, var preferences, and using directive placement.
 
-Surgical Edits vs. Full Rewrites
+3. Context Protection & File Reading
 
-• Surgical edits (editor / replace_in_file): Include at least 3 unchanged context lines above and below your change so old_text is unique and matches existing indentation and line endings character-for-character.
-• Large refactors or full rewrites: Do not pass partial snippets to editor (which causes duplicated/mangled code). Either provide the entire current file content as old_text, or use the full-file write tool (write_to_file) directly.
+• Never read build artifacts (bin/, obj/), IDE folders (.vs/), test result dumps (TestResults/), lockfiles (packages.lock.json), or minified web assets (wwwroot/lib/).
+• Read the .csproj file first when working in a new project to check TargetFramework, <Nullable>, <ImplicitUsings>, and installed NuGet packages before writing code.
+• For large .cs files (300+ lines), search for the specific class or method first and read targeted line ranges instead of loading the entire file.
 
-Handling Failed Edits (No Loops)
+4. File Editing & Loop Prevention
 
-• Always read the target file (read_file / read_files) before editing to confirm exact whitespace and line endings.
-• If an editor call fails once, NEVER retry the exact same old_text. Re-read the file to check line endings/indentation, break the edit into smaller unique blocks, or overwrite the whole file cleanly.
-• Avoid using echo or raw shell redirection in terminal commands to write code files, as PowerShell/shell quoting will corrupt special characters.
+• Read before editing: Always read the target file immediately before editing to confirm exact indentation and line endings.
+• Surgical edits (editor / replace_in_file): Include at least 3 unchanged context lines above and below your change so old_text is unique and matches character-for-character.
+• Full rewrites: Do not pass partial snippets to editor (which duplicates code). Either provide the entire file as old_text or use write_to_file.
+• No retry loops: If an edit fails once, NEVER retry the exact same old_text. Re-read the file to check CRLF/LF line endings and indentation, break the edit into smaller unique blocks, or overwrite the whole file cleanly.
 
-3. Verification
+5. Windows / PowerShell Rules
 
-• After modifying a file, read it back (read_file / read_files) to verify there is no duplicated code, missing lines, or .editorconfig violations before moving to the next step.
+• Do not use echo or shell redirection to write C# files; use the file editing tools (editor / write_to_file).
+• Prefer Cline's built-in search and file tools over Unix shell commands (grep, sed, awk, rm -rf).
+• Avoid && command chaining in PowerShell; run sequential commands separately or with ;.
+
+6. Verification
+
+• After editing .cs files, read the modified section back to verify there are no duplicated blocks or missing braces, then run dotnet build --no-restore --verbosity minimal (and targeted dotnet test if tests exist) before finishing.
