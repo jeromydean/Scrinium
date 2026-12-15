@@ -53,6 +53,7 @@ To ensure high-performance, secure searching, the system uses a **Polymorphic Se
 - [x] Codebase formatting compliant with `.editorconfig` (No `var` usage).
 - [x] API Layer / Controllers implementation.
 - [x] File Upload workflow orchestration (API -> SeaweedFS -> DB).
+- [x] Security-aware ingestion service signature and consumer alignment.
 - [x] DocumentGenerator Console for automated ingestion and stress testing.
 
 ### 5. Security & Search (High Priority)

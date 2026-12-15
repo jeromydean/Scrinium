@@ -72,7 +72,7 @@ class Program
         {
           using (MemoryStream stream = new MemoryStream(dummyFileContent))
           {
-            await ingestionService.IngestDocumentAsync(stream, $"{fileName}_{b}_{d}", newBundleId);
+            await ingestionService.IngestDocumentAsync(stream, $"{fileName}_{b}_{d}", newBundleId, Array.Empty<string>());
           }
           Console.WriteLine("    [SUCCESS]");
         }

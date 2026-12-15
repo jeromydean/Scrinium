@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.ValueObjects;
+using System.Linq;
 
 namespace Scrinium.API.Endpoints;
 
@@ -56,7 +57,8 @@ public static class DocumentEndpoints
 
       using (Stream stream = file.OpenReadStream())
       {
-        await ingestionService.IngestDocumentAsync(stream, file.FileName, bundleId);
+        var tokens = context.User.Claims.Select(c => c.Value).ToList();
+        await ingestionService.IngestDocumentAsync(stream, file.FileName, bundleId, tokens);
       }
 
       return Results.Ok(new { BundleId = bundleId });
