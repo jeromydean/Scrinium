@@ -5,8 +5,8 @@ namespace Scrinium.Core.Models;
 
 public class Sheet
 {
-  public Identity Id { get; private set; }
-  public Identity BundleId { get; private set; }
+  public Identity Id { get; private set; } = default!;
+  public Identity BundleId { get; private set; } = default!;
   public Identity? OriginalBundleId { get; private set; }
 
   public int SequenceNumber { get; private set; }

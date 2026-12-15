@@ -6,7 +6,7 @@ namespace Scrinium.Core.ValueObjects;
 public record Identity(Guid Value) : IParsable<Identity>
 {
   public static Identity New() => new(Guid.NewGuid());
-  public static Identity FromGuid(Guid guid) => new(guid);
+  public static Identity FromGuid(Guid id) => new(id);
 
   public override string ToString() => Value.ToString();
 
@@ -15,9 +15,9 @@ public record Identity(Guid Value) : IParsable<Identity>
 
   public static bool TryParse(string? s, IFormatProvider? provider, out Identity value)
   {
-    if (Guid.TryParse(s, out Guid guid))
+    if (Guid.TryParse(s, out Guid parsedGuid))
     {
-      value = new Identity(guid);
+      value = new Identity(parsedGuid);
       return true;
     }
 

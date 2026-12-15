@@ -20,7 +20,7 @@ public class SolrSearchService : ISearchService
     _httpClient = httpClient;
   }
 
-  public async Task<IEnumerable<Sheet>> SearchSheetsAsync(string query, CancellationToken ct = default)
+  public async Task<IEnumerable<Sheet>> SearchSheetsAsync(string query, IEnumerable<string> tokens, CancellationToken ct = default)
   {
     // Note: We use a simplified search. In production, this would handle more complex queries and security tokens.
     string url = $"/select?q=id:*\"\"{query}\"\"*&wt=json";
@@ -45,7 +45,7 @@ public class SolrSearchService : ISearchService
     }
   }
 
-  public async Task<IEnumerable<Bundle>> SearchBundlesAsync(string query, CancellationToken ct = default)
+  public async Task<IEnumerable<Bundle>> SearchBundlesAsync(string query, IEnumerable<string> tokens, CancellationToken ct = default)
   {
     string url = $"/select?q=name:*\"\"{query}\"\"*&wt=json";
 
@@ -68,7 +68,7 @@ public class SolrSearchService : ISearchService
     return bundles;
   }
 
-  public async Task IndexSheetAsync(Sheet sheet, CancellationToken ct = default)
+  public async Task IndexSheetAsync(Sheet sheet, IEnumerable<string> tokens, CancellationToken ct = default)
   {
     // Construct the document to be indexed in Solr
     Dictionary<string, object> document = new Dictionary<string, object>
@@ -87,6 +87,23 @@ public class SolrSearchService : ISearchService
     HttpResponseMessage response = await _httpClient.PostAsync("/update?commit=true", content, ct);
     response.EnsureSuccessStatusCode();
   }
+  public async Task IndexBundleAsync(Bundle bundle, IEnumerable<string> tokens, CancellationToken ct = default)
+  {
+    // Construct the document to be indexed in Solr
+    Dictionary<string, object> document = new Dictionary<string, object>
+    {
+      { "id", bundle.Id.Value.ToString() },
+      { "name", bundle.Name }
+    };
+
+    string json = JsonSerializer.Serialize(document);
+    StringContent content = new StringContent(json, Encoding.UTF8, "application/json");
+
+    // Solr update endpoint
+    HttpResponseMessage response = await _httpClient.PostAsync("/update?commit=true", content, ct);
+    response.EnsureSuccessStatusCode();
+  }
+
 
   public async Task RemoveSheetAsync(Identity sheetId, CancellationToken ct = default)
   {
@@ -105,7 +122,7 @@ public class SolrSearchService : ISearchService
     response.EnsureSuccessStatusCode();
   }
 
-  private Sheet ParseSheet(JsonElement element)
+  private static Sheet ParseSheet(JsonElement element)
   {
     // Using the constructor as properties are private set
     Identity id = new Identity(Guid.Parse(element.GetProperty("id").GetString()!));
@@ -121,7 +138,7 @@ public class SolrSearchService : ISearchService
     return sheet;
   }
 
-  private Bundle ParseBundle(JsonElement element)
+  private static Bundle ParseBundle(JsonElement element)
   {
     Identity id = new Identity(Guid.Parse(element.GetProperty("id").GetString()!));
     string name = element.GetProperty("name").GetString() ?? string.Empty;

@@ -8,37 +8,43 @@ using Scrinium.Infrastructure.Search.Solr;
 using Scrinium.Worker;
 using Scrinium.Worker.Handlers;
 
-internal class Program
+namespace Scrinium.Worker
 {
-  private static void Main(string[] args)
+  public class Program
   {
-    HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
-
-    // 1. Persistence - PostgreSQL
-    string connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-      ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
-
-    builder.Services.AddDbContext<ScriniumDbContext>(options =>
-      options.UseNpgsql(connectionString));
-
-    // 2. Repositories
-    builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
-    builder.Services.AddScoped<ISheetRepository, SheetRepository>();
-
-    // 3. Search Service
-    builder.Services.AddHttpClient<ISearchService, SolrSearchService>(client =>
+    public static void Main(string[] args)
     {
-      client.BaseAddress = new Uri("http://localhost:8983/solr");
-    });
+      HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
 
-    // 4. Outbox Handlers
-    builder.Services.AddScoped<IOutboxMessageHandler, SheetIndexingHandler>();
-    builder.Services.AddScoped<IOutboxMessageHandler, SheetRemovalHandler>();
+      // 1. Persistence - PostgreSQL
+      string connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+        ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
 
-    // 5. Hosted Services
-    builder.Services.AddHostedService<Worker>();
+      builder.Services.AddDbContext<ScriniumDbContext>(options =>
+        options.UseNpgsql(connectionString));
 
-    IHost host = builder.Build();
-    host.Run();
+      // 2. Repositories
+      builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
+      builder.Services.AddScoped<ISheetRepository, SheetRepository>();
+      builder.Services.AddScoped<IBundleRepository, BundleRepository>();
+      builder.Services.AddScoped<IAclRepository, AclRepository>();
+
+
+      // 3. Search Service
+      builder.Services.AddHttpClient<ISearchService, SolrSearchService>(client =>
+      {
+        client.BaseAddress = new Uri("http://localhost:8983/solr");
+      });
+
+      // 4. Outbox Handlers
+      builder.Services.AddScoped<IOutboxMessageHandler, SheetIndexingHandler>();
+      builder.Services.AddScoped<IOutboxMessageHandler, SheetRemovalHandler>();
+
+      // 5. Hosted Services
+      builder.Services.AddHostedService<Worker>();
+
+      IHost host = builder.Build();
+      host.Run();
+    }
   }
 }
