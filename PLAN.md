@@ -49,11 +49,11 @@ To ensure high-performance, secure searching, the system uses a **Polymorphic Se
 - [x] Docker Compose (Postgres, SeaweedFS (pinned to v3), Solr)
 - [ ] CI/CD Pipeline
 
-### 4. API & Ingestion (In Progress)
+### 4. API & Ingestion (Done)
 - [x] Codebase formatting compliant with `.editorconfig` (No `var` usage).
 - [x] API Layer / Controllers implementation.
-- [ ] File Upload workflow orchestration (API -> SeaweedFS -> DB).
-- [ ] DocumentGenerator Console for automated ingestion and stress testing.
+- [x] File Upload workflow orchestration (API -> SeaweedFS -> DB).
+- [x] DocumentGenerator Console for automated ingestion and stress testing.
 
 ### 5. Security & Search (High Priority)
 - [ ] **Identity-Aware Search Implementation:** 

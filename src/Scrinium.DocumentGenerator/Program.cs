@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.ValueObjects;
@@ -49,27 +50,40 @@ class Program
 
     IDocumentIngestionService ingestionService = serviceProvider.GetRequiredService<IDocumentIngestionService>();
 
-    // Test Ingestion
+    // Configuration for stress testing
+    int numBundles = 5;
+    int docsPerBundle = 3;
+
+    Console.WriteLine($"Stress Testing: Creating {numBundles} bundles with {docsPerBundle} documents each.");
+
     byte[] dummyFileContent = Encoding.UTF8.GetBytes("%PDF-1.4 simulated content");
     string fileName = "test_document.pdf";
-    Identity newBundleId = Identity.New();
 
-    Console.WriteLine($"Ingesting document into bundle {newBundleId}...");
-
-    try
+    for (int b = 0; b < numBundles; b++)
     {
-      using (MemoryStream stream = new MemoryStream(dummyFileContent))
+      Identity newBundleId = Identity.New();
+      Console.WriteLine($"\n--- Processing Bundle {b + 1}/{numBundles} (ID: {newBundleId}) ---");
+
+      for (int d = 0; d < docsPerBundle; d++)
       {
-        await ingestionService.IngestDocumentAsync(stream, fileName, newBundleId);
+        Console.WriteLine($"  Ingesting document {d + 1}/{docsPerBundle}...");
+
+        try
+        {
+          using (MemoryStream stream = new MemoryStream(dummyFileContent))
+          {
+            await ingestionService.IngestDocumentAsync(stream, $"{fileName}_{b}_{d}", newBundleId);
+          }
+          Console.WriteLine("    [SUCCESS]");
+        }
+        catch (Exception ex)
+        {
+          Console.WriteLine($"    [FAILED] {ex.Message}");
+        }
       }
-      Console.WriteLine("Ingestion successful!");
-    }
-    catch (Exception ex)
-    {
-      Console.WriteLine($"Ingestion failed: {ex.Message}");
-      Console.WriteLine(ex.StackTrace);
     }
 
+    Console.WriteLine("\nStress testing completed.");
     Console.WriteLine("Press any key to exit...");
     Console.ReadKey();
   }

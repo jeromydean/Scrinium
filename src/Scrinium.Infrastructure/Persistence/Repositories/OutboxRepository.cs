@@ -35,7 +35,7 @@ public class OutboxRepository : IOutboxRepository
 
   public async Task MarkAsProcessedAsync(Identity id, CancellationToken ct = default)
   {
-    var message = await _dbContext.OutboxMessages.FirstOrDefaultAsync(m => m.Id == id, ct);
+    OutboxMessage? message = await _dbContext.OutboxMessages.FirstOrDefaultAsync(m => m.Id == id, ct);
     if (message != null)
     {
       message.MarkAsProcessed();

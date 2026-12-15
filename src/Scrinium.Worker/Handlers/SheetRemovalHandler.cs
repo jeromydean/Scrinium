@@ -28,7 +28,7 @@ public class SheetRemovalHandler(
       }
 
       string idString = idProperty.GetString() ?? throw new InvalidOperationException("ID is null");
-      var sheetId = new Identity(Guid.Parse(idString));
+      Identity sheetId = new Identity(Guid.Parse(idString));
 
       await searchService.RemoveSheetAsync(sheetId, ct);
       logger.LogInformation("Successfully removed sheet {Id} from index.", sheetId);

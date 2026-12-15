@@ -27,7 +27,7 @@ public static class BundleEndpoints
       IOutboxRepository outboxRepository,
       CreateBundleRequest request)
   {
-    var bundle = new Bundle(Identity.New(), request.Name);
+    Bundle bundle = new Bundle(Identity.New(), request.Name);
 
     await repository.AddAsync(bundle);
 

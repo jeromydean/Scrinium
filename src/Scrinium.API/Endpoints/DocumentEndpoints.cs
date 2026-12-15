@@ -10,12 +10,12 @@ public static class DocumentEndpoints
 {
   public static void MapDocumentEndpoints(this IEndpointRouteBuilder app)
   {
-    var group = app.MapGroup("/api/documents");
+    RouteGroupBuilder group = app.MapGroup("/api/documents");
 
     group.MapPost("/upload", async (HttpContext context, IDocumentIngestionService ingestionService) =>
     {
-      var form = await context.Request.ReadFormAsync();
-      var file = form.Files.GetFile("file");
+      IFormCollection formCollection = await context.Request.ReadFormAsync();
+      IFormFile? file = formCollection.Files.GetFile("file");
 
       if (file == null || file.Length == 0)
       {
@@ -30,13 +30,13 @@ public static class DocumentEndpoints
       }
 
       // Check MIME type (simplified for now)
-      var allowedTypes = new[] { "application/pdf", "image/jpeg", "image/png", "image/tiff" };
+      string[] allowedTypes = { "application/pdf", "image/jpeg", "image/png", "image/tiff" };
       if (!allowedTypes.Contains(file.ContentType.ToLower()))
       {
         return Results.BadRequest($"Invalid file type: {file.ContentType}. Allowed types are: {string.Join(", ", allowedTypes)}");
       }
 
-      var bundleIdStr = form["bundleId"].ToString();
+      string bundleIdStr = formCollection["bundleId"].ToString();
       Identity bundleId;
       if (string.IsNullOrWhiteSpace(bundleIdStr))
       {
@@ -54,7 +54,7 @@ public static class DocumentEndpoints
         bundleId = new Identity(guid);
       }
 
-      using (var stream = file.OpenReadStream())
+      using (Stream stream = file.OpenReadStream())
       {
         await ingestionService.IngestDocumentAsync(stream, file.FileName, bundleId);
       }

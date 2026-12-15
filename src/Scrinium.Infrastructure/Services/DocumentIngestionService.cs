@@ -38,11 +38,11 @@ public class DocumentIngestionService : IDocumentIngestionService
         // 1. Validation (Simplified: assume valid for now)
         // Real implementation would check MIME type and size here.
 
-        using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+        using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
         try
         {
             // 2. Ensure Bundle exists
-            var bundle = await _bundleRepository.GetByIdAsync(bundleId, ct);
+            Bundle? bundle = await _bundleRepository.GetByIdAsync(bundleId, ct);
             if (bundle == null)
             {
                 bundle = new Bundle(bundleId, fileName);
@@ -61,15 +61,15 @@ public class DocumentIngestionService : IDocumentIngestionService
 
             for (int i = 0; i < numberOfPages; i++)
             {
-                var sheetId = Identity.New();
-                var sequenceNumber = i + 1;
+                Identity sheetId = Identity.New();
+                int sequenceNumber = i + 1;
 
                 // Upload High-Res asset to SeaweedFS
                 fileStream.Position = 0;
                 string highResKey = await _storageService.UploadBlobAsync(fileStream, "application/pdf", ct);
 
                 // Create Sheet record
-                var sheet = new Sheet(sheetId, bundleId, sequenceNumber, fileStream.Length, bundleId);
+                Sheet sheet = new Sheet(sheetId, bundleId, sequenceNumber, fileStream.Length, bundleId);
                 sheet.SetBlobKey(highResKey);
 
                 await _sheetRepository.AddAsync(sheet, ct);

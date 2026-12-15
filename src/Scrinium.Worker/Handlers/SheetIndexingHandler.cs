@@ -31,7 +31,7 @@ public class SheetIndexingHandler(
       }
 
       string idString = idProperty.GetString() ?? throw new InvalidOperationException("ID is null");
-      var sheetId = new Identity(Guid.Parse(idString));
+      Identity sheetId = new Identity(Guid.Parse(idString));
 
       Sheet? sheet = await sheetRepository.GetByIdAsync(sheetId, ct);
       if (sheet == null)

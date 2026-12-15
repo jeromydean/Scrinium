@@ -11,7 +11,7 @@ public record Identity(Guid Value) : IParsable<Identity>
   public override string ToString() => Value.ToString();
 
   public static Identity Parse(string s, IFormatProvider? provider) =>
-      TryParse(s, provider, out var value) ? value : throw new FormatException($"Invalid Identity format: {s}");
+      TryParse(s, provider, out Identity value) ? value : throw new FormatException($"Invalid Identity format: {s}");
 
   public static bool TryParse(string? s, IFormatProvider? provider, out Identity value)
   {
