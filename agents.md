@@ -153,10 +153,3 @@ Resolve conflicts only when the user asks.
 - Update upon completion: After completing a task or milestone—and only after dotnet build (and relevant tests) pass—update PLAN.md with editor to mark the item complete (e.g., - [x]) or move it to a completed section, preserving the file's existing format.
 - Scope & discoveries: Do not mark partially finished work as done. If you uncover necessary follow-up tasks or blockers during implementation, add them concisely to PLAN.md rather than silently skipping them.
 
-## AI Agent Tips
-
-- **Editor Precision:** When using the `editor` tool, ensure that `old_text` matches the file content EXACTLY, including whitespace and indentation. Even a single missing space or unexpected newline will cause a "text not found" error. If unsure, re-read the file with line numbers to verify.
-  - **BOM Awareness:** Some files may contain a Byte Order Mark (BOM). This is part of the file content and must be accounted for if you are replacing from the beginning of the file.
-  - **Indentation Accuracy:** The `  12 | ` prefix in `read_files` output is NOT part of the file content. Carefully count and copy the exact whitespace following the `| ` character to ensure an exact match for `old_text`.
-- **Incremental Edits:** Perform edits in small, verifiable increments rather than large blocks to avoid exceeding token limits or making unrecoverable mistakes.
-
