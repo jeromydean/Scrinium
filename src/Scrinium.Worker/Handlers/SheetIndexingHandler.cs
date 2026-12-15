@@ -40,7 +40,7 @@ public class SheetIndexingHandler(
         return;
       }
 
-      await searchService.IndexSheetAsync(sheet, ct);
+      await searchService.IndexSheetAsync(sheet, Array.Empty<string>(), ct);
       logger.LogInformation("Successfully indexed sheet {Id}", sheetId);
     }
     catch (Exception ex)

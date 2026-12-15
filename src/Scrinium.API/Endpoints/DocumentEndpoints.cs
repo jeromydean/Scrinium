@@ -30,8 +30,8 @@ public static class DocumentEndpoints
       }
 
       // Check MIME type (simplified for now)
-      string[] allowedTypes = { "application/pdf", "image/jpeg", "image/png", "image/tiff" };
-      if (!allowedTypes.Contains(file.ContentType.ToLower()))
+      string[] allowedTypes = ["application/pdf", "image/jpeg", "image/png", "image/tiff"];
+      if (!allowedTypes.Contains(file.ContentType.ToLowerInvariant()))
       {
         return Results.BadRequest($"Invalid file type: {file.ContentType}. Allowed types are: {string.Join(", ", allowedTypes)}");
       }
