@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Text;
@@ -22,8 +22,14 @@ public class SolrSearchService : ISearchService
 
   public async Task<IEnumerable<Sheet>> SearchSheetsAsync(string query, IEnumerable<string> tokens, CancellationToken ct = default)
   {
+    if (tokens == null || !tokens.Any())
+    {
+      return Enumerable.Empty<Sheet>();
+    }
+
+    string tokenFilter = string.Join(" OR ", tokens);
     // Note: We use a simplified search. In production, this would handle more complex queries and security tokens.
-    string url = $"/select?q=id:*\"\"{query}\"\"*&wt=json";
+    string url = $"/select?q=id:*\\\"\\\"{query}\\\"\\\"*&fq=allowed_access_tokens:({tokenFilter})&wt=json";
 
     HttpResponseMessage response = await _httpClient.GetAsync(url, ct);
     response.EnsureSuccessStatusCode();
@@ -31,6 +37,7 @@ public class SolrSearchService : ISearchService
     string jsonResponse = await response.Content.ReadAsStringAsync(ct);
     using (JsonDocument doc = JsonDocument.Parse(jsonResponse))
     {
+      // Added comment to test edit
       List<Sheet> sheets = new List<Sheet>();
       if (doc.RootElement.TryGetProperty("response", out JsonElement responseElement) &&
           responseElement.TryGetProperty("docs", out JsonElement docsElement))
@@ -47,7 +54,13 @@ public class SolrSearchService : ISearchService
 
   public async Task<IEnumerable<Bundle>> SearchBundlesAsync(string query, IEnumerable<string> tokens, CancellationToken ct = default)
   {
-    string url = $"/select?q=name:*\"\"{query}\"\"*&wt=json";
+    if (tokens == null || !tokens.Any())
+    {
+      return Enumerable.Empty<Bundle>();
+    }
+
+    string tokenFilter = string.Join(" OR ", tokens);
+    string url = $"/select?q=name:*\\\"\\\"{query}\\\"\\\"*&fq=allowed_access_tokens:({tokenFilter})&wt=json";
 
     HttpResponseMessage response = await _httpClient.GetAsync(url, ct);
     response.EnsureSuccessStatusCode();
@@ -77,7 +90,8 @@ public class SolrSearchService : ISearchService
       { "bundle_id", sheet.BundleId.Value.ToString() },
       { "sequence_number", sheet.SequenceNumber },
       { "size_bytes", sheet.SizeBytes },
-      { "blob_key", sheet.BlobKey ?? string.Empty }
+      { "blob_key", sheet.BlobKey ?? string.Empty },
+      { "allowed_access_tokens", sheet.AllowedAccessTokens.ToArray() }
     };
 
     string json = JsonSerializer.Serialize(document);
@@ -93,7 +107,8 @@ public class SolrSearchService : ISearchService
     Dictionary<string, object> document = new Dictionary<string, object>
     {
       { "id", bundle.Id.Value.ToString() },
-      { "name", bundle.Name }
+      { "name", bundle.Name },
+      { "allowed_access_tokens", bundle.AllowedAccessTokens.ToArray() }
     };
 
     string json = JsonSerializer.Serialize(document);

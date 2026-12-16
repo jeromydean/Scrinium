@@ -1,11 +1,14 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Linq;
+
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Models;
 
 public class Bundle
 {
+  public IEnumerable<string> AllowedAccessTokens { get; private set; } = Enumerable.Empty<string>();
   public Identity Id { get; private set; } = default!;
   public string Name { get; private set; } = string.Empty;
   public DateTime CreatedAt { get; private set; }
@@ -32,4 +35,6 @@ public class Bundle
     }
     _sheets.Add(sheet);
   }
+
+  public void SetAllowedAccessTokens(IEnumerable<string> tokens) => AllowedAccessTokens = tokens;
 }

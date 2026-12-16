@@ -14,20 +14,34 @@ namespace Scrinium.Infrastructure.Persistence.Repositories;
 public class SheetRepository : ISheetRepository
 {
   private readonly ScriniumDbContext _context;
+  private readonly IAclRepository _aclRepository;
 
-  public SheetRepository(ScriniumDbContext context)
+  public SheetRepository(ScriniumDbContext context, IAclRepository aclRepository)
   {
     _context = context;
+    _aclRepository = aclRepository;
   }
 
   public async Task<Sheet?> GetByIdAsync(Identity id, CancellationToken ct = default)
   {
-    return await _context.Sheets.FindAsync(new object[] { id.Value }, ct);
+    Sheet? sheet = await _context.Sheets.FindAsync(new object[] { id.Value }, ct);
+    if (sheet != null)
+    {
+      IEnumerable<string> tokens = await _aclRepository.GetTokensForResourceAsync(id, ct);
+      sheet.SetAllowedAccessTokens(tokens);
+    }
+    return sheet;
   }
 
   public async Task<IEnumerable<Sheet>> GetAllAsync(CancellationToken ct = default)
   {
-    return await _context.Sheets.ToListAsync(ct);
+    IEnumerable<Sheet> sheets = await _context.Sheets.ToListAsync(ct);
+    foreach (Sheet sheet in sheets)
+    {
+      IEnumerable<string> tokens = await _aclRepository.GetTokensForResourceAsync(sheet.Id, ct);
+      sheet.SetAllowedAccessTokens(tokens);
+    }
+    return sheets;
   }
 
   public async Task AddAsync(Sheet entity, CancellationToken ct = default)
@@ -54,9 +68,17 @@ public class SheetRepository : ISheetRepository
 
   public async Task<IEnumerable<Sheet>> GetByBundleIdAsync(Identity bundleId, CancellationToken ct = default)
   {
-    return await _context.Sheets
+    IEnumerable<Sheet> sheets = await _context.Sheets
       .Where(s => s.BundleId == bundleId)
       .OrderBy(s => s.SequenceNumber)
       .ToListAsync(ct);
+
+    foreach (Sheet sheet in sheets)
+    {
+      IEnumerable<string> tokens = await _aclRepository.GetTokensForResourceAsync(sheet.Id, ct);
+      sheet.SetAllowedAccessTokens(tokens);
+    }
+
+    return sheets;
   }
 }

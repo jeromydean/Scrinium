@@ -31,7 +31,7 @@ public class ScriniumDbContext : DbContext
       entity.HasKey(e => e.Id);
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.BundleId).HasConversion(id => id.Value, value => new Identity(value));
-       entity.Property(e => e.OriginalBundleId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+      entity.Property(e => e.OriginalBundleId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
 
 
       entity.HasOne<Bundle>()

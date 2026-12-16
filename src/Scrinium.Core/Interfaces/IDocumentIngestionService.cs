@@ -9,5 +9,5 @@ namespace Scrinium.Core.Interfaces;
 
 public interface IDocumentIngestionService
 {
-    Task<Identity> IngestDocumentAsync(Stream fileStream, string fileName, Identity bundleId, IEnumerable<string> tokens, CancellationToken ct = default);
+  Task<Identity> IngestDocumentAsync(Stream fileStream, string fileName, Identity bundleId, IEnumerable<string> tokens, CancellationToken ct = default);
 }

@@ -1,9 +1,9 @@
+using System.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.ValueObjects;
-using System.Linq;
 
 namespace Scrinium.API.Endpoints;
 

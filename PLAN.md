@@ -57,9 +57,9 @@ To ensure high-performance, secure searching, the system uses a **Polymorphic Se
 - [x] DocumentGenerator Console for automated ingestion and stress testing.
 
 ### 5. Security & Search (High Priority)
-- [ ] **Identity-Aware Search Implementation:** 
-    - [ ] Update Solr indexing to include `allowed_access_tokens`.
-    - [ ] Implement Token Injection in search queries.
+- [x] **Identity-Aware Search Implementation:** 
+    - [x] Update Solr indexing to include `allowed_access_tokens`.
+    - [x] Implement Token Injection in search queries.
 
 ### 6. Phase 2: Ingestion & Storage (Detailed Roadmap)
 - [ ] Implement API-based File Upload workflow.

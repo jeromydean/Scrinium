@@ -1,10 +1,15 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Models;
 
 public class Sheet
 {
+  public IEnumerable<string> AllowedAccessTokens { get; private set; } = Enumerable.Empty<string>();
+
   public Identity Id { get; private set; } = default!;
   public Identity BundleId { get; private set; } = default!;
   public Identity? OriginalBundleId { get; private set; }
@@ -23,6 +28,8 @@ public class Sheet
     SizeBytes = sizeBytes;
     OriginalBundleId = originalBundleId ?? bundleId;
   }
+
+  public void SetAllowedAccessTokens(IEnumerable<string> tokens) => AllowedAccessTokens = tokens;
 
   public void SetBlobKey(string blobKey) => BlobKey = blobKey;
 }
