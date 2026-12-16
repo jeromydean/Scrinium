@@ -24,7 +24,7 @@ public class BundleRepository : IBundleRepository
 
   public async Task<Bundle?> GetByIdAsync(Identity id, CancellationToken ct = default)
   {
-    Bundle? bundle = await _context.Bundles.FindAsync(new object[] { id.Value }, ct);
+    Bundle? bundle = await _context.Bundles.SingleOrDefaultAsync(b => b.Id == id, ct);
     if (bundle != null)
     {
       IEnumerable<string> tokens = await _aclRepository.GetTokensForResourceAsync(id, ct);

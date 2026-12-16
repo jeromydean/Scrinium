@@ -1,7 +1,3 @@
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
@@ -9,12 +5,13 @@ using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Infrastructure.Persistence.Repositories;
 
-public class OutboxRepository : IOutboxRepository
+public sealed class OutboxRepository : IOutboxRepository
 {
   private readonly ScriniumDbContext _dbContext;
 
   public OutboxRepository(ScriniumDbContext dbContext)
   {
+    ArgumentNullException.ThrowIfNull(dbContext);
     _dbContext = dbContext;
   }
 
@@ -24,10 +21,18 @@ public class OutboxRepository : IOutboxRepository
     await _dbContext.SaveChangesAsync(ct);
   }
 
-  public async Task<IEnumerable<OutboxMessage>> GetUnprocessedAsync(int batchSize, CancellationToken ct = default)
+  public async Task<IReadOnlyList<OutboxMessage>> GetUnprocessedAsync(int batchSize, IReadOnlyCollection<string> messageTypes, int maxAttempts, CancellationToken ct = default)
   {
+    ArgumentNullException.ThrowIfNull(messageTypes);
+    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
+
+    if (messageTypes.Count == 0)
+    {
+      return [];
+    }
+
     return await _dbContext.OutboxMessages
-      .Where(m => m.ProcessedAt == null)
+      .Where(m => m.ProcessedAt == null && m.Attempts < maxAttempts && messageTypes.Contains(m.Type))
       .OrderBy(m => m.CreatedAt)
       .Take(batchSize)
       .ToListAsync(ct);
@@ -39,6 +44,16 @@ public class OutboxRepository : IOutboxRepository
     if (message != null)
     {
       message.MarkAsProcessed();
+      await _dbContext.SaveChangesAsync(ct);
+    }
+  }
+
+  public async Task RecordFailureAsync(Identity id, string errorMessage, CancellationToken ct = default)
+  {
+    OutboxMessage? message = await _dbContext.OutboxMessages.FirstOrDefaultAsync(m => m.Id == id, ct);
+    if (message != null)
+    {
+      message.RecordFailure(errorMessage);
       await _dbContext.SaveChangesAsync(ct);
     }
   }

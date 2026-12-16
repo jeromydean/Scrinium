@@ -1,9 +1,12 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Scrinium.Core.Constants;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
+using Scrinium.Core.Outbox;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
 
@@ -21,22 +24,27 @@ public static class BundleEndpoints
     group.MapDelete("/{id}", DeleteBundle);
   }
 
+  // NOTE: these endpoints are intentionally not mapped in Program.cs yet: they do not
+  // enforce ACLs (see PLAN.md). Map them only after access checks are added.
   private static async Task<IResult> CreateBundle(
       IBundleRepository repository,
       ScriniumDbContext dbContext,
       IOutboxRepository outboxRepository,
-      CreateBundleRequest request)
+      CreateBundleRequest request,
+      CancellationToken ct)
   {
     Bundle bundle = new Bundle(Identity.New(), request.Name);
 
-    await repository.AddAsync(bundle);
-
-    // Record in Outbox for Solr synchronization
-    await outboxRepository.AddAsync(new OutboxMessage(
-        Identity.New(),
-        "BundleCreated",
-        $"{{ \"id\": \"{bundle.Id}\", \"name\": \"{bundle.Name}\" }}"
-    ));
+    // Bundle row and outbox message must commit together (transactional outbox).
+    using (IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(ct))
+    {
+      await repository.AddAsync(bundle, ct);
+      await outboxRepository.AddAsync(new OutboxMessage(
+          Identity.New(),
+          OutboxMessageTypes.BundleIndexed,
+          OutboxPayload.ForEntity(bundle.Id)), ct);
+      await transaction.CommitAsync(ct);
+    }
 
     return Results.Created($"/api/bundles/{bundle.Id}", bundle);
   }

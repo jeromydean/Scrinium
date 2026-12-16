@@ -1,12 +1,40 @@
-﻿version: '3.8'
-
+# Local development stack. Set POSTGRES_PASSWORD in your shell (or an untracked .env file)
+# before running `docker compose up`; secrets are not stored in the repository.
 services:
   db:
     image: postgres:17-alpine
     container_name: scrinium-db
     environment:
       POSTGRES_USER: scrinium_user
-      POSTGRES_PASSWORD: scrinium_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: scrinium_metadata
     ports:
-      - " 5432:5432\
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:3.80
+    container_name: scrinium-seaweedfs
+    command: "server -dir=/data -filer"
+    ports:
+      - "9333:9333" # master
+      - "8080:8080" # volume
+      - "8888:8888" # filer (Storage:SeaweedFS:BaseUrl)
+    volumes:
+      - seaweed-data:/data
+
+  solr:
+    image: solr:9
+    container_name: scrinium-solr
+    # Creates the "scrinium" core on first start (Search:Solr:BaseUrl = http://localhost:8983/solr/scrinium/).
+    command: ["solr-precreate", "scrinium"]
+    ports:
+      - "8983:8983"
+    volumes:
+      - solr-data:/var/solr
+
+volumes:
+  db-data:
+  seaweed-data:
+  solr-data:

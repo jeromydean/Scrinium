@@ -2,13 +2,13 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Scrinium.API.Endpoints;
 using Scrinium.Core.Interfaces;
-using Scrinium.Core.Models;
-using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Search.Solr;
 using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Storage.SeaweedFS;
+using Scrinium.Ingestion;
 
 namespace Scrinium.API
 {
@@ -42,7 +42,7 @@ namespace Scrinium.API
       {
         string baseUrl = builder.Configuration.GetValue<string>("Storage:SeaweedFS:BaseUrl")
           ?? throw new InvalidOperationException("Storage:SeaweedFS:BaseUrl not configured.");
-        client.BaseAddress = new Uri(baseUrl);
+        client.BaseAddress = BaseAddress.Create(baseUrl);
       });
 
       // 4. Search - Solr
@@ -50,10 +50,13 @@ namespace Scrinium.API
       {
         string baseUrl = builder.Configuration.GetValue<string>("Search:Solr:BaseUrl")
           ?? throw new InvalidOperationException("Search:Solr:BaseUrl not configured.");
-        client.BaseAddress = new Uri(baseUrl);
+        client.BaseAddress = BaseAddress.Create(baseUrl);
       });
 
       // 5. Ingestion
+      // TODO: MockDocumentSplitter fakes two text pages per upload; replace with a real PDF splitter (see PLAN.md).
+      builder.Services.AddScoped<IDocumentSplitter, MockDocumentSplitter>();
+
       builder.Services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
 
       WebApplication app = builder.Build();

@@ -1,16 +1,21 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Scrinium.Core.Interfaces;
-using Scrinium.Core.Models;
+using Scrinium.Infrastructure.Outbox;
 
 namespace Scrinium.Worker;
 
-public class Worker(
+/// <summary>
+/// Polls the outbox. Handlers and repositories are scoped, so they are resolved from a new
+/// scope for every batch instead of being injected into this singleton.
+/// </summary>
+public sealed partial class Worker(
   ILogger<Worker> logger,
-  IServiceScopeFactory scopeFactory,
-  IEnumerable<IOutboxMessageHandler> handlers) : BackgroundService
+  IServiceScopeFactory scopeFactory) : BackgroundService
 {
+  private const int BatchSize = 10;
+  private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
+
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
     while (!stoppingToken.IsCancellationRequested)
@@ -19,54 +24,30 @@ public class Worker(
       {
         using (IServiceScope scope = scopeFactory.CreateScope())
         {
-          IOutboxRepository outboxRepository = scope.ServiceProvider.GetRequiredService<IOutboxRepository>();
-          IEnumerable<OutboxMessage> unprocessedMessages = await outboxRepository.GetUnprocessedAsync(10, stoppingToken);
-
-          foreach (OutboxMessage message in unprocessedMessages)
-          {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-              logger.LogInformation("Processing outbox message: {Type} (ID: {Id})", message.Type, message.Id);
-            }
-
-            IOutboxMessageHandler? handler = handlers.FirstOrDefault(h => h.MessageType == message.Type);
-            if (handler != null)
-            {
-              try
-              {
-                await handler.HandleAsync(message.Payload, stoppingToken);
-                await outboxRepository.MarkAsProcessedAsync(message.Id, stoppingToken);
-              }
-              catch (Exception ex)
-              {
-                if (logger.IsEnabled(LogLevel.Error))
-                {
-                  logger.LogError(ex, "Error occurred while handling message: {Type} (ID: {Id})", message.Type, message.Id);
-                }
-              }
-            }
-            else
-            {
-              if (logger.IsEnabled(LogLevel.Warning))
-              {
-                logger.LogWarning("No handler found for message type: {Type}", message.Type);
-              }
-              // We should probably mark it as failed or something, but let's just skip for now 
-              // to avoid infinite loops if we don't handle errors well. 
-              // Actually, a real implementation would have a retry mechanism and max retries.
-            }
-          }
+          OutboxDispatcher dispatcher = scope.ServiceProvider.GetRequiredService<OutboxDispatcher>();
+          await dispatcher.DispatchBatchAsync(BatchSize, stoppingToken);
         }
+      }
+      catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+      {
+        break;
       }
       catch (Exception ex)
       {
-        if (logger.IsEnabled(LogLevel.Error))
-        {
-          logger.LogError(ex, "Error occurred while processing outbox messages.");
-        }
+        LogBatchFailed(logger, ex);
       }
 
-      await Task.Delay(5000, stoppingToken);
+      try
+      {
+        await Task.Delay(PollInterval, stoppingToken);
+      }
+      catch (OperationCanceledException)
+      {
+        break;
+      }
     }
   }
+
+  [LoggerMessage(Level = LogLevel.Error, Message = "Error occurred while processing outbox messages.")]
+  private static partial void LogBatchFailed(ILogger logger, Exception exception);
 }

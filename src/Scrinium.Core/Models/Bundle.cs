@@ -8,6 +8,9 @@ namespace Scrinium.Core.Models;
 
 public class Bundle
 {
+  /// <summary>The maximum length of <see cref="Name"/> (matches the database column).</summary>
+  public const int MaxNameLength = 255;
+
   public IEnumerable<string> AllowedAccessTokens { get; private set; } = Enumerable.Empty<string>();
   public Identity Id { get; private set; } = default!;
   public string Name { get; private set; } = string.Empty;

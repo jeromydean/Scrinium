@@ -16,6 +16,8 @@ public class Sheet
 
   public int SequenceNumber { get; private set; }
   public string? BlobKey { get; private set; }
+  public string? PreviewBlobKey { get; private set; }
+  public string? ThumbnailBlobKey { get; private set; }
   public long SizeBytes { get; private set; }
 
   protected Sheet() { }
@@ -32,4 +34,8 @@ public class Sheet
   public void SetAllowedAccessTokens(IEnumerable<string> tokens) => AllowedAccessTokens = tokens;
 
   public void SetBlobKey(string blobKey) => BlobKey = blobKey;
+
+  public void SetPreviewBlobKey(string blobKey) => PreviewBlobKey = blobKey;
+
+  public void SetThumbnailBlobKey(string blobKey) => ThumbnailBlobKey = blobKey;
 }

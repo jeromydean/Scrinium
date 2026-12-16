@@ -1,16 +1,13 @@
-using System;
-using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Outbox;
 using Scrinium.Core.ValueObjects;
-using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Worker.Handlers;
 
-public class SheetRemovalHandler(
+/// <summary>Removes a sheet from the search projection.</summary>
+public sealed partial class SheetRemovalHandler(
   ISearchService searchService,
   ILogger<SheetRemovalHandler> logger) : IOutboxMessageHandler
 {
@@ -18,25 +15,15 @@ public class SheetRemovalHandler(
 
   public async Task HandleAsync(string payload, CancellationToken ct)
   {
-    try
+    if (!OutboxPayload.TryReadEntityId(payload, out Identity? sheetId) || sheetId is null)
     {
-      using JsonDocument doc = JsonDocument.Parse(payload);
-      if (!doc.RootElement.TryGetProperty("id", out JsonElement idProperty))
-      {
-        logger.LogError("Payload missing 'id' property: {Payload}", payload);
-        return;
-      }
-
-      string idString = idProperty.GetString() ?? throw new InvalidOperationException("ID is null");
-      Identity sheetId = new Identity(Guid.Parse(idString));
-
-      await searchService.RemoveSheetAsync(sheetId, ct);
-      logger.LogInformation("Successfully removed sheet {Id} from index.", sheetId);
+      throw new FormatException($"Invalid {MessageType} payload.");
     }
-    catch (Exception ex)
-    {
-      logger.LogError(ex, "Failed to handle SheetRemoved message: {Payload}", payload);
-      throw;
-    }
+
+    await searchService.RemoveSheetAsync(sheetId, ct);
+    LogSheetRemoved(logger, sheetId.Value);
   }
+
+  [LoggerMessage(Level = LogLevel.Information, Message = "Removed sheet {Id} from the index")]
+  private static partial void LogSheetRemoved(ILogger logger, Guid id);
 }

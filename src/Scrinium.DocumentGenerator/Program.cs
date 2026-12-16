@@ -1,90 +1,98 @@
-using System;
-using System.IO;
 using System.Text;
-using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Search.Solr;
-using Scrinium.Infrastructure.Storage.SeaweedFS;
 using Scrinium.Infrastructure.Services;
+using Scrinium.Infrastructure.Storage.SeaweedFS;
+using Scrinium.Ingestion;
 
 namespace Scrinium.DocumentGenerator;
 
-class Program
+/// <summary>
+/// Stress-test console: ingests synthetic documents against a running local stack.
+/// Requires the <c>ConnectionStrings__DefaultConnection</c> environment variable
+/// (the connection string is a secret and is not stored in the repository).
+/// </summary>
+internal static class Program
 {
-  static async Task Main(string[] args)
+  private const string ConnectionStringVariable = "ConnectionStrings__DefaultConnection";
+
+  // Synthetic token so generated documents are visible to administrators in search.
+  private static readonly string[] GeneratorTokens = ["role_admin"];
+
+  private static async Task<int> Main()
   {
-    Console.WriteLine("Starting Document Generator...");
+    string? connectionString = Environment.GetEnvironmentVariable(ConnectionStringVariable);
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+      await Console.Error.WriteLineAsync($"Set the {ConnectionStringVariable} environment variable.");
+      return 1;
+    }
 
-    ServiceCollection services = new ServiceCollection();
+    ServiceCollection services = new();
+    services.AddLogging();
+    services.AddDbContext<ScriniumDbContext>(options => options.UseNpgsql(connectionString));
 
-    // Setup DI (mirroring Program.cs of API)
-    // In a real scenario, we'd load configuration from appsettings.json
-    // For now, we'll use hardcoded values or assume environment is set up.
-
-    services.AddDbContext<ScriniumDbContext>(options =>
-      options.UseNpgsql("Host=localhost;Database=scrinium;Username=postgres;Password=postgres")); // Assuming default for dev
-
+    services.AddScoped<IAclRepository, AclRepository>();
     services.AddScoped<IBundleRepository, BundleRepository>();
     services.AddScoped<ISheetRepository, SheetRepository>();
     services.AddScoped<IOutboxRepository, OutboxRepository>();
+    services.AddScoped<IDocumentSplitter, MockDocumentSplitter>();
     services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
 
-    // Mocking or using actual implementations for storage and search
-    // Since we are running this, let's assume the infrastructure is up (Docker)
     services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>
-    {
-      client.BaseAddress = new Uri("http://localhost:8888"); // Typical SeaweedFS port
-    });
-
+      client.BaseAddress = BaseAddress.Create("http://localhost:8888/"));
     services.AddHttpClient<ISearchService, SolrSearchService>(client =>
+      client.BaseAddress = BaseAddress.Create("http://localhost:8983/solr/scrinium/"));
+
+    using (ServiceProvider serviceProvider = services.BuildServiceProvider(validateScopes: true))
+    using (IServiceScope scope = serviceProvider.CreateScope())
     {
-      client.BaseAddress = new Uri("http://localhost:8983/solr"); // Typical Solr port
-    });
+      IDocumentIngestionService ingestionService = scope.ServiceProvider.GetRequiredService<IDocumentIngestionService>();
+      return await RunAsync(ingestionService);
+    }
+  }
 
-    ServiceProvider serviceProvider = services.BuildServiceProvider();
-
-    IDocumentIngestionService ingestionService = serviceProvider.GetRequiredService<IDocumentIngestionService>();
-
-    // Configuration for stress testing
-    int numBundles = 5;
-    int docsPerBundle = 3;
+  private static async Task<int> RunAsync(IDocumentIngestionService ingestionService)
+  {
+    const int numBundles = 5;
+    const int docsPerBundle = 3;
+    int failures = 0;
 
     Console.WriteLine($"Stress Testing: Creating {numBundles} bundles with {docsPerBundle} documents each.");
-
     byte[] dummyFileContent = Encoding.UTF8.GetBytes("%PDF-1.4 simulated content");
-    string fileName = "test_document.pdf";
 
     for (int b = 0; b < numBundles; b++)
     {
-      Identity newBundleId = Identity.New();
-      Console.WriteLine($"\n--- Processing Bundle {b + 1}/{numBundles} (ID: {newBundleId}) ---");
+      Identity? bundleId = null;
+      Console.WriteLine($"--- Processing Bundle {b + 1}/{numBundles} ---");
 
       for (int d = 0; d < docsPerBundle; d++)
       {
-        Console.WriteLine($"  Ingesting document {d + 1}/{docsPerBundle}...");
-
         try
         {
-          using (MemoryStream stream = new MemoryStream(dummyFileContent))
+          using (MemoryStream stream = new(dummyFileContent))
           {
-            await ingestionService.IngestDocumentAsync(stream, $"{fileName}_{b}_{d}", newBundleId, Array.Empty<string>());
+            // The first document creates the bundle; the rest are appended to it.
+            bundleId = await ingestionService.IngestDocumentAsync(stream, $"test_document_{b}_{d}.pdf", bundleId, GeneratorTokens);
           }
-          Console.WriteLine("    [SUCCESS]");
+
+          Console.WriteLine($"  Document {d + 1}/{docsPerBundle} ingested into {bundleId}");
         }
         catch (Exception ex)
         {
-          Console.WriteLine($"    [FAILED] {ex.Message}");
+          failures++;
+          await Console.Error.WriteLineAsync($"  Document {d + 1}/{docsPerBundle} FAILED: {ex.Message}");
         }
       }
     }
 
-    Console.WriteLine("\nStress testing completed.");
-    Console.WriteLine("Press any key to exit...");
-    Console.ReadKey();
+    Console.WriteLine($"Stress testing completed with {failures} failure(s).");
+    return failures == 0 ? 0 : 1;
   }
 }

@@ -26,7 +26,7 @@ public class SeaweedFSStorageService : IStorageService
     request.Content = new StreamContent(stream);
     request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
 
-    HttpResponseMessage response = await _httpClient.SendAsync(request, ct);
+    using HttpResponseMessage response = await _httpClient.SendAsync(request, ct);
     response.EnsureSuccessStatusCode();
 
     return blobKey;
@@ -44,7 +44,7 @@ public class SeaweedFSStorageService : IStorageService
   public async Task DeleteBlobAsync(string blobKey, CancellationToken ct = default)
   {
     string url = $"/filer/files/{blobKey}";
-    HttpResponseMessage response = await _httpClient.DeleteAsync(url, ct);
+    using HttpResponseMessage response = await _httpClient.DeleteAsync(url, ct);
     response.EnsureSuccessStatusCode();
   }
 
@@ -52,7 +52,7 @@ public class SeaweedFSStorageService : IStorageService
   {
     string url = $"/filer/files/{blobKey}";
     using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Head, url);
-    HttpResponseMessage response = await _httpClient.SendAsync(request, ct);
+    using HttpResponseMessage response = await _httpClient.SendAsync(request, ct);
 
     return response.StatusCode == HttpStatusCode.OK;
   }

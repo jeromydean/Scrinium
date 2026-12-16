@@ -1,21 +1,17 @@
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
-using Scrinium.Infrastructure.Persistence;
 
 namespace Scrinium.Infrastructure.Persistence.Repositories;
 
-public class AclRepository : IAclRepository
+public sealed class AclRepository : IAclRepository
 {
   private readonly ScriniumDbContext _context;
 
   public AclRepository(ScriniumDbContext context)
   {
+    ArgumentNullException.ThrowIfNull(context);
     _context = context;
   }
 
@@ -25,5 +21,18 @@ public class AclRepository : IAclRepository
       .Where(a => a.ResourceId == resourceId)
       .Select(a => a.PrincipalToken)
       .ToListAsync(ct);
+  }
+
+  public async Task AddAsync(Identity resourceId, IEnumerable<string> tokens, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(resourceId);
+    ArgumentNullException.ThrowIfNull(tokens);
+
+    foreach (string token in tokens.Distinct(StringComparer.Ordinal))
+    {
+      await _context.Acls.AddAsync(new Acl(Identity.New(), resourceId, token), ct);
+    }
+
+    await _context.SaveChangesAsync(ct);
   }
 }

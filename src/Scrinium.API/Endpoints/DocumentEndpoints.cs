@@ -1,67 +1,81 @@
-using System.Linq;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Mvc;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.API.Endpoints;
 
 public static class DocumentEndpoints
 {
+  // Allow for multipart framing overhead on top of the file size limit.
+  private const long MaxRequestBodyBytes = UploadValidator.MaxFileSizeBytes + (1024 * 1024);
+
   public static void MapDocumentEndpoints(this IEndpointRouteBuilder app)
   {
     RouteGroupBuilder group = app.MapGroup("/api/documents");
 
-    group.MapPost("/upload", async (HttpContext context, IDocumentIngestionService ingestionService) =>
+    group.MapPost("/upload", UploadAsync)
+      .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodyBytes));
+  }
+
+  private static async Task<IResult> UploadAsync(HttpContext context, IDocumentIngestionService ingestionService)
+  {
+    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
+    if (tokens.Count == 0)
     {
-      IFormCollection formCollection = await context.Request.ReadFormAsync();
-      IFormFile? file = formCollection.Files.GetFile("file");
+      return Results.Problem("An authenticated user with at least one access token is required.", statusCode: StatusCodes.Status403Forbidden);
+    }
 
-      if (file == null || file.Length == 0)
+    if (!context.Request.HasFormContentType)
+    {
+      return Results.BadRequest("Expected a multipart/form-data request.");
+    }
+
+    IFormCollection formCollection = await context.Request.ReadFormAsync(context.RequestAborted);
+    IFormFile? file = formCollection.Files.GetFile("file");
+    if (file == null)
+    {
+      return Results.BadRequest("No file uploaded or file is empty.");
+    }
+
+    Identity? bundleId = null;
+    string bundleIdText = formCollection["bundleId"].ToString();
+    if (!string.IsNullOrWhiteSpace(bundleIdText))
+    {
+      if (!Identity.TryParse(bundleIdText, null, out Identity parsed))
       {
-        return Results.BadRequest("No file uploaded or file is empty.");
+        return Results.BadRequest("Invalid BundleId format.");
       }
 
-      // Validate file size (50MB as per INGESTION.md)
-      const long maxFileSize = 50 * 1024 * 1024;
-      if (file.Length > maxFileSize)
+      bundleId = parsed;
+    }
+
+    using (Stream stream = file.OpenReadStream())
+    {
+      byte[] header = new byte[FileSignature.HeaderLength];
+      int read = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, context.RequestAborted);
+      string? error = UploadValidator.Validate(file.Length, file.ContentType, header.AsSpan(0, read));
+      if (error is not null)
       {
-        return Results.BadRequest("File size exceeds the limit of 50MB.");
+        return Results.BadRequest(error);
       }
 
-      // Check MIME type (simplified for now)
-      string[] allowedTypes = ["application/pdf", "image/jpeg", "image/png", "image/tiff"];
-      if (!allowedTypes.Contains(file.ContentType.ToLowerInvariant()))
-      {
-        return Results.BadRequest($"Invalid file type: {file.ContentType}. Allowed types are: {string.Join(", ", allowedTypes)}");
-      }
+      stream.Position = 0;
 
-      string bundleIdStr = formCollection["bundleId"].ToString();
-      Identity bundleId;
-      if (string.IsNullOrWhiteSpace(bundleIdStr))
+      try
       {
-        // If no bundleId is provided, we create a new one for the document.
-        // However, our service expects a bundleId to work with. 
-        // We'll generate a new identity here.
-        bundleId = Identity.New();
+        Identity resultBundleId = await ingestionService.IngestDocumentAsync(stream, file.FileName, bundleId, tokens, context.RequestAborted);
+        return Results.Ok(new { BundleId = resultBundleId });
       }
-      else
+      catch (KeyNotFoundException)
       {
-        if (!Guid.TryParse(bundleIdStr, out Guid guid))
-        {
-          return Results.BadRequest("Invalid BundleId format.");
-        }
-        bundleId = new Identity(guid);
+        return Results.NotFound($"Bundle {bundleId} does not exist.");
       }
-
-      using (Stream stream = file.OpenReadStream())
+      catch (UnauthorizedAccessException)
       {
-        var tokens = context.User.Claims.Select(c => c.Value).ToList();
-        await ingestionService.IngestDocumentAsync(stream, file.FileName, bundleId, tokens);
+        return Results.Problem("No access to the requested bundle.", statusCode: StatusCodes.Status403Forbidden);
       }
-
-      return Results.Ok(new { BundleId = bundleId });
-    });
+    }
   }
 }

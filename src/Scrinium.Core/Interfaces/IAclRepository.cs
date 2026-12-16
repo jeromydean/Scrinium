@@ -1,13 +1,12 @@
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
-using Scrinium.Core.Interfaces;
-using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Interfaces;
 
+/// <summary>Reads and writes access control entries (resource → principal token).</summary>
 public interface IAclRepository
 {
   Task<IEnumerable<string>> GetTokensForResourceAsync(Identity resourceId, CancellationToken ct = default);
+
+  /// <summary>Grants each token access to the resource. Saves immediately.</summary>
+  Task AddAsync(Identity resourceId, IEnumerable<string> tokens, CancellationToken ct = default);
 }

@@ -1,164 +1,179 @@
-using System;
-using System.Collections.Generic;
-using System.Net.Http;
 using System.Text;
 using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Infrastructure.Search.Solr;
 
-public class SolrSearchService : ISearchService
+/// <summary>
+/// Solr implementation of <see cref="ISearchService"/>. The <see cref="HttpClient.BaseAddress"/>
+/// must point at a core and end with <c>/</c>, e.g. <c>http://localhost:8983/solr/scrinium/</c>
+/// (use <see cref="Http.BaseAddress.Create"/>).
+/// </summary>
+public sealed class SolrSearchService : ISearchService
 {
+  /// <summary><c>doc_type</c> value for sheets.</summary>
+  public const string SheetDocType = "sheet";
+
+  /// <summary><c>doc_type</c> value for bundles.</summary>
+  public const string BundleDocType = "bundle";
+
+  private const string UpdateUrl = "update?commit=true";
+
   private readonly HttpClient _httpClient;
 
   public SolrSearchService(HttpClient httpClient)
   {
+    ArgumentNullException.ThrowIfNull(httpClient);
     _httpClient = httpClient;
   }
 
   public async Task<IEnumerable<Sheet>> SearchSheetsAsync(string query, IEnumerable<string> tokens, CancellationToken ct = default)
   {
-    if (tokens == null || !tokens.Any())
-    {
-      return Enumerable.Empty<Sheet>();
-    }
-
-    string tokenFilter = string.Join(" OR ", tokens);
-    // Note: We use a simplified search. In production, this would handle more complex queries and security tokens.
-    string url = $"/select?q=id:*\\\"\\\"{query}\\\"\\\"*&fq=allowed_access_tokens:({tokenFilter})&wt=json";
-
-    HttpResponseMessage response = await _httpClient.GetAsync(url, ct);
-    response.EnsureSuccessStatusCode();
-
-    string jsonResponse = await response.Content.ReadAsStringAsync(ct);
-    using (JsonDocument doc = JsonDocument.Parse(jsonResponse))
-    {
-      // Added comment to test edit
-      List<Sheet> sheets = new List<Sheet>();
-      if (doc.RootElement.TryGetProperty("response", out JsonElement responseElement) &&
-          responseElement.TryGetProperty("docs", out JsonElement docsElement))
-      {
-        foreach (JsonElement docElem in docsElement.EnumerateArray())
-        {
-          sheets.Add(ParseSheet(docElem));
-        }
-      }
-
-      return sheets;
-    }
+    // Sheets have no text fields yet (OCR is pending); search the schemaless catch-all field.
+    IReadOnlyList<JsonElement> docs = await SelectAsync("_text_", query, SheetDocType, tokens, ct);
+    return docs.Select(ParseSheet).ToList();
   }
 
   public async Task<IEnumerable<Bundle>> SearchBundlesAsync(string query, IEnumerable<string> tokens, CancellationToken ct = default)
   {
-    if (tokens == null || !tokens.Any())
-    {
-      return Enumerable.Empty<Bundle>();
-    }
-
-    string tokenFilter = string.Join(" OR ", tokens);
-    string url = $"/select?q=name:*\\\"\\\"{query}\\\"\\\"*&fq=allowed_access_tokens:({tokenFilter})&wt=json";
-
-    HttpResponseMessage response = await _httpClient.GetAsync(url, ct);
-    response.EnsureSuccessStatusCode();
-
-    string jsonResponse = await response.Content.ReadAsStringAsync(ct);
-    using JsonDocument doc = JsonDocument.Parse(jsonResponse);
-
-    List<Bundle> bundles = new List<Bundle>();
-    if (doc.RootElement.TryGetProperty("response", out JsonElement responseElement) &&
-        doc.RootElement.TryGetProperty("docs", out JsonElement docsElement))
-    {
-      foreach (JsonElement docElem in docsElement.EnumerateArray())
-      {
-        bundles.Add(ParseBundle(docElem));
-      }
-    }
-
-    return bundles;
+    IReadOnlyList<JsonElement> docs = await SelectAsync("name", query, BundleDocType, tokens, ct);
+    return docs.Select(ParseBundle).ToList();
   }
 
-  public async Task IndexSheetAsync(Sheet sheet, IEnumerable<string> tokens, CancellationToken ct = default)
+  public async Task IndexSheetAsync(Sheet sheet, CancellationToken ct = default)
   {
-    // Construct the document to be indexed in Solr
-    Dictionary<string, object> document = new Dictionary<string, object>
+    ArgumentNullException.ThrowIfNull(sheet);
+
+    Dictionary<string, object> document = new()
     {
       { "id", sheet.Id.Value.ToString() },
+      { SolrQuery.DocTypeField, SheetDocType },
       { "bundle_id", sheet.BundleId.Value.ToString() },
       { "sequence_number", sheet.SequenceNumber },
       { "size_bytes", sheet.SizeBytes },
       { "blob_key", sheet.BlobKey ?? string.Empty },
-      { "allowed_access_tokens", sheet.AllowedAccessTokens.ToArray() }
+      { SolrQuery.AccessTokensField, sheet.AllowedAccessTokens.ToArray() },
     };
 
-    string json = JsonSerializer.Serialize(document);
-    StringContent content = new StringContent(json, Encoding.UTF8, "application/json");
-
-    // Solr update endpoint
-    HttpResponseMessage response = await _httpClient.PostAsync("/update?commit=true", content, ct);
-    response.EnsureSuccessStatusCode();
+    await PostUpdateAsync(new object[] { document }, ct);
   }
-  public async Task IndexBundleAsync(Bundle bundle, IEnumerable<string> tokens, CancellationToken ct = default)
+
+  public async Task IndexBundleAsync(Bundle bundle, CancellationToken ct = default)
   {
-    // Construct the document to be indexed in Solr
-    Dictionary<string, object> document = new Dictionary<string, object>
+    ArgumentNullException.ThrowIfNull(bundle);
+
+    Dictionary<string, object> document = new()
     {
       { "id", bundle.Id.Value.ToString() },
+      { SolrQuery.DocTypeField, BundleDocType },
       { "name", bundle.Name },
-      { "allowed_access_tokens", bundle.AllowedAccessTokens.ToArray() }
+      { SolrQuery.AccessTokensField, bundle.AllowedAccessTokens.ToArray() },
     };
 
-    string json = JsonSerializer.Serialize(document);
-    StringContent content = new StringContent(json, Encoding.UTF8, "application/json");
-
-    // Solr update endpoint
-    HttpResponseMessage response = await _httpClient.PostAsync("/update?commit=true", content, ct);
-    response.EnsureSuccessStatusCode();
+    await PostUpdateAsync(new object[] { document }, ct);
   }
-
 
   public async Task RemoveSheetAsync(Identity sheetId, CancellationToken ct = default)
   {
-    object[] deleteCmd = new object[]
+    ArgumentNullException.ThrowIfNull(sheetId);
+    await PostUpdateAsync(new { delete = new { id = sheetId.Value.ToString() } }, ct);
+  }
+
+  private async Task<IReadOnlyList<JsonElement>> SelectAsync(string field, string query, string docType, IEnumerable<string> tokens, CancellationToken ct)
+  {
+    string? accessFilter = SolrQuery.BuildAccessFilter(tokens);
+    if (accessFilter is null)
     {
-      new
+      // Fail closed: a caller without tokens can see nothing.
+      return [];
+    }
+
+    string url = SolrQuery.BuildSelectUrl(
+      SolrQuery.BuildFieldQuery(field, query),
+      [$"{SolrQuery.DocTypeField}:{docType}", accessFilter]);
+
+    using (HttpResponseMessage response = await _httpClient.GetAsync(url, ct))
+    {
+      response.EnsureSuccessStatusCode();
+      string json = await response.Content.ReadAsStringAsync(ct);
+
+      using (JsonDocument doc = JsonDocument.Parse(json))
       {
-        delete = new { type = "del", name = $"id:{sheetId.Value}" }
+        if (doc.RootElement.TryGetProperty("response", out JsonElement responseElement) &&
+            responseElement.TryGetProperty("docs", out JsonElement docsElement))
+        {
+          // Clone so the elements outlive the JsonDocument.
+          return docsElement.EnumerateArray().Select(e => e.Clone()).ToList();
+        }
       }
-    };
+    }
 
-    string json = JsonSerializer.Serialize(deleteCmd);
-    StringContent content = new StringContent(json, Encoding.UTF8, "application/json");
+    return [];
+  }
 
-    HttpResponseMessage response = await _httpClient.PostAsync("/update?commit=true", content, ct);
-    response.EnsureSuccessStatusCode();
+  private async Task PostUpdateAsync(object body, CancellationToken ct)
+  {
+    string json = JsonSerializer.Serialize(body);
+    using (StringContent content = new(json, Encoding.UTF8, "application/json"))
+    using (HttpResponseMessage response = await _httpClient.PostAsync(UpdateUrl, content, ct))
+    {
+      response.EnsureSuccessStatusCode();
+    }
   }
 
   private static Sheet ParseSheet(JsonElement element)
   {
-    // Using the constructor as properties are private set
-    Identity id = new Identity(Guid.Parse(element.GetProperty("id").GetString()!));
-    Identity bundleId = new Identity(Guid.Parse(element.GetProperty("bundle_id").GetString()!));
-    int sequenceNumber = element.TryGetProperty("sequence_number", out JsonElement seq) ? seq.GetInt32() : 0;
-    long sizeBytes = element.TryGetProperty("size_bytes", out JsonElement size) ? size.GetInt64() : 0;
+    Identity id = new(Guid.Parse(ReadString(element, "id") ?? string.Empty));
+    Identity bundleId = new(Guid.Parse(ReadString(element, "bundle_id") ?? string.Empty));
+    int sequenceNumber = (int)(ReadInt64(element, "sequence_number") ?? 0);
+    long sizeBytes = ReadInt64(element, "size_bytes") ?? 0;
 
-    Sheet sheet = new Sheet(id, bundleId, sequenceNumber, sizeBytes);
-    if (element.TryGetProperty("blob_key", out JsonElement blobKey))
+    Sheet sheet = new(id, bundleId, sequenceNumber, sizeBytes);
+    string? blobKey = ReadString(element, "blob_key");
+    if (!string.IsNullOrEmpty(blobKey))
     {
-      sheet.SetBlobKey(blobKey.GetString() ?? string.Empty);
+      sheet.SetBlobKey(blobKey);
     }
+
     return sheet;
   }
 
   private static Bundle ParseBundle(JsonElement element)
   {
-    Identity id = new Identity(Guid.Parse(element.GetProperty("id").GetString()!));
-    string name = element.GetProperty("name").GetString() ?? string.Empty;
+    Identity id = new(Guid.Parse(ReadString(element, "id") ?? string.Empty));
+    string name = ReadString(element, "name") ?? string.Empty;
 
     // Note: CreatedAt and UpdatedAt are not currently indexed/retrieved in this simplified version
     return new Bundle(id, name);
+  }
+
+  // Schemaless Solr may store single values as multi-valued fields, so accept either shape.
+  private static JsonElement? ReadFirst(JsonElement element, string property)
+  {
+    if (!element.TryGetProperty(property, out JsonElement value))
+    {
+      return null;
+    }
+
+    if (value.ValueKind == JsonValueKind.Array)
+    {
+      return value.GetArrayLength() > 0 ? value[0] : null;
+    }
+
+    return value;
+  }
+
+  private static string? ReadString(JsonElement element, string property)
+  {
+    JsonElement? value = ReadFirst(element, property);
+    return value?.ValueKind == JsonValueKind.String ? value.Value.GetString() : value?.ToString();
+  }
+
+  private static long? ReadInt64(JsonElement element, string property)
+  {
+    JsonElement? value = ReadFirst(element, property);
+    return value?.ValueKind == JsonValueKind.Number ? value.Value.GetInt64() : null;
   }
 }

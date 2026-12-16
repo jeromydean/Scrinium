@@ -24,7 +24,7 @@ public class SheetRepository : ISheetRepository
 
   public async Task<Sheet?> GetByIdAsync(Identity id, CancellationToken ct = default)
   {
-    Sheet? sheet = await _context.Sheets.FindAsync(new object[] { id.Value }, ct);
+    Sheet? sheet = await _context.Sheets.SingleOrDefaultAsync(s => s.Id == id, ct);
     if (sheet != null)
     {
       IEnumerable<string> tokens = await _aclRepository.GetTokensForResourceAsync(id, ct);

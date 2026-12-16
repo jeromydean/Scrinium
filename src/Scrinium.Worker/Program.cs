@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Scrinium.Core.Interfaces;
+using Scrinium.Infrastructure.Http;
+using Scrinium.Infrastructure.Outbox;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Search.Solr;
@@ -33,12 +35,16 @@ namespace Scrinium.Worker
       // 3. Search Service
       builder.Services.AddHttpClient<ISearchService, SolrSearchService>(client =>
       {
-        client.BaseAddress = new Uri("http://localhost:8983/solr");
+        string baseUrl = builder.Configuration.GetValue<string>("Search:Solr:BaseUrl")
+          ?? throw new InvalidOperationException("Search:Solr:BaseUrl not configured.");
+        client.BaseAddress = BaseAddress.Create(baseUrl);
       });
 
       // 4. Outbox Handlers
       builder.Services.AddScoped<IOutboxMessageHandler, SheetIndexingHandler>();
       builder.Services.AddScoped<IOutboxMessageHandler, SheetRemovalHandler>();
+      builder.Services.AddScoped<IOutboxMessageHandler, BundleIndexingHandler>();
+      builder.Services.AddScoped<OutboxDispatcher>();
 
       // 5. Hosted Services
       builder.Services.AddHostedService<Worker>();

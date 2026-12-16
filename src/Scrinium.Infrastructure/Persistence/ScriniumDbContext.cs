@@ -23,7 +23,10 @@ public class ScriniumDbContext : DbContext
     {
       entity.HasKey(e => e.Id);
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
-      entity.Property(e => e.Name).IsRequired().HasMaxLength(255);
+      entity.Property(e => e.Name).IsRequired().HasMaxLength(Bundle.MaxNameLength);
+
+      // Tokens are loaded from the Acls table by the repositories, not stored on the row.
+      entity.Ignore(e => e.AllowedAccessTokens);
     });
 
     modelBuilder.Entity<Sheet>(entity =>
@@ -32,7 +35,7 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.BundleId).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.OriginalBundleId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
-
+      entity.Ignore(e => e.AllowedAccessTokens);
 
       entity.HasOne<Bundle>()
         .WithMany(b => b.Sheets)
@@ -61,6 +64,7 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.ResourceId).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.PrincipalToken).IsRequired().HasMaxLength(255);
+      entity.HasIndex(e => e.ResourceId);
     });
 
     modelBuilder.Entity<OutboxMessage>(entity =>
@@ -71,6 +75,8 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Payload).IsRequired();
       entity.Property(e => e.CreatedAt).IsRequired();
       entity.Property(e => e.ProcessedAt);
+      entity.Property(e => e.LastError).HasMaxLength(OutboxMessage.MaxErrorLength);
+      entity.HasIndex(e => new { e.ProcessedAt, e.CreatedAt });
     });
   }
 }
