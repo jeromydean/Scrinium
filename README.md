@@ -8,7 +8,9 @@
   <strong>A high-performance, distributed Document Management System (DMS) designed for scale, security, and intelligent automation.</strong>
 </p>
 
-Scrinium is a sophisticated document management system...
+Scrinium ingests documents, splits them into pages (**Sheets**) grouped in **Bundles**, stores the page images in SeaweedFS and their metadata in PostgreSQL, and makes them searchable in Solr. Every search is filtered by the user's identity inside the index, so people only ever find what they are allowed to see.
+
+**Status:** early development. The API, Worker, ingestion and identity-aware search are implemented and unit/integration tested; the desktop client, OCR and a real PDF splitter are not built yet. Current work: [PLAN.md](PLAN.md).
 
 ## ⚡ Local development
 
@@ -33,48 +35,34 @@ Service URLs, dev credentials and troubleshooting: [docker/README.md](docker/REA
 
 | Component | Technology | Purpose |
 | :--- | :--- | :--- |
-| **Backend** | .NET 10+ | Core API and business logic |
-| **Frontend** | Avalonia UI | Cross-platform Desktop and WebAssembly client |
-| **Primary Database** | PostgreSQL | Metadata, ACLs, and Transactional Outbox |
-| **Object Storage** | SeaweedFS | Storage for original files, thumbnails, and previews |
-| **Search Engine** | Apache Solr | High-speed full-text and identity-aware search |
-| **Automation** | Elsa Workflows | Metadata-driven workflow orchestration |
-| **OCR** | Tesseract | Optical Character Recognition for ingested images/PDFs |
+| **Backend** | .NET 10 | API (ingestion, orchestration) and Worker (outbox processor) |
+| **Primary Database** | PostgreSQL | Metadata, hierarchy, ACLs, and transactional outbox |
+| **Object Storage** | SeaweedFS | Page images: high-res, preview, thumbnail |
+| **Search Engine** | Apache Solr | Full-text and identity-aware search |
+| **Identity** | Keycloak | OIDC sign-in; roles and groups become access tokens |
+| **Frontend** | Avalonia UI | Desktop and WebAssembly client *(planned)* |
+| **OCR** | Tesseract | Text extraction from pages *(planned)* |
+| **Automation** | Elsa Workflows | Metadata-driven workflows *(later)* |
 
-## 🏗 Architecture Overview
+How the pieces fit together, a glossary, and the reasons behind each choice: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Ingestion rules: [INGESTION.md](INGESTION.md).
 
-### 1. Ingestion Pipeline
-Documents undergo a rigorous multi-stage pipeline:
-1. **Validation & Normalization:** Ensuring file integrity.
-2. **Splitting:** Breaking multi-page documents into individual `Sheets`.
-3. **Media Generation:** Creating a three-tier hierarchy of assets:
-   - **Thumbnail:** Ultra-lightweight for grid browsing.
-   - **Preview:** Optimized for document viewing.
-   - **High-Res:** Original quality for printing/archiving.
-4. **Intelligence:** OCR and metadata extraction.
-5. **Persistence:** Atomic updates to PostgreSQL and the Outbox.
+## 📂 Project Structure
 
-### 2. Data Consistency
-To prevent "drift" between the database and the search index:
-- Changes are committed to PostgreSQL and an `Outbox` table in a single transaction.
-- A background worker polls the `Outbox` and pushes updates to Solr.
-
-### 3. Security Model
-Instead of filtering results *after* they are fetched from Solr, Scrinium injects identity-based security tokens into the query itself. This ensures that search performance remains high even with massive datasets and complex permission structures.
-
-## 📂 Project Structure (Planned)
-
-- `Scrinium.Core`: Domain models, interfaces, and business rules.
-- `Scrinium.Infrastructure`: Implementations of storage, database, and search services.
-- `Scrinium.API`: RESTful API and orchestration layer.
-- `Scrinium.Client`: Avalonia UI application.
-- `Scrinium.Worker`: Outbox processor and background tasks.
-- `Scrinium.Ingestion`: Dedicated ingestion and OCR services.
+| Project | Purpose |
+| :--- | :--- |
+| `src/Scrinium.Core` | Domain models, interfaces, and pure logic (validation, access tokens, outbox payloads) |
+| `src/Scrinium.Infrastructure` | EF Core/PostgreSQL repositories, SeaweedFS storage, Solr search, ingestion service, outbox dispatcher |
+| `src/Scrinium.API` | REST API (document upload) |
+| `src/Scrinium.Worker` | Background service that syncs Solr from the outbox |
+| `src/Scrinium.Ingestion` | Document splitting (currently a mock; real PDF splitting and OCR planned) |
+| `src/Scrinium.DocumentGenerator` | Console app for stress-testing ingestion |
+| `tests/*.Tests` | xUnit tests, one project per production project |
+| *Avalonia client* | *Planned* |
 
 ## 🗺 Roadmap
 
-- [ ] **Phase 1: Foundation** (Docker setup, Core Domain, Infrastructure scaffolding)
-- [ ] **Phase 2: Ingestion Engine** (File processing, Media generation, SeaweedFS integration)
-- [ ] **- Phase 3: Search & Security** (Solr integration, Outbox pattern, Security token logic)
-- [ ] **Phase 4: Automation & UI** (Elsa Workflows, Avalonia UI implementation)
+Tracked in [PLAN.md](PLAN.md) (open work, highest priority first); finished work is in [docs/HISTORY.md](docs/HISTORY.md).
 
+## 🤖 Working with AI coding agents
+
+Agent instructions are in [AGENTS.md](AGENTS.md) (Cline-specific rules in `.clinerules/`). To hand an agent a task, fill in [docs/TASK_TEMPLATE.md](docs/TASK_TEMPLATE.md).

@@ -31,7 +31,7 @@ Run from the repo root. These work in any shell.
 | Test (one) | `dotnet test --nologo -v q --tl:off --blame-hang-timeout 2m --blame-hang-dump-type none --filter "FullyQualifiedName~TestName" -- RunConfiguration.TreatNoTestsAsError=true` |
 | Check format | `dotnet format --verify-no-changes` |
 | Fix format | `dotnet format` |
-| New class library | `dotnet new classlib -n <Name> -o src/<Name>`, `dotnet sln add src/<Name>`, then delete `src/<Name>/Class1.cs` (it has no XML docs and fails the build) |
+| New class library | `dotnet new classlib -n <Name> -o src/<Name>`, `dotnet sln add src/<Name>`, then delete the template's empty `src/<Name>/Class1.cs` |
 | New test project | `dotnet new xunit -n <Name>.Tests -o tests/<Name>.Tests`, `dotnet sln add tests/<Name>.Tests`, `dotnet add tests/<Name>.Tests reference src/<Name>`, then replace `UnitTest1.cs` with real tests |
 | Add a package | **Only the pre-approved packages in Boundaries; ask first for any other.** `dotnet add <project> package <Id>`. For `Microsoft.Extensions.*` packages always add `--version 10.*` to match `net10.0` (otherwise newer 11.x packages get pulled in). |
 
@@ -107,6 +107,21 @@ These are build errors, not suggestions. Write them correctly the first time:
 | WHITESPACE / FINALNEWLINE / IMPORTS (from `dotnet format`) | Run `dotnet format`; don't fix by hand. |
 
 **Never** fix an analyzer error with `#pragma warning disable`, `[SuppressMessage]`, `GlobalSuppressions.cs`, or `<NoWarn>`. Fix the code. If you can't, stop and ask.
+
+## Copy these files
+
+When adding something that already has an example, read the example and its test first and follow the same shape:
+
+| To add… | Copy | And its test |
+|---|---|---|
+| Outbox handler (Worker) | `src/Scrinium.Worker/Handlers/SheetIndexingHandler.cs` | `tests/Scrinium.Worker.Tests/SheetIndexingHandlerTests.cs` |
+| Pure validation/mapping logic | `src/Scrinium.Core/Ingestion/UploadValidator.cs` | `tests/Scrinium.Core.Tests/UploadValidatorTests.cs` |
+| Service that calls an HTTP API | `src/Scrinium.Infrastructure/Search/Solr/SolrSearchService.cs` | `tests/Scrinium.Infrastructure.Tests/SolrSearchServiceTests.cs` (fake `RecordingHttpMessageHandler`, no network) |
+| Repository (EF Core) | `src/Scrinium.Infrastructure/Persistence/Repositories/OutboxRepository.cs` | `tests/Scrinium.Ingestion.Tests/OutboxRepositoryTests.cs` (SQLite in-memory) |
+| Service with mocked dependencies | `src/Scrinium.Infrastructure/Outbox/OutboxDispatcher.cs` | `tests/Scrinium.Infrastructure.Tests/OutboxDispatcherTests.cs` (Moq) |
+| Multi-step workflow over a real DB | `src/Scrinium.Infrastructure/Services/DocumentIngestionService.cs` | `tests/Scrinium.Ingestion.Tests/DocumentIngestionIntegrationTests.cs` |
+
+Unfamiliar term (Bundle, Sheet, principal token, outbox…)? See the glossary in `docs/ARCHITECTURE.md`. Before changing a design decision listed there, ask the user.
 
 ## Design for testability
 

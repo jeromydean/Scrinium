@@ -2,6 +2,14 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-16: Docs aligned for agents
+
+- `docs/ARCHITECTURE.md`: glossary (incl. principal token vs JWT access token), request-flow diagram, decisions with reasons (SeaweedFS, Solr, outbox, single document table, Keycloak), architectural decisions moved here from PLAN.md.
+- Decided: INGESTION.md's single document table (Bundle = `BundleId` NULL, promotion/demotion) is the target; the code's separate tables will be refactored before the first migration. INGESTION.md §4 marked as target design.
+- PLAN.md: non-goals (Elsa until "Later", no mobile clients) and "Done when" lines on the top roadmap items.
+- AGENTS.md: "Copy these files" table; corrected the false `Class1.cs` build-failure claim.
+- README rewritten to match the repo; `docs/TASK_TEMPLATE.md` for handing agents tasks.
+
 ## 2026-12-16: Local dev stack
 
 - Local dev stack (`docker-compose.yml` + `docker/`): Postgres 17, pgAdmin 8.14 (preconfigured, no login), Solr 9.7 (`scrinium` core), SeaweedFS 3.80, Keycloak 26.0.7 (realm imported). Works with Podman or Docker. `.\docker\up.ps1` creates `.env` from `.env.example`, waits for health checks, and sets API/Worker user-secrets. Verified on Podman 6.2: all services healthy; pgAdmin logs in to Postgres without a prompt; SeaweedFS PUT/GET/DELETE; Solr index + token-filtered query + delete; Keycloak tokens carry `sub`/`role`/`department`/`aud` (checked from inside the container network).

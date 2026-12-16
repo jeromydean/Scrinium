@@ -21,6 +21,8 @@ Upon receiving a multi-page document, the system performs "Virtual Splitting":
 - **Provenance Tracking:** Every page must carry an `OriginalBundleID` to track its physical origin, regardless of how it is later re-organized.
 
 ## 4. Hierarchy & Organization
+
+> **Status:** this section is the target design. The code does not match it yet: it still has separate `Bundle` and `Sheet` tables, no promotion/demotion, and calls `SheetOrder` `SequenceNumber`. The refactor is tracked in PLAN.md ("Single document table"). Follow this section for new work on the hierarchy.
 Documents (Sheets) are managed through a logical hierarchy in **PostgreSQL**:
 - **Logical Assignment:**
     - **Bundle:** A logical grouping where the `BundleID` is `NULL` (the top-level container).
