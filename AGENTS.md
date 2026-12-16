@@ -204,7 +204,8 @@ Resolve conflicts only when the user asks.
 
 `PLAN.md` is the project's only working memory. Don't create other memory or context files.
 
-- **Start:** read the **Current focus** block at the top of `PLAN.md`, then only the roadmap section your task touches. Read `docs/ARCHITECTURE.md`, `docs/HISTORY.md` or `INGESTION.md` only when the task needs them.
+- **"Implement <ID>"** (e.g. `implement DOC-1`): find the ID in `PLAN.md`. If it links a spec in `docs/tasks/`, follow that spec exactly; it is your task. If there is no spec, write `docs/tasks/<ID>.md` from `docs/TASK_TEMPLATE.md`, then stop and ask the user to review it before writing any code. Never start an item marked *(user)*.
+- **Start:** read the **Current focus** block at the top of `PLAN.md`, then only the roadmap item your task touches. Read `docs/ARCHITECTURE.md`, `docs/HISTORY.md` or `INGESTION.md` only when the task needs them.
 - **End:** overwrite **Current focus** (max 15 lines: updated date, goal, last done, next, blockers, key files, watch out). Replace it; never append to it.
 - **Finished items:** move `- [x]` items out of `PLAN.md` into `docs/HISTORY.md` under a dated heading, newest first. `PLAN.md` keeps open items only.
 - **Done means verified.** Mark an item `- [x]` only when:

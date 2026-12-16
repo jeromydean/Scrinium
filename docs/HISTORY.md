@@ -2,6 +2,15 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-16: DEV-1 rootless Podman machine
+
+- Podman machine switched to rootless (user-mode networking also on). Verified from Windows: `get-dev-token.ps1` returns a token (`iss` = `http://localhost:8180/realms/scrinium`, with `sub`/`role`/`department`/`aud`), Solr ping OK, SeaweedFS filer PUT/GET/DELETE, Postgres 5432, pgAdmin, Keycloak admin and SeaweedFS master all reachable.
+
+## 2026-12-16: Roadmap IDs and task specs
+
+- Every PLAN.md item has an ID (DEV-, DOC-, DB-, AUTH-, E2E-, SEARCH-, ...). "implement <ID>" follows `docs/tasks/<ID>.md`, or drafts that spec and stops for review.
+- Single document table split into DOC-1..DOC-5 (domain, EF + repository, ingestion + hierarchy, Worker + Solr, remove old types), all before DB-1. `docs/tasks/DOC-1.md` written.
+
 ## 2026-12-16: Docs aligned for agents
 
 - `docs/ARCHITECTURE.md`: glossary (incl. principal token vs JWT access token), request-flow diagram, decisions with reasons (SeaweedFS, Solr, outbox, single document table, Keycloak), architectural decisions moved here from PLAN.md.

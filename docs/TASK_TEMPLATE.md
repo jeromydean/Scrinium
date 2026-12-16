@@ -1,6 +1,13 @@
 # Task template
 
-Copy this into your prompt when you give an AI agent (e.g. Cline + Gemma) a task. The **Done when** line matters most: it tells the agent exactly where to stop. Keep each task to one feature or fix, about 5 files.
+Roadmap items in PLAN.md have IDs. The normal way to start a task is just **`implement <ID>`** (e.g. `implement DOC-1`):
+
+- If `docs/tasks/<ID>.md` exists, the agent follows it.
+- If not, the agent writes it from this template and stops so you can review it. Then say `implement <ID>` again.
+
+You can also paste this template straight into a prompt for one-off work. The **Done when** line matters most: it tells the agent exactly where to stop. Keep each task to one feature or fix, about 5 files.
+
+Specs live in `docs/tasks/<ID>.md`. Start each with `# <ID>: <title>` and a `**PLAN item:** ... **Status:** draft | ready` line, and add `**Decisions already made (don't revisit):**` for choices the agent shouldn't reopen.
 
 ```markdown
 **Goal:** <one sentence: what should be true after this task>
@@ -30,7 +37,7 @@ Copy this into your prompt when you give an AI agent (e.g. Cline + Gemma) a task
 
 **Out of scope:** repositories, EF mapping, endpoints, Solr (separate tasks).
 
-**PLAN item:** Roadmap §1 "Single document table".
+**PLAN item:** DOC-1 (see the full spec in docs/tasks/DOC-1.md).
 ```
 
 ## Tips
