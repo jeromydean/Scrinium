@@ -1,0 +1,14 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Scrinium (dev)",
+      "Group": "Scrinium",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "postgres",
+      "Username": "scrinium",
+      "SSLMode": "prefer",
+      "PassFile": "/var/lib/pgadmin/pgpass"
+    }
+  }
+}

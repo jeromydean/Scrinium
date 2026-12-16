@@ -1,0 +1,33 @@
+# Scrinium history
+
+Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
+
+## 2026-12-16: Local dev stack
+
+- Local dev stack (`docker-compose.yml` + `docker/`): Postgres 17, pgAdmin 8.14 (preconfigured, no login), Solr 9.7 (`scrinium` core), SeaweedFS 3.80, Keycloak 26.0.7 (realm imported). Works with Podman or Docker. `.\docker\up.ps1` creates `.env` from `.env.example`, waits for health checks, and sets API/Worker user-secrets. Verified on Podman 6.2: all services healthy; pgAdmin logs in to Postgres without a prompt; SeaweedFS PUT/GET/DELETE; Solr index + token-filtered query + delete; Keycloak tokens carry `sub`/`role`/`department`/`aud` (checked from inside the container network).
+- Keycloak dev realm `scrinium`: roles, groups (as `department`), users `devuser`/`devadmin`, clients `scrinium-api` (audience), `scrinium-dev` (password grant for scripts), `scrinium-desktop` (PKCE). `docker/get-dev-token.ps1` prints a token and its claims.
+- AGENTS.md: narrow exception allowing obvious dev-only defaults in `.env.example`, `docker/` and the dev realm.
+- Agent memory: PLAN.md restructured around a "Current focus" block; history and architecture moved to `docs/`.
+
+## 2026-12-16: Agent rules and hooks
+
+- AGENTS.md: project purpose, finishing sequence, enforced-style list, common build errors table, no string-built JSON/URLs, verified-only plan tracking.
+- `.clinerules`: `04-editor-rules.md` merged into `01-tools.md` (one edit-failure ladder); PreToolUse hook blocks analyzer suppressions, unapproved packages, and shell file writes.
+
+## 2026-12-16: Review-and-fix pass
+
+A review found that earlier "done" items for search security, Docker Compose and DocumentGenerator were not actually working. Fixed and covered by 112 unit/integration tests (build 0 warnings, tests pass, `dotnet format` clean):
+
+- **Outbox:** shared `OutboxMessageTypes` (producer/handler mismatch meant nothing was ever indexed), serializer-built payloads (`OutboxPayload`), `OutboxDispatcher` with per-message retry count (`MaxAttempts` = 5); unknown types no longer block the queue; Worker resolves handlers per scope.
+- **Solr:** base URL must point at a core (`.../solr/scrinium/`); escaped queries (injection fix), `doc_type` + `allowed_access_tokens` filters, valid JSON update/delete bodies, bundle search parsing fixed.
+- **Ingestion:** caller tokens become ACL rows for the bundle and its sheets; empty tokens rejected; appending requires access to the bundle; sequence numbers continue within a bundle; correct blob content types (upload crash fix); orphaned-blob cleanup on failure; long names truncated.
+- **Upload endpoint** (`POST /api/documents/upload`): size, MIME type and file-signature validation (`UploadValidator`), 51 MB request size limit, `bundleId` optional (omitted = new bundle; unknown = 404; no access = 403); claims -> tokens via `AccessTokens` (`user_`, `role_`, `dept_`).
+- **DocumentGenerator:** compiles, is in the solution, reads `ConnectionStrings__DefaultConnection` from the environment.
+- **Tooling:** Swashbuckle 7.2.0 -> 10.3.1 (Microsoft.OpenApi 2.x); `Microsoft.EntityFrameworkCore.Sqlite` approved for `Scrinium.Ingestion.Tests`; removed `Class1.cs`/`UnitTest1.cs` leftovers and the empty `GlobalSuppressions.cs`; renamed `agents.md` -> `AGENTS.md`.
+- **Configuration:** non-secret URLs in `appsettings.json` (`Storage:SeaweedFS:BaseUrl`, `Search:Solr:BaseUrl`); the connection string comes from user-secrets or the `ConnectionStrings__DefaultConnection` env var.
+
+## Earlier
+
+- Core domain: Identity value object, Bundle, Sheet, Tag models, repository interfaces.
+- Infrastructure: EF Core DbContext (PostgreSQL), Bundle/Sheet/ACL repositories, SeaweedFS storage service, Solr search service, transactional outbox + background worker.
+- API: document upload workflow (API -> SeaweedFS -> DB); codebase reformatted to `.editorconfig` (no `var`).

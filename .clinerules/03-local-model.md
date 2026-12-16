@@ -22,5 +22,6 @@ Your whole context is about 64k tokens. The system prompt, tool definitions and 
 
 - Aim for one feature or fix per task, touching about 5 files at most.
 - Stay inside projects listed in `Scrinium.slnx`. Code in a project outside it is never built, so its errors stay hidden.
-- If a task needs more, finish the current step with the build green. Then stop and tell the user to start a new task with this handoff: goal, done, next, and key file paths.
+- If a task needs more, finish the current step with the build green. Then write the handoff into the **Current focus** block of `PLAN.md` (goal, last done, next, blockers, key files), stop, and tell the user to start a new task. The next task reads that block first, so nothing has to be pasted.
+- Don't create memory-bank or context files. `PLAN.md` Current focus is the only memory between tasks.
 - Cline compacts old context automatically when it fills up, so details from early in the task may be lost. Re-read a file rather than trusting your memory of it.

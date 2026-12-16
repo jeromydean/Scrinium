@@ -181,13 +181,17 @@ Resolve conflicts only when the user asks.
 - Run anything that creates a git commit: `git commit`, `git merge`, `git pull`, `git rebase`, `git cherry-pick`, `git revert`, `git am`, or any `--continue`. The user makes every commit. Leave finished work uncommitted.
 - Run irreversible git operations: `git push`, `git reset --hard`, `git clean -f`, `git stash drop`/`clear`, `git branch -D`.
 - Edit files outside this repository, inside `.git/`, or in `.clinerules/hooks/`.
-- Write secrets, keys, or connection strings into files; use user-secrets or environment variables.
+- Write secrets, keys, or connection strings into files; use user-secrets or environment variables. **One exception:** the local dev stack may use obvious dev-only defaults in `.env.example`, `docker-compose.yml`, `docker/` and the Keycloak dev realm (e.g. `scrinium-dev-only`, `devpass`). Never put a real or shared credential there, and never copy those defaults into `appsettings*.json`.
 - Put real patient data or other PHI/PII in code, tests, fixtures, logs, or prompts. Use obviously synthetic data only.
 - Disable or skip tests, or suppress analyzer warnings, to make a build pass.
 
 ## Plan tracking (PLAN.md)
 
-- **Start:** read `PLAN.md` at the start of every task to see pending items and priorities.
+`PLAN.md` is the project's only working memory. Don't create other memory or context files.
+
+- **Start:** read the **Current focus** block at the top of `PLAN.md`, then only the roadmap section your task touches. Read `docs/ARCHITECTURE.md`, `docs/HISTORY.md` or `INGESTION.md` only when the task needs them.
+- **End:** overwrite **Current focus** (max 15 lines: updated date, goal, last done, next, blockers, key files, watch out). Replace it; never append to it.
+- **Finished items:** move `- [x]` items out of `PLAN.md` into `docs/HISTORY.md` under a dated heading, newest first. `PLAN.md` keeps open items only.
 - **Done means verified.** Mark an item `- [x]` only when:
   1. the Definition of done passes, **and**
   2. a passing test covers the behavior, or you actually ran it and saw it work.

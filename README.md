@@ -10,6 +10,18 @@
 
 Scrinium is a sophisticated document management system...
 
+## ⚡ Local development
+
+Requires the .NET 10 SDK and Podman or Docker.
+
+```powershell
+.\docker\up.ps1      # Postgres, pgAdmin, Solr, SeaweedFS, Keycloak (waits until healthy)
+dotnet test          # unit and integration tests (no containers needed)
+.\docker\down.ps1    # stop (-Volumes wipes data)
+```
+
+Service URLs, dev credentials and troubleshooting: [docker/README.md](docker/README.md).
+
 ## 🚀 Core Philosophy
 
 - **Logical Hierarchy:** Documents are organized into **Bundles** (logical collections) and **Sheets** (individual pages/assets), allowing for "Virtual Assembly" of complex files.

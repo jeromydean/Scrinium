@@ -1,40 +1,124 @@
-# Local development stack. Set POSTGRES_PASSWORD in your shell (or an untracked .env file)
-# before running `docker compose up`; secrets are not stored in the repository.
+# Local development stack. Start it with .\docker\up.ps1 and stop it with .\docker\down.ps1
+# (works with Podman or Docker; see docker/README.md for URLs and credentials).
+# Values come from .env, which up.ps1 creates from .env.example on first run.
+name: scrinium
+
 services:
-  db:
+  postgres:
     image: postgres:17-alpine
-    container_name: scrinium-db
+    container_name: scrinium-postgres
     environment:
-      POSTGRES_USER: scrinium_user
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-      POSTGRES_DB: scrinium_metadata
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     ports:
       - "5432:5432"
     volumes:
-      - db-data:/var/lib/postgresql/data
+      # Named volume, not a host folder: initdb cannot chmod NTFS bind mounts on Windows.
+      - postgres-data:/var/lib/postgresql/data
+      # Runs once, on first start with an empty volume: creates the keycloak database.
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
-  seaweedfs:
-    image: chrislusf/seaweedfs:3.80
-    container_name: scrinium-seaweedfs
-    command: "server -dir=/data -filer"
+  pgadmin:
+    image: dpage/pgadmin4:8.14
+    container_name: scrinium-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+      # Desktop mode: no pgAdmin login screen and no master password prompt (dev only).
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    # Write a pgpass file inside the container (libpq ignores pgpass files that are not mode 600,
+    # which a Windows bind mount cannot provide), then start pgAdmin normally.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        printf 'postgres:5432:*:%s:%s\n' "$$POSTGRES_USER" "$$POSTGRES_PASSWORD" > /var/lib/pgadmin/pgpass
+        chmod 600 /var/lib/pgadmin/pgpass
+        exec /entrypoint.sh
     ports:
-      - "9333:9333" # master
-      - "8080:8080" # volume
-      - "8888:8888" # filer (Storage:SeaweedFS:BaseUrl)
+      - "5050:80"
     volumes:
-      - seaweed-data:/data
+      - pgadmin-data:/var/lib/pgadmin
+      - ./docker/pgadmin/servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   solr:
-    image: solr:9
+    image: solr:9.7
     container_name: scrinium-solr
     # Creates the "scrinium" core on first start (Search:Solr:BaseUrl = http://localhost:8983/solr/scrinium/).
     command: ["solr-precreate", "scrinium"]
+    environment:
+      SOLR_HEAP: 384m
     ports:
       - "8983:8983"
     volumes:
       - solr-data:/var/solr
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8983/solr/scrinium/admin/ping > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:3.80
+    container_name: scrinium-seaweedfs
+    # Master + volume + filer in one process. Only the master UI and the filer API
+    # (Storage:SeaweedFS:BaseUrl = http://localhost:8888/) are published to the host.
+    command: "server -dir=/data -filer -master.volumeSizeLimitMB=1024"
+    ports:
+      - "9333:9333"
+      - "8888:8888"
+    volumes:
+      - seaweedfs-data:/data
+    healthcheck:
+      # 127.0.0.1, not localhost: localhost resolves to IPv6 ::1 in this image and SeaweedFS listens on IPv4.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8888/ || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.7
+    container_name: scrinium-keycloak
+    # start-dev: HTTP, no TLS certificates needed. --import-realm loads docker/keycloak/import
+    # on first start and skips realms that already exist.
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: ${POSTGRES_USER}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: "-Xms64m -Xmx512m"
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./docker/keycloak/import:/opt/keycloak/data/import:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # The image has no curl/wget; probe the management port with bash's /dev/tcp.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
 
 volumes:
-  db-data:
-  seaweed-data:
+  postgres-data:
+  pgadmin-data:
   solr-data:
+  seaweedfs-data:
