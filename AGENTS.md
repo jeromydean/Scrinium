@@ -6,9 +6,9 @@ config (e.g. `.clinerules/` for Cline).
 
 ## Project
 
-- Purpose: _TODO: one or two sentences on what this codebase does._
+- Purpose: Scrinium is a document management system. The API ingests files, splits them into Sheets grouped in Bundles, stores blobs in SeaweedFS and metadata/ACLs in PostgreSQL, and a Worker syncs a Solr search index through a transactional outbox. Search is filtered by each user's access tokens. Ingestion rules are in `INGESTION.md`; the roadmap is in `PLAN.md`.
 - Layout (create projects to match):
-  - `<Name>.slnx` — solution at the repo root
+  - `Scrinium.slnx` — solution at the repo root. **Only projects listed in it are built and tested.** A new project must be added with `dotnet sln add`.
   - `src/<Project>/` — production code
   - `tests/<Project>.Tests/` — xUnit test project per production project
 - Shared build settings live in `Directory.Build.props`. SDK is pinned in `global.json`.
@@ -33,7 +33,7 @@ Run from the repo root. These work in any shell.
 | Fix format | `dotnet format` |
 | New class library | `dotnet new classlib -n <Name> -o src/<Name>`, `dotnet sln add src/<Name>`, then delete `src/<Name>/Class1.cs` (it has no XML docs and fails the build) |
 | New test project | `dotnet new xunit -n <Name>.Tests -o tests/<Name>.Tests`, `dotnet sln add tests/<Name>.Tests`, `dotnet add tests/<Name>.Tests reference src/<Name>`, then replace `UnitTest1.cs` with real tests |
-| Add a package | `dotnet add <project> package <Id>`. For `Microsoft.Extensions.*` packages always add `--version 10.*` to match `net10.0` (otherwise newer 11.x packages get pulled in). |
+| Add a package | **Only the pre-approved packages in Boundaries; ask first for any other.** `dotnet add <project> package <Id>`. For `Microsoft.Extensions.*` packages always add `--version 10.*` to match `net10.0` (otherwise newer 11.x packages get pulled in). |
 
 What the flags do:
 - `--tl:off` turns off the MSBuild terminal logger, so output is plain text.
@@ -55,6 +55,17 @@ A task is complete only when all of these are true:
 3. `dotnet format --verify-no-changes` passes.
 4. Every behavior change has a new or updated test.
 
+Finish every task with this sequence, in order:
+
+1. `dotnet format` (fixes indentation, final newlines and usings).
+2. `dotnet build --nologo -v q --tl:off`
+3. `dotnet test --nologo -v q --tl:off --blame-hang-timeout 2m --blame-hang-dump-type none`
+4. `dotnet format --verify-no-changes`
+
+In your final reply:
+- Copy the actual summary line of each command (e.g. `0 Warning(s) 0 Error(s)`, `Passed: 47, Failed: 0`, format exit code). Never report a result you did not see.
+- List each behavior change next to the name of the test that covers it.
+
 If you cannot meet one of these, say which one and why instead of claiming success.
 
 ## Code conventions
@@ -70,6 +81,32 @@ If you cannot meet one of these, say which one and why instead of claiming succe
   Then call `LogOrderPaid(_logger, id);`.
 - Keep public APIs documented with `///` XML comments.
 - Follow `.editorconfig`; let `dotnet format` decide formatting.
+- **Never build JSON, queries, or URLs with string interpolation or concatenation.** Use `JsonSerializer`, `Uri.EscapeDataString`, or C# raw string literals (`"""..."""`). Hand-escaped quotes (`\"`) are where both bugs and failed edits come from.
+
+### Style the build enforces
+
+These are build errors, not suggestions. Write them correctly the first time:
+
+- **2-space** indentation (not 4).
+- Explicit types; **no `var`** (IDE0008). Target-typed `new()` is fine: `List<string> names = new();`
+- Braces on every `if`/`for`/`foreach`/`while`, even one-liners.
+- File-scoped namespaces: `namespace Scrinium.Core.Models;`
+- **No newline at the end of the file.**
+
+### Common build errors and the fix
+
+| Error | Fix |
+|---|---|
+| IDE0008 (use explicit type) | Replace `var` with the type name. |
+| CA1848 / CA1873 (logging) | Use a `[LoggerMessage]` method (see above); make the class `partial`. |
+| CA1852 (type can be sealed) | Add `sealed`. |
+| CA1861 (constant array argument) | Move the array to a `private static readonly` field. |
+| CA1716 (parameter named like a keyword, e.g. `error`) | Rename the parameter (e.g. `errorMessage`). |
+| CS1061 `AddHttpClient` not found | Add the pre-approved `Microsoft.Extensions.Http` package (`--version 10.*`). |
+| CS7036 (missing constructor argument) | Update every caller, including tests and `Program.cs` registrations. |
+| WHITESPACE / FINALNEWLINE / IMPORTS (from `dotnet format`) | Run `dotnet format`; don't fix by hand. |
+
+**Never** fix an analyzer error with `#pragma warning disable`, `[SuppressMessage]`, `GlobalSuppressions.cs`, or `<NoWarn>`. Fix the code. If you can't, stop and ask.
 
 ## Design for testability
 
@@ -102,7 +139,7 @@ Write code so every class can be unit-tested without touching the outside world.
 - Arrange / Act / Assert, one behavior per test. Cover the normal case, at least one edge case (empty, null, zero, boundary), and each error path the code throws.
 - **Mocks: Moq** (`dotnet add tests/<Name>.Tests package Moq`).
   - Mock interfaces only, never concrete classes or records.
-  - `var repo = new Mock<IOrderRepository>();`
+  - `Mock<IOrderRepository> repo = new();`
   - `repo.Setup(r => r.GetAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(order);`
   - Pass `repo.Object` to the class under test.
   - Use `repo.Verify(r => r.SaveAsync(It.IsAny<Order>(), It.IsAny<CancellationToken>()), Times.Once);` only when the call itself is the behavior being tested.
@@ -148,8 +185,16 @@ Resolve conflicts only when the user asks.
 - Put real patient data or other PHI/PII in code, tests, fixtures, logs, or prompts. Use obviously synthetic data only.
 - Disable or skip tests, or suppress analyzer warnings, to make a build pass.
 
-**Task & PLAN.md Tracking**
-- Check PLAN.md first: At the start of a task, use read_files on PLAN.md in the repository root to understand pending items and current priorities.
-- Update upon completion: After completing a task or milestone—and only after dotnet build (and relevant tests) pass—update PLAN.md with editor to mark the item complete (e.g., - [x]) or move it to a completed section, preserving the file's existing format.
-- Scope & discoveries: Do not mark partially finished work as done. If you uncover necessary follow-up tasks or blockers during implementation, add them concisely to PLAN.md rather than silently skipping them.
+## Plan tracking (PLAN.md)
+
+- **Start:** read `PLAN.md` at the start of every task to see pending items and priorities.
+- **Done means verified.** Mark an item `- [x]` only when:
+  1. the Definition of done passes, **and**
+  2. a passing test covers the behavior, or you actually ran it and saw it work.
+  
+  If it builds but you couldn't verify it, leave it `- [ ]` and append `(implemented, unverified)`.
+- A project that is not in `Scrinium.slnx` is not built, so nothing in it can be marked done.
+- Never add an item and mark it `[x]` in the same edit.
+- Don't mark partially finished work as done. Add follow-ups and blockers you discover as new `- [ ]` items instead of silently skipping them.
+- Keep the file's existing format and sections.
 

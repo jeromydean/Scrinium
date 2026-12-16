@@ -11,7 +11,7 @@ These do **not** exist; never call them: `read_file`, `write_to_file`, `replace_
 
 ## How to use each one
 
-**Paths are absolute.** `read_files` and `editor` need full paths, e.g. `c:\src\gemma\src\Foo\Bar.cs`. Build them from the workspace root shown in your environment details.
+**Paths are absolute.** `read_files` and `editor` need full paths, e.g. `c:\src\Scrinium\src\Scrinium.Core\Models\Sheet.cs`. Build them from the workspace root shown in your environment details.
 
 | Need | Call |
 |---|---|
@@ -32,8 +32,25 @@ Don't use `fetch_web_content` or `skills` unless the user asks. No MCP servers a
 - `read_files` shows every line as `  12 | code`. The `12 | ` prefix is **not** in the file: copy only what comes after `| `, keeping its indentation exactly.
 - Keep `old_text` short: 3–10 lines, just enough to be unique. Keep each call under ~6000 characters; split big changes into several calls.
 - **One `editor` call per file per response.** Parallel calls on the same file can silently lose an edit (a known Cline bug). Edits to *different* files can go in the same response.
-- If an edit fails ("not found" or "multiple matches"), `read_files` that region again, then retry with corrected or longer `old_text`.
+- Some files start with an invisible byte order mark (BOM). When an edit of the **first line** fails, anchor `old_text` on lines 2–4 instead.
 - Edits are never auto-retried. Read the result of each call.
+
+### Quotes and backslashes
+
+Lines containing `\"`, `\\` or regex are where `old_text` most often fails to match.
+
+- **Anchor around them.** Choose `old_text` from nearby lines that contain no quotes or backslashes, and include the tricky line in `new_text` only.
+- **Avoid creating them.** Don't hand-write escaped JSON or query strings in C#. Use `JsonSerializer` or a raw string literal (`"""..."""`) instead (see AGENTS.md). In YAML, leave values unquoted unless they need quotes, and never end a line with `\`.
+- For a small file (under ~150 lines) that keeps failing, replace the whole file: `editor` with `path` and the full `new_text`, and no `old_text`.
+- Never edit files from the shell (`python`, `node`, `Set-Content`, `>`). Shell writes get past the safety hooks.
+
+### When an edit fails (the same ladder for every failure)
+
+1. **1st failure:** `read_files` the region again (use `start_line`/`end_line`), then retry with `old_text` copied exactly from that output.
+2. **2nd failure:** change the anchor. Pick different, quote-free lines, or replace a smaller region (or the whole small file).
+3. **3rd failure:** stop editing that file and call `ask_question`. Say what you tried and paste the exact error.
+
+The PostToolUse hook stops the whole task at the 4th failed edit on one file, so never get there.
 
 ## Calling tools
 
@@ -44,7 +61,13 @@ Don't use `fetch_web_content` or `skills` unless the user asks. No MCP servers a
 
 ## Finishing
 
-There is no completion tool. When the Definition of done in `AGENTS.md` is met, end your turn with a short plain-text reply: what changed (file paths), and the build and test results you actually saw. If something isn't done, say what and why.
+There is no completion tool. Run the finishing sequence from the Definition of done in `AGENTS.md`: `dotnet format`, build, test, `format --verify-no-changes`. Use **separate** `run_commands` calls, one per command, because they depend on each other.
+
+Then end your turn with a short plain-text reply:
+- what changed (file paths)
+- the summary line you actually saw from each command
+- each behavior change and the test that covers it
+- what's not done, and why
 
 Never commit. Leave changes uncommitted for the user.
 
@@ -55,6 +78,9 @@ Your commands are auto-approved: the user does **not** see them before they run.
 A hook (`.clinerules/hooks/PreToolUse.ps1`) **stops the whole task** if you try:
 - anything that creates a commit, or an irreversible git operation (the **Never** list in AGENTS.md)
 - an `editor` write outside the repo, inside `.git/`, or to `.clinerules/hooks/`
+- an `editor` write whose `new_text` contains `#pragma warning disable`, `SuppressMessage` or `<NoWarn>`
+- `dotnet add ... package` for a package that is not pre-approved in `AGENTS.md` (ask first with `ask_question`)
+- writing files from the shell: `Set-Content`, `Add-Content`, `Out-File`, `New-Item -Value`, `python -c`, `node -e`, or `> file`. `2>$null`, `2>&1` and `> $null` are fine.
 
 A second hook (`PostToolUse.ps1`) watches for loops. After a failed edit it adds a "Loop guard" or "Edit failed" note telling you what to fix: follow it. It stops the task after 4 failed edits in a row on one file, or 3 identical calls in a row.
 
@@ -63,6 +89,6 @@ Don't try to work around either hook.
 ## When something fails
 
 - Never repeat an identical call that just failed.
-- After 2 failures on the same step, re-read the file or the error and change approach.
-- After 3 failures, use `ask_question` and say what you tried.
-- Compiler errors give file, line and code (e.g. `CS8618`). Fix the first error first; later ones often follow from it.
+- Edits: follow the ladder in "When an edit fails" above. Other steps work the same way: after 2 failures, re-read the file or error and change approach; after 3, call `ask_question` and say what you tried.
+- Compiler errors give file, line and code (e.g. `CS8618`). Fix the first error first; later ones often follow from it. Check the "Common build errors" table in `AGENTS.md` before anything else.
+- Never make an error go away with `#pragma warning disable`, `[SuppressMessage]` or `<NoWarn>`.

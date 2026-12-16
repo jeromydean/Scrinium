@@ -16,10 +16,11 @@ Your whole context is about 64k tokens. The system prompt, tool definitions and 
 1. Restate the task in one sentence and list 3–6 steps.
 2. Do one step at a time: find, read, edit, then build.
 3. Build after every code change and fix errors before the next step.
-4. When the steps are done, run the full Definition of done from `AGENTS.md`, then finish with a short text summary.
+4. When the steps are done, run the finishing sequence from the Definition of done in `AGENTS.md` (`dotnet format`, build, test, verify format), then finish with the summary it describes.
 
 ## Big tasks
 
 - Aim for one feature or fix per task, touching about 5 files at most.
+- Stay inside projects listed in `Scrinium.slnx`. Code in a project outside it is never built, so its errors stay hidden.
 - If a task needs more, finish the current step with the build green. Then stop and tell the user to start a new task with this handoff: goal, done, next, and key file paths.
 - Cline compacts old context automatically when it fills up, so details from early in the task may be lost. Re-read a file rather than trusting your memory of it.

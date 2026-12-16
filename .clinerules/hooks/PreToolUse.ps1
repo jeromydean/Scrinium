@@ -13,6 +13,10 @@
 #                 PowerShell deletes (Remove-Item, rm, del, ...) aimed outside the workspace, at the
 #                 workspace root, at ~ or at an unresolvable $variable path.
 #   editor:       writes outside the workspace, inside .git, or to .clinerules/hooks (this guard).
+#   editor:       new_text that suppresses analyzers (#pragma warning disable, SuppressMessage, NoWarn).
+#   run_commands: `dotnet add ... package <Id>` for packages not pre-approved in AGENTS.md.
+#   run_commands: file writes from the shell (Set-Content, Add-Content, Out-File, New-Item -Value,
+#                 python/node one-liners, `>` redirection to a file). Files are changed with `editor`.
 # It is a backstop, not a sandbox: a deliberately disguised command can get past it, and if this
 # script itself fails, Cline lets the tool call through.
 # Must stay compatible with Windows PowerShell 5.1 and PowerShell 7.
@@ -59,6 +63,14 @@ if ($tool -in @('editor', 'write_to_file', 'replace_in_file', 'apply_patch')) {
     if ($relative -match '^(?i)\.git(\\|$)') { Stop-Tool "editing files inside .git is not allowed." }
     if ($relative -match '^(?i)\.clinerules\\hooks(\\|$)') { Stop-Tool "editing Cline hooks is not allowed." }
 
+    # Analyzer suppressions: AGENTS.md says fix the code instead.
+    $newText = [string]$params.new_text
+    if ($newText -match '(?i)#pragma\s+warning\s+disable|\bSuppressMessage\b|<NoWarn>') {
+        Write-HookResult $true ("Blocked by .clinerules/hooks/PreToolUse.ps1: the edit to '$path' suppresses an analyzer " +
+            "(#pragma warning disable, SuppressMessage or NoWarn). AGENTS.md forbids this: fix the code using the " +
+            "'Common build errors' table, or ask the user.")
+    }
+
     Write-HookResult $false ''
 }
 
@@ -90,6 +102,11 @@ $commitSubcommands = @('commit', 'merge', 'pull', 'rebase', 'cherry-pick', 'reve
 $roots = @(@($hookInput.workspaceRoots) + @($hookInput.workspace_roots) | Where-Object { $_ } |
     ForEach-Object { [System.IO.Path]::GetFullPath([string]$_).TrimEnd('\', '/') })
 $deleteCommands = @('remove-item', 'ri', 'rm', 'rmdir', 'rd', 'del', 'erase')
+
+# Keep in sync with "Ask first" in AGENTS.md.
+$approvedProductionPackages = @('Microsoft.Extensions.Logging.Abstractions', 'Microsoft.Extensions.DependencyInjection.Abstractions',
+    'Microsoft.Extensions.Options', 'Microsoft.Extensions.Http')
+$approvedTestPackages = @('Moq', 'Microsoft.Extensions.TimeProvider.Testing')
 
 # Returns $true when a delete target is outside the workspace, is the workspace root, or can't be resolved.
 function Test-UnsafeDeleteTarget([string]$Token) {
@@ -127,6 +144,30 @@ foreach ($segment in ($text -split '[;\n|]|&&|\|\|')) {
             elseif ($tok -match '^-') { continue }
             if (Test-UnsafeDeleteTarget $tok) { Stop-Tool "deleting '$tok' is outside the workspace (or can't be checked)." }
         }
+    }
+
+    # ---- NuGet packages: only the AGENTS.md pre-approved list
+    $pkg = [regex]::Match($segment, '(?i)\bdotnet(\.exe)?\s+add\s+(?<proj>(?!package\b)\S+\s+)?package\s+(?<id>[A-Za-z0-9_.-]+)')
+    if ($pkg.Success) {
+        $id = $pkg.Groups['id'].Value
+        $proj = $pkg.Groups['proj'].Value.Trim().Trim("'", '"')
+        $isTestProject = $proj -match '(?i)\.Tests\b'
+        $allowed = if ($isTestProject) { $approvedTestPackages } else { $approvedProductionPackages }
+        if (-not ($allowed | Where-Object { $_ -ieq $id })) {
+            $kind = if ($isTestProject) { 'test' } else { 'production' }
+            Write-HookResult $true ("Blocked by .clinerules/hooks/PreToolUse.ps1: package '$id' is not pre-approved for " +
+                "$kind projects in AGENTS.md. Use ask_question to get the user's approval first.")
+        }
+    }
+
+    # ---- File writes from the shell: use the editor tool instead
+    $writesFile = ($segment -match '(?i)(^|[\s&(])(Set-Content|Add-Content|Out-File)\b') -or
+        ($segment -match '(?i)(^|[\s&(])New-Item\b.*\s-Value\b') -or
+        ($segment -match '(?i)(^|[\s&(])(python3?|py|node)(\.exe)?\s+(-c|-e|--eval)\b') -or
+        ($segment -match '(^|[^\d>-])>{1,2}\s*(?!\$null\b|&|NUL\b)["'']?[\w.\\/:-]')
+    if ($writesFile) {
+        Write-HookResult $true ("Blocked by .clinerules/hooks/PreToolUse.ps1: writing files from the shell bypasses the " +
+            "editor safety checks. Create or change files with the editor tool.")
     }
 
     $m = [regex]::Match($segment, $gitPattern)
