@@ -26,6 +26,35 @@ public class SeaweedFSStorageServiceTests
   }
 
   [Fact]
+  public async Task PutBlobAsync_CallerStream_IsLeftOpen()
+  {
+    SeaweedFSStorageService service = CreateService(new RecordingHttpMessageHandler());
+
+    using (MemoryStream stream = new(Encoding.UTF8.GetBytes("image")))
+    {
+      await service.PutBlobAsync("abc-0-thumbnail", stream, "image/png");
+
+      // The caller owns the stream; ingestion rewinds and reads it again after uploading.
+      Assert.True(stream.CanRead);
+      stream.Position = 0;
+    }
+  }
+
+  [Fact]
+  public async Task UploadBlobAsync_CallerStream_IsLeftOpen()
+  {
+    SeaweedFSStorageService service = CreateService(new RecordingHttpMessageHandler());
+
+    using (MemoryStream stream = new(Encoding.UTF8.GetBytes("%PDF-1.4")))
+    {
+      await service.UploadBlobAsync(stream, "application/pdf");
+
+      Assert.True(stream.CanRead);
+      stream.Position = 0;
+    }
+  }
+
+  [Fact]
   public async Task PutBlobAsync_KeyWithPathCharacters_IsEscapedIntoOneSegment()
   {
     RecordingHttpMessageHandler handler = new();

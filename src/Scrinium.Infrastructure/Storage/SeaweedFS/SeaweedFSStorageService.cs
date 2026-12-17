@@ -34,9 +34,18 @@ public sealed class SeaweedFSStorageService : IStorageService
       request.Content = new StreamContent(stream);
       request.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
 
-      using (HttpResponseMessage response = await _httpClient.SendAsync(request, ct))
+      try
       {
-        response.EnsureSuccessStatusCode();
+        using (HttpResponseMessage response = await _httpClient.SendAsync(request, ct))
+        {
+          response.EnsureSuccessStatusCode();
+        }
+      }
+      finally
+      {
+        // The caller owns the stream. Disposing the request would dispose its StreamContent and,
+        // with it, the stream; detach the content so the caller can rewind and read it again.
+        request.Content = null;
       }
     }
   }

@@ -16,6 +16,7 @@ public static class DocumentEndpoints
     RouteGroupBuilder group = app.MapGroup("/api/documents");
 
     group.MapPost("/upload", UploadAsync)
+      .RequireAuthorization()
       .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodyBytes));
   }
 

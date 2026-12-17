@@ -37,7 +37,7 @@ Scrinium is a document management system for desktop (Avalonia) and web (WASM) c
 | **root_id** | Solr field on every sheet document: the id of its root sheet (a root's own id). The access filter joins on it. |
 | **Blob key** | The SeaweedFS filer key of a stored blob, under `/filer/files/<key>`: a GUID for source files, `<sourceFileId>-<index>-<kind>` for renditions. |
 | **Virtual splitting / assembly** | Splitting: one sheet per page of a source file, without cutting the file up. Assembly: building a bundle's PDF on demand by joining each sheet's page rendition, root first, then children by `SequenceNumber`. |
-| **Fail closed** | When identity or tokens are missing, deny (403 on upload, empty search results) rather than allow. |
+| **Fail closed** | When identity or tokens are missing, deny (401 on upload without a valid bearer token, 403 when the token yields no access tokens; empty search results) rather than allow. |
 
 ## Request flow
 

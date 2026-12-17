@@ -10,11 +10,11 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-16
 - **Goal:** Make the system runnable end to end locally.
-- **Last done:** DB-1: `InitialCreate` migration (in `src/Scrinium.Infrastructure/Persistence/Migrations`) applied to a fresh `.\docker\up.ps1` database; design-time `ScriniumDbContextFactory` (no connection string); `ScriniumDbContextMigrationTests` fails on pending model changes. ISSUE-7: unique index on Sheets (`ParentSheetId`, `SequenceNumber`).
-- **Next:** AUTH-1 -> E2E-1.
+- **Last done:** AUTH-1 (verified live: no token -> 401; `get-dev-token.ps1` token -> 200 and Acls rows `user_<sub>`, `role_*`, `dept_engineering`): `AddScriniumJwtAuthentication` (`src/Scrinium.API/Authentication/`), settings in `Authentication:Jwt`, `MapInboundClaims = false`. New `tests/Scrinium.API.Tests`. Also fixed `SeaweedFSStorageService` disposing the caller's upload stream (every real upload was a 500).
+- **Next:** E2E-1 (needs the Worker running too; upload as devuser, then check Solr and the outbox).
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Key files:** `ScriniumDbContext.cs`, `ScriniumDbContextFactory.cs`, `Persistence/Migrations/`, `SheetHierarchyService.cs`.
-- **Watch out:** Apply migrations with `dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection "<DefaultConnection from docker/README.md>"` (`--connection` required). New migration: `migrations add <Name>` with the same projects plus `--output-dir Persistence/Migrations`, then `dotnet format` and move composite-index `new[] {...}` arrays to `private static readonly string[]` fields (CA1861). Renumbering must avoid transient duplicate positions (unique index, checked per row). Uploads return 403 until AUTH-1.
+- **Key files:** `Authentication/JwtAuthenticationSetup.cs`, `Authentication/JwtAuthenticationServiceCollectionExtensions.cs`, `tests/Scrinium.API.Tests/ScriniumApiFactory.cs`.
+- **Watch out:** The API won't start without `Authentication:Jwt:Authority`/`Audience` (set only for Development); outside Development the authority must be HTTPS. API tests swap the DB by removing `DbContextOptions<>` and `IDbContextOptionsConfiguration<>`, and give JwtBearer a static `OpenIdConnectConfiguration` so it never fetches discovery. Migrations: `dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection "<DefaultConnection from docker/README.md>"`; new ones add `--output-dir Persistence/Migrations`, then move CA1861 arrays to static fields.
 
 ## Non-goals (don't build these)
 
@@ -24,8 +24,6 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 ## Roadmap (open items, highest priority first)
 
 ### 1. Runnable locally
-- [ ] **AUTH-1** JWT bearer authentication in the API (`Microsoft.AspNetCore.Authentication.JwtBearer` is installed in `Scrinium.API`, with `Microsoft.Bcl.Cryptography` pinned to 10.0.16 for NU1903): Authority `http://localhost:8180/realms/scrinium`, Audience `scrinium-api`, `RequireHttpsMetadata = false` in Development only.
-  **Done when:** an upload with a `get-dev-token.ps1` token succeeds and writes ACL rows `user_<sub>`, `role_user`, `dept_engineering`; an upload without a token returns 401; tests cover both.
 - [ ] **E2E-1** End-to-end smoke test: `.\docker\up.ps1`, run API + Worker, upload a file, confirm it is searchable. Needs everything above.
   **Done when:** after an upload as `devuser`, Solr returns its sheets for `devuser`'s tokens and nothing for an unrelated token, and the outbox has no unprocessed messages.
 

@@ -1,5 +1,6 @@
 using System;
 using Microsoft.EntityFrameworkCore;
+using Scrinium.API.Authentication;
 using Scrinium.API.Endpoints;
 using Scrinium.Core.Interfaces;
 using Scrinium.Infrastructure.Http;
@@ -22,6 +23,9 @@ namespace Scrinium.API
       builder.Services.AddOpenApi();
       builder.Services.AddEndpointsApiExplorer();
       builder.Services.AddSwaggerGen();
+
+      // 0. Authentication - JWT bearer tokens from the OIDC authority (Keycloak in dev)
+      builder.Services.AddScriniumJwtAuthentication(builder.Configuration);
 
       // 1. Persistence - PostgreSQL
       string connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -69,6 +73,9 @@ namespace Scrinium.API
       }
 
       app.UseHttpsRedirection();
+
+      app.UseAuthentication();
+      app.UseAuthorization();
 
       app.MapDocumentEndpoints();
 
