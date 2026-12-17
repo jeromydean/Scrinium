@@ -14,7 +14,7 @@ public class SolrSchemaInitializerTests
     RecordingHttpMessageHandler handler = new("""{"fields":[{"name":"id","type":"string","multiValued":false}]}""");
     SolrSchemaInitializer initializer = CreateInitializer(handler);
 
-    await initializer.EnsureSchemaAsync();
+    await initializer.EnsureSchemaAsync(TestContext.Current.CancellationToken);
 
     Assert.Equal(2, handler.Requests.Count);
     (HttpMethod getMethod, Uri getUri, _) = handler.Requests[0];
@@ -44,7 +44,7 @@ public class SolrSchemaInitializerTests
     RecordingHttpMessageHandler handler = new(fields);
     SolrSchemaInitializer initializer = CreateInitializer(handler);
 
-    await initializer.EnsureSchemaAsync();
+    await initializer.EnsureSchemaAsync(TestContext.Current.CancellationToken);
 
     (HttpMethod method, _, _) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Get, method);
@@ -57,7 +57,7 @@ public class SolrSchemaInitializerTests
     RecordingHttpMessageHandler handler = new("""{"fields":[{"name":"root_id","type":"text_general"}]}""");
     SolrSchemaInitializer initializer = CreateInitializer(handler);
 
-    await Assert.ThrowsAsync<InvalidOperationException>(() => initializer.EnsureSchemaAsync());
+    await Assert.ThrowsAsync<InvalidOperationException>(() => initializer.EnsureSchemaAsync(TestContext.Current.CancellationToken));
 
     Assert.Single(handler.Requests);
   }
@@ -68,7 +68,7 @@ public class SolrSchemaInitializerTests
     RecordingHttpMessageHandler handler = new("{}");
     SolrSchemaInitializer initializer = CreateInitializer(handler);
 
-    await Assert.ThrowsAsync<InvalidOperationException>(() => initializer.EnsureSchemaAsync());
+    await Assert.ThrowsAsync<InvalidOperationException>(() => initializer.EnsureSchemaAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -77,7 +77,7 @@ public class SolrSchemaInitializerTests
     RecordingHttpMessageHandler handler = new("{}", HttpStatusCode.InternalServerError);
     SolrSchemaInitializer initializer = CreateInitializer(handler);
 
-    await Assert.ThrowsAsync<HttpRequestException>(() => initializer.EnsureSchemaAsync());
+    await Assert.ThrowsAsync<HttpRequestException>(() => initializer.EnsureSchemaAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]

@@ -11,7 +11,7 @@ public class MockDocumentSplitterTests
 
     using (MemoryStream stream = new(new byte[16]))
     {
-      IReadOnlyList<PageRenditions> pages = await splitter.SplitDocumentAsync(stream, "invoice-acme.pdf");
+      IReadOnlyList<PageRenditions> pages = await splitter.SplitDocumentAsync(stream, "invoice-acme.pdf", TestContext.Current.CancellationToken);
 
       Assert.Equal(
         [

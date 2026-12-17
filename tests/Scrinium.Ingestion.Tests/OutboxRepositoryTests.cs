@@ -23,9 +23,9 @@ public sealed class OutboxRepositoryTests : IDisposable
     OutboxMessage known = await AddAsync("Known");
     await AddAsync("Unknown");
     OutboxMessage processed = await AddAsync("Known");
-    await _repository.MarkAsProcessedAsync(processed.Id);
+    await _repository.MarkAsProcessedAsync(processed.Id, TestContext.Current.CancellationToken);
 
-    IReadOnlyList<OutboxMessage> result = await _repository.GetUnprocessedAsync(10, HandledTypes, 5);
+    IReadOnlyList<OutboxMessage> result = await _repository.GetUnprocessedAsync(10, HandledTypes, 5, TestContext.Current.CancellationToken);
 
     Assert.Equal([known.Id], result.Select(m => m.Id));
   }
@@ -34,11 +34,11 @@ public sealed class OutboxRepositoryTests : IDisposable
   public async Task GetUnprocessedAsync_MessageAtMaxAttempts_IsSkipped()
   {
     OutboxMessage poison = await AddAsync("Known");
-    await _repository.RecordFailureAsync(poison.Id, "boom");
-    await _repository.RecordFailureAsync(poison.Id, "boom again");
+    await _repository.RecordFailureAsync(poison.Id, "boom", TestContext.Current.CancellationToken);
+    await _repository.RecordFailureAsync(poison.Id, "boom again", TestContext.Current.CancellationToken);
 
-    IReadOnlyList<OutboxMessage> belowLimit = await _repository.GetUnprocessedAsync(10, HandledTypes, 3);
-    IReadOnlyList<OutboxMessage> atLimit = await _repository.GetUnprocessedAsync(10, HandledTypes, 2);
+    IReadOnlyList<OutboxMessage> belowLimit = await _repository.GetUnprocessedAsync(10, HandledTypes, 3, TestContext.Current.CancellationToken);
+    IReadOnlyList<OutboxMessage> atLimit = await _repository.GetUnprocessedAsync(10, HandledTypes, 2, TestContext.Current.CancellationToken);
 
     Assert.Single(belowLimit);
     Assert.Empty(atLimit);
@@ -49,7 +49,7 @@ public sealed class OutboxRepositoryTests : IDisposable
   {
     await AddAsync("Known");
 
-    IReadOnlyList<OutboxMessage> result = await _repository.GetUnprocessedAsync(10, [], 5);
+    IReadOnlyList<OutboxMessage> result = await _repository.GetUnprocessedAsync(10, [], 5, TestContext.Current.CancellationToken);
 
     Assert.Empty(result);
   }
@@ -59,7 +59,7 @@ public sealed class OutboxRepositoryTests : IDisposable
   {
     OutboxMessage message = await AddAsync("Known");
 
-    await _repository.RecordFailureAsync(message.Id, "boom");
+    await _repository.RecordFailureAsync(message.Id, "boom", TestContext.Current.CancellationToken);
 
     Assert.Equal(1, message.Attempts);
     Assert.Equal("boom", message.LastError);

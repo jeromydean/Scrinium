@@ -18,7 +18,7 @@ public class SolrSearchServiceTests
     RecordingHttpMessageHandler handler = new($$$"""{"response":{"numFound":7,"docs":[{"id":"{{{id}}}","root_id":["{{{id}}}"],"sequence_number":[0],"name":["Invoices"]}]}}""");
     SolrSearchService service = CreateService(handler);
 
-    SheetSearchResult result = await service.SearchSheetsAsync("text", Tokens, 0, 20);
+    SheetSearchResult result = await service.SearchSheetsAsync("text", Tokens, 0, 20, TestContext.Current.CancellationToken);
 
     Assert.Equal(7, result.Total);
     SheetSearchHit hit = Assert.Single(result.Hits);
@@ -34,7 +34,7 @@ public class SolrSearchServiceTests
     RecordingHttpMessageHandler handler = new("""{"response":{"numFound":0,"docs":[]}}""");
     SolrSearchService service = CreateService(handler);
 
-    await service.SearchSheetsAsync("a:b", ["user_1", "role_admin"], 0, 20);
+    await service.SearchSheetsAsync("a:b", ["user_1", "role_admin"], 0, 20, TestContext.Current.CancellationToken);
 
     (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Get, method);
@@ -52,7 +52,7 @@ public class SolrSearchServiceTests
     RecordingHttpMessageHandler handler = new("""{"response":{"numFound":0,"docs":[]}}""");
     SolrSearchService service = CreateService(handler);
 
-    await service.SearchSheetsAsync("invoice", Tokens, 40, 10);
+    await service.SearchSheetsAsync("invoice", Tokens, 40, 10, TestContext.Current.CancellationToken);
 
     string query = Uri.UnescapeDataString(handler.Requests[0].Uri.Query);
     Assert.Contains("&start=40&", query, StringComparison.Ordinal);
@@ -69,7 +69,7 @@ public class SolrSearchServiceTests
     RecordingHttpMessageHandler handler = new($$$"""{"response":{"numFound":2,"docs":[{"id":"{{{rootA}}}","root_id":"{{{rootA}}}","sequence_number":0,"name":"A"},{"id":"{{{rootB}}}","root_id":"{{{rootB}}}","sequence_number":0,"name":"B"}]}}""");
     SolrSearchService service = CreateService(handler);
 
-    SheetSearchResult result = await service.SearchSheetsAsync("x", Tokens, 0, 20);
+    SheetSearchResult result = await service.SearchSheetsAsync("x", Tokens, 0, 20, TestContext.Current.CancellationToken);
 
     Assert.Single(handler.Requests);
     Assert.Equal(["A", "B"], result.Hits.Select(h => h.RootName));
@@ -85,7 +85,7 @@ public class SolrSearchServiceTests
     handler.ResponseBodies.Enqueue($$$"""{"response":{"numFound":2,"docs":[{"id":"{{{rootA}}}","name":"Invoices"},{"id":"{{{rootB}}}","name":"Contracts"}]}}""");
     SolrSearchService service = CreateService(handler);
 
-    SheetSearchResult result = await service.SearchSheetsAsync(string.Empty, Tokens, 0, 20);
+    SheetSearchResult result = await service.SearchSheetsAsync(string.Empty, Tokens, 0, 20, TestContext.Current.CancellationToken);
 
     Assert.Equal(3, result.Total);
     Assert.Equal(["Invoices", "Invoices", "Contracts"], result.Hits.Select(h => h.RootName));
@@ -104,7 +104,7 @@ public class SolrSearchServiceTests
     handler.ResponseBodies.Enqueue("""{"response":{"numFound":0,"docs":[]}}""");
     SolrSearchService service = CreateService(handler);
 
-    SheetSearchResult result = await service.SearchSheetsAsync(string.Empty, Tokens, 0, 20);
+    SheetSearchResult result = await service.SearchSheetsAsync(string.Empty, Tokens, 0, 20, TestContext.Current.CancellationToken);
 
     Assert.Null(Assert.Single(result.Hits).RootName);
   }
@@ -115,7 +115,7 @@ public class SolrSearchServiceTests
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
 
-    SheetSearchResult result = await service.SearchSheetsAsync("text", [], 0, 20);
+    SheetSearchResult result = await service.SearchSheetsAsync("text", [], 0, 20, TestContext.Current.CancellationToken);
 
     Assert.Equal(0, result.Total);
     Assert.Empty(result.Hits);
@@ -131,7 +131,7 @@ public class SolrSearchServiceTests
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
 
-    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.SearchSheetsAsync("x", Tokens, offset, limit));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.SearchSheetsAsync("x", Tokens, offset, limit, TestContext.Current.CancellationToken));
     Assert.Empty(handler.Requests);
   }
 
@@ -140,7 +140,7 @@ public class SolrSearchServiceTests
   {
     SolrSearchService service = CreateService(new RecordingHttpMessageHandler("{}", HttpStatusCode.BadRequest));
 
-    await Assert.ThrowsAsync<HttpRequestException>(() => service.SearchSheetsAsync("x", Tokens, 0, 20));
+    await Assert.ThrowsAsync<HttpRequestException>(() => service.SearchSheetsAsync("x", Tokens, 0, 20, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -151,7 +151,7 @@ public class SolrSearchServiceTests
     Sheet root = Sheet.CreateRoot(Identity.New(), "Invoices", Identity.New(), 0);
     root.SetAllowedAccessTokens(["user_1"]);
 
-    await service.IndexSheetAsync(root);
+    await service.IndexSheetAsync(root, TestContext.Current.CancellationToken);
 
     (HttpMethod method, Uri uri, string? body) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Post, method);
@@ -177,7 +177,7 @@ public class SolrSearchServiceTests
     Sheet root = Sheet.CreateRoot(Identity.New(), "Invoices", sourceFileId, 0);
     Sheet child = Sheet.CreateChild(Identity.New(), root, 2, sourceFileId, 2);
 
-    await service.IndexSheetAsync(child);
+    await service.IndexSheetAsync(child, TestContext.Current.CancellationToken);
 
     using (JsonDocument json = JsonDocument.Parse(handler.Requests[0].Body!)) // Body is always set for POST.
     {
@@ -198,7 +198,7 @@ public class SolrSearchServiceTests
     RecordingHttpMessageHandler handler = new("""{"response":{"numFound":0,"docs":[]}}""");
     SolrSearchService service = CreateService(handler);
 
-    await service.SearchSheetsAsync("acme invoice", Tokens, 0, 20);
+    await service.SearchSheetsAsync("acme invoice", Tokens, 0, 20, TestContext.Current.CancellationToken);
 
     string query = Uri.UnescapeDataString(handler.Requests[0].Uri.Query);
     Assert.Contains("q=name:(acme AND invoice) OR page_text:(acme AND invoice)&", query, StringComparison.Ordinal);
@@ -216,7 +216,7 @@ public class SolrSearchServiceTests
     Sheet sheet = CreateSheet(isRoot);
     sheet.SetPageText(text);
 
-    await service.IndexSheetAsync(sheet);
+    await service.IndexSheetAsync(sheet, TestContext.Current.CancellationToken);
 
     using (JsonDocument json = JsonDocument.Parse(handler.Requests[0].Body!)) // Body is always set for POST.
     {
@@ -233,7 +233,7 @@ public class SolrSearchServiceTests
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
 
-    await service.IndexSheetAsync(CreateSheet(isRoot));
+    await service.IndexSheetAsync(CreateSheet(isRoot), TestContext.Current.CancellationToken);
 
     using (JsonDocument json = JsonDocument.Parse(handler.Requests[0].Body!)) // Body is always set for POST.
     {
@@ -249,7 +249,7 @@ public class SolrSearchServiceTests
     SolrSearchService service = CreateService(handler);
     Identity id = Identity.New();
 
-    await service.RemoveSheetAsync(id);
+    await service.RemoveSheetAsync(id, TestContext.Current.CancellationToken);
 
     Assert.Equal($"{{\"delete\":{{\"id\":\"{id.Value}\"}}}}", handler.Requests[0].Body);
   }

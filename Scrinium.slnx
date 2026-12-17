@@ -13,6 +13,7 @@
     <Project Path="tests/Scrinium.API.Tests/Scrinium.API.Tests.csproj" />
     <Project Path="tests/Scrinium.Client.Tests/Scrinium.Client.Tests.csproj" />
     <Project Path="tests/Scrinium.Core.Tests/Scrinium.Core.Tests.csproj" />
+    <Project Path="tests/Scrinium.Desktop.Tests/Scrinium.Desktop.Tests.csproj" />
     <Project Path="tests/Scrinium.Infrastructure.Tests/Scrinium.Infrastructure.Tests.csproj" />
     <Project Path="tests/Scrinium.Ingestion.Tests/Scrinium.Ingestion.Tests.csproj" />
     <Project Path="tests/Scrinium.Worker.Tests/Scrinium.Worker.Tests.csproj" />

@@ -48,7 +48,7 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
     Identity bundleId = await ReadBundleIdAsync(response);
     using (ScriniumDbContext db = _factory.CreateDbContext())
     {
-      List<Acl> acls = await db.Acls.ToListAsync();
+      List<Acl> acls = await db.Acls.ToListAsync(TestContext.Current.CancellationToken);
       string[] bundleTokens = acls
         .Where(a => a.ResourceId == bundleId)
         .Select(a => a.PrincipalToken)

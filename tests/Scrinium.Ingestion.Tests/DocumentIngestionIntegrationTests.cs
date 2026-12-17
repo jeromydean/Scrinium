@@ -41,7 +41,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     Identity rootId = await IngestAsync("test.pdf", null, CallerTokens);
 
-    List<Sheet> sheets = await Db.Sheets.OrderBy(s => s.SequenceNumber).ToListAsync();
+    List<Sheet> sheets = await Db.Sheets.OrderBy(s => s.SequenceNumber).ToListAsync(TestContext.Current.CancellationToken);
     Assert.Collection(
       sheets,
       root =>
@@ -68,14 +68,14 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     await IngestAsync("test.pdf", null, CallerTokens, content);
 
-    SourceFile file = await Db.SourceFiles.SingleAsync();
+    SourceFile file = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
     Assert.Equal("test.pdf", file.FileName);
     Assert.Equal(ContentTypes.Pdf, file.ContentType);
     Assert.Equal(content.Length, file.SizeBytes);
     Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(content)), file.ContentHash);
     Assert.Equal(MockDocumentSplitter.PageCount, file.PageCount);
     Assert.False(file.IsConversion);
-    Assert.All(await Db.Sheets.ToListAsync(), s => Assert.Equal(file.Id, s.SourceFileId));
+    Assert.All(await Db.Sheets.ToListAsync(TestContext.Current.CancellationToken), s => Assert.Equal(file.Id, s.SourceFileId));
     _storage.Verify(s => s.UploadBlobAsync(It.IsAny<Stream>(), ContentTypes.Pdf, It.IsAny<CancellationToken>()), Times.Once);
   }
 
@@ -84,7 +84,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     await IngestAsync("test.pdf", null, CallerTokens);
 
-    Identity sourceFileId = (await Db.SourceFiles.SingleAsync()).Id;
+    Identity sourceFileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
     for (int sourceIndex = 0; sourceIndex < MockDocumentSplitter.PageCount; sourceIndex++)
     {
       foreach (RenditionKind kind in Enum.GetValues<RenditionKind>())
@@ -102,8 +102,8 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     await IngestAsync("test.pdf", null, CallerTokens);
 
-    Identity sourceFileId = (await Db.SourceFiles.SingleAsync()).Id;
-    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync();
+    Identity sourceFileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
     Assert.All(texts, t => Assert.Equal(sourceFileId, t.SourceFileId));
     Assert.Equal([0, 1], texts.Select(t => t.SourceIndex));
     Assert.Equal(
@@ -122,10 +122,10 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     using (MemoryStream stream = new(new byte[16]))
     {
-      await service.IngestDocumentAsync(stream, "scan.pdf", ContentTypes.Pdf, null, CallerTokens);
+      await service.IngestDocumentAsync(stream, "scan.pdf", ContentTypes.Pdf, null, CallerTokens, TestContext.Current.CancellationToken);
     }
 
-    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync();
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal([1, 2], texts.Select(t => t.SourceIndex));
     Assert.Equal([string.Empty, "Page three"], texts.Select(t => t.Text));
   }
@@ -138,7 +138,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     await IngestAsync("a.pdf", null, CallerTokens, content);
     await IngestAsync("b.pdf", null, CallerTokens, content);
 
-    List<PageText> texts = await Db.PageTexts.ToListAsync();
+    List<PageText> texts = await Db.PageTexts.ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal(MockDocumentSplitter.PageCount, texts.Count);
     Assert.All(texts, t => Assert.EndsWith("a.pdf.", t.Text, StringComparison.Ordinal));
   }
@@ -148,7 +148,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     Identity rootId = await IngestAsync("test.pdf", null, ["user_alice", "role_admin", "user_alice"]);
 
-    List<Acl> acls = await Db.Acls.ToListAsync();
+    List<Acl> acls = await Db.Acls.ToListAsync(TestContext.Current.CancellationToken);
     Assert.All(acls, a => Assert.Equal(rootId, a.ResourceId));
     Assert.Equal(["role_admin", "user_alice"], acls.Select(a => a.PrincipalToken).Order());
   }
@@ -158,8 +158,8 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     await IngestAsync("test.pdf", null, CallerTokens);
 
-    List<OutboxMessage> messages = await Db.OutboxMessages.ToListAsync();
-    List<Identity> sheetIds = await Db.Sheets.Select(s => s.Id).ToListAsync();
+    List<OutboxMessage> messages = await Db.OutboxMessages.ToListAsync(TestContext.Current.CancellationToken);
+    List<Identity> sheetIds = await Db.Sheets.Select(s => s.Id).ToListAsync(TestContext.Current.CancellationToken);
     Assert.All(messages, m => Assert.Equal(OutboxMessageTypes.SheetIndexed, m.Type));
     List<Identity?> payloadIds = messages
       .Select(m => OutboxPayload.TryReadEntityId(m.Payload, out Identity? id) ? id : null)
@@ -172,7 +172,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     await IngestAsync("evil\"name\\\".pdf", null, CallerTokens);
 
-    List<OutboxMessage> messages = await Db.OutboxMessages.ToListAsync();
+    List<OutboxMessage> messages = await Db.OutboxMessages.ToListAsync(TestContext.Current.CancellationToken);
     Assert.All(messages, m => Assert.True(OutboxPayload.TryReadEntityId(m.Payload, out _)));
   }
 
@@ -183,7 +183,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     Identity rootId = await IngestAsync(longName, null, CallerTokens);
 
-    Sheet root = await Db.Sheets.SingleAsync(s => s.Id == rootId);
+    Sheet root = await Db.Sheets.SingleAsync(s => s.Id == rootId, TestContext.Current.CancellationToken);
     Assert.Equal(Sheet.MaxNameLength, root.Name?.Length);
   }
 
@@ -195,23 +195,23 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     Identity result = await IngestAsync("second.pdf", rootId, ["role_other", "user_alice"]);
 
     Assert.Equal(rootId, result);
-    Identity secondFileId = (await Db.SourceFiles.SingleAsync(f => f.FileName == "second.pdf")).Id;
-    List<Sheet> appended = await Db.Sheets.Where(s => s.SourceFileId == secondFileId).OrderBy(s => s.SequenceNumber).ToListAsync();
+    Identity secondFileId = (await Db.SourceFiles.SingleAsync(f => f.FileName == "second.pdf", TestContext.Current.CancellationToken)).Id;
+    List<Sheet> appended = await Db.Sheets.Where(s => s.SourceFileId == secondFileId).OrderBy(s => s.SequenceNumber).ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal([2, 3], appended.Select(s => s.SequenceNumber));
     Assert.Equal([0, 1], appended.Select(s => s.SourceIndex));
     Assert.All(appended, s => Assert.Equal(rootId, s.ParentSheetId));
-    Assert.Single(await Db.Sheets.Where(s => s.ParentSheetId == null).ToListAsync());
+    Assert.Single(await Db.Sheets.Where(s => s.ParentSheetId == null).ToListAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
   public async Task IngestDocumentAsync_ExistingBundle_AddsNoAclRows()
   {
     Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
-    int aclCount = await Db.Acls.CountAsync();
+    int aclCount = await Db.Acls.CountAsync(TestContext.Current.CancellationToken);
 
     await IngestAsync("second.pdf", rootId, CallerTokens);
 
-    Assert.Equal(aclCount, await Db.Acls.CountAsync());
+    Assert.Equal(aclCount, await Db.Acls.CountAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -223,8 +223,8 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     Identity secondRoot = await IngestAsync("b.pdf", null, ["user_bob"], content);
 
     Assert.NotEqual(firstRoot, secondRoot);
-    SourceFile file = await Db.SourceFiles.SingleAsync();
-    Assert.Equal(4, await Db.Sheets.CountAsync(s => s.SourceFileId == file.Id));
+    SourceFile file = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(4, await Db.Sheets.CountAsync(s => s.SourceFileId == file.Id, TestContext.Current.CancellationToken));
     _storage.Verify(s => s.UploadBlobAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
   }
 
@@ -235,10 +235,10 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     using (NonSeekableStream stream = new(content))
     {
-      await _ingestionService.IngestDocumentAsync(stream, "streamed.pdf", ContentTypes.Pdf, null, CallerTokens);
+      await _ingestionService.IngestDocumentAsync(stream, "streamed.pdf", ContentTypes.Pdf, null, CallerTokens, TestContext.Current.CancellationToken);
     }
 
-    SourceFile file = await Db.SourceFiles.SingleAsync();
+    SourceFile file = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
     Assert.Equal(content.Length, file.SizeBytes);
     Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(content)), file.ContentHash);
   }
@@ -251,8 +251,8 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     await Assert.ThrowsAsync<UnauthorizedAccessException>(() => IngestAsync("second.pdf", rootId, ["user_mallory"]));
 
     Db.ChangeTracker.Clear();
-    Assert.Equal(2, await Db.Sheets.CountAsync());
-    Assert.Equal(1, await Db.SourceFiles.CountAsync());
+    Assert.Equal(2, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(1, await Db.SourceFiles.CountAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -261,14 +261,14 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     await Assert.ThrowsAsync<KeyNotFoundException>(() => IngestAsync("test.pdf", Identity.New(), CallerTokens));
 
     Db.ChangeTracker.Clear();
-    Assert.Equal(0, await Db.Sheets.CountAsync());
+    Assert.Equal(0, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
   public async Task IngestDocumentAsync_BundleIdIsAChildSheet_ThrowsArgumentException()
   {
     Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
-    Identity childId = (await Db.Sheets.SingleAsync(s => s.ParentSheetId == rootId)).Id;
+    Identity childId = (await Db.Sheets.SingleAsync(s => s.ParentSheetId == rootId, TestContext.Current.CancellationToken)).Id;
 
     ArgumentException ex = await Assert.ThrowsAsync<ArgumentException>(() => IngestAsync("second.pdf", childId, CallerTokens));
 
@@ -292,7 +292,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     using (LengthOnlyStream stream = new(UploadValidator.MaxFileSizeBytes + 1))
     {
-      await Assert.ThrowsAsync<ArgumentException>(() => _ingestionService.IngestDocumentAsync(stream, "big.pdf", ContentTypes.Pdf, null, CallerTokens));
+      await Assert.ThrowsAsync<ArgumentException>(() => _ingestionService.IngestDocumentAsync(stream, "big.pdf", ContentTypes.Pdf, null, CallerTokens, TestContext.Current.CancellationToken));
     }
   }
 
@@ -307,12 +307,12 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     using (MemoryStream stream = new(new byte[16]))
     {
-      await Assert.ThrowsAsync<InvalidOperationException>(() => service.IngestDocumentAsync(stream, "empty.pdf", ContentTypes.Pdf, null, CallerTokens));
+      await Assert.ThrowsAsync<InvalidOperationException>(() => service.IngestDocumentAsync(stream, "empty.pdf", ContentTypes.Pdf, null, CallerTokens, TestContext.Current.CancellationToken));
     }
 
     _storage.Verify(s => s.DeleteBlobAsync("blob-1", It.IsAny<CancellationToken>()), Times.Once);
     Db.ChangeTracker.Clear();
-    Assert.Equal(0, await Db.SourceFiles.CountAsync());
+    Assert.Equal(0, await Db.SourceFiles.CountAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -330,16 +330,16 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     using (MemoryStream stream = new(new byte[16]))
     {
-      await Assert.ThrowsAsync<HttpRequestException>(() => service.IngestDocumentAsync(stream, "test.pdf", ContentTypes.Pdf, null, CallerTokens));
+      await Assert.ThrowsAsync<HttpRequestException>(() => service.IngestDocumentAsync(stream, "test.pdf", ContentTypes.Pdf, null, CallerTokens, TestContext.Current.CancellationToken));
     }
 
     // The original, the rendition that was stored, and the one whose PUT failed part-way.
     storage.Verify(s => s.DeleteBlobAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
     storage.Verify(s => s.DeleteBlobAsync("blob-original", It.IsAny<CancellationToken>()), Times.Once);
     Db.ChangeTracker.Clear();
-    Assert.Equal(0, await Db.SourceFiles.CountAsync());
-    Assert.Equal(0, await Db.Sheets.CountAsync());
-    Assert.Equal(0, await Db.OutboxMessages.CountAsync());
+    Assert.Equal(0, await Db.SourceFiles.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(0, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(0, await Db.OutboxMessages.CountAsync(TestContext.Current.CancellationToken));
   }
 
   public void Dispose() => _database.Dispose();

@@ -1,6 +1,6 @@
 # UI-0: Desktop client skeleton and typed API client
 
-**PLAN item:** Roadmap §1 "Desktop client (first usable version)", UI-0. **Status:** ready (packages approved by the user 2026-12-17; versions checked on nuget.org the same day).
+**PLAN item:** Roadmap §1 "Desktop client (first usable version)", UI-0. **Status:** done 2026-12-17 (packages approved by the user; window confirmed by the user).
 
 **Goal:** `dotnet run --project src/Scrinium.Desktop` opens an Avalonia window that shows the API's address and whether the API can be reached. The code is split so later steps (UI-4 sign-in, UI-2 search and upload, UI-3 viewer) only add to it.
 

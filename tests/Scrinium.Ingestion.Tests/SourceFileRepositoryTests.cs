@@ -23,10 +23,10 @@ public sealed class SourceFileRepositoryTests : IDisposable
   public async Task GetByIdAsync_AddedFile_ReturnsIt()
   {
     SourceFile file = SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
-    await _repository.AddAsync(file);
+    await _repository.AddAsync(file, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
-    SourceFile? loaded = await _repository.GetByIdAsync(file.Id);
+    SourceFile? loaded = await _repository.GetByIdAsync(file.Id, TestContext.Current.CancellationToken);
 
     Assert.NotNull(loaded);
     Assert.Equal("blob", loaded.BlobKey);
@@ -37,16 +37,16 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetByIdAsync_Unknown_ReturnsNull()
   {
-    Assert.Null(await _repository.GetByIdAsync(Identity.New()));
+    Assert.Null(await _repository.GetByIdAsync(Identity.New(), TestContext.Current.CancellationToken));
   }
 
   [Fact]
   public async Task FindOriginalByContentHashAsync_MatchingOriginal_ReturnsIt()
   {
     SourceFile file = SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
-    await _repository.AddAsync(file);
+    await _repository.AddAsync(file, TestContext.Current.CancellationToken);
 
-    SourceFile? found = await _repository.FindOriginalByContentHashAsync(HashA);
+    SourceFile? found = await _repository.FindOriginalByContentHashAsync(HashA, TestContext.Current.CancellationToken);
 
     Assert.Equal(file.Id, found?.Id);
   }
@@ -55,10 +55,10 @@ public sealed class SourceFileRepositoryTests : IDisposable
   public async Task FindOriginalByContentHashAsync_OnlyAConversionMatches_ReturnsNull()
   {
     SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
-    await _repository.AddAsync(original);
-    await _repository.AddAsync(SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, HashB, 3));
+    await _repository.AddAsync(original, TestContext.Current.CancellationToken);
+    await _repository.AddAsync(SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, HashB, 3), TestContext.Current.CancellationToken);
 
-    Assert.Null(await _repository.FindOriginalByContentHashAsync(HashB));
+    Assert.Null(await _repository.FindOriginalByContentHashAsync(HashB, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -66,11 +66,11 @@ public sealed class SourceFileRepositoryTests : IDisposable
   {
     SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
     SourceFile conversion = SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, HashB, 3);
-    await _repository.AddAsync(original);
-    await _repository.AddAsync(conversion);
+    await _repository.AddAsync(original, TestContext.Current.CancellationToken);
+    await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
-    SourceFile? loaded = await _repository.GetByIdAsync(conversion.Id);
+    SourceFile? loaded = await _repository.GetByIdAsync(conversion.Id, TestContext.Current.CancellationToken);
 
     Assert.Equal(original.Id, loaded?.ConvertedFromId);
   }

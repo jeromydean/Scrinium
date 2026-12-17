@@ -37,15 +37,15 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   {
     (Sheet root, List<Sheet> children) = await AddBundleAsync(3, "user_alice", "role_admin");
 
-    await _service.PromoteAsync(children[1].Id, "Split off", AliceTokens);
+    await _service.PromoteAsync(children[1].Id, "Split off", AliceTokens, TestContext.Current.CancellationToken);
 
     Db.ChangeTracker.Clear();
-    Sheet promoted = await Db.Sheets.SingleAsync(s => s.Id == children[1].Id);
+    Sheet promoted = await Db.Sheets.SingleAsync(s => s.Id == children[1].Id, TestContext.Current.CancellationToken);
     Assert.Null(promoted.ParentSheetId);
     Assert.Equal(0, promoted.SequenceNumber);
     Assert.Equal("Split off", promoted.Name);
-    Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetTokensForResourceAsync(promoted.Id)).Order());
-    Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetTokensForResourceAsync(root.Id)).Order());
+    Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetTokensForResourceAsync(promoted.Id, TestContext.Current.CancellationToken)).Order());
+    Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetTokensForResourceAsync(root.Id, TestContext.Current.CancellationToken)).Order());
   }
 
   [Fact]
@@ -53,10 +53,10 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   {
     (Sheet root, List<Sheet> children) = await AddBundleAsync(3, "user_alice");
 
-    await _service.PromoteAsync(children[0].Id, "Split off", AliceTokens);
+    await _service.PromoteAsync(children[0].Id, "Split off", AliceTokens, TestContext.Current.CancellationToken);
 
     Db.ChangeTracker.Clear();
-    IReadOnlyList<Sheet> remaining = await _sheetRepository.GetChildrenAsync(root.Id);
+    IReadOnlyList<Sheet> remaining = await _sheetRepository.GetChildrenAsync(root.Id, TestContext.Current.CancellationToken);
     Assert.Equal([children[1].Id, children[2].Id], remaining.Select(s => s.Id));
     Assert.Equal([1, 2], remaining.Select(s => s.SequenceNumber));
   }
@@ -68,10 +68,10 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     // order that collides would throw DbUpdateException here.
     (Sheet root, List<Sheet> children) = await AddBundleAsync(5, "user_alice");
 
-    await _service.PromoteAsync(children[0].Id, "Split off", AliceTokens);
+    await _service.PromoteAsync(children[0].Id, "Split off", AliceTokens, TestContext.Current.CancellationToken);
 
     Db.ChangeTracker.Clear();
-    IReadOnlyList<Sheet> remaining = await _sheetRepository.GetChildrenAsync(root.Id);
+    IReadOnlyList<Sheet> remaining = await _sheetRepository.GetChildrenAsync(root.Id, TestContext.Current.CancellationToken);
     Assert.Equal(children.Skip(1).Select(s => s.Id), remaining.Select(s => s.Id));
     Assert.Equal([1, 2, 3, 4], remaining.Select(s => s.SequenceNumber));
   }
@@ -81,7 +81,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   {
     (_, List<Sheet> children) = await AddBundleAsync(3, "user_alice");
 
-    await _service.PromoteAsync(children[1].Id, "Split off", AliceTokens);
+    await _service.PromoteAsync(children[1].Id, "Split off", AliceTokens, TestContext.Current.CancellationToken);
 
     Assert.Equal(
       new[] { children[1].Id, children[2].Id }.OrderBy(i => i.Value),
@@ -93,7 +93,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   {
     (Sheet root, _) = await AddBundleAsync(1, "user_alice");
 
-    await Assert.ThrowsAsync<InvalidOperationException>(() => _service.PromoteAsync(root.Id, "Again", AliceTokens));
+    await Assert.ThrowsAsync<InvalidOperationException>(() => _service.PromoteAsync(root.Id, "Again", AliceTokens, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -101,17 +101,17 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   {
     (_, List<Sheet> children) = await AddBundleAsync(1, "user_bob");
 
-    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.PromoteAsync(children[0].Id, "Mine now", AliceTokens));
+    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.PromoteAsync(children[0].Id, "Mine now", AliceTokens, TestContext.Current.CancellationToken));
 
     Db.ChangeTracker.Clear();
-    Assert.NotNull((await Db.Sheets.SingleAsync(s => s.Id == children[0].Id)).ParentSheetId);
-    Assert.Empty(await Db.OutboxMessages.ToListAsync());
+    Assert.NotNull((await Db.Sheets.SingleAsync(s => s.Id == children[0].Id, TestContext.Current.CancellationToken)).ParentSheetId);
+    Assert.Empty(await Db.OutboxMessages.ToListAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
   public async Task PromoteAsync_UnknownSheet_ThrowsKeyNotFoundException()
   {
-    await Assert.ThrowsAsync<KeyNotFoundException>(() => _service.PromoteAsync(Identity.New(), "Name", AliceTokens));
+    await Assert.ThrowsAsync<KeyNotFoundException>(() => _service.PromoteAsync(Identity.New(), "Name", AliceTokens, TestContext.Current.CancellationToken));
   }
 
   [Theory]
@@ -121,7 +121,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   {
     (_, List<Sheet> children) = await AddBundleAsync(1, "user_alice");
 
-    await Assert.ThrowsAsync<ArgumentException>(() => _service.PromoteAsync(children[0].Id, name, AliceTokens));
+    await Assert.ThrowsAsync<ArgumentException>(() => _service.PromoteAsync(children[0].Id, name, AliceTokens, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -130,14 +130,14 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     (Sheet target, _) = await AddBundleAsync(2, "user_alice");
     (Sheet lone, _) = await AddBundleAsync(0, "user_alice", "role_finance");
 
-    await _service.DemoteAsync(lone.Id, target.Id, AliceTokens);
+    await _service.DemoteAsync(lone.Id, target.Id, AliceTokens, TestContext.Current.CancellationToken);
 
     Db.ChangeTracker.Clear();
-    Sheet demoted = await Db.Sheets.SingleAsync(s => s.Id == lone.Id);
+    Sheet demoted = await Db.Sheets.SingleAsync(s => s.Id == lone.Id, TestContext.Current.CancellationToken);
     Assert.Equal(target.Id, demoted.ParentSheetId);
     Assert.Equal(3, demoted.SequenceNumber);
     Assert.Null(demoted.Name);
-    Assert.Empty(await _aclRepository.GetTokensForResourceAsync(lone.Id));
+    Assert.Empty(await _aclRepository.GetTokensForResourceAsync(lone.Id, TestContext.Current.CancellationToken));
     Assert.Equal([lone.Id], await IndexedSheetIdsAsync());
   }
 
@@ -147,10 +147,10 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     (Sheet target, _) = await AddBundleAsync(0, "user_alice");
     (Sheet parent, _) = await AddBundleAsync(1, "user_alice");
 
-    await Assert.ThrowsAsync<InvalidOperationException>(() => _service.DemoteAsync(parent.Id, target.Id, AliceTokens));
+    await Assert.ThrowsAsync<InvalidOperationException>(() => _service.DemoteAsync(parent.Id, target.Id, AliceTokens, TestContext.Current.CancellationToken));
 
     Db.ChangeTracker.Clear();
-    Assert.Null((await Db.Sheets.SingleAsync(s => s.Id == parent.Id)).ParentSheetId);
+    Assert.Null((await Db.Sheets.SingleAsync(s => s.Id == parent.Id, TestContext.Current.CancellationToken)).ParentSheetId);
   }
 
   [Fact]
@@ -159,7 +159,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     (Sheet target, _) = await AddBundleAsync(0, "user_alice");
     (_, List<Sheet> children) = await AddBundleAsync(1, "user_alice");
 
-    await Assert.ThrowsAsync<InvalidOperationException>(() => _service.DemoteAsync(children[0].Id, target.Id, AliceTokens));
+    await Assert.ThrowsAsync<InvalidOperationException>(() => _service.DemoteAsync(children[0].Id, target.Id, AliceTokens, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -168,7 +168,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     (_, List<Sheet> children) = await AddBundleAsync(1, "user_alice");
     (Sheet lone, _) = await AddBundleAsync(0, "user_alice");
 
-    await Assert.ThrowsAsync<ArgumentException>(() => _service.DemoteAsync(lone.Id, children[0].Id, AliceTokens));
+    await Assert.ThrowsAsync<ArgumentException>(() => _service.DemoteAsync(lone.Id, children[0].Id, AliceTokens, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -176,7 +176,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   {
     (Sheet lone, _) = await AddBundleAsync(0, "user_alice");
 
-    await Assert.ThrowsAsync<ArgumentException>(() => _service.DemoteAsync(lone.Id, lone.Id, AliceTokens));
+    await Assert.ThrowsAsync<ArgumentException>(() => _service.DemoteAsync(lone.Id, lone.Id, AliceTokens, TestContext.Current.CancellationToken));
   }
 
   [Theory]
@@ -187,7 +187,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     (Sheet target, _) = await AddBundleAsync(0, targetToken);
     (Sheet lone, _) = await AddBundleAsync(0, sheetToken);
 
-    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.DemoteAsync(lone.Id, target.Id, AliceTokens));
+    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.DemoteAsync(lone.Id, target.Id, AliceTokens, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -195,7 +195,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   {
     (Sheet lone, _) = await AddBundleAsync(0, "user_alice");
 
-    await Assert.ThrowsAsync<KeyNotFoundException>(() => _service.DemoteAsync(lone.Id, Identity.New(), AliceTokens));
+    await Assert.ThrowsAsync<KeyNotFoundException>(() => _service.DemoteAsync(lone.Id, Identity.New(), AliceTokens, TestContext.Current.CancellationToken));
   }
 
   public void Dispose() => _database.Dispose();

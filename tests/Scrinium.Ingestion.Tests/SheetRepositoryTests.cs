@@ -27,10 +27,10 @@ public sealed class SheetRepositoryTests : IDisposable
   public async Task GetByIdAsync_Root_ReturnsSheetWithItsAclTokens()
   {
     Sheet root = await AddRootAsync();
-    await _aclRepository.AddAsync(root.Id, ["user_alice", "role_admin"]);
+    await _aclRepository.AddAsync(root.Id, ["user_alice", "role_admin"], TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
-    Sheet? loaded = await _repository.GetByIdAsync(root.Id);
+    Sheet? loaded = await _repository.GetByIdAsync(root.Id, TestContext.Current.CancellationToken);
 
     Assert.NotNull(loaded);
     Assert.True(loaded.IsRoot);
@@ -43,11 +43,11 @@ public sealed class SheetRepositoryTests : IDisposable
   public async Task GetByIdAsync_Child_ReturnsSheetWithoutTokens()
   {
     Sheet root = await AddRootAsync();
-    await _aclRepository.AddAsync(root.Id, ["user_alice"]);
+    await _aclRepository.AddAsync(root.Id, ["user_alice"], TestContext.Current.CancellationToken);
     Sheet child = await AddChildAsync(root, 1);
     _database.Context.ChangeTracker.Clear();
 
-    Sheet? loaded = await _repository.GetByIdAsync(child.Id);
+    Sheet? loaded = await _repository.GetByIdAsync(child.Id, TestContext.Current.CancellationToken);
 
     Assert.NotNull(loaded);
     Assert.Equal(root.Id, loaded.ParentSheetId);
@@ -64,7 +64,7 @@ public sealed class SheetRepositoryTests : IDisposable
     await AddPageTextAsync(1, "Another page");
     _database.Context.ChangeTracker.Clear();
 
-    Sheet? loaded = await _repository.GetByIdAsync(root.Id);
+    Sheet? loaded = await _repository.GetByIdAsync(root.Id, TestContext.Current.CancellationToken);
 
     Assert.NotNull(loaded);
     Assert.Equal(text, loaded.PageText);
@@ -77,7 +77,7 @@ public sealed class SheetRepositoryTests : IDisposable
     await AddPageTextAsync(1, "Another page");
     _database.Context.ChangeTracker.Clear();
 
-    Sheet? loaded = await _repository.GetByIdAsync(root.Id);
+    Sheet? loaded = await _repository.GetByIdAsync(root.Id, TestContext.Current.CancellationToken);
 
     Assert.NotNull(loaded);
     Assert.Null(loaded.PageText);
@@ -92,7 +92,7 @@ public sealed class SheetRepositoryTests : IDisposable
     await AddPageTextAsync(1, "Page one");
     _database.Context.ChangeTracker.Clear();
 
-    IReadOnlyList<Sheet> children = await _repository.GetChildrenAsync(root.Id);
+    IReadOnlyList<Sheet> children = await _repository.GetChildrenAsync(root.Id, TestContext.Current.CancellationToken);
 
     Assert.Equal([first.Id, second.Id], children.Select(c => c.Id));
     Assert.Equal(["Page one", null], children.Select(c => c.PageText));
@@ -101,7 +101,7 @@ public sealed class SheetRepositoryTests : IDisposable
   [Fact]
   public async Task GetByIdAsync_Unknown_ReturnsNull()
   {
-    Assert.Null(await _repository.GetByIdAsync(Identity.New()));
+    Assert.Null(await _repository.GetByIdAsync(Identity.New(), TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -112,7 +112,7 @@ public sealed class SheetRepositoryTests : IDisposable
     Sheet first = await AddChildAsync(root, 1);
     await AddChildAsync(await AddRootAsync(), 1);
 
-    IReadOnlyList<Sheet> children = await _repository.GetChildrenAsync(root.Id);
+    IReadOnlyList<Sheet> children = await _repository.GetChildrenAsync(root.Id, TestContext.Current.CancellationToken);
 
     Assert.Equal([first.Id, second.Id], children.Select(c => c.Id));
   }
@@ -122,7 +122,7 @@ public sealed class SheetRepositoryTests : IDisposable
   {
     Sheet root = await AddRootAsync();
 
-    Assert.Empty(await _repository.GetChildrenAsync(root.Id));
+    Assert.Empty(await _repository.GetChildrenAsync(root.Id, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -132,8 +132,8 @@ public sealed class SheetRepositoryTests : IDisposable
     Sheet lonely = await AddRootAsync();
     await AddChildAsync(parent, 1);
 
-    Assert.True(await _repository.HasChildrenAsync(parent.Id));
-    Assert.False(await _repository.HasChildrenAsync(lonely.Id));
+    Assert.True(await _repository.HasChildrenAsync(parent.Id, TestContext.Current.CancellationToken));
+    Assert.False(await _repository.HasChildrenAsync(lonely.Id, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -141,7 +141,7 @@ public sealed class SheetRepositoryTests : IDisposable
   {
     Sheet root = await AddRootAsync();
 
-    Assert.Equal(1, await _repository.GetNextSequenceNumberAsync(root.Id));
+    Assert.Equal(1, await _repository.GetNextSequenceNumberAsync(root.Id, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -151,7 +151,7 @@ public sealed class SheetRepositoryTests : IDisposable
     await AddChildAsync(root, 1);
     await AddChildAsync(root, 4);
 
-    Assert.Equal(5, await _repository.GetNextSequenceNumberAsync(root.Id));
+    Assert.Equal(5, await _repository.GetNextSequenceNumberAsync(root.Id, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -161,10 +161,10 @@ public sealed class SheetRepositoryTests : IDisposable
     Sheet child = await AddChildAsync(root, 1);
 
     child.Promote("Promoted");
-    await _repository.UpdateAsync(child);
+    await _repository.UpdateAsync(child, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
-    Sheet stored = await _database.Context.Sheets.SingleAsync(s => s.Id == child.Id);
+    Sheet stored = await _database.Context.Sheets.SingleAsync(s => s.Id == child.Id, TestContext.Current.CancellationToken);
     Assert.Null(stored.ParentSheetId);
     Assert.Equal(0, stored.SequenceNumber);
     Assert.Equal("Promoted", stored.Name);
@@ -177,10 +177,10 @@ public sealed class SheetRepositoryTests : IDisposable
     Sheet sheet = await AddRootAsync();
 
     sheet.Demote(newRoot, 3);
-    await _repository.UpdateAsync(sheet);
+    await _repository.UpdateAsync(sheet, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
-    Sheet stored = await _database.Context.Sheets.SingleAsync(s => s.Id == sheet.Id);
+    Sheet stored = await _database.Context.Sheets.SingleAsync(s => s.Id == sheet.Id, TestContext.Current.CancellationToken);
     Assert.Equal(newRoot.Id, stored.ParentSheetId);
     Assert.Equal(3, stored.SequenceNumber);
     Assert.Null(stored.Name);
@@ -192,7 +192,7 @@ public sealed class SheetRepositoryTests : IDisposable
     Sheet unsavedRoot = Sheet.CreateRoot(Identity.New(), "Not saved", _sourceFile.Id, 0);
     Sheet orphan = Sheet.CreateChild(Identity.New(), unsavedRoot, 1, _sourceFile.Id, 1);
 
-    await Assert.ThrowsAsync<DbUpdateException>(() => _repository.AddAsync(orphan));
+    await Assert.ThrowsAsync<DbUpdateException>(() => _repository.AddAsync(orphan, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -213,8 +213,8 @@ public sealed class SheetRepositoryTests : IDisposable
     await AddChildAsync(first, 1);
     await AddChildAsync(second, 1);
 
-    Assert.Single(await _repository.GetChildrenAsync(first.Id));
-    Assert.Single(await _repository.GetChildrenAsync(second.Id));
+    Assert.Single(await _repository.GetChildrenAsync(first.Id, TestContext.Current.CancellationToken));
+    Assert.Single(await _repository.GetChildrenAsync(second.Id, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -222,13 +222,13 @@ public sealed class SheetRepositoryTests : IDisposable
   {
     Identity resource = Identity.New();
     Identity other = Identity.New();
-    await _aclRepository.AddAsync(resource, ["user_alice", "role_admin"]);
-    await _aclRepository.AddAsync(other, ["user_bob"]);
+    await _aclRepository.AddAsync(resource, ["user_alice", "role_admin"], TestContext.Current.CancellationToken);
+    await _aclRepository.AddAsync(other, ["user_bob"], TestContext.Current.CancellationToken);
 
-    await _aclRepository.RemoveAllAsync(resource);
+    await _aclRepository.RemoveAllAsync(resource, TestContext.Current.CancellationToken);
 
-    Assert.Empty(await _aclRepository.GetTokensForResourceAsync(resource));
-    Assert.Equal(["user_bob"], await _aclRepository.GetTokensForResourceAsync(other));
+    Assert.Empty(await _aclRepository.GetTokensForResourceAsync(resource, TestContext.Current.CancellationToken));
+    Assert.Equal(["user_bob"], await _aclRepository.GetTokensForResourceAsync(other, TestContext.Current.CancellationToken));
   }
 
   public void Dispose() => _database.Dispose();

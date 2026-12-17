@@ -10,11 +10,11 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-17
 - **Goal:** A desktop client to use Scrinium as an end user (roadmap §1, reprioritized with the user).
-- **Last done:** UI-0: `Scrinium.Client` (typed `ScriniumApiClient.ProbeAsync`, `MainWindowViewModel`, `ClientArguments`, `AddScriniumClient`), `Scrinium.Desktop` (Avalonia 12.2.2, Fluent, compiled bindings, composition root in `Program`), `Scrinium.Client.Tests`. The app starts and opens its window; the user hasn't checked the status line by eye yet. TEXT-1 is done before it (see docs/HISTORY.md).
-- **Next:** User checks UI-0's window (API running: "sign-in required"; API stopped: "cannot be reached", then "Check again"). Then UI-4 (sign-in) needs a spec.
+- **Last done:** TEST-3: all test projects on xUnit v3 3.2.2 (140 calls now pass `TestContext.Current.CancellationToken`). UI-5: `tests/Scrinium.Desktop.Tests` drives `MainWindow` headless (status texts, real click on "Check again", progress bar, title, PNG screenshot). Earlier: UI-0, TEXT-1 (docs/HISTORY.md).
+- **Next:** UI-4 (sign-in through Keycloak `scrinium-desktop`, PKCE, loopback redirect) needs a spec in `docs/tasks/UI-4.md`. Then UI-2, MOCK-1, ASM-1, UI-3, UI-1. Each client step adds headless window tests.
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Key files:** `src/Scrinium.Client/`, `src/Scrinium.Desktop/`, `tests/Scrinium.Client.Tests/`, `docs/tasks/UI-0.md`.
-- **Watch out:** Packages: Avalonia 12.2.2 (MIT; `Avalonia.Controls.WebView` is MIT only from 12.0.0, add it in UI-3), CommunityToolkit.Mvvm 8.4.2 (partial `[ObservableProperty]` properties). No Avalonia templates (tool install): views are hand-written `.axaml` + `.axaml.cs`. The client has no anonymous API endpoint to probe, so 401 from `api/search` means "up". The upload response's `bundleId` is `{"value": ...}` (UI-2 must read that). Smoke test needs `.\docker\up.ps1`, migrations, and API + Worker running (`dotnet run --project src\Scrinium.API --launch-profile http`, `dotnet run --project src\Scrinium.Worker`). Migrations: `dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection "<DefaultConnection from docker/README.md>"`.
+- **Key files:** `src/Scrinium.Client/`, `src/Scrinium.Desktop/`, `tests/Scrinium.Desktop.Tests/` (`MainWindowTests`, `ViewCapture`, `TestAppBuilder`), `Scrinium.slnLaunch`.
+- **Watch out:** xUnit stays on 3.2.2 until `Avalonia.Headless.XUnit` allows 4.x. "Test (one)" must name the test project (TreatNoTestsAsError is per project). Headless tests: run `Dispatcher.UIThread.RunJobs()` before reading layout (changed text moves controls). `dotnet format` may "fix" an obsolete-API warning by adding `[Obsolete]`; remove it and use the new API. Avalonia 12: `Bitmap.Save(path, PngBitmapEncoderOptions.Default)`. Upload response `bundleId` is `{"value": ...}` (UI-2). Smoke test and migrations: docker/README.md and docs/HISTORY.md (TEXT-1).
 
 ## Non-goals (don't build these)
 
@@ -25,14 +25,12 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 ### 1. Desktop client (first usable version)
 Reprioritized 2026-12-17 with the user: a client to use the system as an end user comes first, so later server work can follow what using it shows. Each step needs a spec in `docs/tasks/` reviewed before code.
-- [ ] **UI-0** `src/Scrinium.Desktop` (Avalonia, MVVM) plus a typed API client, both in `Scrinium.slnx`: a window that reaches the API. Spec: [docs/tasks/UI-0.md](docs/tasks/UI-0.md). (implemented, unverified: the user still has to check the window by eye.)
 - [ ] **UI-4** Sign-in through the `scrinium-desktop` Keycloak client (Authorization Code + PKCE in the system browser, loopback redirect); token sent on every API call.
 - [ ] **UI-2** Search box and result list (`GET /api/search`, load more as you scroll, `rootName` shown) and upload (file picker and drag and drop, `POST /api/documents/upload`).
 - [ ] **MOCK-1** `MockDocumentSplitter` writes valid files: a minimal single-page PDF per page and small valid PNG thumbnail and preview images (no library), so the viewer works before ING-1.
 - [ ] **ASM-1** Endpoints checking the root sheet's ACL: a bundle's ordered sheet list (root, then children by `SequenceNumber`) and a sheet's rendition (page PDF, preview, thumbnail) streamed from SeaweedFS.
 - [ ] **UI-3** Page viewer: bundled pdf.js inside `Avalonia.Controls.WebView` (MIT from 12.0.0; Avalonia 12, no Accelerate packages). Flip through a bundle by loading each sheet's page rendition in order (root, then children by `SequenceNumber`), prefetching the next few. Verify on Windows (WebView2) and Linux (WebKitGTK 4.1, libsoup 3).
 - [ ] **UI-1** Bundle browsing (thumbnails of a bundle's sheets). Then API-1 (promote/demote), shaped by using the client.
-- [ ] **UI-5** Headless UI integration tests (`Avalonia.Headless.XUnit`; needs approval) once the client has enough UI to test: drive views and view models without a window, inside `dotnet test` and CI.
 
 ### 2. Security & search
 - [ ] **SEARCH-2** Name search misses words before a file extension: Solr's standard tokenizer keeps `invoice.pdf` as one word, so `q=invoice` doesn't match `Invoice.pdf` (found while verifying SEARCH-1). Needs a decision on the `name` analyzer (e.g. a field type that also splits on `.`, or indexing the name without its extension). Changes `SolrSchema`, so the existing `name` field must be replaced and the core re-indexed.

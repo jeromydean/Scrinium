@@ -108,7 +108,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     HttpResponseMessage response = await GetAsync(SearchPath + "?q=invoices&offset=5&limit=2", DevUserToken());
 
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    using (JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()))
+    using (JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
     {
       JsonElement root = body.RootElement;
       Assert.Equal(42, root.GetProperty("total").GetInt64());

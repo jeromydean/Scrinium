@@ -28,17 +28,17 @@ Run from the repo root. These work in any shell.
 | Restore | `dotnet restore` |
 | Build | `dotnet build --nologo -v q --tl:off` |
 | Test (all) | `dotnet test --nologo -v q --tl:off --blame-hang-timeout 2m --blame-hang-dump-type none` |
-| Test (one) | `dotnet test --nologo -v q --tl:off --blame-hang-timeout 2m --blame-hang-dump-type none --filter "FullyQualifiedName~TestName" -- RunConfiguration.TreatNoTestsAsError=true` |
+| Test (one) | `dotnet test tests/<Project>.Tests --nologo -v q --tl:off --blame-hang-timeout 2m --blame-hang-dump-type none --filter "FullyQualifiedName~TestName" -- RunConfiguration.TreatNoTestsAsError=true` |
 | Check format | `dotnet format --verify-no-changes` |
 | Fix format | `dotnet format` |
 | New class library | `dotnet new classlib -n <Name> -o src/<Name>`, `dotnet sln add src/<Name>`, then delete the template's empty `src/<Name>/Class1.cs` |
-| New test project | `dotnet new xunit -n <Name>.Tests -o tests/<Name>.Tests`, `dotnet sln add tests/<Name>.Tests`, `dotnet add tests/<Name>.Tests reference src/<Name>`, then replace `UnitTest1.cs` with real tests |
+| New test project | `dotnet new xunit -n <Name>.Tests -o tests/<Name>.Tests`, `dotnet sln add tests/<Name>.Tests`, `dotnet add tests/<Name>.Tests reference src/<Name>`. The template is xUnit v2: in the `.csproj` replace `xunit` with `xunit.v3` `3.2.2`, set `xunit.runner.visualstudio` to `3.1.5`, and add `<OutputType>Exe</OutputType>`. Then replace `UnitTest1.cs` with real tests |
 | Add a package | **Only the pre-approved packages in Boundaries; ask first for any other.** `dotnet add <project> package <Id>`. For `Microsoft.Extensions.*` packages always add `--version 10.*` to match `net10.0` (otherwise newer 11.x packages get pulled in). |
 
 What the flags do:
 - `--tl:off` turns off the MSBuild terminal logger, so output is plain text.
 - `--blame-hang-timeout` kills a test that hangs for 2 minutes and reports which one.
-- `TreatNoTestsAsError` makes a filter that matches nothing fail, instead of "passing" with zero tests.
+- `TreatNoTestsAsError` makes a filter that matches nothing fail, instead of "passing" with zero tests. It applies per test project, so name the test project: across the whole solution, every project without a matching test fails the run.
 
 Do not run `dotnet watch` or long-running `dotnet run` servers unless asked.
 
@@ -120,6 +120,8 @@ When adding something that already has an example, read the example and its test
 | Repository (EF Core) | `src/Scrinium.Infrastructure/Persistence/Repositories/OutboxRepository.cs` | `tests/Scrinium.Ingestion.Tests/OutboxRepositoryTests.cs` (SQLite in-memory) |
 | Service with mocked dependencies | `src/Scrinium.Infrastructure/Outbox/OutboxDispatcher.cs` | `tests/Scrinium.Infrastructure.Tests/OutboxDispatcherTests.cs` (Moq) |
 | Multi-step workflow over a real DB | `src/Scrinium.Infrastructure/Services/DocumentIngestionService.cs` | `tests/Scrinium.Ingestion.Tests/DocumentIngestionIntegrationTests.cs` |
+| Client view model | `src/Scrinium.Client/ViewModels/MainWindowViewModel.cs` | `tests/Scrinium.Client.Tests/MainWindowViewModelTests.cs` (Moq `IScriniumApiClient`) |
+| Avalonia view (headless) | `src/Scrinium.Desktop/Views/MainWindow.axaml` (`x:Name` on controls tests use) | `tests/Scrinium.Desktop.Tests/MainWindowTests.cs` (`[AvaloniaFact]`, real mouse clicks, `ViewCapture.SavePng` screenshots) |
 
 Unfamiliar term (Bundle, Sheet, principal token, outbox…)? See the glossary in `docs/ARCHITECTURE.md`. Before changing a design decision listed there, ask the user.
 
@@ -152,6 +154,7 @@ Write code so every class can be unit-tested without touching the outside world.
 - Use `[Fact]` for a single case. For one behavior across several inputs, use `[Theory]` with `[InlineData(...)]` (or `[MemberData]` for complex values) instead of copying tests.
 - Assert with xUnit's built-in `Assert` (`Assert.Equal`, `Assert.ThrowsAsync<T>`, `Assert.Collection`, …). Don't add assertion libraries such as FluentAssertions or Shouldly.
 - Arrange / Act / Assert, one behavior per test. Cover the normal case, at least one edge case (empty, null, zero, boundary), and each error path the code throws.
+- **xUnit v3 3.2.2** in every test project (`xunit.v3`, runner `xunit.runner.visualstudio` 3.1.5). Not 4.x until `Avalonia.Headless.XUnit` allows it; then move all projects together. Pass `TestContext.Current.CancellationToken` to calls that take a `CancellationToken` (analyzer xUnit1051).
 - **Mocks: Moq** (`dotnet add tests/<Name>.Tests package Moq`).
   - Mock interfaces only, never concrete classes or records.
   - `Mock<IOrderRepository> repo = new();`
@@ -185,7 +188,7 @@ Resolve conflicts only when the user asks.
 - Deleting or renaming files.
 - Adding, removing, or upgrading NuGet packages, **except** these pre-approved ones:
   - `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.DependencyInjection.Abstractions`, `Microsoft.Extensions.Options`, `Microsoft.Extensions.Http` in production projects
-  - `Moq` and `Microsoft.Extensions.TimeProvider.Testing` in test projects
+  - `Moq`, `Microsoft.Extensions.TimeProvider.Testing`, `xunit.v3` (3.2.2) and `xunit.runner.visualstudio` (3.1.5) in test projects
 
   Use `--version 10.*` for the `Microsoft.Extensions.*` ones.
 - Editing `global.json`, `Directory.Build.props`, `.editorconfig`, or a project's target framework.

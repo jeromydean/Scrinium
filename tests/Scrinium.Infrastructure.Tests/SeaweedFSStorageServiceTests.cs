@@ -16,7 +16,7 @@ public class SeaweedFSStorageServiceTests
 
     using (MemoryStream stream = new(Encoding.UTF8.GetBytes("image")))
     {
-      await service.PutBlobAsync("abc-0-thumbnail", stream, "image/png");
+      await service.PutBlobAsync("abc-0-thumbnail", stream, "image/png", TestContext.Current.CancellationToken);
     }
 
     (HttpMethod method, Uri uri, string? body) = Assert.Single(handler.Requests);
@@ -32,7 +32,7 @@ public class SeaweedFSStorageServiceTests
 
     using (MemoryStream stream = new(Encoding.UTF8.GetBytes("image")))
     {
-      await service.PutBlobAsync("abc-0-thumbnail", stream, "image/png");
+      await service.PutBlobAsync("abc-0-thumbnail", stream, "image/png", TestContext.Current.CancellationToken);
 
       // The caller owns the stream; ingestion rewinds and reads it again after uploading.
       Assert.True(stream.CanRead);
@@ -47,7 +47,7 @@ public class SeaweedFSStorageServiceTests
 
     using (MemoryStream stream = new(Encoding.UTF8.GetBytes("%PDF-1.4")))
     {
-      await service.UploadBlobAsync(stream, "application/pdf");
+      await service.UploadBlobAsync(stream, "application/pdf", TestContext.Current.CancellationToken);
 
       Assert.True(stream.CanRead);
       stream.Position = 0;
@@ -62,7 +62,7 @@ public class SeaweedFSStorageServiceTests
 
     using (MemoryStream stream = new([1]))
     {
-      await service.PutBlobAsync("../x?y", stream, "image/png");
+      await service.PutBlobAsync("../x?y", stream, "image/png", TestContext.Current.CancellationToken);
     }
 
     Assert.Equal("/filer/files/..%2Fx%3Fy", handler.Requests[0].Uri.AbsolutePath);
@@ -77,7 +77,7 @@ public class SeaweedFSStorageServiceTests
 
     using (MemoryStream stream = new([1]))
     {
-      await Assert.ThrowsAsync<ArgumentException>(() => service.PutBlobAsync(blobKey, stream, "image/png"));
+      await Assert.ThrowsAsync<ArgumentException>(() => service.PutBlobAsync(blobKey, stream, "image/png", TestContext.Current.CancellationToken));
     }
   }
 
@@ -88,7 +88,7 @@ public class SeaweedFSStorageServiceTests
 
     using (MemoryStream stream = new([1]))
     {
-      await Assert.ThrowsAsync<HttpRequestException>(() => service.PutBlobAsync("k", stream, "image/png"));
+      await Assert.ThrowsAsync<HttpRequestException>(() => service.PutBlobAsync("k", stream, "image/png", TestContext.Current.CancellationToken));
     }
   }
 
@@ -101,7 +101,7 @@ public class SeaweedFSStorageServiceTests
     string key;
     using (MemoryStream stream = new([1]))
     {
-      key = await service.UploadBlobAsync(stream, "application/pdf");
+      key = await service.UploadBlobAsync(stream, "application/pdf", TestContext.Current.CancellationToken);
     }
 
     Assert.True(Guid.TryParse(key, out _));

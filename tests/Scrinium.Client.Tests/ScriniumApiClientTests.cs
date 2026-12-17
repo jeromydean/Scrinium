@@ -15,7 +15,7 @@ public class ScriniumApiClientTests
   {
     ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler(statusCode: statusCode));
 
-    Assert.Equal(expected, await client.ProbeAsync());
+    Assert.Equal(expected, await client.ProbeAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -23,7 +23,7 @@ public class ScriniumApiClientTests
   {
     RecordingHttpMessageHandler handler = new(statusCode: HttpStatusCode.Unauthorized);
 
-    await CreateClient(handler).ProbeAsync();
+    await CreateClient(handler).ProbeAsync(TestContext.Current.CancellationToken);
 
     (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Get, method);
@@ -35,7 +35,7 @@ public class ScriniumApiClientTests
   {
     ScriniumApiClient client = CreateClient(new ThrowingHttpMessageHandler(new HttpRequestException("connection refused")));
 
-    Assert.Equal(ApiStatus.Unreachable, await client.ProbeAsync());
+    Assert.Equal(ApiStatus.Unreachable, await client.ProbeAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -43,7 +43,7 @@ public class ScriniumApiClientTests
   {
     ScriniumApiClient client = CreateClient(new ThrowingHttpMessageHandler(new TaskCanceledException("timed out")));
 
-    Assert.Equal(ApiStatus.Unreachable, await client.ProbeAsync());
+    Assert.Equal(ApiStatus.Unreachable, await client.ProbeAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]

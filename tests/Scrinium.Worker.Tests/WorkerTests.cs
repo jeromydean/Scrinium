@@ -27,7 +27,7 @@ public class WorkerTests
     using (Worker worker = CreateWorker(services))
     {
       await worker.StartAsync(CancellationToken.None);
-      await dispatched.Task.WaitAsync(WaitTimeout);
+      await dispatched.Task.WaitAsync(WaitTimeout, TestContext.Current.CancellationToken);
       await worker.StopAsync(CancellationToken.None);
     }
 
@@ -49,7 +49,7 @@ public class WorkerTests
     using (Worker worker = CreateWorker(services))
     {
       await worker.StartAsync(CancellationToken.None);
-      await attempted.Task.WaitAsync(WaitTimeout);
+      await attempted.Task.WaitAsync(WaitTimeout, TestContext.Current.CancellationToken);
       await worker.StopAsync(CancellationToken.None);
     }
 

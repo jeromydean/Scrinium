@@ -1,0 +1,35 @@
+[
+  {
+    "Name": "API + Worker + Desktop",
+    "Projects": [
+      {
+        "Path": "src\\Scrinium.API\\Scrinium.API.csproj",
+        "Action": "Start",
+        "DebugTarget": "http"
+      },
+      {
+        "Path": "src\\Scrinium.Worker\\Scrinium.Worker.csproj",
+        "Action": "Start",
+        "DebugTarget": "Scrinium.Worker"
+      },
+      {
+        "Path": "src\\Scrinium.Desktop\\Scrinium.Desktop.csproj",
+        "Action": "Start"
+      }
+    ]
+  },
+  {
+    "Name": "API + Desktop",
+    "Projects": [
+      {
+        "Path": "src\\Scrinium.API\\Scrinium.API.csproj",
+        "Action": "Start",
+        "DebugTarget": "http"
+      },
+      {
+        "Path": "src\\Scrinium.Desktop\\Scrinium.Desktop.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]
