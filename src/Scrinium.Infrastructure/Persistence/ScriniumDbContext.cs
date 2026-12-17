@@ -51,7 +51,9 @@ public class ScriniumDbContext : DbContext
       // A source file cannot be deleted while any sheet shows one of its pages.
       entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.SourceFileId).OnDelete(DeleteBehavior.Restrict);
 
-      entity.HasIndex(e => new { e.ParentSheetId, e.SequenceNumber });
+      // No two children of one root share a position. Roots (ParentSheetId NULL) don't collide:
+      // NULLs are distinct in unique indexes on PostgreSQL and SQLite.
+      entity.HasIndex(e => new { e.ParentSheetId, e.SequenceNumber }).IsUnique();
       entity.HasIndex(e => e.SourceFileId);
     });
 

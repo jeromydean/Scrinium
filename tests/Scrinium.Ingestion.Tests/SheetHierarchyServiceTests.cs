@@ -62,6 +62,21 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   }
 
   [Fact]
+  public async Task PromoteAsync_FirstOfManyChildren_ShiftsEverySiblingWithoutDuplicatePositions()
+  {
+    // The SQLite schema has the unique (ParentSheetId, SequenceNumber) index, so a renumbering
+    // order that collides would throw DbUpdateException here.
+    (Sheet root, List<Sheet> children) = await AddBundleAsync(5, "user_alice");
+
+    await _service.PromoteAsync(children[0].Id, "Split off", AliceTokens);
+
+    Db.ChangeTracker.Clear();
+    IReadOnlyList<Sheet> remaining = await _sheetRepository.GetChildrenAsync(root.Id);
+    Assert.Equal(children.Skip(1).Select(s => s.Id), remaining.Select(s => s.Id));
+    Assert.Equal([1, 2, 3, 4], remaining.Select(s => s.SequenceNumber));
+  }
+
+  [Fact]
   public async Task PromoteAsync_Child_ReindexesOnlyThePromotedAndMovedSheets()
   {
     (_, List<Sheet> children) = await AddBundleAsync(3, "user_alice");

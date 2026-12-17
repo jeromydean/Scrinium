@@ -10,11 +10,11 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-16
 - **Goal:** Make the system runnable end to end locally.
-- **Last done:** Third rendition: single-page PDF viewing copy per page (`RenditionKind.Page`); viewer decision (bundled pdf.js in MIT `Avalonia.Controls.WebView`) recorded in ARCHITECTURE.md. Before that, DOC-1..DOC-5: flat `Sheets` table (root = `ParentSheetId` NULL, seq 0; children seq 1..), `SourceFiles` (upload stored once; `ConvertedFromId` for PDF conversions), renditions keyed by page, ACLs on root sheets only, Solr root join. Old `Bundle`/`Document` types removed.
-- **Next:** DB-1 -> AUTH-1 -> E2E-1.
-- **Blockers:** None. Packages for DB-1 and AUTH-1 are installed in `Scrinium.API`; `Microsoft.Bcl.Cryptography` is pinned to 10.0.16 (JwtBearer pulls in vulnerable 10.0.2, NU1903). Run `dotnet tool restore` for `dotnet-ef`.
-- **Key files:** `INGESTION.md` §3–8, `src/Scrinium.Core/Models/Sheet.cs`, `SourceFile.cs`, `src/Scrinium.Infrastructure/Services/DocumentIngestionService.cs`, `SheetHierarchyService.cs`.
-- **Watch out:** "Bundle" is not a table: it is a root sheet + its children; `bundleId` parameters take a root sheet id. Only roots have ACL rows. Every upload returns 403 until AUTH-1. `MockDocumentSplitter` fakes two pages per upload.
+- **Last done:** DB-1: `InitialCreate` migration (in `src/Scrinium.Infrastructure/Persistence/Migrations`) applied to a fresh `.\docker\up.ps1` database; design-time `ScriniumDbContextFactory` (no connection string); `ScriniumDbContextMigrationTests` fails on pending model changes. ISSUE-7: unique index on Sheets (`ParentSheetId`, `SequenceNumber`).
+- **Next:** AUTH-1 -> E2E-1.
+- **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
+- **Key files:** `ScriniumDbContext.cs`, `ScriniumDbContextFactory.cs`, `Persistence/Migrations/`, `SheetHierarchyService.cs`.
+- **Watch out:** Apply migrations with `dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection "<DefaultConnection from docker/README.md>"` (`--connection` required). New migration: `migrations add <Name>` with the same projects plus `--output-dir Persistence/Migrations`, then `dotnet format` and move composite-index `new[] {...}` arrays to `private static readonly string[]` fields (CA1861). Renumbering must avoid transient duplicate positions (unique index, checked per row). Uploads return 403 until AUTH-1.
 
 ## Non-goals (don't build these)
 
@@ -24,8 +24,6 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 ## Roadmap (open items, highest priority first)
 
 ### 1. Runnable locally
-- [ ] **DB-1** EF migrations. `Microsoft.EntityFrameworkCore.Design` is in `Scrinium.API` (the startup project) and `dotnet-ef` 10.0.16 is a local tool in `dotnet-tools.json`: run `dotnet tool restore`, then `dotnet dotnet-ef ...` with `--project src/Scrinium.Infrastructure --startup-project src/Scrinium.API`.
-  **Done when:** `dotnet ef database update` creates every table on a fresh `.\docker\up.ps1` database, and a test asserts the model has no pending changes.
 - [ ] **AUTH-1** JWT bearer authentication in the API (`Microsoft.AspNetCore.Authentication.JwtBearer` is installed in `Scrinium.API`, with `Microsoft.Bcl.Cryptography` pinned to 10.0.16 for NU1903): Authority `http://localhost:8180/realms/scrinium`, Audience `scrinium-api`, `RequireHttpsMetadata = false` in Development only.
   **Done when:** an upload with a `get-dev-token.ps1` token succeeds and writes ACL rows `user_<sub>`, `role_user`, `dept_engineering`; an upload without a token returns 401; tests cover both.
 - [ ] **E2E-1** End-to-end smoke test: `.\docker\up.ps1`, run API + Worker, upload a file, confirm it is searchable. Needs everything above.
@@ -68,5 +66,5 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 - [ ] **ISSUE-4** Outbox messages that hit `MaxAttempts` are skipped silently (only logged). Add a dead-letter view or alert.
 - [ ] **ISSUE-5** Use `TimeProvider` in models (`DateTime.UtcNow` today) and an `IIdGenerator` instead of `Identity.New()` (AGENTS.md boundary rules).
 - [ ] **ISSUE-6** Optional: move the SQLite repository tests (`OutboxRepositoryTests`, `SheetRepositoryTests`, `SourceFileRepositoryTests`) to `Scrinium.Infrastructure.Tests` (would need the SQLite package there too, which needs approval).
-- [ ] **ISSUE-7** Concurrent appends to the same bundle can both read the same next `SequenceNumber`. Add a unique index on (`ParentSheetId`, `SequenceNumber`) or lock the root row, once DB-1 exists (promote's renumbering must then avoid transient duplicates).
 - [ ] **ISSUE-8** Two uploads of the same new file at the same moment can both store it (the `ContentHash` index is not unique). Harmless but wasteful; decide whether to make it unique for originals.
+- [ ] **ISSUE-9** With the unique (`ParentSheetId`, `SequenceNumber`) index, two concurrent appends to one bundle no longer duplicate a position: the second fails with `DbUpdateException` and the upload errors. Decide whether ingestion/demote should retry with a fresh sequence number or lock the root row.

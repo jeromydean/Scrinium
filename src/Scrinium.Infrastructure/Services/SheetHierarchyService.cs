@@ -63,8 +63,11 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
       await _aclRepository.AddAsync(sheet.Id, oldRoot.AllowedAccessTokens, ct);
       await AddIndexMessageAsync(sheet.Id, ct);
 
-      // Close the gap the promoted sheet left in its old bundle.
-      foreach (Sheet sibling in await _sheetRepository.GetChildrenAsync(oldRoot.Id, ct))
+      // Close the gap the promoted sheet left in its old bundle. The unique index on
+      // (ParentSheetId, SequenceNumber) is checked per row, so shift one sheet per save, lowest
+      // first: each sheet moves into the slot that was just freed and never meets a duplicate.
+      IReadOnlyList<Sheet> siblings = await _sheetRepository.GetChildrenAsync(oldRoot.Id, ct);
+      foreach (Sheet sibling in siblings.OrderBy(s => s.SequenceNumber))
       {
         if (sibling.SequenceNumber > oldPosition)
         {

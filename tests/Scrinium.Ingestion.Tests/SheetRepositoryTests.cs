@@ -152,6 +152,28 @@ public sealed class SheetRepositoryTests : IDisposable
   }
 
   [Fact]
+  public async Task AddAsync_DuplicatePositionInBundle_IsRejectedByUniqueIndex()
+  {
+    Sheet root = await AddRootAsync();
+    await AddChildAsync(root, 1);
+
+    await Assert.ThrowsAsync<DbUpdateException>(() => AddChildAsync(root, 1));
+  }
+
+  [Fact]
+  public async Task AddAsync_SamePositionInDifferentBundles_IsAllowed()
+  {
+    Sheet first = await AddRootAsync();
+    Sheet second = await AddRootAsync();
+
+    await AddChildAsync(first, 1);
+    await AddChildAsync(second, 1);
+
+    Assert.Single(await _repository.GetChildrenAsync(first.Id));
+    Assert.Single(await _repository.GetChildrenAsync(second.Id));
+  }
+
+  [Fact]
   public async Task RemoveAllAsync_Resource_RemovesOnlyItsAclRows()
   {
     Identity resource = Identity.New();

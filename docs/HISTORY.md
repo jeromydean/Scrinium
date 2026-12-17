@@ -2,6 +2,11 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-16: DB-1 migrations and ISSUE-7 unique sheet positions
+
+- [x] **DB-1** Initial EF Core migration `InitialCreate` in `src/Scrinium.Infrastructure/Persistence/Migrations`, plus design-time `ScriniumDbContextFactory` (Npgsql, no connection string; `database update` takes `--connection`). Verified: `dotnet dotnet-ef database update` on a fresh `.\docker\up.ps1` database created `Acls`, `OutboxMessages`, `Sheets`, `SourceFiles`, `Tags`, `Users`, `__EFMigrationsHistory` and the unique index. Tests: `ScriniumDbContextMigrationTests.HasPendingModelChanges_CurrentModel_ReturnsFalse` (failed before the migration existed), `GetMigrations_CurrentAssembly_ContainsAtLeastOneMigration`.
+- [x] **ISSUE-7** Unique index on Sheets (`ParentSheetId`, `SequenceNumber`) in the model and the `InitialCreate` migration (roots don't collide: NULLs are distinct). `SheetHierarchyService.PromoteAsync` closes the gap lowest position first, one save per sheet, so the per-row unique check never sees a duplicate. Tests: `SheetRepositoryTests.AddAsync_DuplicatePositionInBundle_IsRejectedByUniqueIndex`, `AddAsync_SamePositionInDifferentBundles_IsAllowed`, `SheetHierarchyServiceTests.PromoteAsync_FirstOfManyChildren_ShiftsEverySiblingWithoutDuplicatePositions` (fails if the order is reversed; checked). Concurrent appends now fail instead of duplicating: follow-up ISSUE-9.
+
 ## 2026-12-16: Page viewing copy and viewer decision
 
 - Third rendition `RenditionKind.Page`: each page is also stored as a single-page PDF (key `<sourceFileId>-<index>-page`, `application/pdf`), produced by the splitter (`PageRenditions.OpenPageAsync`) and uploaded at ingestion. Tests: `RenditionKeysTests`, `DocumentIngestionIntegrationTests.IngestDocumentAsync_NewBundle_PreRendersEveryPageUnderItsRenditionKey`.
