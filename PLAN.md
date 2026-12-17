@@ -10,11 +10,11 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-16
 - **Goal:** Make the system runnable end to end locally.
-- **Last done:** AUTH-1 (verified live: no token -> 401; `get-dev-token.ps1` token -> 200 and Acls rows `user_<sub>`, `role_*`, `dept_engineering`): `AddScriniumJwtAuthentication` (`src/Scrinium.API/Authentication/`), settings in `Authentication:Jwt`, `MapInboundClaims = false`. New `tests/Scrinium.API.Tests`. Also fixed `SeaweedFSStorageService` disposing the caller's upload stream (every real upload was a 500).
-- **Next:** E2E-1 (needs the Worker running too; upload as devuser, then check Solr and the outbox).
+- **Last done:** Bumped dev-stack images in `docker-compose.yml` (implemented, unverified: stack not restarted): postgres 19-alpine, pgAdmin 9.20, Solr 10.1, SeaweedFS 4.58, Keycloak 26.8.3. Postgres volume now mounts at `/var/lib/postgresql` (18+ layout); Solr healthcheck is a zero-row select (ping deprecated in 10.1). Before that: AUTH-1, verified live.
+- **Next:** `down.ps1 -Volumes`, `up.ps1`, re-run migrations, smoke-test token + upload on the new images; then E2E-1 (needs the Worker running too; upload as devuser, then check Solr and the outbox).
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Key files:** `Authentication/JwtAuthenticationSetup.cs`, `Authentication/JwtAuthenticationServiceCollectionExtensions.cs`, `tests/Scrinium.API.Tests/ScriniumApiFactory.cs`.
-- **Watch out:** The API won't start without `Authentication:Jwt:Authority`/`Audience` (set only for Development); outside Development the authority must be HTTPS. API tests swap the DB by removing `DbContextOptions<>` and `IDbContextOptionsConfiguration<>`, and give JwtBearer a static `OpenIdConnectConfiguration` so it never fetches discovery. Migrations: `dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection "<DefaultConnection from docker/README.md>"`; new ones add `--output-dir Persistence/Migrations`, then move CA1861 arrays to static fields.
+- **Key files:** `docker-compose.yml`, `docker/README.md`, `src/Scrinium.Infrastructure/Search/Solr/SolrQuery.cs` (`{!join}` is still supported in Solr 10).
+- **Watch out:** Old Postgres 17 volume is unreadable by 19: wipe it. Solr 10 dropped local Tika extraction (needs a Tika Server) if extraction ever goes through Solr. The API won't start without `Authentication:Jwt:Authority`/`Audience` (set only for Development); outside Development the authority must be HTTPS. API tests swap the DB by removing `DbContextOptions<>` and `IDbContextOptionsConfiguration<>`, and give JwtBearer a static `OpenIdConnectConfiguration` so it never fetches discovery. Migrations: `dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection "<DefaultConnection from docker/README.md>"`; new ones add `--output-dir Persistence/Migrations`, then move CA1861 arrays to static fields.
 
 ## Non-goals (don't build these)
 

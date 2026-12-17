@@ -85,6 +85,8 @@ All data lives in named volumes (`scrinium_postgres-data`, `scrinium_pgadmin-dat
 
 Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bind mount.
 
+**After a Postgres major-version bump** (e.g. 17 -> 19 in `docker-compose.yml`), the new server can't read the old data files. Wipe once with `.\docker\down.ps1 -Volumes`, then run `.\docker\up.ps1` and the EF migrations again. Keycloak re-imports the dev realm; Solr and SeaweedFS are wiped too, which keeps them consistent with the empty database.
+
 ## Troubleshooting
 
 - **Ports refused from Windows, but `podman ps` shows them published.** The Podman machine is *rootful*. Rootful Podman publishes ports with firewall rules only (nothing listens in the VM), and WSL forwards only listening sockets to Windows. Rootless Podman (the default) runs a real listener, which WSL forwards. Switch the machine to rootless once:

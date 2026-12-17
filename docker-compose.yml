@@ -5,7 +5,7 @@ name: scrinium
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     container_name: scrinium-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -15,7 +15,8 @@ services:
       - "5432:5432"
     volumes:
       # Named volume, not a host folder: initdb cannot chmod NTFS bind mounts on Windows.
-      - postgres-data:/var/lib/postgresql/data
+      # PostgreSQL 18+ images keep data in /var/lib/postgresql/<major>/docker, so mount the parent.
+      - postgres-data:/var/lib/postgresql
       # Runs once, on first start with an empty volume: creates the keycloak database.
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
@@ -25,7 +26,7 @@ services:
       retries: 30
 
   pgadmin:
-    image: dpage/pgadmin4:8.14
+    image: dpage/pgadmin4:9.20
     container_name: scrinium-pgadmin
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
@@ -54,7 +55,7 @@ services:
         condition: service_healthy
 
   solr:
-    image: solr:9.7
+    image: solr:10.1
     container_name: scrinium-solr
     # Creates the "scrinium" core on first start (Search:Solr:BaseUrl = http://localhost:8983/solr/scrinium/).
     command: ["solr-precreate", "scrinium"]
@@ -65,13 +66,14 @@ services:
     volumes:
       - solr-data:/var/solr
     healthcheck:
-      test: ["CMD-SHELL", "curl -fs http://localhost:8983/solr/scrinium/admin/ping > /dev/null"]
+      # A zero-row query, not /admin/ping (deprecated in Solr 10.1).
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:8983/solr/scrinium/select?q=*:*&rows=0' > /dev/null"]
       interval: 5s
       timeout: 5s
       retries: 30
 
   seaweedfs:
-    image: chrislusf/seaweedfs:3.80
+    image: chrislusf/seaweedfs:4.58
     container_name: scrinium-seaweedfs
     # Master + volume + filer in one process. Only the master UI and the filer API
     # (Storage:SeaweedFS:BaseUrl = http://localhost:8888/) are published to the host.
@@ -89,7 +91,7 @@ services:
       retries: 30
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0.7
+    image: quay.io/keycloak/keycloak:26.8.3
     container_name: scrinium-keycloak
     # start-dev: HTTP, no TLS certificates needed. --import-realm loads docker/keycloak/import
     # on first start and skips realms that already exist.
