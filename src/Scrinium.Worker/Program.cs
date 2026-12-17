@@ -38,6 +38,13 @@ namespace Scrinium.Worker
         client.BaseAddress = BaseAddress.Create(baseUrl);
       });
 
+      builder.Services.AddHttpClient<ISearchSchemaInitializer, SolrSchemaInitializer>(client =>
+      {
+        string baseUrl = builder.Configuration.GetValue<string>("Search:Solr:BaseUrl")
+          ?? throw new InvalidOperationException("Search:Solr:BaseUrl not configured.");
+        client.BaseAddress = BaseAddress.Create(baseUrl);
+      });
+
       // 4. Outbox Handlers
       builder.Services.AddScoped<IOutboxMessageHandler, SheetIndexingHandler>();
       builder.Services.AddScoped<IOutboxMessageHandler, SheetRemovalHandler>();

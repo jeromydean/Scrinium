@@ -8,13 +8,13 @@ Read **Current focus** at the start of every task, then only the item your task 
 
 _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
-- **Updated:** 2026-12-16
-- **Goal:** Make the system runnable end to end locally.
-- **Last done:** Bumped dev-stack images in `docker-compose.yml` (implemented, unverified: stack not restarted): postgres 19-alpine, pgAdmin 9.20, Solr 10.1, SeaweedFS 4.58, Keycloak 26.8.3. Postgres volume now mounts at `/var/lib/postgresql` (18+ layout); Solr healthcheck is a zero-row select (ping deprecated in 10.1). Before that: AUTH-1, verified live.
-- **Next:** `down.ps1 -Volumes`, `up.ps1`, re-run migrations, smoke-test token + upload on the new images; then E2E-1 (needs the Worker running too; upload as devuser, then check Solr and the outbox).
+- **Updated:** 2026-12-17
+- **Goal:** Make the system runnable end to end locally (done); next is the search API.
+- **Last done:** E2E-1 verified live with `docker/e2e-smoke.ps1` (upload as devuser -> 2 sheets in Solr for devuser's tokens, 0 for an unrelated token, outbox empty). SOLR-1 done to unblock it: the Worker adds explicit Solr fields before dispatching (`SolrSchemaInitializer`). The dev-stack images bump is verified too (stack ran on postgres 19 / Solr 10.1 / Keycloak 26.8.3).
+- **Next:** SEARCH-1 (search endpoint over `ISearchService.SearchSheetsAsync`).
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Key files:** `docker-compose.yml`, `docker/README.md`, `src/Scrinium.Infrastructure/Search/Solr/SolrQuery.cs` (`{!join}` is still supported in Solr 10).
-- **Watch out:** Old Postgres 17 volume is unreadable by 19: wipe it. Solr 10 dropped local Tika extraction (needs a Tika Server) if extraction ever goes through Solr. The API won't start without `Authentication:Jwt:Authority`/`Audience` (set only for Development); outside Development the authority must be HTTPS. API tests swap the DB by removing `DbContextOptions<>` and `IDbContextOptionsConfiguration<>`, and give JwtBearer a static `OpenIdConnectConfiguration` so it never fetches discovery. Migrations: `dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection "<DefaultConnection from docker/README.md>"`; new ones add `--output-dir Persistence/Migrations`, then move CA1861 arrays to static fields.
+- **Key files:** `docker/e2e-smoke.ps1`, `src/Scrinium.Infrastructure/Search/Solr/SolrSchema.cs`, `SolrSchemaInitializer.cs`, `src/Scrinium.Worker/Worker.cs`.
+- **Watch out:** Smoke test needs `.\docker\up.ps1`, migrations, `dotnet run --project src\Scrinium.API --launch-profile http` and `dotnet run --project src\Scrinium.Worker`. If Solr already has guessed fields, the Worker logs an error every poll and indexes nothing: delete all docs, the `*_str` copy fields, then the fields (or `down.ps1 -Volumes`), and set `ProcessedAt` NULL on the outbox to re-index. Schemaless guessing is still on for any field not in `SolrSchema.RequiredFields`. The API won't start without `Authentication:Jwt:Authority`/`Audience` (Development only). Migrations: `dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection "<DefaultConnection from docker/README.md>"`.
 
 ## Non-goals (don't build these)
 
@@ -23,14 +23,9 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 ## Roadmap (open items, highest priority first)
 
-### 1. Runnable locally
-- [ ] **E2E-1** End-to-end smoke test: `.\docker\up.ps1`, run API + Worker, upload a file, confirm it is searchable. Needs everything above.
-  **Done when:** after an upload as `devuser`, Solr returns its sheets for `devuser`'s tokens and nothing for an unrelated token, and the outbox has no unprocessed messages.
-
 ### 2. Security & search
 - [ ] **SEARCH-1** Search API endpoint (nothing calls `ISearchService.Search*` yet).
 - [ ] **API-1** Bundle browsing endpoints with ACL checks (check the root sheet's ACL for any sheet), plus promote/demote endpoints calling `ISheetHierarchyService`. (The old unmapped `BundleEndpoints` were removed.)
-- [ ] **SOLR-1** Explicit Solr schema (currently schemaless guessing): `allowed_access_tokens` multi-valued string, `id`/`root_id`/`source_file_id` string (the `{!join from=id to=root_id}` filter needs matching types), `is_root` boolean, `sequence_number`/`source_index` int. If Solr is ever sharded, route documents by `root_id` so the join keeps working.
 
 ### 3. Ingestion & storage
 - [ ] **ING-1** Real splitter to replace `MockDocumentSplitter` (registered in the API): count the pages/frames of PDF, TIFF, JPEG, PNG; per page render a thumbnail and preview image and the single-page PDF viewing copy (PDF page cut out; image frame wrapped losslessly, JPEG as-is). Needs PDF/imaging libraries (license and package approval).

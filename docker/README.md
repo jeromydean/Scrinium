@@ -79,6 +79,20 @@ podman exec scrinium-keycloak /opt/keycloak/bin/kcadm.sh delete realms/scrinium
 podman compose restart keycloak
 ```
 
+## End-to-end smoke test
+
+Checks the whole path: upload through the API, outbox, Worker, Solr index and its access filter.
+
+```powershell
+.\docker\up.ps1
+dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection 'Host=localhost;Port=5432;Database=scrinium;Username=scrinium;Password=scrinium-dev-only'
+dotnet run --project src\Scrinium.API --launch-profile http   # terminal 2
+dotnet run --project src\Scrinium.Worker                       # terminal 3
+.\docker\e2e-smoke.ps1                                         # -User devadmin, -ApiUrl, -TimeoutSeconds
+```
+
+It uploads a unique PDF as `devuser` (so de-duplication never reuses an earlier file), waits for the Worker, then checks that Solr returns every sheet of the new bundle for the user's tokens and none for an unrelated token, and that the outbox has no unprocessed messages. Exit code 0 means every check passed.
+
 ## Data
 
 All data lives in named volumes (`scrinium_postgres-data`, `scrinium_pgadmin-data`, `scrinium_solr-data`, `scrinium_seaweedfs-data`). `.\docker\down.ps1 -Volumes` deletes all of it.
@@ -100,6 +114,7 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 
   Both steps matter: `podman compose` talks to the machine's Docker API socket, which follows `--rootful`, not the default connection. Images and volumes live in a separate store per mode, so the next `up.ps1` downloads the images again. User-mode networking (`--user-mode-networking`) alone does **not** fix this.
 
+- **Worker logs an error every poll and indexes nothing; the Solr field has the wrong definition.** The Solr core has fields that schemaless mode guessed (e.g. `root_id` as `text_general`) before the Worker could add the explicit ones, and Solr can't retype a field that holds documents. Either wipe everything with `.\docker\down.ps1 -Volumes`, or clear just Solr: delete all documents (`{"delete":{"query":"*:*"}}` to `/solr/scrinium/update?commit=true`), then through `/solr/scrinium/schema` delete the `*_str` copy fields of the sheet fields (`delete-copy-field`) and the fields themselves (`delete-field`). Restart the Worker, then re-index by setting `"ProcessedAt" = NULL` on the `OutboxMessages` rows.
 - **Low memory.** Solr and Keycloak heaps are capped (384 MB / 512 MB) for a 2 GB Podman machine. If containers get killed, raise the machine's memory: `podman machine set --memory 4096` (while stopped).
 - **pgAdmin server login fails after changing `POSTGRES_USER`.** Update `Username` in [`pgadmin/servers.json`](pgadmin/servers.json) to match, then `.\docker\down.ps1` and `.\docker\up.ps1`.
 
@@ -112,6 +127,7 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 | `DevStack.ps1` | Shared helpers: Podman/Docker detection, `.env` handling |
 | `up.ps1` / `down.ps1` | Start (with user-secrets) / stop (`-Volumes` wipes data) |
 | `get-dev-token.ps1` | Dev access token from Keycloak |
+| `e2e-smoke.ps1` | End-to-end smoke test (upload -> Worker -> Solr access filter, outbox drained) |
 | `postgres/init/` | First-start SQL (creates the `keycloak` database) |
 | `pgadmin/servers.json` | Preconfigured pgAdmin server |
 | `keycloak/import/` | Realm, roles, users, clients |

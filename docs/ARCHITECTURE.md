@@ -34,7 +34,7 @@ Scrinium is a document management system for desktop (Avalonia) and web (WASM) c
 | **ACL** | The `Acls` rows (`ResourceId`, `PrincipalToken`) that say which principal tokens may see a bundle. Only root sheets have rows; a user sees a whole bundle or none of it. |
 | **Outbox message** | A row in `OutboxMessages` written in the same transaction as the data it describes. `Type` is an `OutboxMessageTypes` constant; `Payload` is `{"id":"..."}` (`OutboxPayload`). The Worker's `OutboxDispatcher` processes it. |
 | **doc_type** | Solr field separating document kinds. Only `sheet` today. |
-| **root_id** | Solr field on every sheet document: the id of its root sheet (a root's own id). The access filter joins on it. |
+| **root_id** | Solr field on every sheet document: the id of its root sheet (a root's own id). The access filter joins on it, so it must be a `string` field like `id`. |
 | **Blob key** | The SeaweedFS filer key of a stored blob, under `/filer/files/<key>`: a GUID for source files, `<sourceFileId>-<index>-<kind>` for renditions. |
 | **Virtual splitting / assembly** | Splitting: one sheet per page of a source file, without cutting the file up. Assembly: building a bundle's PDF on demand by joining each sheet's page rendition, root first, then children by `SequenceNumber`. |
 | **Fail closed** | When identity or tokens are missing, deny (401 on upload without a valid bearer token, 403 when the token yields no access tokens; empty search results) rather than allow. |
@@ -64,7 +64,7 @@ sequenceDiagram
 
 1. **Client (Avalonia):** user interaction, document viewing and management (planned). Pages are viewed with a bundled pdf.js: inside `Avalonia.Controls.WebView` on desktop (WebView2 on Windows, WebKitGTK 4.1 on Linux), in the browser for WASM.
 2. **API:** validates uploads, coordinates SeaweedFS writes, and writes metadata, ACLs and outbox messages in one PostgreSQL transaction. Never writes to Solr.
-3. **Worker:** polls the outbox and updates Solr (`OutboxDispatcher` + one handler per message type). Failed messages are retried up to `OutboxDispatcher.MaxAttempts`.
+3. **Worker:** polls the outbox and updates Solr (`OutboxDispatcher` + one handler per message type). Failed messages are retried up to `OutboxDispatcher.MaxAttempts`. Before its first batch it adds the explicit Solr fields (`SolrSchemaInitializer`, fields in `SolrSchema.RequiredFields`) and dispatches nothing until that succeeds.
 4. **PostgreSQL:** the single source of truth for metadata, hierarchy, ACLs and the outbox.
 5. **SeaweedFS:** blob storage, accessed through the filer's plain HTTP API.
 6. **Solr:** a read-only projection; can always be rebuilt from PostgreSQL.
@@ -79,7 +79,7 @@ Change one of these only with the user's agreement; record the new decision here
 | **Solr for search** (not Elasticsearch/OpenSearch or PostgreSQL full-text) | Team familiarity; Apache 2.0; cached filter queries (`fq`) make token-based ACL filtering fast at index level; keeps full-text/OCR search load off the transactional database. |
 | **PostgreSQL is the source of truth; Solr is a projection** | One place decides what exists and who may see it; the index can be rebuilt at any time. |
 | **Transactional outbox** | The database and the index can't share a transaction. Writing the outbox message in the same transaction as the data guarantees the index catches up, without fragile dual writes. |
-| **Principal tokens in the index** | Filtering inside the search (not after it) prevents leaking results and keeps paging and counts correct. |
+| **Explicit Solr fields, added by the Worker through the Schema API** (not schemaless guessing, not a hand-maintained managed-schema file) | Schemaless Solr guesses a type from the first value it sees and made `root_id` tokenized text, so the `{!join from=id to=root_id}` access filter never matched. The Worker is the only writer to Solr, so it adds missing fields before indexing anything; this works for any core, in dev or production. A field that already exists with another type stops the Worker (an error each poll) instead of being changed, because Solr can't retype a field that holds documents: clear the core and re-index from PostgreSQL. |\n| **Principal tokens in the index** | Filtering inside the search (not after it) prevents leaking results and keeps paging and counts correct. |
 | **ACLs on root sheets only; search joins sheets to their root** | A user sees a whole bundle or none of it, never page 2 alone. Each Solr document holds only its own sheet's fields; an ACL change re-indexes just the root, and a move re-indexes just the moved sheets. Cost: the join needs a root and its children in the same core or shard (route by `root_id` if Solr is ever sharded). |
 | **Flat `Sheets` table; bundle = root sheet + children** (INGESTION.md §4) | Lets users re-organize freely by promoting and demoting sheets, with no separate bundle table to keep in step. |
 | **Sheets point into stored source files** (`SourceFileId` + `SourceIndex`) | The upload is stored once and unchanged (users can get the original back); provenance never changes when sheets move; no per-page copies. Files without fixed pages get a stored PDF conversion that sheets point at instead. |
