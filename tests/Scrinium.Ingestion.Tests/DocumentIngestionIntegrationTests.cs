@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -21,6 +23,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   private readonly Mock<IStorageService> _storage = new();
   private readonly DocumentIngestionService _ingestionService;
   private int _blobCounter;
+  private int _fileCounter;
 
   public DocumentIngestionIntegrationTests()
   {
@@ -34,53 +37,88 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   private ScriniumDbContext Db => _database.Context;
 
   [Fact]
-  public async Task IngestDocumentAsync_NewBundle_CreatesBundleAndSheetsInSequence()
+  public async Task IngestDocumentAsync_NewBundle_FirstPageIsRootAndTheRestAreChildren()
   {
-    Identity bundleId = await IngestAsync("test.pdf", null, CallerTokens);
+    Identity rootId = await IngestAsync("test.pdf", null, CallerTokens);
 
-    Bundle? bundle = await Db.Bundles.SingleOrDefaultAsync(b => b.Id == bundleId);
-    Assert.NotNull(bundle);
-    Assert.Equal("test.pdf", bundle.Name);
-
-    List<Sheet> sheets = await Db.Sheets.Where(s => s.BundleId == bundleId).OrderBy(s => s.SequenceNumber).ToListAsync();
+    List<Sheet> sheets = await Db.Sheets.OrderBy(s => s.SequenceNumber).ToListAsync();
     Assert.Collection(
       sheets,
-      s => Assert.Equal(1, s.SequenceNumber),
-      s => Assert.Equal(2, s.SequenceNumber));
-    Assert.All(sheets, s =>
-    {
-      Assert.NotNull(s.BlobKey);
-      Assert.NotNull(s.PreviewBlobKey);
-      Assert.NotNull(s.ThumbnailBlobKey);
-      Assert.Equal(bundleId, s.OriginalBundleId);
-    });
+      root =>
+      {
+        Assert.Equal(rootId, root.Id);
+        Assert.Null(root.ParentSheetId);
+        Assert.Equal(0, root.SequenceNumber);
+        Assert.Equal(0, root.SourceIndex);
+        Assert.Equal("test.pdf", root.Name);
+      },
+      child =>
+      {
+        Assert.Equal(rootId, child.ParentSheetId);
+        Assert.Equal(1, child.SequenceNumber);
+        Assert.Equal(1, child.SourceIndex);
+        Assert.Null(child.Name);
+      });
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_NewBundle_WritesCallerTokensToBundleAndSheetAcls()
+  public async Task IngestDocumentAsync_NewBundle_StoresTheFileOnceAsASourceFile()
   {
-    Identity bundleId = await IngestAsync("test.pdf", null, ["user_alice", "role_admin", "user_alice"]);
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 one file");
 
-    List<Identity> sheetIds = await Db.Sheets.Where(s => s.BundleId == bundleId).Select(s => s.Id).ToListAsync();
-    foreach (Identity resourceId in sheetIds.Append(bundleId))
+    await IngestAsync("test.pdf", null, CallerTokens, content);
+
+    SourceFile file = await Db.SourceFiles.SingleAsync();
+    Assert.Equal("test.pdf", file.FileName);
+    Assert.Equal(ContentTypes.Pdf, file.ContentType);
+    Assert.Equal(content.Length, file.SizeBytes);
+    Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(content)), file.ContentHash);
+    Assert.Equal(MockDocumentSplitter.PageCount, file.PageCount);
+    Assert.False(file.IsConversion);
+    Assert.All(await Db.Sheets.ToListAsync(), s => Assert.Equal(file.Id, s.SourceFileId));
+    _storage.Verify(s => s.UploadBlobAsync(It.IsAny<Stream>(), ContentTypes.Pdf, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_NewBundle_PreRendersEveryPageUnderItsRenditionKey()
+  {
+    await IngestAsync("test.pdf", null, CallerTokens);
+
+    Identity sourceFileId = (await Db.SourceFiles.SingleAsync()).Id;
+    for (int sourceIndex = 0; sourceIndex < MockDocumentSplitter.PageCount; sourceIndex++)
     {
-      List<string> tokens = await Db.Acls.Where(a => a.ResourceId == resourceId).Select(a => a.PrincipalToken).OrderBy(t => t).ToListAsync();
-      Assert.Equal(["role_admin", "user_alice"], tokens);
+      foreach (RenditionKind kind in Enum.GetValues<RenditionKind>())
+      {
+        // The viewing copy is a single-page PDF; thumbnails and previews are images.
+        string expectedType = kind == RenditionKind.Page ? ContentTypes.Pdf : ContentTypes.Png;
+        string key = RenditionKeys.For(sourceFileId, sourceIndex, kind);
+        _storage.Verify(s => s.PutBlobAsync(key, It.IsAny<Stream>(), expectedType, It.IsAny<CancellationToken>()), Times.Once);
+      }
     }
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_NewBundle_WritesOutboxMessagesTheWorkerHandles()
+  public async Task IngestDocumentAsync_NewBundle_WritesCallerTokensToTheRootOnly()
   {
-    Identity bundleId = await IngestAsync("test.pdf", null, CallerTokens);
+    Identity rootId = await IngestAsync("test.pdf", null, ["user_alice", "role_admin", "user_alice"]);
+
+    List<Acl> acls = await Db.Acls.ToListAsync();
+    Assert.All(acls, a => Assert.Equal(rootId, a.ResourceId));
+    Assert.Equal(["role_admin", "user_alice"], acls.Select(a => a.PrincipalToken).Order());
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_NewBundle_WritesOneIndexMessagePerSheet()
+  {
+    await IngestAsync("test.pdf", null, CallerTokens);
 
     List<OutboxMessage> messages = await Db.OutboxMessages.ToListAsync();
-    Assert.Single(messages, m => m.Type == OutboxMessageTypes.BundleIndexed);
-    Assert.Equal(2, messages.Count(m => m.Type == OutboxMessageTypes.SheetIndexed));
-
-    OutboxMessage bundleMessage = messages.Single(m => m.Type == OutboxMessageTypes.BundleIndexed);
-    Assert.True(OutboxPayload.TryReadEntityId(bundleMessage.Payload, out Identity? payloadId));
-    Assert.Equal(bundleId, payloadId);
+    List<Identity> sheetIds = await Db.Sheets.Select(s => s.Id).ToListAsync();
+    Assert.All(messages, m => Assert.Equal(OutboxMessageTypes.SheetIndexed, m.Type));
+    List<Identity?> payloadIds = messages
+      .Select(m => OutboxPayload.TryReadEntityId(m.Payload, out Identity? id) ? id : null)
+      .ToList();
+    Assert.Equal(sheetIds.OrderBy(i => i.Value), payloadIds.OrderBy(i => i?.Value));
   }
 
   [Fact]
@@ -93,47 +131,82 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_PdfPages_UploadsWithPdfContentType()
+  public async Task IngestDocumentAsync_LongFileName_TruncatesRootName()
   {
-    await IngestAsync("test.pdf", null, CallerTokens);
+    string longName = new string('a', Sheet.MaxNameLength + 50) + ".pdf";
 
-    // 2 pages x (high-res, preview, thumbnail)
-    _storage.Verify(
-      s => s.UploadBlobAsync(It.IsAny<Stream>(), ContentTypes.Pdf, It.IsAny<CancellationToken>()),
-      Times.Exactly(6));
+    Identity rootId = await IngestAsync(longName, null, CallerTokens);
+
+    Sheet root = await Db.Sheets.SingleAsync(s => s.Id == rootId);
+    Assert.Equal(Sheet.MaxNameLength, root.Name?.Length);
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_LongFileName_TruncatesBundleName()
+  public async Task IngestDocumentAsync_ExistingBundleWithAccess_AppendsEveryPageAsChildren()
   {
-    string longName = new string('a', Bundle.MaxNameLength + 50) + ".pdf";
+    Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
 
-    Identity bundleId = await IngestAsync(longName, null, CallerTokens);
+    Identity result = await IngestAsync("second.pdf", rootId, ["role_other", "user_alice"]);
 
-    Bundle bundle = await Db.Bundles.SingleAsync(b => b.Id == bundleId);
-    Assert.Equal(Bundle.MaxNameLength, bundle.Name.Length);
+    Assert.Equal(rootId, result);
+    Identity secondFileId = (await Db.SourceFiles.SingleAsync(f => f.FileName == "second.pdf")).Id;
+    List<Sheet> appended = await Db.Sheets.Where(s => s.SourceFileId == secondFileId).OrderBy(s => s.SequenceNumber).ToListAsync();
+    Assert.Equal([2, 3], appended.Select(s => s.SequenceNumber));
+    Assert.Equal([0, 1], appended.Select(s => s.SourceIndex));
+    Assert.All(appended, s => Assert.Equal(rootId, s.ParentSheetId));
+    Assert.Single(await Db.Sheets.Where(s => s.ParentSheetId == null).ToListAsync());
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_ExistingBundleWithAccess_ContinuesSequenceNumbers()
+  public async Task IngestDocumentAsync_ExistingBundle_AddsNoAclRows()
   {
-    Identity bundleId = await IngestAsync("first.pdf", null, CallerTokens);
+    Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
+    int aclCount = await Db.Acls.CountAsync();
 
-    Identity result = await IngestAsync("second.pdf", bundleId, ["role_other", "user_alice"]);
+    await IngestAsync("second.pdf", rootId, CallerTokens);
 
-    Assert.Equal(bundleId, result);
-    List<int> sequence = await Db.Sheets.Where(s => s.BundleId == bundleId).OrderBy(s => s.SequenceNumber).Select(s => s.SequenceNumber).ToListAsync();
-    Assert.Equal([1, 2, 3, 4], sequence);
+    Assert.Equal(aclCount, await Db.Acls.CountAsync());
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_SameFileTwice_ReusesTheStoredSourceFile()
+  {
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 same content");
+
+    Identity firstRoot = await IngestAsync("a.pdf", null, CallerTokens, content);
+    Identity secondRoot = await IngestAsync("b.pdf", null, ["user_bob"], content);
+
+    Assert.NotEqual(firstRoot, secondRoot);
+    SourceFile file = await Db.SourceFiles.SingleAsync();
+    Assert.Equal(4, await Db.Sheets.CountAsync(s => s.SourceFileId == file.Id));
+    _storage.Verify(s => s.UploadBlobAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_NonSeekableStream_IsBufferedAndIngested()
+  {
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 streamed");
+
+    using (NonSeekableStream stream = new(content))
+    {
+      await _ingestionService.IngestDocumentAsync(stream, "streamed.pdf", ContentTypes.Pdf, null, CallerTokens);
+    }
+
+    SourceFile file = await Db.SourceFiles.SingleAsync();
+    Assert.Equal(content.Length, file.SizeBytes);
+    Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(content)), file.ContentHash);
   }
 
   [Fact]
   public async Task IngestDocumentAsync_ExistingBundleWithoutAccess_ThrowsAndAddsNothing()
   {
-    Identity bundleId = await IngestAsync("first.pdf", null, CallerTokens);
+    Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
 
-    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => IngestAsync("second.pdf", bundleId, ["user_mallory"]));
+    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => IngestAsync("second.pdf", rootId, ["user_mallory"]));
 
+    Db.ChangeTracker.Clear();
     Assert.Equal(2, await Db.Sheets.CountAsync());
+    Assert.Equal(1, await Db.SourceFiles.CountAsync());
   }
 
   [Fact]
@@ -141,7 +214,19 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     await Assert.ThrowsAsync<KeyNotFoundException>(() => IngestAsync("test.pdf", Identity.New(), CallerTokens));
 
-    Assert.Equal(0, await Db.Bundles.CountAsync());
+    Db.ChangeTracker.Clear();
+    Assert.Equal(0, await Db.Sheets.CountAsync());
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_BundleIdIsAChildSheet_ThrowsArgumentException()
+  {
+    Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
+    Identity childId = (await Db.Sheets.SingleAsync(s => s.ParentSheetId == rootId)).Id;
+
+    ArgumentException ex = await Assert.ThrowsAsync<ArgumentException>(() => IngestAsync("second.pdf", childId, CallerTokens));
+
+    Assert.Equal("bundleId", ex.ParamName);
   }
 
   [Theory]
@@ -161,8 +246,27 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     using (LengthOnlyStream stream = new(UploadValidator.MaxFileSizeBytes + 1))
     {
-      await Assert.ThrowsAsync<ArgumentException>(() => _ingestionService.IngestDocumentAsync(stream, "big.pdf", null, CallerTokens));
+      await Assert.ThrowsAsync<ArgumentException>(() => _ingestionService.IngestDocumentAsync(stream, "big.pdf", ContentTypes.Pdf, null, CallerTokens));
     }
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_SplitterFindsNoPages_ThrowsAndDeletesTheUploadedFile()
+  {
+    Mock<IDocumentSplitter> splitter = new();
+    splitter
+      .Setup(s => s.SplitDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync([]);
+    DocumentIngestionService service = CreateService(splitter.Object);
+
+    using (MemoryStream stream = new(new byte[16]))
+    {
+      await Assert.ThrowsAsync<InvalidOperationException>(() => service.IngestDocumentAsync(stream, "empty.pdf", ContentTypes.Pdf, null, CallerTokens));
+    }
+
+    _storage.Verify(s => s.DeleteBlobAsync("blob-1", It.IsAny<CancellationToken>()), Times.Once);
+    Db.ChangeTracker.Clear();
+    Assert.Equal(0, await Db.SourceFiles.CountAsync());
   }
 
   [Fact]
@@ -170,31 +274,37 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     Mock<IStorageService> storage = new();
     storage
-      .SetupSequence(s => s.UploadBlobAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync("blob-a")
-      .ReturnsAsync("blob-b")
+      .Setup(s => s.UploadBlobAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync("blob-original");
+    storage
+      .SetupSequence(s => s.PutBlobAsync(It.IsAny<string>(), It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .Returns(Task.CompletedTask)
       .ThrowsAsync(new HttpRequestException("storage down"));
     DocumentIngestionService service = CreateService(new MockDocumentSplitter(), storage.Object);
 
     using (MemoryStream stream = new(new byte[16]))
     {
-      await Assert.ThrowsAsync<HttpRequestException>(() => service.IngestDocumentAsync(stream, "test.pdf", null, CallerTokens));
+      await Assert.ThrowsAsync<HttpRequestException>(() => service.IngestDocumentAsync(stream, "test.pdf", ContentTypes.Pdf, null, CallerTokens));
     }
 
-    storage.Verify(s => s.DeleteBlobAsync("blob-a", It.IsAny<CancellationToken>()), Times.Once);
-    storage.Verify(s => s.DeleteBlobAsync("blob-b", It.IsAny<CancellationToken>()), Times.Once);
+    // The original, the rendition that was stored, and the one whose PUT failed part-way.
+    storage.Verify(s => s.DeleteBlobAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
+    storage.Verify(s => s.DeleteBlobAsync("blob-original", It.IsAny<CancellationToken>()), Times.Once);
     Db.ChangeTracker.Clear();
-    Assert.Equal(0, await Db.Bundles.CountAsync());
+    Assert.Equal(0, await Db.SourceFiles.CountAsync());
+    Assert.Equal(0, await Db.Sheets.CountAsync());
     Assert.Equal(0, await Db.OutboxMessages.CountAsync());
   }
 
   public void Dispose() => _database.Dispose();
 
-  private async Task<Identity> IngestAsync(string fileName, Identity? bundleId, string[] tokens)
+  private async Task<Identity> IngestAsync(string fileName, Identity? bundleId, string[] tokens, byte[]? content = null)
   {
-    using (MemoryStream stream = new(new byte[1024]))
+    // Different content per call by default, so uploads are not de-duplicated by accident.
+    content ??= Encoding.UTF8.GetBytes("%PDF-1.4 file " + Interlocked.Increment(ref _fileCounter));
+    using (MemoryStream stream = new(content))
     {
-      return await _ingestionService.IngestDocumentAsync(stream, fileName, bundleId, tokens);
+      return await _ingestionService.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, tokens);
     }
   }
 
@@ -204,8 +314,8 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     return new DocumentIngestionService(
       Db,
       storage ?? _storage.Object,
-      new BundleRepository(Db, aclRepository),
       new SheetRepository(Db, aclRepository),
+      new SourceFileRepository(Db),
       new OutboxRepository(Db),
       aclRepository,
       splitter,

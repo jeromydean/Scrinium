@@ -26,18 +26,18 @@ Specs live in `docs/tasks/<ID>.md`. Start each with `# <ID>: <title>` and a `**P
 ## Example
 
 ```markdown
-**Goal:** Sheets can be promoted to bundles.
+**Goal:** Child sheets can be moved to another position in their bundle.
 
 **Done when:**
-- `Document.Promote()` clears `BundleId`, keeps `OriginalBundleId`, and throws `InvalidOperationException` if the document is already a bundle.
-- Tests cover promote (normal), promote of a bundle (error), and that `OriginalBundleId` is unchanged.
+- `Sheet.MoveTo(int sequenceNumber)` sets `SequenceNumber`, throws `ArgumentOutOfRangeException` below 1, and throws `InvalidOperationException` on a root sheet.
+- Tests cover a move (normal), a move to 0 (error), and a move of a root (error).
 - Definition of done in AGENTS.md passes.
 
 **Files:** `src/Scrinium.Core/Models/`, `tests/Scrinium.Core.Tests/`. Copy the test style of `UploadValidatorTests.cs`.
 
 **Out of scope:** repositories, EF mapping, endpoints, Solr (separate tasks).
 
-**PLAN item:** DOC-1 (see the full spec in docs/tasks/DOC-1.md).
+**PLAN item:** new.
 ```
 
 ## Tips

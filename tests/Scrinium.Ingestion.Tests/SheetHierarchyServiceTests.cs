@@ -1,0 +1,214 @@
+using Microsoft.EntityFrameworkCore;
+using Scrinium.Core.Constants;
+using Scrinium.Core.Ingestion;
+using Scrinium.Core.Models;
+using Scrinium.Core.Outbox;
+using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Persistence;
+using Scrinium.Infrastructure.Persistence.Repositories;
+using Scrinium.Infrastructure.Services;
+
+namespace Scrinium.Ingestion.Tests;
+
+public sealed class SheetHierarchyServiceTests : IDisposable
+{
+  private static readonly string[] AliceTokens = ["user_alice"];
+
+  private readonly SqliteTestDatabase _database = new();
+  private readonly AclRepository _aclRepository;
+  private readonly SheetRepository _sheetRepository;
+  private readonly SheetHierarchyService _service;
+  private readonly SourceFile _sourceFile;
+
+  public SheetHierarchyServiceTests()
+  {
+    _aclRepository = new AclRepository(Db);
+    _sheetRepository = new SheetRepository(Db, _aclRepository);
+    _service = new SheetHierarchyService(Db, _sheetRepository, _aclRepository, new OutboxRepository(Db));
+    _sourceFile = SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), 10);
+    Db.SourceFiles.Add(_sourceFile);
+    Db.SaveChanges();
+  }
+
+  private ScriniumDbContext Db => _database.Context;
+
+  [Fact]
+  public async Task PromoteAsync_Child_BecomesRootWithCopyOfOldRootsAcl()
+  {
+    (Sheet root, List<Sheet> children) = await AddBundleAsync(3, "user_alice", "role_admin");
+
+    await _service.PromoteAsync(children[1].Id, "Split off", AliceTokens);
+
+    Db.ChangeTracker.Clear();
+    Sheet promoted = await Db.Sheets.SingleAsync(s => s.Id == children[1].Id);
+    Assert.Null(promoted.ParentSheetId);
+    Assert.Equal(0, promoted.SequenceNumber);
+    Assert.Equal("Split off", promoted.Name);
+    Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetTokensForResourceAsync(promoted.Id)).Order());
+    Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetTokensForResourceAsync(root.Id)).Order());
+  }
+
+  [Fact]
+  public async Task PromoteAsync_MiddleChild_ClosesTheGapInTheOldBundle()
+  {
+    (Sheet root, List<Sheet> children) = await AddBundleAsync(3, "user_alice");
+
+    await _service.PromoteAsync(children[0].Id, "Split off", AliceTokens);
+
+    Db.ChangeTracker.Clear();
+    IReadOnlyList<Sheet> remaining = await _sheetRepository.GetChildrenAsync(root.Id);
+    Assert.Equal([children[1].Id, children[2].Id], remaining.Select(s => s.Id));
+    Assert.Equal([1, 2], remaining.Select(s => s.SequenceNumber));
+  }
+
+  [Fact]
+  public async Task PromoteAsync_Child_ReindexesOnlyThePromotedAndMovedSheets()
+  {
+    (_, List<Sheet> children) = await AddBundleAsync(3, "user_alice");
+
+    await _service.PromoteAsync(children[1].Id, "Split off", AliceTokens);
+
+    Assert.Equal(
+      new[] { children[1].Id, children[2].Id }.OrderBy(i => i.Value),
+      (await IndexedSheetIdsAsync()).OrderBy(i => i.Value));
+  }
+
+  [Fact]
+  public async Task PromoteAsync_Root_ThrowsInvalidOperationException()
+  {
+    (Sheet root, _) = await AddBundleAsync(1, "user_alice");
+
+    await Assert.ThrowsAsync<InvalidOperationException>(() => _service.PromoteAsync(root.Id, "Again", AliceTokens));
+  }
+
+  [Fact]
+  public async Task PromoteAsync_NoAccessToBundle_ThrowsAndChangesNothing()
+  {
+    (_, List<Sheet> children) = await AddBundleAsync(1, "user_bob");
+
+    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.PromoteAsync(children[0].Id, "Mine now", AliceTokens));
+
+    Db.ChangeTracker.Clear();
+    Assert.NotNull((await Db.Sheets.SingleAsync(s => s.Id == children[0].Id)).ParentSheetId);
+    Assert.Empty(await Db.OutboxMessages.ToListAsync());
+  }
+
+  [Fact]
+  public async Task PromoteAsync_UnknownSheet_ThrowsKeyNotFoundException()
+  {
+    await Assert.ThrowsAsync<KeyNotFoundException>(() => _service.PromoteAsync(Identity.New(), "Name", AliceTokens));
+  }
+
+  [Theory]
+  [InlineData("")]
+  [InlineData(" ")]
+  public async Task PromoteAsync_BlankName_ThrowsArgumentException(string name)
+  {
+    (_, List<Sheet> children) = await AddBundleAsync(1, "user_alice");
+
+    await Assert.ThrowsAsync<ArgumentException>(() => _service.PromoteAsync(children[0].Id, name, AliceTokens));
+  }
+
+  [Fact]
+  public async Task DemoteAsync_LoneRoot_BecomesLastChildAndLosesItsAcl()
+  {
+    (Sheet target, _) = await AddBundleAsync(2, "user_alice");
+    (Sheet lone, _) = await AddBundleAsync(0, "user_alice", "role_finance");
+
+    await _service.DemoteAsync(lone.Id, target.Id, AliceTokens);
+
+    Db.ChangeTracker.Clear();
+    Sheet demoted = await Db.Sheets.SingleAsync(s => s.Id == lone.Id);
+    Assert.Equal(target.Id, demoted.ParentSheetId);
+    Assert.Equal(3, demoted.SequenceNumber);
+    Assert.Null(demoted.Name);
+    Assert.Empty(await _aclRepository.GetTokensForResourceAsync(lone.Id));
+    Assert.Equal([lone.Id], await IndexedSheetIdsAsync());
+  }
+
+  [Fact]
+  public async Task DemoteAsync_RootWithChildren_ThrowsInvalidOperationException()
+  {
+    (Sheet target, _) = await AddBundleAsync(0, "user_alice");
+    (Sheet parent, _) = await AddBundleAsync(1, "user_alice");
+
+    await Assert.ThrowsAsync<InvalidOperationException>(() => _service.DemoteAsync(parent.Id, target.Id, AliceTokens));
+
+    Db.ChangeTracker.Clear();
+    Assert.Null((await Db.Sheets.SingleAsync(s => s.Id == parent.Id)).ParentSheetId);
+  }
+
+  [Fact]
+  public async Task DemoteAsync_Child_ThrowsInvalidOperationException()
+  {
+    (Sheet target, _) = await AddBundleAsync(0, "user_alice");
+    (_, List<Sheet> children) = await AddBundleAsync(1, "user_alice");
+
+    await Assert.ThrowsAsync<InvalidOperationException>(() => _service.DemoteAsync(children[0].Id, target.Id, AliceTokens));
+  }
+
+  [Fact]
+  public async Task DemoteAsync_NewRootIsAChild_ThrowsArgumentException()
+  {
+    (_, List<Sheet> children) = await AddBundleAsync(1, "user_alice");
+    (Sheet lone, _) = await AddBundleAsync(0, "user_alice");
+
+    await Assert.ThrowsAsync<ArgumentException>(() => _service.DemoteAsync(lone.Id, children[0].Id, AliceTokens));
+  }
+
+  [Fact]
+  public async Task DemoteAsync_UnderItself_ThrowsArgumentException()
+  {
+    (Sheet lone, _) = await AddBundleAsync(0, "user_alice");
+
+    await Assert.ThrowsAsync<ArgumentException>(() => _service.DemoteAsync(lone.Id, lone.Id, AliceTokens));
+  }
+
+  [Theory]
+  [InlineData("user_bob", "user_alice")]
+  [InlineData("user_alice", "user_bob")]
+  public async Task DemoteAsync_NoAccessToEitherBundle_ThrowsUnauthorizedAccessException(string sheetToken, string targetToken)
+  {
+    (Sheet target, _) = await AddBundleAsync(0, targetToken);
+    (Sheet lone, _) = await AddBundleAsync(0, sheetToken);
+
+    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.DemoteAsync(lone.Id, target.Id, AliceTokens));
+  }
+
+  [Fact]
+  public async Task DemoteAsync_UnknownNewRoot_ThrowsKeyNotFoundException()
+  {
+    (Sheet lone, _) = await AddBundleAsync(0, "user_alice");
+
+    await Assert.ThrowsAsync<KeyNotFoundException>(() => _service.DemoteAsync(lone.Id, Identity.New(), AliceTokens));
+  }
+
+  public void Dispose() => _database.Dispose();
+
+  private async Task<(Sheet Root, List<Sheet> Children)> AddBundleAsync(int childCount, params string[] tokens)
+  {
+    Sheet root = Sheet.CreateRoot(Identity.New(), "Bundle", _sourceFile.Id, 0);
+    await _sheetRepository.AddAsync(root);
+    await _aclRepository.AddAsync(root.Id, tokens);
+
+    List<Sheet> children = [];
+    for (int i = 1; i <= childCount; i++)
+    {
+      Sheet child = Sheet.CreateChild(Identity.New(), root, i, _sourceFile.Id, i);
+      await _sheetRepository.AddAsync(child);
+      children.Add(child);
+    }
+
+    return (root, children);
+  }
+
+  private async Task<List<Identity>> IndexedSheetIdsAsync()
+  {
+    List<OutboxMessage> messages = await Db.OutboxMessages.ToListAsync();
+    Assert.All(messages, m => Assert.Equal(OutboxMessageTypes.SheetIndexed, m.Type));
+    return messages
+      .Select(m => OutboxPayload.TryReadEntityId(m.Payload, out Identity? id) ? id : null)
+      .OfType<Identity>()
+      .ToList();
+  }
+}

@@ -31,11 +31,10 @@ namespace Scrinium.API
         options.UseNpgsql(connectionString));
 
       // 2. Repositories
-      builder.Services.AddScoped<IBundleRepository, BundleRepository>();
       builder.Services.AddScoped<ISheetRepository, SheetRepository>();
+      builder.Services.AddScoped<ISourceFileRepository, SourceFileRepository>();
       builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
       builder.Services.AddScoped<IAclRepository, AclRepository>();
-
 
       // 3. Storage - SeaweedFS
       builder.Services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>
@@ -54,10 +53,11 @@ namespace Scrinium.API
       });
 
       // 5. Ingestion
-      // TODO: MockDocumentSplitter fakes two text pages per upload; replace with a real PDF splitter (see PLAN.md).
+      // TODO: MockDocumentSplitter fakes two pages per upload; replace with a real PDF splitter (see PLAN.md).
       builder.Services.AddScoped<IDocumentSplitter, MockDocumentSplitter>();
 
       builder.Services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
+      builder.Services.AddScoped<ISheetHierarchyService, SheetHierarchyService>();
 
       WebApplication app = builder.Build();
 

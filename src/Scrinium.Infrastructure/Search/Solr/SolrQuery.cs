@@ -8,8 +8,13 @@ public static class SolrQuery
   /// <summary>The Solr field holding the document kind.</summary>
   public const string DocTypeField = "doc_type";
 
-  /// <summary>The Solr field holding the security tokens.</summary>
+  /// <summary>The Solr field holding the security tokens (set on root sheets only).</summary>
   public const string AccessTokensField = "allowed_access_tokens";
+
+  /// <summary>The Solr field holding the id of a sheet's root sheet (a root's own id for a root).</summary>
+  public const string RootIdField = "root_id";
+
+  private const string RootJoinPrefix = "{!join from=id to=" + RootIdField + "}";
 
   private const string SpecialCharacters = "+-&|!(){}[]^\"~*?:\\/";
 
@@ -70,6 +75,17 @@ public static class SolrQuery
       .ToList();
 
     return quoted.Count == 0 ? null : $"{AccessTokensField}:({string.Join(" OR ", quoted)})";
+  }
+
+  /// <summary>
+  /// Builds the security filter that keeps sheets whose root sheet grants one of the tokens: it finds
+  /// the roots matching <see cref="BuildAccessFilter"/> and joins their <c>id</c> to every sheet's
+  /// <see cref="RootIdField"/>. Returns <c>null</c> when there are no usable tokens.
+  /// </summary>
+  public static string? BuildRootAccessFilter(IEnumerable<string>? tokens)
+  {
+    string? accessFilter = BuildAccessFilter(tokens);
+    return accessFilter is null ? null : RootJoinPrefix + accessFilter;
   }
 
   /// <summary>Builds the relative <c>select</c> URL with each parameter URL-encoded.</summary>

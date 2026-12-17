@@ -7,7 +7,10 @@ using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Worker.Handlers;
 
-/// <summary>Indexes a sheet (with its ACL tokens) in the search projection.</summary>
+/// <summary>
+/// Indexes one sheet with only its own fields; a root sheet also carries its ACL tokens, which the
+/// search joins every sheet of the bundle to.
+/// </summary>
 public sealed partial class SheetIndexingHandler(
   ISheetRepository sheetRepository,
   ISearchService searchService,

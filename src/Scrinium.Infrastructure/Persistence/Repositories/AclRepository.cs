@@ -35,4 +35,13 @@ public sealed class AclRepository : IAclRepository
 
     await _context.SaveChangesAsync(ct);
   }
+
+  public async Task RemoveAllAsync(Identity resourceId, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(resourceId);
+
+    List<Acl> entries = await _context.Acls.Where(a => a.ResourceId == resourceId).ToListAsync(ct);
+    _context.Acls.RemoveRange(entries);
+    await _context.SaveChangesAsync(ct);
+  }
 }

@@ -12,52 +12,35 @@ public class SolrSearchServiceTests
   private static readonly string[] Tokens = ["user_1"];
 
   [Fact]
-  public async Task SearchBundlesAsync_SolrResponse_ParsesDocsUnderResponse()
+  public async Task SearchSheetsAsync_SolrResponse_ParsesSingleAndMultiValuedFields()
   {
     Guid id = Guid.NewGuid();
-    RecordingHttpMessageHandler handler = new($$$"""{"response":{"docs":[{"id":"{{{id}}}","name":["Invoices"]}]}}""");
+    Guid rootId = Guid.NewGuid();
+    RecordingHttpMessageHandler handler = new($$$"""{"response":{"docs":[{"id":"{{{id}}}","root_id":["{{{rootId}}}"],"sequence_number":[3]}]}}""");
     SolrSearchService service = CreateService(handler);
 
-    List<Bundle> bundles = (await service.SearchBundlesAsync("invoices", Tokens)).ToList();
+    SheetSearchHit hit = Assert.Single(await service.SearchSheetsAsync("text", Tokens));
 
-    Bundle bundle = Assert.Single(bundles);
-    Assert.Equal(new Identity(id), bundle.Id);
-    Assert.Equal("Invoices", bundle.Name);
+    Assert.Equal(new Identity(id), hit.SheetId);
+    Assert.Equal(new Identity(rootId), hit.RootId);
+    Assert.Equal(3, hit.SequenceNumber);
   }
 
   [Fact]
-  public async Task SearchBundlesAsync_Query_SendsEscapedQueryWithTypeAndAccessFilters()
+  public async Task SearchSheetsAsync_Query_SendsEscapedQueryWithTypeAndRootJoinAccessFilter()
   {
     RecordingHttpMessageHandler handler = new("""{"response":{"docs":[]}}""");
     SolrSearchService service = CreateService(handler);
 
-    await service.SearchBundlesAsync("a:b", ["user_1", "role_admin"]);
+    await service.SearchSheetsAsync("a:b", ["user_1", "role_admin"]);
 
     (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Get, method);
     Assert.Equal("/solr/scrinium/select", uri.AbsolutePath);
     string query = Uri.UnescapeDataString(uri.Query);
-    Assert.Contains("q=name:(a\\:b)", query, StringComparison.Ordinal);
-    Assert.Contains("fq=doc_type:bundle", query, StringComparison.Ordinal);
-    Assert.Contains("fq=allowed_access_tokens:(\"user_1\" OR \"role_admin\")", query, StringComparison.Ordinal);
-  }
-
-  [Fact]
-  public async Task SearchSheetsAsync_SolrResponse_ParsesSingleAndMultiValuedFields()
-  {
-    Guid id = Guid.NewGuid();
-    Guid bundleId = Guid.NewGuid();
-    RecordingHttpMessageHandler handler = new($$$"""{"response":{"docs":[{"id":"{{{id}}}","bundle_id":["{{{bundleId}}}"],"sequence_number":[3],"size_bytes":42,"blob_key":["k"]}]}}""");
-    SolrSearchService service = CreateService(handler);
-
-    Sheet sheet = Assert.Single(await service.SearchSheetsAsync("text", Tokens));
-
-    Assert.Equal(new Identity(id), sheet.Id);
-    Assert.Equal(new Identity(bundleId), sheet.BundleId);
-    Assert.Equal(3, sheet.SequenceNumber);
-    Assert.Equal(42, sheet.SizeBytes);
-    Assert.Equal("k", sheet.BlobKey);
-    Assert.Contains("fq=doc_type:sheet", Uri.UnescapeDataString(handler.Requests[0].Uri.Query), StringComparison.Ordinal);
+    Assert.Contains("q=_text_:(a\\:b)", query, StringComparison.Ordinal);
+    Assert.Contains("fq=doc_type:sheet", query, StringComparison.Ordinal);
+    Assert.Contains("fq={!join from=id to=root_id}allowed_access_tokens:(\"user_1\" OR \"role_admin\")", query, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -66,29 +49,29 @@ public class SolrSearchServiceTests
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
 
-    IEnumerable<Sheet> sheets = await service.SearchSheetsAsync("text", []);
+    IReadOnlyList<SheetSearchHit> hits = await service.SearchSheetsAsync("text", []);
 
-    Assert.Empty(sheets);
+    Assert.Empty(hits);
     Assert.Empty(handler.Requests);
   }
 
   [Fact]
-  public async Task SearchBundlesAsync_SolrError_ThrowsHttpRequestException()
+  public async Task SearchSheetsAsync_SolrError_ThrowsHttpRequestException()
   {
     SolrSearchService service = CreateService(new RecordingHttpMessageHandler("{}", HttpStatusCode.BadRequest));
 
-    await Assert.ThrowsAsync<HttpRequestException>(() => service.SearchBundlesAsync("x", Tokens));
+    await Assert.ThrowsAsync<HttpRequestException>(() => service.SearchSheetsAsync("x", Tokens));
   }
 
   [Fact]
-  public async Task IndexBundleAsync_Bundle_PostsJsonArrayWithTokensToCoreUpdate()
+  public async Task IndexSheetAsync_Root_PostsOwnFieldsWithTokensAndOwnIdAsRootId()
   {
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
-    Bundle bundle = new(Identity.New(), "Name");
-    bundle.SetAllowedAccessTokens(["user_1"]);
+    Sheet root = Sheet.CreateRoot(Identity.New(), "Invoices", Identity.New(), 0);
+    root.SetAllowedAccessTokens(["user_1"]);
 
-    await service.IndexBundleAsync(bundle);
+    await service.IndexSheetAsync(root);
 
     (HttpMethod method, Uri uri, string? body) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Post, method);
@@ -96,26 +79,36 @@ public class SolrSearchServiceTests
     using (JsonDocument json = JsonDocument.Parse(body!)) // Body is always set for POST.
     {
       JsonElement doc = Assert.Single(json.RootElement.EnumerateArray());
-      Assert.Equal(bundle.Id.Value.ToString(), doc.GetProperty("id").GetString());
-      Assert.Equal("bundle", doc.GetProperty("doc_type").GetString());
+      Assert.Equal(root.Id.Value.ToString(), doc.GetProperty("id").GetString());
+      Assert.Equal("sheet", doc.GetProperty("doc_type").GetString());
+      Assert.Equal(root.Id.Value.ToString(), doc.GetProperty("root_id").GetString());
+      Assert.True(doc.GetProperty("is_root").GetBoolean());
+      Assert.Equal("Invoices", doc.GetProperty("name").GetString());
       Assert.Equal("user_1", Assert.Single(doc.GetProperty("allowed_access_tokens").EnumerateArray()).GetString());
     }
   }
 
   [Fact]
-  public async Task IndexSheetAsync_Sheet_PostsJsonArrayWithSheetDocType()
+  public async Task IndexSheetAsync_Child_PostsOwnFieldsWithRootIdAndNoTokens()
   {
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
-    Sheet sheet = new(Identity.New(), Identity.New(), 1, 10);
+    Identity sourceFileId = Identity.New();
+    Sheet root = Sheet.CreateRoot(Identity.New(), "Invoices", sourceFileId, 0);
+    Sheet child = Sheet.CreateChild(Identity.New(), root, 2, sourceFileId, 2);
 
-    await service.IndexSheetAsync(sheet);
+    await service.IndexSheetAsync(child);
 
     using (JsonDocument json = JsonDocument.Parse(handler.Requests[0].Body!)) // Body is always set for POST.
     {
       JsonElement doc = Assert.Single(json.RootElement.EnumerateArray());
-      Assert.Equal("sheet", doc.GetProperty("doc_type").GetString());
-      Assert.Equal(sheet.BundleId.Value.ToString(), doc.GetProperty("bundle_id").GetString());
+      Assert.Equal(root.Id.Value.ToString(), doc.GetProperty("root_id").GetString());
+      Assert.False(doc.GetProperty("is_root").GetBoolean());
+      Assert.Equal(2, doc.GetProperty("sequence_number").GetInt32());
+      Assert.Equal(sourceFileId.Value.ToString(), doc.GetProperty("source_file_id").GetString());
+      Assert.Equal(2, doc.GetProperty("source_index").GetInt32());
+      Assert.False(doc.TryGetProperty("allowed_access_tokens", out _));
+      Assert.False(doc.TryGetProperty("name", out _));
     }
   }
 

@@ -6,8 +6,8 @@ namespace Scrinium.Infrastructure.Persistence;
 
 public class ScriniumDbContext : DbContext
 {
-  public DbSet<Bundle> Bundles => Set<Bundle>();
   public DbSet<Sheet> Sheets => Set<Sheet>();
+  public DbSet<SourceFile> SourceFiles => Set<SourceFile>();
   public DbSet<Tag> Tags => Set<Tag>();
   public DbSet<User> Users => Set<User>();
   public DbSet<Acl> Acls => Set<Acl>();
@@ -19,27 +19,40 @@ public class ScriniumDbContext : DbContext
 
   protected override void OnModelCreating(ModelBuilder modelBuilder)
   {
-    modelBuilder.Entity<Bundle>(entity =>
+    modelBuilder.Entity<SourceFile>(entity =>
     {
       entity.HasKey(e => e.Id);
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
-      entity.Property(e => e.Name).IsRequired().HasMaxLength(Bundle.MaxNameLength);
+      entity.Property(e => e.ConvertedFromId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+      entity.Property(e => e.BlobKey).IsRequired().HasMaxLength(255);
+      entity.Property(e => e.FileName).IsRequired().HasMaxLength(SourceFile.MaxFileNameLength);
+      entity.Property(e => e.ContentType).IsRequired().HasMaxLength(255);
+      entity.Property(e => e.ContentHash).IsRequired().HasMaxLength(SourceFile.ContentHashLength);
 
-      // Tokens are loaded from the Acls table by the repositories, not stored on the row.
-      entity.Ignore(e => e.AllowedAccessTokens);
+      // A conversion points at its original; an original cannot be deleted while a conversion exists.
+      entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.ConvertedFromId).OnDelete(DeleteBehavior.Restrict);
+      entity.HasIndex(e => e.ContentHash);
     });
 
     modelBuilder.Entity<Sheet>(entity =>
     {
       entity.HasKey(e => e.Id);
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
-      entity.Property(e => e.BundleId).HasConversion(id => id.Value, value => new Identity(value));
-      entity.Property(e => e.OriginalBundleId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+      entity.Property(e => e.ParentSheetId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+      entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.Name).HasMaxLength(Sheet.MaxNameLength);
+
+      // Tokens are loaded from the Acls table by the repository, not stored on the row.
       entity.Ignore(e => e.AllowedAccessTokens);
 
-      entity.HasOne<Bundle>()
-        .WithMany(b => b.Sheets)
-        .HasForeignKey(s => s.BundleId);
+      // A child points at its root; a root cannot be deleted while it has children.
+      entity.HasOne<Sheet>().WithMany().HasForeignKey(e => e.ParentSheetId).OnDelete(DeleteBehavior.Restrict);
+
+      // A source file cannot be deleted while any sheet shows one of its pages.
+      entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.SourceFileId).OnDelete(DeleteBehavior.Restrict);
+
+      entity.HasIndex(e => new { e.ParentSheetId, e.SequenceNumber });
+      entity.HasIndex(e => e.SourceFileId);
     });
 
     modelBuilder.Entity<Tag>(entity =>

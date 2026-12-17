@@ -60,4 +60,31 @@ public static class AccessTokens
 
     return tokens;
   }
+
+  /// <summary>Removes blank and duplicate tokens, keeping the first occurrence of each.</summary>
+  /// <param name="tokens">The raw tokens.</param>
+  /// <returns>The usable tokens.</returns>
+  public static IReadOnlyList<string> Normalize(IEnumerable<string> tokens)
+  {
+    ArgumentNullException.ThrowIfNull(tokens);
+
+    return tokens
+      .Where(t => !string.IsNullOrWhiteSpace(t))
+      .Distinct(StringComparer.Ordinal)
+      .ToList();
+  }
+
+  /// <summary>
+  /// Returns <c>true</c> when any of <paramref name="callerTokens"/> is in <paramref name="allowedTokens"/>.
+  /// Pass a root sheet's tokens: a child sheet's access is always its root's.
+  /// </summary>
+  /// <param name="allowedTokens">The tokens of the resource's ACL.</param>
+  /// <param name="callerTokens">The caller's tokens.</param>
+  public static bool Grants(IEnumerable<string> allowedTokens, IEnumerable<string> callerTokens)
+  {
+    ArgumentNullException.ThrowIfNull(allowedTokens);
+    ArgumentNullException.ThrowIfNull(callerTokens);
+
+    return allowedTokens.Intersect(Normalize(callerTokens), StringComparer.Ordinal).Any();
+  }
 }

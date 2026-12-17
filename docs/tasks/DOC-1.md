@@ -1,22 +1,18 @@
-# DOC-1: Document domain entity
+# DOC-1: Sheet and SourceFile domain entities
 
-**PLAN item:** Roadmap §1 "Single document table", slice 1 of 5. **Status:** ready.
+**PLAN item:** Roadmap §1 "Sheets, bundles and source files", slice 1 of 5. **Status:** done (2026-12-16, see docs/HISTORY.md). Kept as the reference for the domain rules.
 
-**Goal:** Add the single-table `Document` domain entity from INGESTION.md §4 to Scrinium.Core, with promotion/demotion rules. Domain only: nothing uses it yet.
+**Goal:** The flat-table domain model from INGESTION.md §3–4 in Scrinium.Core: every page is a `Sheet`; a root sheet plus its children is a bundle; sheets point into a stored `SourceFile`.
 
 **Done when:**
-- `src/Scrinium.Core/Models/Document.cs`: a `sealed` class with private setters for `Id`, `BundleId` (`Identity?`, null means bundle), `OriginalBundleId`, `Name`, `SequenceNumber` (0 for bundles), `SizeBytes`, `BlobKey`, `PreviewBlobKey`, `ThumbnailBlobKey`, `AllowedAccessTokens`; plus `IsBundle => BundleId is null` and `IsSheet`. Use a `private` parameterless constructor for EF (not `protected`: the class is sealed, and a protected member in a sealed class is a build error here).
-- `Document.CreateBundle(Identity id, string name)` and `Document.CreateSheet(Identity id, Document bundle, int sequenceNumber, long sizeBytes)`. `CreateSheet` sets `OriginalBundleId = bundle.Id` and throws `ArgumentException` if `bundle` is not a bundle.
-- `Promote(string name)`: sheet -> bundle. Clears `BundleId`, sets `Name`, sets `SequenceNumber` to 0, keeps `OriginalBundleId`. Throws `InvalidOperationException` if already a bundle.
-- `Demote(Document newParent, int sequenceNumber)`: bundle -> sheet under `newParent`. Throws `InvalidOperationException` if already a sheet; `ArgumentException` if `newParent` is this document or is not a bundle.
-- Guards: `ArgumentNullException` for null arguments, `ArgumentException` for a blank name, `ArgumentOutOfRangeException` for `sequenceNumber < 1`.
-- `tests/Scrinium.Core.Tests/DocumentTests.cs` covers every method: normal case, edge case, each error. One test asserts `OriginalBundleId` never changes through promote and demote.
-- Definition of done in AGENTS.md passes.
+- `src/Scrinium.Core/Models/Sheet.cs`: `sealed`, private setters, private parameterless constructor for EF. `Id`, `ParentSheetId` (`Identity?`, null = root), `SequenceNumber` (0 for roots, 1.. for children), `SourceFileId`, `SourceIndex` (0-based), `Name` (roots only), `AllowedAccessTokens` (not persisted; the root's ACL rows), `IsRoot`, `IsChild`, `RootId`.
+- `Sheet.CreateRoot(id, name, sourceFileId, sourceIndex)` and `Sheet.CreateChild(id, root, sequenceNumber, sourceFileId, sourceIndex)`; `CreateChild` throws `ArgumentException` if `root` is not a root.
+- `Promote(name)`: child -> root; clears `ParentSheetId`, sequence 0, sets `Name`. `InvalidOperationException` if already a root.
+- `Demote(newRoot, sequenceNumber)`: root -> child of `newRoot`; clears `Name` and tokens. `InvalidOperationException` if already a child; `ArgumentException` if `newRoot` is itself or not a root.
+- `MoveTo(sequenceNumber)`: re-positions a child; `InvalidOperationException` on a root.
+- Guards: `ArgumentNullException` for nulls, `ArgumentException` for a blank or over-long (> 255) name, `ArgumentOutOfRangeException` for `sequenceNumber < 1` or `sourceIndex < 0`.
+- `src/Scrinium.Core/Models/SourceFile.cs`: `CreateOriginal(...)` (nullable `PageCount` for formats without fixed pages) and `CreateConversion(id, original, ...)` (PDF, `ConvertedFromId = original.Id`, rejects a conversion of a conversion). `ContentHash` must be 64 lowercase hex chars.
+- `RenditionKeys.For(sourceFileId, sourceIndex, kind)` builds `<guid N>-<index>-<thumbnail|preview>`.
+- Tests: `SheetTests`, `SourceFileTests`, `RenditionKeysTests` in `tests/Scrinium.Core.Tests/`.
 
-**Files:** new `src/Scrinium.Core/Models/Document.cs` and `tests/Scrinium.Core.Tests/DocumentTests.cs` only. Copy the test style of `tests/Scrinium.Core.Tests/UploadValidatorTests.cs`; follow `src/Scrinium.Core/Models/Sheet.cs` for property style.
-
-**Out of scope:** don't change or delete `Bundle.cs` or `Sheet.cs`; no changes to the DbContext, repositories, ingestion, Solr or endpoints; no new packages. Demotion's "bundle has no child sheets" rule needs the database and belongs to DOC-2/DOC-3. Don't enforce it here.
-
-**Decisions already made (don't revisit):** bundles have `SequenceNumber` 0; the field is `SequenceNumber` (INGESTION.md calls it `SheetOrder`); hierarchy is one level deep.
-
-**When finished:** leave the PLAN item unchecked (slices remain); set Current focus "Next" to DOC-2.
+**Decisions already made (don't revisit):** roots have `SequenceNumber` 0 and children start at 1; `SourceIndex` is 0-based; hierarchy is one level deep; only root sheets carry ACL rows and a name; a demoted root must have no children (enforced by `SheetHierarchyService`, which needs the database).

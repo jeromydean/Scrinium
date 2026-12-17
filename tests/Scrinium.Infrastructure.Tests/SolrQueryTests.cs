@@ -65,6 +65,32 @@ public class SolrQueryTests
   }
 
   [Fact]
+  public void BuildRootAccessFilter_Tokens_JoinsRootsWithTheTokensToEverySheetsRootId()
+  {
+    string? filter = SolrQuery.BuildRootAccessFilter(["user_1", "role_admin"]);
+
+    Assert.Equal("{!join from=id to=root_id}allowed_access_tokens:(\"user_1\" OR \"role_admin\")", filter);
+  }
+
+  [Fact]
+  public void BuildRootAccessFilter_InjectionAttempt_StaysInsideQuotedPhrase()
+  {
+    string? filter = SolrQuery.BuildRootAccessFilter(["x\"} *:* {\""]);
+
+    Assert.Equal("{!join from=id to=root_id}allowed_access_tokens:(\"x\\\"} *:* {\\\"\")", filter);
+  }
+
+  [Theory]
+  [InlineData("")]
+  [InlineData(" , ")]
+  public void BuildRootAccessFilter_NoUsableTokens_ReturnsNull(string commaSeparatedTokens)
+  {
+    string[] tokens = commaSeparatedTokens.Length == 0 ? [] : commaSeparatedTokens.Split(',');
+
+    Assert.Null(SolrQuery.BuildRootAccessFilter(tokens));
+  }
+
+  [Fact]
   public void BuildSelectUrl_QueryAndFilters_AreUrlEncodedAndRelative()
   {
     string url = SolrQuery.BuildSelectUrl("name:(a&b)", ["doc_type:bundle", "x y"]);

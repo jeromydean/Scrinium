@@ -65,7 +65,7 @@ public static class DocumentEndpoints
 
       try
       {
-        Identity resultBundleId = await ingestionService.IngestDocumentAsync(stream, file.FileName, bundleId, tokens, context.RequestAborted);
+        Identity resultBundleId = await ingestionService.IngestDocumentAsync(stream, file.FileName, file.ContentType, bundleId, tokens, context.RequestAborted);
         return Results.Ok(new { BundleId = resultBundleId });
       }
       catch (KeyNotFoundException)
@@ -75,6 +75,11 @@ public static class DocumentEndpoints
       catch (UnauthorizedAccessException)
       {
         return Results.Problem("No access to the requested bundle.", statusCode: StatusCodes.Status403Forbidden);
+      }
+      catch (ArgumentException ex) when (ex.ParamName == "bundleId")
+      {
+        // The id names a child sheet; only a bundle's root sheet can be appended to.
+        return Results.BadRequest(ex.Message);
       }
     }
   }

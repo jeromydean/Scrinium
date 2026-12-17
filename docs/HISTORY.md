@@ -2,6 +2,21 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-16: Page viewing copy and viewer decision
+
+- Third rendition `RenditionKind.Page`: each page is also stored as a single-page PDF (key `<sourceFileId>-<index>-page`, `application/pdf`), produced by the splitter (`PageRenditions.OpenPageAsync`) and uploaded at ingestion. Tests: `RenditionKeysTests`, `DocumentIngestionIntegrationTests.IngestDocumentAsync_NewBundle_PreRendersEveryPageUnderItsRenditionKey`.
+- Decided with the user: the viewer is a bundled pdf.js in `Avalonia.Controls.WebView` (MIT since Avalonia 11.4/12; no paid Accelerate components) on Windows and Linux, and the browser for WASM. Bundles are flipped through page by page; assembly joins page renditions.
+
+## 2026-12-16: DOC-1..DOC-5 sheets, bundles and source files
+
+Terms agreed with the user: every page is a **Sheet**; a **root sheet** (`ParentSheetId` NULL, `SequenceNumber` 0) plus the **child sheets** that point at it (1..n) form a **bundle**, which is not a row of its own. This replaced the earlier target of a separate bundle row with no page.
+- [x] **DOC-1** `Sheet` (CreateRoot/CreateChild/Promote/Demote/MoveTo) and `SourceFile` (CreateOriginal/CreateConversion), `RenditionKeys`. Tests: `SheetTests`, `SourceFileTests`, `RenditionKeysTests`.
+- [x] **DOC-2** EF mapping for `Sheets` and `SourceFiles` (self-FKs, restrict deletes); `SheetRepository`, `SourceFileRepository`, `AclRepository.RemoveAllAsync`. Tests: `SheetRepositoryTests`, `SourceFileRepositoryTests` (SQLite).
+- [x] **DOC-3** `DocumentIngestionService`: upload stored once (SHA-256 de-duplication), page 0 = root, renditions pre-rendered under deterministic keys (`IStorageService.PutBlobAsync`), ACL rows on the root only, rollback deletes uploaded blobs. `SheetHierarchyService` promote/demote. Tests: `DocumentIngestionIntegrationTests`, `SheetHierarchyServiceTests`, `SeaweedFSStorageServiceTests`.
+- [x] **DOC-4** One Solr document per sheet with only its own fields; `root_id` on all, `allowed_access_tokens` on roots only; search filter `{!join from=id to=root_id}`. Only `SheetIndexed`/`SheetRemoved` messages remain. Tests: `SolrSearchServiceTests`, `SolrQueryTests`, `SheetIndexingHandlerTests`.
+- [x] **DOC-5** Removed `Bundle`, `Document`, `IRepository`/`IBundleRepository`, `BundleRepository`, `DocumentRepository`, `BundleIndexingHandler`, `BundleIndexed`, unmapped `BundleEndpoints`. Ingestion now takes the content type. Upload with a child sheet id as `bundleId` maps to 400 (the service's `ArgumentException` is tested in `IngestDocumentAsync_BundleIdIsAChildSheet_ThrowsArgumentException`; the endpoint mapping itself is untested until TEST-1).
+- Decisions (in ARCHITECTURE.md): ACLs on root sheets only (a user sees a whole bundle or none of it); sheets point into stored source files instead of per-page copies; files without fixed pages get a stored PDF conversion; renditions keyed by page, pre-rendered.
+
 ## 2026-12-16: DEV-1 rootless Podman machine
 
 - Podman machine switched to rootless (user-mode networking also on). Verified from Windows: `get-dev-token.ps1` returns a token (`iss` = `http://localhost:8180/realms/scrinium`, with `sub`/`role`/`department`/`aud`), Solr ping OK, SeaweedFS filer PUT/GET/DELETE, Postgres 5432, pgAdmin, Keycloak admin and SeaweedFS master all reachable.

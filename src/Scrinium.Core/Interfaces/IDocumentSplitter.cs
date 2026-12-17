@@ -1,26 +1,14 @@
-using System.Collections.Generic;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
-
 namespace Scrinium.Core.Interfaces;
 
+/// <summary>Finds the pages of a source file and renders each one (images plus a single-page PDF viewing copy).</summary>
 public interface IDocumentSplitter
 {
   /// <summary>
-  /// Splits a document into its constituent pages and generates associated assets (thumbnails, previews, etc.).
+  /// Returns one entry per page or frame, in order: entry <c>i</c> is source index <c>i</c>.
+  /// The file itself is stored once; pages are never cut out into files of their own.
   /// </summary>
-  /// <param name="fileStream">The stream of the original document.</param>
+  /// <param name="fileStream">The source file.</param>
   /// <param name="fileName">The name of the file.</param>
   /// <param name="ct">Cancellation token.</param>
-  /// <returns>A collection of page asset information.</returns>
-  Task<IEnumerable<PageAssets>> SplitDocumentAsync(Stream fileStream, string fileName, CancellationToken ct = default);
+  Task<IReadOnlyList<PageRenditions>> SplitDocumentAsync(Stream fileStream, string fileName, CancellationToken ct = default);
 }
-
-public record PageAssets(
-    long SizeBytes,
-    string Extension,
-    Func<CancellationToken, Task<Stream>> GetHighResStreamAsync,
-    Func<CancellationToken, Task<Stream>> GetPreviewStreamAsync,
-    Func<CancellationToken, Task<Stream>> GetThumbnailStreamAsync
-);

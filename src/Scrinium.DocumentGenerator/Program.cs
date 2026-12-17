@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Http;
@@ -39,8 +40,8 @@ internal static class Program
     services.AddDbContext<ScriniumDbContext>(options => options.UseNpgsql(connectionString));
 
     services.AddScoped<IAclRepository, AclRepository>();
-    services.AddScoped<IBundleRepository, BundleRepository>();
     services.AddScoped<ISheetRepository, SheetRepository>();
+    services.AddScoped<ISourceFileRepository, SourceFileRepository>();
     services.AddScoped<IOutboxRepository, OutboxRepository>();
     services.AddScoped<IDocumentSplitter, MockDocumentSplitter>();
     services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
@@ -65,7 +66,6 @@ internal static class Program
     int failures = 0;
 
     Console.WriteLine($"Stress Testing: Creating {numBundles} bundles with {docsPerBundle} documents each.");
-    byte[] dummyFileContent = Encoding.UTF8.GetBytes("%PDF-1.4 simulated content");
 
     for (int b = 0; b < numBundles; b++)
     {
@@ -76,10 +76,12 @@ internal static class Program
       {
         try
         {
-          using (MemoryStream stream = new(dummyFileContent))
+          // Unique content per document, so identical uploads are not stored once and reused.
+          string fileName = $"test_document_{b}_{d}.pdf";
+          using (MemoryStream stream = new(Encoding.UTF8.GetBytes("%PDF-1.4 simulated content " + fileName)))
           {
             // The first document creates the bundle; the rest are appended to it.
-            bundleId = await ingestionService.IngestDocumentAsync(stream, $"test_document_{b}_{d}.pdf", bundleId, GeneratorTokens);
+            bundleId = await ingestionService.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, GeneratorTokens);
           }
 
           Console.WriteLine($"  Document {d + 1}/{docsPerBundle} ingested into {bundleId}");

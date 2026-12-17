@@ -1,0 +1,107 @@
+using Scrinium.Core.Ingestion;
+using Scrinium.Core.Models;
+using Scrinium.Core.ValueObjects;
+
+namespace Scrinium.Core.Tests;
+
+public class SourceFileTests
+{
+  private static readonly string Hash = new('a', SourceFile.ContentHashLength);
+
+  [Fact]
+  public void CreateOriginal_ValidInputs_IsNotAConversion()
+  {
+    Identity id = Identity.New();
+
+    SourceFile file = SourceFile.CreateOriginal(id, "blob-1", "scan.tiff", ContentTypes.Tiff, 2048, Hash, 3);
+
+    Assert.Equal(id, file.Id);
+    Assert.Equal("blob-1", file.BlobKey);
+    Assert.Equal("scan.tiff", file.FileName);
+    Assert.Equal(ContentTypes.Tiff, file.ContentType);
+    Assert.Equal(2048, file.SizeBytes);
+    Assert.Equal(Hash, file.ContentHash);
+    Assert.Equal(3, file.PageCount);
+    Assert.Null(file.ConvertedFromId);
+    Assert.False(file.IsConversion);
+  }
+
+  [Fact]
+  public void CreateOriginal_NoFixedPages_AllowsNullPageCount()
+  {
+    SourceFile file = SourceFile.CreateOriginal(Identity.New(), "blob-1", "report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 10, Hash, null);
+
+    Assert.Null(file.PageCount);
+  }
+
+  [Fact]
+  public void CreateOriginal_LongFileName_IsTruncated()
+  {
+    string fileName = new('a', SourceFile.MaxFileNameLength + 10);
+
+    SourceFile file = SourceFile.CreateOriginal(Identity.New(), "blob-1", fileName, ContentTypes.Pdf, 10, Hash, 1);
+
+    Assert.Equal(SourceFile.MaxFileNameLength, file.FileName.Length);
+  }
+
+  [Theory]
+  [InlineData("")]
+  [InlineData("abc")]
+  [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+  [InlineData("gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg")]
+  public void CreateOriginal_InvalidHash_ThrowsArgumentException(string hash)
+  {
+    Assert.Throws<ArgumentException>(() => SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.pdf", ContentTypes.Pdf, 10, hash, 1));
+  }
+
+  [Theory]
+  [InlineData("", "a.pdf", ContentTypes.Pdf)]
+  [InlineData("blob-1", " ", ContentTypes.Pdf)]
+  [InlineData("blob-1", "a.pdf", "")]
+  public void CreateOriginal_BlankText_ThrowsArgumentException(string blobKey, string fileName, string contentType)
+  {
+    Assert.Throws<ArgumentException>(() => SourceFile.CreateOriginal(Identity.New(), blobKey, fileName, contentType, 10, Hash, 1));
+  }
+
+  [Fact]
+  public void CreateOriginal_NegativeSize_ThrowsArgumentOutOfRangeException()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.pdf", ContentTypes.Pdf, -1, Hash, 1));
+  }
+
+  [Fact]
+  public void CreateOriginal_ZeroPages_ThrowsArgumentOutOfRangeException()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.pdf", ContentTypes.Pdf, 10, Hash, 0));
+  }
+
+  [Fact]
+  public void CreateConversion_FromOriginal_IsPdfThatPointsAtOriginal()
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "report.docx", "application/octet-stream", 10, Hash, null);
+
+    SourceFile conversion = SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, Hash, 4);
+
+    Assert.True(conversion.IsConversion);
+    Assert.Equal(original.Id, conversion.ConvertedFromId);
+    Assert.Equal(ContentTypes.Pdf, conversion.ContentType);
+    Assert.Equal("report.docx", conversion.FileName);
+    Assert.Equal(4, conversion.PageCount);
+  }
+
+  [Fact]
+  public void CreateConversion_FromConversion_ThrowsArgumentException()
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "report.docx", "application/octet-stream", 10, Hash, null);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, Hash, 4);
+
+    Assert.Throws<ArgumentException>(() => SourceFile.CreateConversion(Identity.New(), conversion, "blob-3", 20, Hash, 4));
+  }
+
+  [Fact]
+  public void CreateConversion_NullOriginal_ThrowsArgumentNullException()
+  {
+    // null! deliberately violates the contract to test the guard clause.
+    Assert.Throws<ArgumentNullException>(() => SourceFile.CreateConversion(Identity.New(), null!, "blob-2", 20, Hash, 4));
+  }
+}

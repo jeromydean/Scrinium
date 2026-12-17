@@ -4,14 +4,14 @@ Reference material: read when a task touches the overall design, a term you don'
 
 ## Overview
 
-Scrinium is a document management system for desktop (Avalonia) and web (WASM) clients. Uploaded files are split into pages (Sheets) grouped in Bundles, stored as blobs in SeaweedFS, described in PostgreSQL, and made searchable in Solr. Search results are filtered by each user's principal tokens, so users only find what they may see.
+Scrinium is a document management system for desktop (Avalonia) and web (WASM) clients. Each uploaded file is stored once in SeaweedFS as a source file; each of its pages becomes a Sheet, and sheets are grouped in Bundles. Metadata, hierarchy and ACLs live in PostgreSQL, and Solr makes sheets searchable. Search results are filtered by each user's principal tokens, so users only find what they may see.
 
 ## Tech stack
 
-- **UI:** C# / Avalonia UI (Desktop & WebAssembly), planned
+- **UI:** C# / Avalonia UI (Desktop & WebAssembly), planned. Page viewer: bundled pdf.js in `Avalonia.Controls.WebView` (desktop) or the browser (WASM)
 - **Backend:** .NET 10 Web API + Worker (outbox processor)
 - **Database:** PostgreSQL (metadata, hierarchy, ACLs, outbox; the source of truth)
-- **Storage:** SeaweedFS (blobs: high-res, preview, thumbnail per page)
+- **Storage:** SeaweedFS (blobs: each source file once, plus a thumbnail, preview and single-page PDF per page)
 - **Search:** Apache Solr (read-only projection of PostgreSQL)
 - **Identity:** Keycloak (OIDC; local dev realm in `docker/keycloak/import`)
 - **OCR:** Tesseract or similar, planned
@@ -20,18 +20,23 @@ Scrinium is a document management system for desktop (Avalonia) and web (WASM) c
 
 | Term | Meaning |
 |---|---|
-| **Bundle** | A top-level container of pages (one uploaded document, or a re-organized group). **Intended model** (INGESTION.md): a document row whose `BundleId` is `NULL`. **Code today:** a separate `Bundle` class/table (refactor tracked in PLAN.md). |
-| **Sheet** | One page that belongs to a Bundle (its `BundleId` is set). Has three blobs: high-res (`BlobKey`), preview, thumbnail. |
-| **Promotion / demotion** | Planned: a Sheet becomes a Bundle by clearing its `BundleId`; a Bundle becomes a Sheet by setting one. Hierarchies are one level deep. |
-| **OriginalBundleId** | Provenance: the Bundle a page was first ingested into. Set once, never changed by re-organization. |
-| **SequenceNumber** | A Sheet's position inside its current Bundle (1-based). INGESTION.md calls this `SheetOrder`; same concept. |
+| **Sheet** | One page or frame of a source file: a row in the flat `Sheets` table. Holds `SourceFileId` + `SourceIndex` (which page), `ParentSheetId`, `SequenceNumber`. |
+| **Root sheet** | A sheet whose `ParentSheetId` is `NULL`. `SequenceNumber` 0. Starts a bundle, carries its `Name`, and is the only kind of sheet with ACL rows. |
+| **Child sheet** | A sheet whose `ParentSheetId` is a root sheet's id. `SequenceNumber` 1 and up. Has no ACL rows: its root decides access. |
+| **Bundle** | A root sheet plus every child that points at it (a root alone is a one-page bundle). Not a row or table: identified by the root sheet's id. API parameters named `bundleId` take a root sheet id. |
+| **Source file** | A stored file sheets point at (`SourceFiles` table): an original upload, or a PDF conversion of an original without fixed pages (`ConvertedFromId` points at the original). Stored once per content hash. |
+| **SourceIndex** | A sheet's 0-based page or frame index within its source file. |
+| **SequenceNumber** | A sheet's position in its bundle: 0 for the root, 1.. for children. |
+| **Promotion / demotion** | Promotion: a child becomes a root (gets a copy of its old root's ACL; later siblings move up). Demotion: a root without children becomes the last child of another bundle (its ACL rows are deleted). Hierarchies are one level deep. |
+| **Rendition** | A pre-rendered form of one page of a source file: thumbnail and preview (images) and page (the single-page PDF viewing copy). Blob key from `RenditionKeys.For(sourceFileId, sourceIndex, kind)`; a cache that can be re-rendered. |
 | **Principal token** | A string that grants access: `user_<sub>`, `role_<realm role>`, `dept_<group>`. Built from JWT claims by `AccessTokens.FromClaims`, stored per resource in the `Acls` table (`PrincipalToken`), and indexed in Solr as `allowed_access_tokens`. The code calls these "access tokens" (`AccessTokens`, `allowed_access_tokens`). |
 | **JWT access token** | The bearer token Keycloak issues. **Not** the same thing as a principal token: the API turns a JWT's claims into principal tokens. |
-| **ACL** | The `Acls` rows (`ResourceId`, `PrincipalToken`) that say which principal tokens may see a Bundle or Sheet. Sheets inherit their Bundle's tokens at ingestion. |
+| **ACL** | The `Acls` rows (`ResourceId`, `PrincipalToken`) that say which principal tokens may see a bundle. Only root sheets have rows; a user sees a whole bundle or none of it. |
 | **Outbox message** | A row in `OutboxMessages` written in the same transaction as the data it describes. `Type` is an `OutboxMessageTypes` constant; `Payload` is `{"id":"..."}` (`OutboxPayload`). The Worker's `OutboxDispatcher` processes it. |
-| **doc_type** | Solr field separating document kinds: `bundle` or `sheet`. |
-| **Blob key** | The SeaweedFS filer key (a GUID) of a stored asset, under `/filer/files/<key>`. |
-| **Virtual splitting / assembly** | Splitting a normalized PDF into per-page Sheets at ingestion; later, stitching Sheets' high-res blobs back into a PDF on demand. |
+| **doc_type** | Solr field separating document kinds. Only `sheet` today. |
+| **root_id** | Solr field on every sheet document: the id of its root sheet (a root's own id). The access filter joins on it. |
+| **Blob key** | The SeaweedFS filer key of a stored blob, under `/filer/files/<key>`: a GUID for source files, `<sourceFileId>-<index>-<kind>` for renditions. |
+| **Virtual splitting / assembly** | Splitting: one sheet per page of a source file, without cutting the file up. Assembly: building a bundle's PDF on demand by joining each sheet's page rendition, root first, then children by `SequenceNumber`. |
 | **Fail closed** | When identity or tokens are missing, deny (403 on upload, empty search results) rather than allow. |
 
 ## Request flow
@@ -46,18 +51,18 @@ sequenceDiagram
   participant R as Solr
   C->>A: POST /api/documents/upload (JWT)
   A->>A: AccessTokens.FromClaims + UploadValidator
-  A->>S: PUT high-res, preview, thumbnail per page
-  A->>P: Bundle + Sheets + ACLs + outbox messages (one transaction)
+  A->>S: PUT source file once; thumbnail, preview, single-page PDF per page
+  A->>P: SourceFile + Sheets + root ACL + outbox messages (one transaction)
   W->>P: poll unprocessed outbox messages
-  W->>P: load entity + ACL tokens
-  W->>R: index document with doc_type + allowed_access_tokens
+  W->>P: load sheet (+ ACL tokens if it is a root)
+  W->>R: index sheet (root_id; tokens on roots only)
   C->>A: search (planned endpoint)
-  A->>R: q=... fq=doc_type fq=allowed_access_tokens:(caller's tokens)
+  A->>R: q=... fq=doc_type:sheet fq={!join from=id to=root_id}allowed_access_tokens:(caller's tokens)
 ```
 
 ## Components
 
-1. **Client (Avalonia):** user interaction, document viewing and management (planned).
+1. **Client (Avalonia):** user interaction, document viewing and management (planned). Pages are viewed with a bundled pdf.js: inside `Avalonia.Controls.WebView` on desktop (WebView2 on Windows, WebKitGTK 4.1 on Linux), in the browser for WASM.
 2. **API:** validates uploads, coordinates SeaweedFS writes, and writes metadata, ACLs and outbox messages in one PostgreSQL transaction. Never writes to Solr.
 3. **Worker:** polls the outbox and updates Solr (`OutboxDispatcher` + one handler per message type). Failed messages are retried up to `OutboxDispatcher.MaxAttempts`.
 4. **PostgreSQL:** the single source of truth for metadata, hierarchy, ACLs and the outbox.
@@ -75,7 +80,12 @@ Change one of these only with the user's agreement; record the new decision here
 | **PostgreSQL is the source of truth; Solr is a projection** | One place decides what exists and who may see it; the index can be rebuilt at any time. |
 | **Transactional outbox** | The database and the index can't share a transaction. Writing the outbox message in the same transaction as the data guarantees the index catches up, without fragile dual writes. |
 | **Principal tokens in the index** | Filtering inside the search (not after it) prevents leaking results and keeps paging and counts correct. |
-| **Single document table with promotion/demotion** (INGESTION.md) | Lets users re-organize freely: any page can become its own bundle and back, while `OriginalBundleId` keeps provenance. |
+| **ACLs on root sheets only; search joins sheets to their root** | A user sees a whole bundle or none of it, never page 2 alone. Each Solr document holds only its own sheet's fields; an ACL change re-indexes just the root, and a move re-indexes just the moved sheets. Cost: the join needs a root and its children in the same core or shard (route by `root_id` if Solr is ever sharded). |
+| **Flat `Sheets` table; bundle = root sheet + children** (INGESTION.md §4) | Lets users re-organize freely by promoting and demoting sheets, with no separate bundle table to keep in step. |
+| **Sheets point into stored source files** (`SourceFileId` + `SourceIndex`) | The upload is stored once and unchanged (users can get the original back); provenance never changes when sheets move; no per-page copies. Files without fixed pages get a stored PDF conversion that sheets point at instead. |
+| **Pre-rendered renditions keyed by page, not by sheet** | Thumbnails are viewed far more often than made; rendering a grid on demand costs much more than the storage. Keying by (source file, index) means re-organizing never touches them. |
+| **Viewing copy is a single-page PDF per page** (not a high-res image) | Reading one page out of a large source file on every view is slow, so each page gets a stored viewing copy. As PDF it stays vector and sharp at any zoom, keeps the text layer, and is usually far smaller than a 200–300 DPI image; image frames are wrapped losslessly, so the viewer handles one format. Bundles are flipped through page by page and assembled by joining these files. |
+| **Viewer: bundled pdf.js in `Avalonia.Controls.WebView`** (desktop) / the browser (WASM) | One viewer for Windows, Linux and web. pdf.js (Apache 2.0) is shipped with the app because the webviews' built-in PDF viewers differ, and WebKitGTK's can be disabled at build or run time. **Free only:** `Avalonia.Controls.WebView` is MIT from Avalonia 11.4/12 on (it was a paid Accelerate feature before), so the client must use Avalonia 11.4 or later and no Accelerate packages. Linux needs GTK 3, WebKitGTK 4.1 and libsoup 3. Fallback if the webview fails: PDFium rendering to images in the desktop client. |
 | **Keycloak (OIDC)** | Standard tokens; realm roles and groups map directly onto `role_` and `dept_` principal tokens. |
 | **Fail closed** | A missing identity must never widen access. |
 | **`Identity` record wrapping `Guid`** | Type safety for ids across layers; EF value conversion keeps the schema plain `uuid`. |

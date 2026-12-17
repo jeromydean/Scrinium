@@ -29,7 +29,7 @@ public class SheetIndexingHandlerTests
   [Fact]
   public async Task HandleAsync_ExistingSheet_IndexesIt()
   {
-    Sheet sheet = new(Identity.New(), Identity.New(), 1, 10);
+    Sheet sheet = Sheet.CreateRoot(Identity.New(), "Root", Identity.New(), 0);
     _sheets.Setup(r => r.GetByIdAsync(sheet.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sheet);
 
     await _handler.HandleAsync(OutboxPayload.ForEntity(sheet.Id), CancellationToken.None);

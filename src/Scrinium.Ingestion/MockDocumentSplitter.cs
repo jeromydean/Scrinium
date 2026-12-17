@@ -1,48 +1,26 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
 using Scrinium.Core.Interfaces;
 
 namespace Scrinium.Ingestion;
 
-public class MockDocumentSplitter : IDocumentSplitter
+/// <summary>Fakes a two-page document with placeholder renditions (not real images or PDFs). Replace with a real splitter (ING-1).</summary>
+public sealed class MockDocumentSplitter : IDocumentSplitter
 {
-  public async Task<IEnumerable<PageAssets>> SplitDocumentAsync(Stream fileStream, string fileName, CancellationToken ct = default)
+  /// <summary>The number of pages every document is said to have.</summary>
+  public const int PageCount = 2;
+
+  public async Task<IReadOnlyList<PageRenditions>> SplitDocumentAsync(Stream fileStream, string fileName, CancellationToken ct = default)
   {
-    // Simulate splitting into 2 pages
-    List<PageAssets> pages = new List<PageAssets>();
+    List<PageRenditions> pages = [];
 
-    for (int i = 1; i <= 2; i++)
+    for (int i = 0; i < PageCount; i++)
     {
-      byte[] content = Encoding.UTF8.GetBytes($"This is page {i} of {fileName}");
-      long size = content.Length;
-
-      pages.Add(new PageAssets(
-          SizeBytes: size,
-          Extension: ".pdf", // Simulating that everything becomes PDF as per INGESTION.md
-          GetHighResStreamAsync: async (token) =>
-          {
-            MemoryStream ms = new MemoryStream(content);
-            await Task.CompletedTask;
-            return ms;
-          },
-          GetPreviewStreamAsync: async (token) =>
-          {
-            // Simulating a smaller preview stream
-            byte[] previewContent = Encoding.UTF8.GetBytes($"Preview of page {i}");
-            return new MemoryStream(previewContent);
-          },
-          GetThumbnailStreamAsync: async (token) =>
-          {
-            // Simulating a tiny thumbnail stream
-            byte[] thumbContent = Encoding.UTF8.GetBytes($"Thumb {i}");
-            return new MemoryStream(thumbContent);
-          }
-      ));
+      int sourceIndex = i;
+      pages.Add(new PageRenditions(
+        ImageExtension: ".png",
+        OpenPreviewAsync: _ => Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes($"Preview of page {sourceIndex} of {fileName}"))),
+        OpenThumbnailAsync: _ => Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes($"Thumbnail of page {sourceIndex}"))),
+        OpenPageAsync: _ => Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes($"%PDF-1.4 page {sourceIndex} of {fileName}")))));
     }
 
     await Task.Delay(10, ct); // Simulate some work

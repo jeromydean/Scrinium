@@ -57,6 +57,38 @@ public class AccessTokensTests
     Assert.Throws<ArgumentNullException>(() => AccessTokens.FromClaims(null!));
   }
 
+  [Fact]
+  public void Normalize_BlankAndDuplicateTokens_AreRemovedInOrder()
+  {
+    Assert.Equal(["user_1", "role_admin"], AccessTokens.Normalize(["user_1", " ", "role_admin", "user_1", ""]));
+  }
+
+  [Fact]
+  public void Normalize_Empty_ReturnsEmpty()
+  {
+    Assert.Empty(AccessTokens.Normalize([]));
+  }
+
+  [Theory]
+  [InlineData("user_1,role_admin", "role_admin", true)]
+  [InlineData("user_1", "user_2", false)]
+  [InlineData("user_1", "USER_1", false)]
+  [InlineData("", "user_1", false)]
+  [InlineData("user_1", "", false)]
+  public void Grants_AllowedAndCallerTokens_IsTrueOnlyForAnExactMatch(string allowed, string caller, bool expected)
+  {
+    string[] allowedTokens = allowed.Length == 0 ? [] : allowed.Split(',');
+    string[] callerTokens = caller.Length == 0 ? [] : caller.Split(',');
+
+    Assert.Equal(expected, AccessTokens.Grants(allowedTokens, callerTokens));
+  }
+
+  [Fact]
+  public void Grants_BlankCallerToken_DoesNotMatchBlankAllowedToken()
+  {
+    Assert.False(AccessTokens.Grants([" "], [" "]));
+  }
+
   private static ClaimsPrincipal Authenticated(params Claim[] claims) =>
     new(new ClaimsIdentity(claims, authenticationType: "Test"));
 }

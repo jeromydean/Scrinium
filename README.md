@@ -8,7 +8,7 @@
   <strong>A high-performance, distributed Document Management System (DMS) designed for scale, security, and intelligent automation.</strong>
 </p>
 
-Scrinium ingests documents, splits them into pages (**Sheets**) grouped in **Bundles**, stores the page images in SeaweedFS and their metadata in PostgreSQL, and makes them searchable in Solr. Every search is filtered by the user's identity inside the index, so people only ever find what they are allowed to see.
+Scrinium ingests documents, stores each file once in SeaweedFS, turns every page into a **Sheet** grouped in a **Bundle**, keeps their metadata and access rules in PostgreSQL, and makes them searchable in Solr. Every search is filtered by the user's identity inside the index, so people only ever find what they are allowed to see.
 
 **Status:** early development. The API, Worker, ingestion and identity-aware search are implemented and unit/integration tested; the desktop client, OCR and a real PDF splitter are not built yet. Current work: [PLAN.md](PLAN.md).
 
@@ -26,7 +26,7 @@ Service URLs, dev credentials and troubleshooting: [docker/README.md](docker/REA
 
 ## 🚀 Core Philosophy
 
-- **Logical Hierarchy:** Documents are organized into **Bundles** (logical collections) and **Sheets** (individual pages/assets), allowing for "Virtual Assembly" of complex files.
+- **Logical Hierarchy:** Every page is a **Sheet**. A root sheet and the sheets that point at it form a **Bundle**, which can be re-organized freely and re-assembled into a PDF on demand ("Virtual Assembly").
 - **Single Source of Truth:** PostgreSQL manages all metadata and Access Control Lists (ACLs), while SeaweedFS provides high-performance object storage for blobs.
 - **Search-First Security:** Identity-aware searching is built into the core via "Security Token Injection," ensuring users only see what they are authorized to see, even in full-text search results.
 - **Eventual Consistency via Outbox:** To ensure the search engine (Solr) always reflects the state of the metadata (Postgres), Scrinium utilizes the **Transactional Outbox Pattern**.
@@ -37,7 +37,7 @@ Service URLs, dev credentials and troubleshooting: [docker/README.md](docker/REA
 | :--- | :--- | :--- |
 | **Backend** | .NET 10 | API (ingestion, orchestration) and Worker (outbox processor) |
 | **Primary Database** | PostgreSQL | Metadata, hierarchy, ACLs, and transactional outbox |
-| **Object Storage** | SeaweedFS | Page images: high-res, preview, thumbnail |
+| **Object Storage** | SeaweedFS | Original files, plus a preview and thumbnail per page |
 | **Search Engine** | Apache Solr | Full-text and identity-aware search |
 | **Identity** | Keycloak | OIDC sign-in; roles and groups become access tokens |
 | **Frontend** | Avalonia UI | Desktop and WebAssembly client *(planned)* |

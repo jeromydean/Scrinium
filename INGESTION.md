@@ -1,51 +1,63 @@
 # Scrinium Ingestion Rules
 
-This document defines the mandatory workflow for any file entering the **Scrinium** system via the API.
+This document defines the mandatory workflow for any file entering the **Scrinium** system via the API. Terms (sheet, root sheet, bundle, source file) are defined in the glossary in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## 1. Entry Point
 - **Mode:** API-driven (Option C).
-- **Payload:** A file upload request via REST.
+- **Payload:** A file upload request via REST, optionally naming an existing bundle (its root sheet id) to append to.
 
-## 2. Validation & Normalization
-- **MIME Type Validation:** Only `application/pdf`, `image/jpeg`, `image/png`, and `image/tiff` are accepted.
+## 2. Validation
+- **MIME Type Validation:** Only `application/pdf`, `image/jpeg`, `image/png`, and `image/tiff` are accepted today. DOCX, XLSX and OXPS are planned (PLAN.md CONV-1).
 - **Size Constraint:** Files must not exceed the configured maximum size (default: 50MB).
-- **Normalization:** All valid incoming files must be converted to a standardized PDF format before further processing.
+- **Access:** The caller must have at least one principal token. Appending to an existing bundle requires one of the caller's tokens to be on that bundle's root sheet.
 
-## 3. Splitting & Media Generation
-Upon receiving a multi-page document, the system performs "Virtual Splitting":
-- **Page Boundary Detection:** The normalized PDF is split into individual pages.
-- **Media Generation:** For every individual page, the following assets are generated and stored in **SeaweedFS**:
-    - **Thumbnail:** Small, highly compressed image for grid/list views.
-    - **Preview:** Medium-resolution image for quick side-panel viewing.
-    - **High-Res:** The full-quality version used for viewing and bundle assembly.
-- **Provenance Tracking:** Every page must carry an `OriginalBundleID` to track its physical origin, regardless of how it is later re-organized.
+## 3. Source Files
+The uploaded file is stored **once**, unchanged, as a **source file**. Pages are never cut out into files of their own.
+- **Record:** Each stored file gets a `SourceFiles` row: `BlobKey`, `FileName`, `ContentType`, `SizeBytes`, `ContentHash` (lowercase hex SHA-256), `PageCount`, and `ConvertedFromId`.
+- **Formats with pages** (PDF, TIFF, JPEG, PNG, and later OXPS): sheets point straight at the original upload. `PageCount` is its number of pages or frames.
+- **Formats without fixed pages** (DOCX, XLSX; planned): the original is kept (`PageCount` is `NULL`) so users can get the original format back, and a PDF conversion is stored as a second `SourceFiles` row whose `ConvertedFromId` points at the original. Sheets point at the conversion.
+- **Identical uploads** (same `ContentHash`, original uploads only) are stored once: the existing source file and its renditions are reused.
+- **Lifetime:** a source file's blob may only be deleted once no sheet points at it (enforced by a foreign key; delete flow is ISSUE-3).
 
-## 4. Hierarchy & Organization
+## 4. Pages, Sheets and Bundles
+- **One sheet per page:** every page or frame of a source file becomes one row in the flat `Sheets` table, holding `SourceFileId` and `SourceIndex` (the 0-based page or frame index in that file).
+- **Root sheet:** `ParentSheetId` is `NULL` and `SequenceNumber` is `0`. A root sheet starts a **bundle**.
+- **Child sheet:** `ParentSheetId` is the id of a root sheet; `SequenceNumber` is its position in the bundle, from `1`.
+- **Bundle:** a root sheet plus every sheet that points at it. A root sheet with no children is a one-page bundle. A bundle is not a row of its own: it is identified by its root sheet's id, and only root sheets carry a `Name`.
+- **New upload:** page 0 becomes the root sheet (named after the file), and pages 1..n become its children with sequence numbers 1..n.
+- **Append to a bundle:** every page (from page 0) becomes a child, numbered after the bundle's last child.
+- **No deep nesting:** a child's parent is always a root. Hierarchies are strictly one level deep.
+- **Promotion:** a child becomes a root by clearing its `ParentSheetId` (sequence number 0, needs a name). Its old bundle's later sheets move up one position.
+- **Demotion:** a root becomes the last child of another bundle. A root that still has children cannot be demoted.
+- **Re-assembly ("Virtual Assembly"):** a bundle's PDF is generated on the fly by joining, for the root sheet and then each child in `SequenceNumber` order, the viewing copy (§5) of page `SourceIndex` of its source file.
 
-> **Status:** this section is the target design. The code does not match it yet: it still has separate `Bundle` and `Sheet` tables, no promotion/demotion, and calls `SheetOrder` `SequenceNumber`. The refactor is tracked in PLAN.md ("Single document table"). Follow this section for new work on the hierarchy.
-Documents (Sheets) are managed through a logical hierarchy in **PostgreSQL**:
-- **Logical Assignment:**
-    - **Bundle:** A logical grouping where the `BundleID` is `NULL` (the top-level container).
-    - **Sheet:** A document that belongs to a Bundle (has a `BundleID`).
-- **State Transitions (Promotion/Demotion):**
-    - **Promotion:** A `Sheet` can be promoted to a `Bundle` by setting its `BundleID` to `NULL`.
-    - **Demotion:** A `Bundle` can be demoted to a `Sheet` by assigning it a valid `BundleID`.
-- **Constraints:**
-    - **The Invariant:** Every document must be either a `Bundle` or a `Sheet`.
-    - **No Deep Nesting:** A document cannot have a parent that is also a child. All hierarchies are strictly 1-level deep.
-- **Positional Indexing:** Every sheet must carry a `SheetOrder` integer to preserve sequence within its current logical group.
-- **Re-assembly:** The system must support "Virtual Assembly," where a PDF can be generated on-the-fly by stitching together High-Res assets based on their current logical hierarchy.
+## 5. Renditions
+For every page of a newly stored source file, three renditions are pre-rendered and stored in **SeaweedFS**:
+- **Thumbnail:** small, highly compressed image for grid/list views.
+- **Preview:** medium-resolution image for quick side-panel viewing.
+- **Page (viewing copy):** the page as a **single-page PDF**, shown by the viewer. For a PDF source it is that page cut out (vector, keeps the text layer, sharp at any zoom). For an image frame (TIFF, JPEG, PNG) it is the image wrapped in a one-page PDF without quality loss (JPEG embedded as-is, others losslessly compressed). The viewer therefore only ever handles PDF.
 
-## 5. Intelligence Pipeline
-Each individual sheet undergoes an asynchronous processing pipeline:
+Renditions belong to a page of a source file, not to a sheet: their blob keys are derived from (`SourceFileId`, `SourceIndex`, kind) by `RenditionKeys.For`, so moving, promoting or reordering sheets never touches them, and identical uploads share them. They are a cache: a missing one can be rendered again from the source file, which stays the original.
+
+**Viewing a bundle:** the client gets the bundle's sheets in order (root, then children by `SequenceNumber`) and loads each sheet's page rendition as the user flips to it, prefetching the next few. No whole-bundle PDF is built just to view it.
+
+## 6. Access Control
+- **ACL rows live on root sheets only.** A child sheet has no ACL rows; its access is always its root's. A user sees a whole bundle or none of it.
+- **New bundle:** the caller's tokens become the root sheet's ACL rows.
+- **Promotion:** the new root gets a copy of its old root's ACL rows, so nobody's access changes.
+- **Demotion:** the sheet's own ACL rows are deleted and its new root's ACL applies. The caller needs access to both bundles.
+
+## 7. Intelligence Pipeline
+Each individual sheet undergoes an asynchronous processing pipeline (planned):
 1. **OCR:** Extract text from the page.
 2. **Metadata Extraction:** Identify **Date**, **Correspondent**, and **Document Type**.
-3. **Inheritance:** Sheets inherit metadata from their parent Bundle unless unique/conflicting data is found on the sheet.
+3. **Inheritance:** Child sheets inherit metadata from their root sheet unless unique/conflicting data is found on the sheet.
 4. **Tagging:** Automatically apply tags based on extracted entities.
 
-## 6. Persistence & Synchronization
+## 8. Persistence & Synchronization
 Data must be saved following the **Single Source of Truth** principle:
-1. **Storage:** Assets are stored in **SeaweedFS**.
-2. **Relational Storage:** Metadata, hierarchy, provenance, and tags are stored in **PostgreSQL** (ensuring ACID compliance).
-3. **Search Projection:** Upon successful PostgreSQL commit, the document metadata and OCR text are synchronized to **Apache Solr** via the **Transactional Outbox pattern**.
-
+1. **Storage:** Source files and renditions are stored in **SeaweedFS**.
+2. **Relational Storage:** Source files, sheets, hierarchy, ACLs and tags are stored in **PostgreSQL** (ensuring ACID compliance), in one transaction per upload.
+3. **Search Projection:** Upon successful PostgreSQL commit, the change is synchronized to **Apache Solr** via the **Transactional Outbox pattern**: one `SheetIndexed` message per sheet that was added, moved, or whose root's ACL changed.
+4. **Search documents:** one Solr document per sheet with only that sheet's fields (`id`, `root_id`, `is_root`, `sequence_number`, `source_file_id`, `source_index`). `root_id` is the root's id (a root's own id for a root). Only root sheets also carry `name` and `allowed_access_tokens`.
+5. **Search filter:** text may match any sheet, but results are filtered by joining each sheet to its root: `fq={!join from=id to=root_id}allowed_access_tokens:(<caller's tokens>)`. A Solr join needs a root and its children in the same core or shard, so a sharded setup must route documents by `root_id`.

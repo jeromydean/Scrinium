@@ -28,9 +28,7 @@ namespace Scrinium.Worker
       // 2. Repositories
       builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
       builder.Services.AddScoped<ISheetRepository, SheetRepository>();
-      builder.Services.AddScoped<IBundleRepository, BundleRepository>();
       builder.Services.AddScoped<IAclRepository, AclRepository>();
-
 
       // 3. Search Service
       builder.Services.AddHttpClient<ISearchService, SolrSearchService>(client =>
@@ -43,7 +41,6 @@ namespace Scrinium.Worker
       // 4. Outbox Handlers
       builder.Services.AddScoped<IOutboxMessageHandler, SheetIndexingHandler>();
       builder.Services.AddScoped<IOutboxMessageHandler, SheetRemovalHandler>();
-      builder.Services.AddScoped<IOutboxMessageHandler, BundleIndexingHandler>();
       builder.Services.AddScoped<OutboxDispatcher>();
 
       // 5. Hosted Services

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Scrinium.Core.Constants;
@@ -5,21 +6,23 @@ using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
 
 namespace Scrinium.Infrastructure.Services;
 
 /// <summary>
-/// Splits a document into sheets, stores their assets, and records metadata, ACLs and
-/// outbox messages in a single database transaction.
+/// Stores an uploaded file once as a source file, pre-renders its pages (thumbnail, preview and a
+/// single-page PDF viewing copy), and records one sheet per
+/// page plus ACLs (on the root sheet only) and outbox messages in a single database transaction.
 /// </summary>
 public sealed partial class DocumentIngestionService : IDocumentIngestionService
 {
   private readonly ScriniumDbContext _dbContext;
   private readonly IStorageService _storageService;
-  private readonly IBundleRepository _bundleRepository;
   private readonly ISheetRepository _sheetRepository;
+  private readonly ISourceFileRepository _sourceFileRepository;
   private readonly IOutboxRepository _outboxRepository;
   private readonly IAclRepository _aclRepository;
   private readonly IDocumentSplitter _splitter;
@@ -28,8 +31,8 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
   public DocumentIngestionService(
       ScriniumDbContext dbContext,
       IStorageService storageService,
-      IBundleRepository bundleRepository,
       ISheetRepository sheetRepository,
+      ISourceFileRepository sourceFileRepository,
       IOutboxRepository outboxRepository,
       IAclRepository aclRepository,
       IDocumentSplitter splitter,
@@ -37,8 +40,8 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
   {
     ArgumentNullException.ThrowIfNull(dbContext);
     ArgumentNullException.ThrowIfNull(storageService);
-    ArgumentNullException.ThrowIfNull(bundleRepository);
     ArgumentNullException.ThrowIfNull(sheetRepository);
+    ArgumentNullException.ThrowIfNull(sourceFileRepository);
     ArgumentNullException.ThrowIfNull(outboxRepository);
     ArgumentNullException.ThrowIfNull(aclRepository);
     ArgumentNullException.ThrowIfNull(splitter);
@@ -46,27 +49,25 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
 
     _dbContext = dbContext;
     _storageService = storageService;
-    _bundleRepository = bundleRepository;
     _sheetRepository = sheetRepository;
+    _sourceFileRepository = sourceFileRepository;
     _outboxRepository = outboxRepository;
     _aclRepository = aclRepository;
     _splitter = splitter;
     _logger = logger;
   }
 
-  public async Task<Identity> IngestDocumentAsync(Stream fileStream, string fileName, Identity? bundleId, IEnumerable<string> tokens, CancellationToken ct = default)
+  public async Task<Identity> IngestDocumentAsync(Stream fileStream, string fileName, string contentType, Identity? bundleId, IEnumerable<string> tokens, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(fileStream);
     ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+    ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
     ArgumentNullException.ThrowIfNull(tokens);
 
-    List<string> callerTokens = tokens
-      .Where(t => !string.IsNullOrWhiteSpace(t))
-      .Distinct(StringComparer.Ordinal)
-      .ToList();
+    IReadOnlyList<string> callerTokens = AccessTokens.Normalize(tokens);
     if (callerTokens.Count == 0)
     {
-      // Without tokens the document would get no ACL and be invisible to everyone.
+      // Without tokens a new bundle would get no ACL and be invisible to everyone.
       throw new ArgumentException("At least one access token is required.", nameof(tokens));
     }
 
@@ -75,38 +76,57 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       throw new ArgumentException("File size exceeds the limit of 50MB.", nameof(fileStream));
     }
 
+    // The file is read three times (hash, upload, split), so it must be seekable.
+    Stream content = fileStream.CanSeek ? fileStream : await BufferAsync(fileStream, ct);
+    try
+    {
+      if (content.Length > UploadValidator.MaxFileSizeBytes)
+      {
+        throw new ArgumentException("File size exceeds the limit of 50MB.", nameof(fileStream));
+      }
+
+      return await IngestSeekableAsync(content, fileName, contentType, bundleId, callerTokens, ct);
+    }
+    finally
+    {
+      // The caller owns fileStream; only dispose a buffer made here.
+      if (!ReferenceEquals(content, fileStream))
+      {
+        await content.DisposeAsync();
+      }
+    }
+  }
+
+  private async Task<Identity> IngestSeekableAsync(Stream content, string fileName, string contentType, Identity? bundleId, IReadOnlyList<string> callerTokens, CancellationToken ct)
+  {
+    content.Position = 0;
+    string contentHash = Convert.ToHexStringLower(await SHA256.HashDataAsync(content, ct));
+    content.Position = 0;
+
     List<string> uploadedBlobKeys = [];
 
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
     {
       try
       {
-        Bundle bundle = await GetOrCreateBundleAsync(bundleId, fileName, callerTokens, ct);
-        int sequenceNumber = await GetNextSequenceNumberAsync(bundle.Id, ct);
+        Sheet? existingRoot = bundleId is null ? null : await GetAccessibleRootAsync(bundleId, callerTokens, ct);
+        SourceFile sourceFile = await GetOrStoreSourceFileAsync(content, fileName, contentType, contentHash, uploadedBlobKeys, ct);
 
-        IEnumerable<PageAssets> pageAssets = await _splitter.SplitDocumentAsync(fileStream, fileName, ct);
-        foreach (PageAssets asset in pageAssets)
+        // PageCount is always set here: GetOrStoreSourceFileAsync only returns files with pages.
+        int pageCount = sourceFile.PageCount ?? 0;
+        Sheet root = existingRoot ?? await CreateRootAsync(fileName, sourceFile.Id, callerTokens, ct);
+        int firstChildIndex = existingRoot is null ? 1 : 0;
+        int sequenceNumber = await _sheetRepository.GetNextSequenceNumberAsync(root.Id, ct);
+
+        for (int sourceIndex = firstChildIndex; sourceIndex < pageCount; sourceIndex++)
         {
-          string contentType = ContentTypes.FromExtension(asset.Extension);
-          string highResKey = await UploadAsync(asset.GetHighResStreamAsync, contentType, uploadedBlobKeys, ct);
-          string previewKey = await UploadAsync(asset.GetPreviewStreamAsync, contentType, uploadedBlobKeys, ct);
-          string thumbKey = await UploadAsync(asset.GetThumbnailStreamAsync, contentType, uploadedBlobKeys, ct);
-
-          Sheet sheet = new(Identity.New(), bundle.Id, sequenceNumber++, asset.SizeBytes, bundle.Id);
-          sheet.SetBlobKey(highResKey);
-          sheet.SetPreviewBlobKey(previewKey);
-          sheet.SetThumbnailBlobKey(thumbKey);
-
-          await _sheetRepository.AddAsync(sheet, ct);
-
-          // Sheets inherit the ACL of the bundle they are added to.
-          await _aclRepository.AddAsync(sheet.Id, bundle.AllowedAccessTokens, ct);
-          await _outboxRepository.AddAsync(
-            new OutboxMessage(Identity.New(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(sheet.Id)), ct);
+          Sheet child = Sheet.CreateChild(Identity.New(), root, sequenceNumber++, sourceFile.Id, sourceIndex);
+          await _sheetRepository.AddAsync(child, ct);
+          await AddIndexMessageAsync(child.Id, ct);
         }
 
         await transaction.CommitAsync(ct);
-        return bundle.Id;
+        return root.Id;
       }
       catch (Exception)
       {
@@ -118,40 +138,80 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     }
   }
 
-  private async Task<Bundle> GetOrCreateBundleAsync(Identity? bundleId, string fileName, List<string> callerTokens, CancellationToken ct)
+  private async Task<Sheet> GetAccessibleRootAsync(Identity bundleId, IReadOnlyList<string> callerTokens, CancellationToken ct)
   {
-    if (bundleId is not null)
+    Sheet root = await _sheetRepository.GetByIdAsync(bundleId, ct)
+      ?? throw new KeyNotFoundException($"Bundle {bundleId} does not exist.");
+
+    if (!root.IsRoot)
     {
-      Bundle bundle = await _bundleRepository.GetByIdAsync(bundleId, ct)
-        ?? throw new KeyNotFoundException($"Bundle {bundleId} does not exist.");
-
-      if (!bundle.AllowedAccessTokens.Intersect(callerTokens, StringComparer.Ordinal).Any())
-      {
-        throw new UnauthorizedAccessException($"No access to bundle {bundleId}.");
-      }
-
-      return bundle;
+      throw new ArgumentException($"Sheet {bundleId} is not the root of a bundle.", nameof(bundleId));
     }
 
-    string name = fileName.Length > Bundle.MaxNameLength ? fileName[..Bundle.MaxNameLength] : fileName;
-    Bundle created = new(Identity.New(), name);
-    created.SetAllowedAccessTokens(callerTokens);
+    if (!AccessTokens.Grants(root.AllowedAccessTokens, callerTokens))
+    {
+      throw new UnauthorizedAccessException($"No access to bundle {bundleId}.");
+    }
 
-    await _bundleRepository.AddAsync(created, ct);
-    await _aclRepository.AddAsync(created.Id, callerTokens, ct);
-    await _outboxRepository.AddAsync(
-      new OutboxMessage(Identity.New(), OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(created.Id)), ct);
-
-    return created;
+    return root;
   }
 
-  private async Task<int> GetNextSequenceNumberAsync(Identity bundleId, CancellationToken ct)
+  private async Task<SourceFile> GetOrStoreSourceFileAsync(Stream content, string fileName, string contentType, string contentHash, List<string> uploadedBlobKeys, CancellationToken ct)
   {
-    IEnumerable<Sheet> existing = await _sheetRepository.GetByBundleIdAsync(bundleId, ct);
-    return existing.Select(s => s.SequenceNumber).DefaultIfEmpty(0).Max() + 1;
+    // The same file uploaded again is stored once; its pages are already rendered.
+    SourceFile? existing = await _sourceFileRepository.FindOriginalByContentHashAsync(contentHash, ct);
+    if (existing?.PageCount is not null)
+    {
+      return existing;
+    }
+
+    string blobKey = await _storageService.UploadBlobAsync(content, contentType, ct);
+    uploadedBlobKeys.Add(blobKey);
+    content.Position = 0;
+
+    IReadOnlyList<PageRenditions> pages = await _splitter.SplitDocumentAsync(content, fileName, ct);
+    if (pages.Count == 0)
+    {
+      throw new InvalidOperationException($"No pages were found in {fileName}.");
+    }
+
+    SourceFile sourceFile = SourceFile.CreateOriginal(Identity.New(), blobKey, fileName, contentType, content.Length, contentHash, pages.Count);
+    await _sourceFileRepository.AddAsync(sourceFile, ct);
+
+    for (int sourceIndex = 0; sourceIndex < pages.Count; sourceIndex++)
+    {
+      PageRenditions page = pages[sourceIndex];
+      string imageType = ContentTypes.FromExtension(page.ImageExtension);
+      await PutAsync(RenditionKeys.For(sourceFile.Id, sourceIndex, RenditionKind.Page), page.OpenPageAsync, ContentTypes.Pdf, uploadedBlobKeys, ct);
+      await PutAsync(RenditionKeys.For(sourceFile.Id, sourceIndex, RenditionKind.Preview), page.OpenPreviewAsync, imageType, uploadedBlobKeys, ct);
+      await PutAsync(RenditionKeys.For(sourceFile.Id, sourceIndex, RenditionKind.Thumbnail), page.OpenThumbnailAsync, imageType, uploadedBlobKeys, ct);
+    }
+
+    return sourceFile;
   }
 
-  private async Task<string> UploadAsync(
+  private async Task<Sheet> CreateRootAsync(string fileName, Identity sourceFileId, IReadOnlyList<string> callerTokens, CancellationToken ct)
+  {
+    string name = fileName.Length > Sheet.MaxNameLength ? fileName[..Sheet.MaxNameLength] : fileName;
+    Sheet root = Sheet.CreateRoot(Identity.New(), name, sourceFileId, sourceIndex: 0);
+    root.SetAllowedAccessTokens(callerTokens);
+
+    await _sheetRepository.AddAsync(root, ct);
+
+    // Only the root gets ACL rows: the whole bundle is visible to these tokens, or none of it.
+    await _aclRepository.AddAsync(root.Id, callerTokens, ct);
+    await AddIndexMessageAsync(root.Id, ct);
+    return root;
+  }
+
+  private async Task AddIndexMessageAsync(Identity sheetId, CancellationToken ct)
+  {
+    await _outboxRepository.AddAsync(
+      new OutboxMessage(Identity.New(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(sheetId)), ct);
+  }
+
+  private async Task PutAsync(
+    string blobKey,
     Func<CancellationToken, Task<Stream>> openStream,
     string contentType,
     List<string> uploadedBlobKeys,
@@ -159,10 +219,18 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
   {
     using (Stream stream = await openStream(ct))
     {
-      string key = await _storageService.UploadBlobAsync(stream, contentType, ct);
-      uploadedBlobKeys.Add(key);
-      return key;
+      // Record the key first: a failed PUT may still have stored part of the blob.
+      uploadedBlobKeys.Add(blobKey);
+      await _storageService.PutBlobAsync(blobKey, stream, contentType, ct);
     }
+  }
+
+  private static async Task<MemoryStream> BufferAsync(Stream stream, CancellationToken ct)
+  {
+    MemoryStream buffer = new();
+    await stream.CopyToAsync(buffer, ct);
+    buffer.Position = 0;
+    return buffer;
   }
 
   private async Task DeleteBlobsAsync(List<string> blobKeys)
