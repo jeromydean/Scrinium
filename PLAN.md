@@ -9,12 +9,12 @@ Read **Current focus** at the start of every task, then only the item your task 
 _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-17
-- **Goal:** Make the system runnable end to end locally (done); next is the search API.
-- **Last done:** E2E-1 verified live with `docker/e2e-smoke.ps1` (upload as devuser -> 2 sheets in Solr for devuser's tokens, 0 for an unrelated token, outbox empty). SOLR-1 done to unblock it: the Worker adds explicit Solr fields before dispatching (`SolrSchemaInitializer`). The dev-stack images bump is verified too (stack ran on postgres 19 / Solr 10.1 / Keycloak 26.8.3).
-- **Next:** SEARCH-1 (search endpoint over `ISearchService.SearchSheetsAsync`).
+- **Goal:** Search API usable by clients; next is bundle browsing or the name tokenizer.
+- **Last done:** SEARCH-1: `GET /api/search?q=&offset=&limit=` (`SearchEndpoints`). Searches the root's `name` (not `_text_`: the core has no copy fields), pages with a stable sort, returns `total` and hits with plain GUID strings plus `rootName` (children's root names come from one extra Solr lookup per page). Verified live: `docker/e2e-smoke.ps1` passes, including the new search checks.
+- **Next:** TEXT-1 (page text per sheet, searchable; spec `docs/tasks/TEXT-1.md` is ready). Also open: SEARCH-2 (name tokenizer), API-1.
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Key files:** `docker/e2e-smoke.ps1`, `src/Scrinium.Infrastructure/Search/Solr/SolrSchema.cs`, `SolrSchemaInitializer.cs`, `src/Scrinium.Worker/Worker.cs`.
-- **Watch out:** Smoke test needs `.\docker\up.ps1`, migrations, `dotnet run --project src\Scrinium.API --launch-profile http` and `dotnet run --project src\Scrinium.Worker`. If Solr already has guessed fields, the Worker logs an error every poll and indexes nothing: delete all docs, the `*_str` copy fields, then the fields (or `down.ps1 -Volumes`), and set `ProcessedAt` NULL on the outbox to re-index. Schemaless guessing is still on for any field not in `SolrSchema.RequiredFields`. The API won't start without `Authentication:Jwt:Authority`/`Audience` (Development only). Migrations: `dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection "<DefaultConnection from docker/README.md>"`.
+- **Key files:** `src/Scrinium.API/Endpoints/SearchEndpoints.cs`, `src/Scrinium.Infrastructure/Search/Solr/SolrSearchService.cs`, `SolrQuery.cs`, `docker/e2e-smoke.ps1`, `docs/tasks/SEARCH-1.md`.
+- **Watch out:** A word search returns root sheets only (only roots have a `name`); a blank `q` lists every visible sheet. `offset` max 10000, `limit` max 100. `ScriniumApiFactory.Search` is a shared mock: `Reset()` it per test. Smoke test needs `.\docker\up.ps1`, migrations, and API + Worker running (`dotnet run --project src\Scrinium.API --launch-profile http`, `dotnet run --project src\Scrinium.Worker`). If Solr has guessed fields, clear the core (see docs/HISTORY.md, E2E-1/SOLR-1). Migrations: `dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection "<DefaultConnection from docker/README.md>"`.
 
 ## Non-goals (don't build these)
 
@@ -24,7 +24,8 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 ## Roadmap (open items, highest priority first)
 
 ### 2. Security & search
-- [ ] **SEARCH-1** Search API endpoint (nothing calls `ISearchService.Search*` yet).
+- [ ] **TEXT-1** Page text on every sheet: `PageTexts` table keyed by page, `Sheet.PageText`, Solr `page_text`, synthetic text from `MockDocumentSplitter` until OCR, and search matches it (TEXT-2 folded in). Spec: [docs/tasks/TEXT-1.md](docs/tasks/TEXT-1.md) (ready).
+- [ ] **SEARCH-2** Name search misses words before a file extension: Solr's standard tokenizer keeps `invoice.pdf` as one word, so `q=invoice` doesn't match `Invoice.pdf` (found while verifying SEARCH-1). Needs a decision on the `name` analyzer (e.g. a field type that also splits on `.`, or indexing the name without its extension). Changes `SolrSchema`, so the existing `name` field must be replaced and the core re-indexed.
 - [ ] **API-1** Bundle browsing endpoints with ACL checks (check the root sheet's ACL for any sheet), plus promote/demote endpoints calling `ISheetHierarchyService`. (The old unmapped `BundleEndpoints` were removed.)
 
 ### 3. Ingestion & storage

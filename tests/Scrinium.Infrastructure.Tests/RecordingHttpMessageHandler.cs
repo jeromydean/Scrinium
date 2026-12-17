@@ -3,10 +3,15 @@ using System.Text;
 
 namespace Scrinium.Infrastructure.Tests;
 
-/// <summary>Records requests and returns a canned response; no network access.</summary>
+/// <summary>
+/// Records requests and returns canned responses; no network access. Each request takes the next body
+/// from <see cref="ResponseBodies"/>, or the constructor's body once the queue is empty.
+/// </summary>
 public sealed class RecordingHttpMessageHandler(string responseBody = "{}", HttpStatusCode statusCode = HttpStatusCode.OK) : HttpMessageHandler
 {
   public List<(HttpMethod Method, Uri Uri, string? Body)> Requests { get; } = [];
+
+  public Queue<string> ResponseBodies { get; } = new();
 
   protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
   {
@@ -15,7 +20,7 @@ public sealed class RecordingHttpMessageHandler(string responseBody = "{}", Http
 
     return new HttpResponseMessage(statusCode)
     {
-      Content = new StringContent(responseBody, Encoding.UTF8, "application/json"),
+      Content = new StringContent(ResponseBodies.Count > 0 ? ResponseBodies.Dequeue() : responseBody, Encoding.UTF8, "application/json"),
     };
   }
 }

@@ -78,6 +78,7 @@ namespace Scrinium.API
       app.UseAuthorization();
 
       app.MapDocumentEndpoints();
+      app.MapSearchEndpoints();
 
       app.Run();
     }

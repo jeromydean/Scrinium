@@ -15,32 +15,98 @@ public class SolrSearchServiceTests
   public async Task SearchSheetsAsync_SolrResponse_ParsesSingleAndMultiValuedFields()
   {
     Guid id = Guid.NewGuid();
-    Guid rootId = Guid.NewGuid();
-    RecordingHttpMessageHandler handler = new($$$"""{"response":{"docs":[{"id":"{{{id}}}","root_id":["{{{rootId}}}"],"sequence_number":[3]}]}}""");
+    RecordingHttpMessageHandler handler = new($$$"""{"response":{"numFound":7,"docs":[{"id":"{{{id}}}","root_id":["{{{id}}}"],"sequence_number":[0],"name":["Invoices"]}]}}""");
     SolrSearchService service = CreateService(handler);
 
-    SheetSearchHit hit = Assert.Single(await service.SearchSheetsAsync("text", Tokens));
+    SheetSearchResult result = await service.SearchSheetsAsync("text", Tokens, 0, 20);
 
+    Assert.Equal(7, result.Total);
+    SheetSearchHit hit = Assert.Single(result.Hits);
     Assert.Equal(new Identity(id), hit.SheetId);
-    Assert.Equal(new Identity(rootId), hit.RootId);
-    Assert.Equal(3, hit.SequenceNumber);
+    Assert.Equal(new Identity(id), hit.RootId);
+    Assert.Equal(0, hit.SequenceNumber);
+    Assert.Equal("Invoices", hit.RootName);
   }
 
   [Fact]
-  public async Task SearchSheetsAsync_Query_SendsEscapedQueryWithTypeAndRootJoinAccessFilter()
+  public async Task SearchSheetsAsync_Query_SendsEscapedNameQueryWithTypeAndRootJoinAccessFilter()
   {
-    RecordingHttpMessageHandler handler = new("""{"response":{"docs":[]}}""");
+    RecordingHttpMessageHandler handler = new("""{"response":{"numFound":0,"docs":[]}}""");
     SolrSearchService service = CreateService(handler);
 
-    await service.SearchSheetsAsync("a:b", ["user_1", "role_admin"]);
+    await service.SearchSheetsAsync("a:b", ["user_1", "role_admin"], 0, 20);
 
     (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Get, method);
     Assert.Equal("/solr/scrinium/select", uri.AbsolutePath);
     string query = Uri.UnescapeDataString(uri.Query);
-    Assert.Contains("q=_text_:(a\\:b)", query, StringComparison.Ordinal);
+    Assert.Contains("q=name:(a\\:b)", query, StringComparison.Ordinal);
+    Assert.DoesNotContain("_text_", query, StringComparison.Ordinal);
     Assert.Contains("fq=doc_type:sheet", query, StringComparison.Ordinal);
     Assert.Contains("fq={!join from=id to=root_id}allowed_access_tokens:(\"user_1\" OR \"role_admin\")", query, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_OffsetAndLimit_SendsStartRowsStableSortAndFieldList()
+  {
+    RecordingHttpMessageHandler handler = new("""{"response":{"numFound":0,"docs":[]}}""");
+    SolrSearchService service = CreateService(handler);
+
+    await service.SearchSheetsAsync("invoice", Tokens, 40, 10);
+
+    string query = Uri.UnescapeDataString(handler.Requests[0].Uri.Query);
+    Assert.Contains("&start=40&", query, StringComparison.Ordinal);
+    Assert.Contains("&rows=10&", query, StringComparison.Ordinal);
+    Assert.Contains("&sort=score desc,root_id asc,sequence_number asc&", query, StringComparison.Ordinal);
+    Assert.EndsWith("&fl=id,root_id,sequence_number,name", query, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_OnlyRootHits_DoesNotLookUpRootNames()
+  {
+    Guid rootA = Guid.NewGuid();
+    Guid rootB = Guid.NewGuid();
+    RecordingHttpMessageHandler handler = new($$$"""{"response":{"numFound":2,"docs":[{"id":"{{{rootA}}}","root_id":"{{{rootA}}}","sequence_number":0,"name":"A"},{"id":"{{{rootB}}}","root_id":"{{{rootB}}}","sequence_number":0,"name":"B"}]}}""");
+    SolrSearchService service = CreateService(handler);
+
+    SheetSearchResult result = await service.SearchSheetsAsync("x", Tokens, 0, 20);
+
+    Assert.Single(handler.Requests);
+    Assert.Equal(["A", "B"], result.Hits.Select(h => h.RootName));
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_ChildHits_LooksUpEachRootNameOnceInOneRequest()
+  {
+    Guid rootA = Guid.NewGuid();
+    Guid rootB = Guid.NewGuid();
+    RecordingHttpMessageHandler handler = new();
+    handler.ResponseBodies.Enqueue($$$"""{"response":{"numFound":3,"docs":[{"id":"{{{Guid.NewGuid()}}}","root_id":"{{{rootA}}}","sequence_number":1},{"id":"{{{Guid.NewGuid()}}}","root_id":"{{{rootA}}}","sequence_number":2},{"id":"{{{Guid.NewGuid()}}}","root_id":"{{{rootB}}}","sequence_number":1}]}}""");
+    handler.ResponseBodies.Enqueue($$$"""{"response":{"numFound":2,"docs":[{"id":"{{{rootA}}}","name":"Invoices"},{"id":"{{{rootB}}}","name":"Contracts"}]}}""");
+    SolrSearchService service = CreateService(handler);
+
+    SheetSearchResult result = await service.SearchSheetsAsync(string.Empty, Tokens, 0, 20);
+
+    Assert.Equal(3, result.Total);
+    Assert.Equal(["Invoices", "Invoices", "Contracts"], result.Hits.Select(h => h.RootName));
+    Assert.Equal(2, handler.Requests.Count);
+    string lookup = Uri.UnescapeDataString(handler.Requests[1].Uri.Query);
+    Assert.Contains($"q=id:(\"{rootA}\" OR \"{rootB}\")", lookup, StringComparison.Ordinal);
+    Assert.Contains("&rows=2&", lookup, StringComparison.Ordinal);
+    Assert.EndsWith("&fl=id,name", lookup, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_RootMissingFromIndex_LeavesRootNameNull()
+  {
+    RecordingHttpMessageHandler handler = new();
+    handler.ResponseBodies.Enqueue($$$"""{"response":{"numFound":1,"docs":[{"id":"{{{Guid.NewGuid()}}}","root_id":"{{{Guid.NewGuid()}}}","sequence_number":1}]}}""");
+    handler.ResponseBodies.Enqueue("""{"response":{"numFound":0,"docs":[]}}""");
+    SolrSearchService service = CreateService(handler);
+
+    SheetSearchResult result = await service.SearchSheetsAsync(string.Empty, Tokens, 0, 20);
+
+    Assert.Null(Assert.Single(result.Hits).RootName);
   }
 
   [Fact]
@@ -49,9 +115,23 @@ public class SolrSearchServiceTests
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
 
-    IReadOnlyList<SheetSearchHit> hits = await service.SearchSheetsAsync("text", []);
+    SheetSearchResult result = await service.SearchSheetsAsync("text", [], 0, 20);
 
-    Assert.Empty(hits);
+    Assert.Equal(0, result.Total);
+    Assert.Empty(result.Hits);
+    Assert.Empty(handler.Requests);
+  }
+
+  [Theory]
+  [InlineData(-1, 20)]
+  [InlineData(0, 0)]
+  [InlineData(0, -5)]
+  public async Task SearchSheetsAsync_InvalidOffsetOrLimit_ThrowsArgumentOutOfRangeException(int offset, int limit)
+  {
+    RecordingHttpMessageHandler handler = new();
+    SolrSearchService service = CreateService(handler);
+
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.SearchSheetsAsync("x", Tokens, offset, limit));
     Assert.Empty(handler.Requests);
   }
 
@@ -60,7 +140,7 @@ public class SolrSearchServiceTests
   {
     SolrSearchService service = CreateService(new RecordingHttpMessageHandler("{}", HttpStatusCode.BadRequest));
 
-    await Assert.ThrowsAsync<HttpRequestException>(() => service.SearchSheetsAsync("x", Tokens));
+    await Assert.ThrowsAsync<HttpRequestException>(() => service.SearchSheetsAsync("x", Tokens, 0, 20));
   }
 
   [Fact]

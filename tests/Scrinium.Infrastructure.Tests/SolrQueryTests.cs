@@ -97,4 +97,28 @@ public class SolrQueryTests
 
     Assert.Equal("select?wt=json&q=name%3A%28a%26b%29&fq=doc_type%3Abundle&fq=x%20y", url);
   }
+
+  [Fact]
+  public void BuildSelectUrl_PagingSortAndFieldList_AreAppendedUrlEncoded()
+  {
+    string url = SolrQuery.BuildSelectUrl("*:*", ["doc_type:sheet"], start: 40, rows: 10, sort: "score desc,id asc", fieldList: "id,name");
+
+    Assert.Equal("select?wt=json&q=%2A%3A%2A&fq=doc_type%3Asheet&start=40&rows=10&sort=score%20desc%2Cid%20asc&fl=id%2Cname", url);
+  }
+
+  [Fact]
+  public void BuildIdQuery_Ids_QuotesEachDistinctIdInADisjunction()
+  {
+    Assert.Equal("id:(\"a\" OR \"b\\\"c\")", SolrQuery.BuildIdQuery(["a", "b\"c", "a"]));
+  }
+
+  [Theory]
+  [InlineData("")]
+  [InlineData(" , ")]
+  public void BuildIdQuery_NoUsableIds_ReturnsNull(string commaSeparatedIds)
+  {
+    string[] ids = commaSeparatedIds.Length == 0 ? [] : commaSeparatedIds.Split(',');
+
+    Assert.Null(SolrQuery.BuildIdQuery(ids));
+  }
 }

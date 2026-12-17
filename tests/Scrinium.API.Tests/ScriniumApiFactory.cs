@@ -17,7 +17,7 @@ using Scrinium.Infrastructure.Persistence;
 namespace Scrinium.API.Tests;
 
 /// <summary>
-/// Hosts the real API in memory with SQLite instead of PostgreSQL, a mocked blob store, and a
+/// Hosts the real API in memory with SQLite instead of PostgreSQL, a mocked blob store and search, and a
 /// static OIDC configuration holding a test signing key, so no request leaves the process.
 /// </summary>
 public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
@@ -45,6 +45,9 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
 
   public Mock<IStorageService> Storage { get; } = new();
 
+  /// <summary>Replaces Solr. Call <c>Reset()</c> before each test that sets it up or verifies it.</summary>
+  public Mock<ISearchService> Search { get; } = new();
+
   /// <summary>A context on the API's database, for assertions. Dispose it.</summary>
   public ScriniumDbContext CreateDbContext()
   {
@@ -66,6 +69,9 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
 
       services.RemoveAll<IStorageService>();
       services.AddSingleton(Storage.Object);
+
+      services.RemoveAll<ISearchService>();
+      services.AddSingleton(Search.Object);
 
       // A static configuration replaces Keycloak's discovery document: the issuer and signing
       // keys come from here, so the handler never fetches metadata over the network.

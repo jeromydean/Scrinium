@@ -10,8 +10,17 @@ namespace Scrinium.Core.Interfaces;
 /// </summary>
 public interface ISearchService
 {
-  /// <summary>Searches sheets whose root sheet is visible to any of <paramref name="tokens"/>. No tokens returns nothing.</summary>
-  Task<IReadOnlyList<SheetSearchHit>> SearchSheetsAsync(string query, IEnumerable<string> tokens, CancellationToken ct = default);
+  /// <summary>
+  /// Searches sheets whose root sheet is visible to any of <paramref name="tokens"/> and returns one
+  /// page of hits plus the total match count. No tokens returns <see cref="SheetSearchResult.Empty"/>.
+  /// </summary>
+  /// <param name="query">The user's words; all must match. Blank matches every visible sheet.</param>
+  /// <param name="tokens">The caller's access tokens.</param>
+  /// <param name="offset">How many hits to skip (0 or more).</param>
+  /// <param name="limit">The most hits to return (1 or more).</param>
+  /// <param name="ct">Cancels the search.</param>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="offset"/> is negative or <paramref name="limit"/> is below 1.</exception>
+  Task<SheetSearchResult> SearchSheetsAsync(string query, IEnumerable<string> tokens, int offset, int limit, CancellationToken ct = default);
 
   /// <summary>Indexes one sheet. A root sheet is indexed with its <see cref="Sheet.AllowedAccessTokens"/>.</summary>
   Task IndexSheetAsync(Sheet sheet, CancellationToken ct = default);

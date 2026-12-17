@@ -1,5 +1,5 @@
 # End-to-end smoke test (E2E-1): upload a file through the API as a dev user, wait for the Worker
-# to index it, then check Solr's access filter and the outbox.
+# to index it, then check Solr's access filter, the outbox and the search API (SEARCH-1).
 #
 # Prerequisites (each in its own terminal):
 #   .\docker\up.ps1
@@ -94,7 +94,9 @@ Write-Host "User '$($claims.preferred_username)' has tokens: $($tokens -join ', 
 
 # 2. Upload a unique PDF (unique content, so ingestion stores a new source file instead of reusing one).
 $runId = [Guid]::NewGuid().ToString('N')
-$pdfPath = Join-Path ([System.IO.Path]::GetTempPath()) "scrinium-e2e-$runId.pdf"
+# The hyphen after the run id matters: Solr's tokenizer keeps "<id>.pdf" as one word when the id ends in a letter.
+$fileName = "scrinium-e2e-$runId-smoke.pdf"
+$pdfPath = Join-Path ([System.IO.Path]::GetTempPath()) $fileName
 [System.IO.File]::WriteAllText($pdfPath, "%PDF-1.4`n% Scrinium E2E smoke test $runId`n%%EOF`n")
 try {
   $uploadOutput = & curl.exe -sS -w "`n%{http_code}" -H "Authorization: Bearer $token" -F "file=@$pdfPath;type=application/pdf" "$ApiUrl/api/documents/upload"
@@ -137,6 +139,25 @@ $unrelated = Find-BundleSheets $bundleId @("user_e2e-unrelated-$runId")
 Write-Check ($unrelated.Count -eq 0) "Solr returns nothing for an unrelated token (got $($unrelated.Count))"
 
 Write-Check ($pending -eq 0) "The outbox has no unprocessed messages (got $pending)"
+
+# 5. Search API (SEARCH-1): the run id is a word of the uploaded file name, so it finds only this bundle.
+$searchUri = "$ApiUrl/api/search?q=" + [Uri]::EscapeDataString($runId)
+$search = Invoke-RestMethod -Uri $searchUri -Headers @{ Authorization = "Bearer $token" }
+$firstHit = @($search.hits)[0]
+Write-Check ($search.total -eq 1) "GET /api/search?q=<run id> finds 1 sheet (got $($search.total))"
+Write-Check ("$($firstHit.sheetId)" -eq $bundleId -and $firstHit.sequenceNumber -eq 0) "The hit is the uploaded bundle's root sheet (got $($firstHit.sheetId), sequence $($firstHit.sequenceNumber))"
+Write-Check ($firstHit.rootName -eq $fileName) "The hit's rootName is the uploaded file name (got '$($firstHit.rootName)')"
+
+# A blank query lists every visible sheet; page through them (100 at a time) to find this bundle's.
+$bundleHits = [System.Collections.Generic.List[object]]::new()
+$offset = 0
+do {
+  $page = Invoke-RestMethod -Uri "$ApiUrl/api/search?limit=100&offset=$offset" -Headers @{ Authorization = "Bearer $token" }
+  foreach ($hit in @($page.hits)) { if ("$($hit.rootId)" -eq $bundleId) { $bundleHits.Add($hit) } }
+  $offset += 100
+} while ($offset -lt $page.total -and $offset -le 10000)
+$namedChildren = @($bundleHits | Where-Object { $_.sequenceNumber -gt 0 -and $_.rootName -eq $fileName })
+Write-Check ($bundleHits.Count -eq $sheetCount -and $namedChildren.Count -eq ($sheetCount - 1)) "A blank search returns every sheet of the bundle, children with the root's name (got $($bundleHits.Count) sheet(s), $($namedChildren.Count) named child(ren))"
 
 $failed = [int](Invoke-Psql 'SELECT count(*) FROM "OutboxMessages" WHERE "ProcessedAt" IS NULL AND "LastError" IS NOT NULL;')
 if ($failed -gt 0) {

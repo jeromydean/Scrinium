@@ -6,4 +6,5 @@ namespace Scrinium.Core.Models;
 /// <param name="SheetId">The matching sheet.</param>
 /// <param name="RootId">The root sheet (bundle) the sheet belongs to; equals <paramref name="SheetId"/> for a root.</param>
 /// <param name="SequenceNumber">The sheet's position in its bundle.</param>
-public sealed record SheetSearchHit(Identity SheetId, Identity RootId, int SequenceNumber);
+/// <param name="RootName">The name of the root sheet (the bundle's name), or <c>null</c> when the root is not in the index.</param>
+public sealed record SheetSearchHit(Identity SheetId, Identity RootId, int SequenceNumber, string? RootName);

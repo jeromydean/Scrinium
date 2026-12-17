@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Scrinium.Infrastructure.Search.Solr;
@@ -5,6 +6,15 @@ namespace Scrinium.Infrastructure.Search.Solr;
 /// <summary>Builds Solr query strings with all user- and identity-supplied values escaped.</summary>
 public static class SolrQuery
 {
+  /// <summary>The Solr unique key field.</summary>
+  public const string IdField = "id";
+
+  /// <summary>The Solr field holding a root sheet's name (roots only).</summary>
+  public const string NameField = "name";
+
+  /// <summary>The Solr field holding a sheet's position in its bundle.</summary>
+  public const string SequenceNumberField = "sequence_number";
+
   /// <summary>The Solr field holding the document kind.</summary>
   public const string DocTypeField = "doc_type";
 
@@ -88,8 +98,37 @@ public static class SolrQuery
     return accessFilter is null ? null : RootJoinPrefix + accessFilter;
   }
 
+  /// <summary>
+  /// Builds a query matching the documents with any of <paramref name="ids"/>, each quoted, or
+  /// <c>null</c> when there are no usable ids.
+  /// </summary>
+  public static string? BuildIdQuery(IEnumerable<string> ids)
+  {
+    ArgumentNullException.ThrowIfNull(ids);
+
+    List<string> quoted = ids
+      .Where(id => !string.IsNullOrWhiteSpace(id))
+      .Distinct(StringComparer.Ordinal)
+      .Select(Quote)
+      .ToList();
+
+    return quoted.Count == 0 ? null : $"{IdField}:({string.Join(" OR ", quoted)})";
+  }
+
   /// <summary>Builds the relative <c>select</c> URL with each parameter URL-encoded.</summary>
-  public static string BuildSelectUrl(string query, IEnumerable<string> filterQueries)
+  /// <param name="query">The main query (<c>q</c>).</param>
+  /// <param name="filterQueries">The filter queries (<c>fq</c>), one parameter each.</param>
+  /// <param name="start">The number of documents to skip (<c>start</c>); omitted when <c>null</c>.</param>
+  /// <param name="rows">The most documents to return (<c>rows</c>); omitted when <c>null</c>.</param>
+  /// <param name="sort">The sort order (<c>sort</c>); omitted when <c>null</c>.</param>
+  /// <param name="fieldList">The fields to return (<c>fl</c>); omitted when <c>null</c>.</param>
+  public static string BuildSelectUrl(
+    string query,
+    IEnumerable<string> filterQueries,
+    int? start = null,
+    int? rows = null,
+    string? sort = null,
+    string? fieldList = null)
   {
     ArgumentNullException.ThrowIfNull(query);
     ArgumentNullException.ThrowIfNull(filterQueries);
@@ -99,6 +138,26 @@ public static class SolrQuery
     foreach (string fq in filterQueries)
     {
       url.Append("&fq=").Append(Uri.EscapeDataString(fq));
+    }
+
+    if (start is int startValue)
+    {
+      url.Append("&start=").Append(startValue.ToString(CultureInfo.InvariantCulture));
+    }
+
+    if (rows is int rowsValue)
+    {
+      url.Append("&rows=").Append(rowsValue.ToString(CultureInfo.InvariantCulture));
+    }
+
+    if (sort is not null)
+    {
+      url.Append("&sort=").Append(Uri.EscapeDataString(sort));
+    }
+
+    if (fieldList is not null)
+    {
+      url.Append("&fl=").Append(Uri.EscapeDataString(fieldList));
     }
 
     return url.ToString();

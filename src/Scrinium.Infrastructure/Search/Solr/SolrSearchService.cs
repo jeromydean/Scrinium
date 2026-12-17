@@ -24,6 +24,15 @@ public sealed class SolrSearchService : ISearchService
 
   private const string UpdateUrl = "update?commit=true";
 
+  private const string SheetDocTypeFilter = SolrQuery.DocTypeField + ":" + SheetDocType;
+
+  // Ties (equal scores, e.g. a blank query) are broken by bundle and position, so pages never overlap.
+  private const string SearchSort = "score desc," + SolrQuery.RootIdField + " asc," + SolrQuery.SequenceNumberField + " asc";
+
+  private const string SearchFieldList = SolrQuery.IdField + "," + SolrQuery.RootIdField + "," + SolrQuery.SequenceNumberField + "," + SolrQuery.NameField;
+
+  private const string RootNameFieldList = SolrQuery.IdField + "," + SolrQuery.NameField;
+
   private readonly HttpClient _httpClient;
 
   public SolrSearchService(HttpClient httpClient)
@@ -32,36 +41,41 @@ public sealed class SolrSearchService : ISearchService
     _httpClient = httpClient;
   }
 
-  public async Task<IReadOnlyList<SheetSearchHit>> SearchSheetsAsync(string query, IEnumerable<string> tokens, CancellationToken ct = default)
+  public async Task<SheetSearchResult> SearchSheetsAsync(string query, IEnumerable<string> tokens, int offset, int limit, CancellationToken ct = default)
   {
+    ArgumentOutOfRangeException.ThrowIfNegative(offset);
+    ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+
     string? accessFilter = SolrQuery.BuildRootAccessFilter(tokens);
     if (accessFilter is null)
     {
       // Fail closed: a caller without tokens can see nothing.
-      return [];
+      return SheetSearchResult.Empty;
     }
 
-    // Sheets have no text fields yet (OCR is pending); search the schemaless catch-all field.
+    // Sheets have no text fields yet (OCR is pending); only a root's name is searchable. There are no
+    // copy fields into _text_ (the _default configset ships that copyField commented out).
     string url = SolrQuery.BuildSelectUrl(
-      SolrQuery.BuildFieldQuery("_text_", query),
-      [$"{SolrQuery.DocTypeField}:{SheetDocType}", accessFilter]);
+      SolrQuery.BuildFieldQuery(SolrQuery.NameField, query),
+      [SheetDocTypeFilter, accessFilter],
+      offset,
+      limit,
+      SearchSort,
+      SearchFieldList);
 
-    using (HttpResponseMessage response = await _httpClient.GetAsync(url, ct))
-    {
-      response.EnsureSuccessStatusCode();
-      string json = await response.Content.ReadAsStringAsync(ct);
+    (long total, List<SheetDocument> docs) = await SelectAsync(url, ct);
 
-      using (JsonDocument doc = JsonDocument.Parse(json))
-      {
-        if (doc.RootElement.TryGetProperty("response", out JsonElement responseElement) &&
-            responseElement.TryGetProperty("docs", out JsonElement docsElement))
-        {
-          return docsElement.EnumerateArray().Select(ParseHit).ToList();
-        }
-      }
-    }
+    Dictionary<Identity, string?> rootNames = docs
+      .Where(d => d.IsRoot)
+      .DistinctBy(d => d.Id)
+      .ToDictionary(d => d.Id, d => d.Name);
 
-    return [];
+    await AddRootNamesAsync(docs.Select(d => d.RootId).Where(id => !rootNames.ContainsKey(id)), rootNames, ct);
+
+    List<SheetSearchHit> hits = docs
+      .Select(d => new SheetSearchHit(d.Id, d.RootId, d.SequenceNumber, rootNames.GetValueOrDefault(d.RootId)))
+      .ToList();
+    return new SheetSearchResult(total, hits);
   }
 
   public async Task IndexSheetAsync(Sheet sheet, CancellationToken ct = default)
@@ -105,12 +119,63 @@ public sealed class SolrSearchService : ISearchService
     }
   }
 
-  private static SheetSearchHit ParseHit(JsonElement element)
+  // A child's document has no name: look up its root's in one request for the whole page. No access
+  // filter is needed, because a child is only visible when its root is.
+  private async Task AddRootNamesAsync(IEnumerable<Identity> rootIds, Dictionary<Identity, string?> rootNames, CancellationToken ct)
   {
-    Identity id = new(Guid.Parse(ReadString(element, "id") ?? string.Empty));
-    Identity rootId = new(Guid.Parse(ReadString(element, SolrQuery.RootIdField) ?? string.Empty));
-    int sequenceNumber = (int)(ReadInt64(element, "sequence_number") ?? 0);
-    return new SheetSearchHit(id, rootId, sequenceNumber);
+    List<string> ids = rootIds.Select(id => id.Value.ToString()).Distinct(StringComparer.Ordinal).ToList();
+    string? idQuery = SolrQuery.BuildIdQuery(ids);
+    if (idQuery is null)
+    {
+      return;
+    }
+
+    string url = SolrQuery.BuildSelectUrl(idQuery, [SheetDocTypeFilter], 0, ids.Count, fieldList: RootNameFieldList);
+    (_, List<SheetDocument> roots) = await SelectAsync(url, ct);
+    foreach (SheetDocument root in roots)
+    {
+      rootNames[root.Id] = root.Name;
+    }
+  }
+
+  private async Task<(long Total, List<SheetDocument> Docs)> SelectAsync(string url, CancellationToken ct)
+  {
+    using (HttpResponseMessage response = await _httpClient.GetAsync(url, ct))
+    {
+      response.EnsureSuccessStatusCode();
+      string json = await response.Content.ReadAsStringAsync(ct);
+
+      using (JsonDocument doc = JsonDocument.Parse(json))
+      {
+        if (!doc.RootElement.TryGetProperty("response", out JsonElement responseElement))
+        {
+          return (0, []);
+        }
+
+        long total = responseElement.TryGetProperty("numFound", out JsonElement numFound) && numFound.ValueKind == JsonValueKind.Number
+          ? numFound.GetInt64()
+          : 0;
+        List<SheetDocument> docs = responseElement.TryGetProperty("docs", out JsonElement docsElement)
+          ? docsElement.EnumerateArray().Select(ParseDocument).ToList()
+          : [];
+        return (total, docs);
+      }
+    }
+  }
+
+  private static SheetDocument ParseDocument(JsonElement element)
+  {
+    Identity id = new(Guid.Parse(ReadString(element, SolrQuery.IdField) ?? string.Empty));
+    string? rootIdText = ReadString(element, SolrQuery.RootIdField);
+    Identity rootId = rootIdText is null ? id : new Identity(Guid.Parse(rootIdText));
+    int sequenceNumber = (int)(ReadInt64(element, SolrQuery.SequenceNumberField) ?? 0);
+    return new SheetDocument(id, rootId, sequenceNumber, ReadString(element, SolrQuery.NameField));
+  }
+
+  /// <summary>The fields of a sheet document that searches read.</summary>
+  private sealed record SheetDocument(Identity Id, Identity RootId, int SequenceNumber, string? Name)
+  {
+    public bool IsRoot => Id == RootId;
   }
 
   // Schemaless Solr may store single values as multi-valued fields, so accept either shape.
