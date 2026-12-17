@@ -1,6 +1,6 @@
 # TEXT-1: Page text on every sheet (stored, indexed and searchable)
 
-**PLAN item:** Roadmap §2 "Security & search", TEXT-1. **Status:** ready (reviewed by the user 2026-12-17; TEXT-2 folded in).
+**PLAN item:** Roadmap §2 "Security & search", TEXT-1. **Status:** done 2026-12-17 (reviewed by the user 2026-12-17; TEXT-2 folded in).
 
 **Goal:** Every page of a source file can have extracted text (OCR later, ING-3). Ingestion stores it in PostgreSQL, each sheet carries its page's text, and the Worker indexes it into the sheet's Solr document as `page_text`. `GET /api/search` matches it, so a word query also finds child pages. Until real OCR exists, the mock splitter produces synthetic text, so tests and the dev stack have text to work with.
 

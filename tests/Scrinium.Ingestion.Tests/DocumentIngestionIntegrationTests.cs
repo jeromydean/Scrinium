@@ -98,6 +98,52 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   }
 
   [Fact]
+  public async Task IngestDocumentAsync_NewBundle_StoresEachPagesText()
+  {
+    await IngestAsync("test.pdf", null, CallerTokens);
+
+    Identity sourceFileId = (await Db.SourceFiles.SingleAsync()).Id;
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync();
+    Assert.All(texts, t => Assert.Equal(sourceFileId, t.SourceFileId));
+    Assert.Equal([0, 1], texts.Select(t => t.SourceIndex));
+    Assert.Equal(
+      [MockDocumentSplitter.SyntheticText(0, "test.pdf"), MockDocumentSplitter.SyntheticText(1, "test.pdf")],
+      texts.Select(t => t.Text));
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_PageWithNullText_StoresNoRowForThatPage()
+  {
+    Mock<IDocumentSplitter> splitter = new();
+    splitter
+      .Setup(s => s.SplitDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync([CreatePage(null), CreatePage(string.Empty), CreatePage("Page three")]);
+    DocumentIngestionService service = CreateService(splitter.Object);
+
+    using (MemoryStream stream = new(new byte[16]))
+    {
+      await service.IngestDocumentAsync(stream, "scan.pdf", ContentTypes.Pdf, null, CallerTokens);
+    }
+
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync();
+    Assert.Equal([1, 2], texts.Select(t => t.SourceIndex));
+    Assert.Equal([string.Empty, "Page three"], texts.Select(t => t.Text));
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_SameFileTwice_StoresNoDuplicatePageTexts()
+  {
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 same text");
+
+    await IngestAsync("a.pdf", null, CallerTokens, content);
+    await IngestAsync("b.pdf", null, CallerTokens, content);
+
+    List<PageText> texts = await Db.PageTexts.ToListAsync();
+    Assert.Equal(MockDocumentSplitter.PageCount, texts.Count);
+    Assert.All(texts, t => Assert.EndsWith("a.pdf.", t.Text, StringComparison.Ordinal));
+  }
+
+  [Fact]
   public async Task IngestDocumentAsync_NewBundle_WritesCallerTokensToTheRootOnly()
   {
     Identity rootId = await IngestAsync("test.pdf", null, ["user_alice", "role_admin", "user_alice"]);
@@ -307,6 +353,14 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
       return await _ingestionService.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, tokens);
     }
   }
+
+  private static PageRenditions CreatePage(string? text) =>
+    new(
+      ".png",
+      _ => Task.FromResult<Stream>(new MemoryStream([1])),
+      _ => Task.FromResult<Stream>(new MemoryStream([2])),
+      _ => Task.FromResult<Stream>(new MemoryStream([3])),
+      text);
 
   private DocumentIngestionService CreateService(IDocumentSplitter splitter, IStorageService? storage = null)
   {

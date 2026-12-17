@@ -14,7 +14,7 @@ namespace Scrinium.Infrastructure.Services;
 
 /// <summary>
 /// Stores an uploaded file once as a source file, pre-renders its pages (thumbnail, preview and a
-/// single-page PDF viewing copy), and records one sheet per
+/// single-page PDF viewing copy) and the text of each page, and records one sheet per
 /// page plus ACLs (on the root sheet only) and outbox messages in a single database transaction.
 /// </summary>
 public sealed partial class DocumentIngestionService : IDocumentIngestionService
@@ -177,6 +177,16 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
 
     SourceFile sourceFile = SourceFile.CreateOriginal(Identity.New(), blobKey, fileName, contentType, content.Length, contentHash, pages.Count);
     await _sourceFileRepository.AddAsync(sourceFile, ct);
+
+    // A page whose text was not extracted (null) gets no row; an empty text means "no text on the page".
+    List<PageText> pageTexts = pages
+      .Select((page, sourceIndex) => page.Text is null ? null : PageText.Create(sourceFile.Id, sourceIndex, page.Text))
+      .OfType<PageText>()
+      .ToList();
+    if (pageTexts.Count > 0)
+    {
+      await _sourceFileRepository.AddPageTextsAsync(pageTexts, ct);
+    }
 
     for (int sourceIndex = 0; sourceIndex < pages.Count; sourceIndex++)
     {

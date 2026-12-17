@@ -16,7 +16,8 @@ public static class SolrSchema
     new("sequence_number", "pint"),
     new("source_file_id", "string"),
     new("source_index", "pint"),
-    new("name", "text_general"),
+    new(SolrQuery.NameField, "text_general"),
+    new(SolrQuery.PageTextField, "text_general"),
     new(SolrQuery.AccessTokensField, "string", MultiValued: true),
   ];
 

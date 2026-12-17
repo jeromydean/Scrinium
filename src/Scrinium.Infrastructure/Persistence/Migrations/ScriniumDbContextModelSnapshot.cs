@@ -76,6 +76,23 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.ToTable("OutboxMessages");
                 });
 
+            modelBuilder.Entity("Scrinium.Core.Models.PageText", b =>
+                {
+                    b.Property<Guid>("SourceFileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SourceIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("SourceFileId", "SourceIndex");
+
+                    b.ToTable("PageTexts");
+                });
+
             modelBuilder.Entity("Scrinium.Core.Models.Sheet", b =>
                 {
                     b.Property<Guid>("Id")
@@ -185,6 +202,15 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.PageText", b =>
+                {
+                    b.HasOne("Scrinium.Core.Models.SourceFile", null)
+                        .WithMany()
+                        .HasForeignKey("SourceFileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Scrinium.Core.Models.Sheet", b =>

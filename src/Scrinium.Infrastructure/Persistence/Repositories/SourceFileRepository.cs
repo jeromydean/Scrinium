@@ -33,4 +33,11 @@ public sealed class SourceFileRepository : ISourceFileRepository
     await _context.SourceFiles.AddAsync(sourceFile, ct);
     await _context.SaveChangesAsync(ct);
   }
+
+  public async Task AddPageTextsAsync(IEnumerable<PageText> pageTexts, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(pageTexts);
+    await _context.PageTexts.AddRangeAsync(pageTexts, ct);
+    await _context.SaveChangesAsync(ct);
+  }
 }

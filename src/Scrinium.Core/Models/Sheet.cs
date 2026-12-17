@@ -37,6 +37,12 @@ public sealed class Sheet
   /// </summary>
   public IReadOnlyList<string> AllowedAccessTokens { get; private set; } = [];
 
+  /// <summary>
+  /// The text of this sheet's page, from <see cref="Models.PageText"/>: <c>null</c> when not extracted
+  /// yet, empty when the page has no text. Not stored on the sheet; loaded by the repository.
+  /// </summary>
+  public string? PageText { get; private set; }
+
   /// <summary><c>true</c> when this sheet starts a bundle.</summary>
   public bool IsRoot => ParentSheetId is null;
 
@@ -167,6 +173,12 @@ public sealed class Sheet
   {
     ArgumentNullException.ThrowIfNull(tokens);
     AllowedAccessTokens = tokens.ToList().AsReadOnly();
+  }
+
+  /// <summary>Sets the text loaded for this sheet's page; <c>null</c> means not extracted yet.</summary>
+  public void SetPageText(string? text)
+  {
+    PageText = text;
   }
 
   private static void ValidateName(string name)

@@ -33,6 +33,8 @@ public sealed class SolrSearchService : ISearchService
 
   private const string RootNameFieldList = SolrQuery.IdField + "," + SolrQuery.NameField;
 
+  private static readonly string[] SearchFields = [SolrQuery.NameField, SolrQuery.PageTextField];
+
   private readonly HttpClient _httpClient;
 
   public SolrSearchService(HttpClient httpClient)
@@ -53,10 +55,10 @@ public sealed class SolrSearchService : ISearchService
       return SheetSearchResult.Empty;
     }
 
-    // Sheets have no text fields yet (OCR is pending); only a root's name is searchable. There are no
-    // copy fields into _text_ (the _default configset ships that copyField commented out).
+    // A root's name and every sheet's page text are searchable; all words must match within one of
+    // them. There are no copy fields into _text_ (the _default configset ships that copyField commented out).
     string url = SolrQuery.BuildSelectUrl(
-      SolrQuery.BuildFieldQuery(SolrQuery.NameField, query),
+      SolrQuery.BuildFieldsQuery(SearchFields, query),
       [SheetDocTypeFilter, accessFilter],
       offset,
       limit,
@@ -96,8 +98,14 @@ public sealed class SolrSearchService : ISearchService
     if (sheet.IsRoot)
     {
       // Only roots carry tokens; children are filtered through their root (see the class remarks).
-      document.Add("name", sheet.Name ?? string.Empty);
+      document.Add(SolrQuery.NameField, sheet.Name ?? string.Empty);
       document.Add(SolrQuery.AccessTokensField, sheet.AllowedAccessTokens.ToArray());
+    }
+
+    if (sheet.PageText is not null)
+    {
+      // Null means "not extracted yet": leave the field out rather than index an empty page.
+      document.Add(SolrQuery.PageTextField, sheet.PageText);
     }
 
     await PostUpdateAsync(new object[] { document }, ct);

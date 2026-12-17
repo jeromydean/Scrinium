@@ -29,7 +29,7 @@ public class SolrSearchServiceTests
   }
 
   [Fact]
-  public async Task SearchSheetsAsync_Query_SendsEscapedNameQueryWithTypeAndRootJoinAccessFilter()
+  public async Task SearchSheetsAsync_Query_SendsEscapedNameAndPageTextQueryWithTypeAndRootJoinAccessFilter()
   {
     RecordingHttpMessageHandler handler = new("""{"response":{"numFound":0,"docs":[]}}""");
     SolrSearchService service = CreateService(handler);
@@ -40,7 +40,7 @@ public class SolrSearchServiceTests
     Assert.Equal(HttpMethod.Get, method);
     Assert.Equal("/solr/scrinium/select", uri.AbsolutePath);
     string query = Uri.UnescapeDataString(uri.Query);
-    Assert.Contains("q=name:(a\\:b)", query, StringComparison.Ordinal);
+    Assert.Contains("q=name:(a\\:b) OR page_text:(a\\:b)&", query, StringComparison.Ordinal);
     Assert.DoesNotContain("_text_", query, StringComparison.Ordinal);
     Assert.Contains("fq=doc_type:sheet", query, StringComparison.Ordinal);
     Assert.Contains("fq={!join from=id to=root_id}allowed_access_tokens:(\"user_1\" OR \"role_admin\")", query, StringComparison.Ordinal);
@@ -193,6 +193,56 @@ public class SolrSearchServiceTests
   }
 
   [Fact]
+  public async Task SearchSheetsAsync_SeveralWords_EachFieldMustMatchEveryWord()
+  {
+    RecordingHttpMessageHandler handler = new("""{"response":{"numFound":0,"docs":[]}}""");
+    SolrSearchService service = CreateService(handler);
+
+    await service.SearchSheetsAsync("acme invoice", Tokens, 0, 20);
+
+    string query = Uri.UnescapeDataString(handler.Requests[0].Uri.Query);
+    Assert.Contains("q=name:(acme AND invoice) OR page_text:(acme AND invoice)&", query, StringComparison.Ordinal);
+  }
+
+  [Theory]
+  [InlineData(true, "Invoice total 42")]
+  [InlineData(true, "")]
+  [InlineData(false, "Invoice total 42")]
+  [InlineData(false, "")]
+  public async Task IndexSheetAsync_SheetWithPageText_PostsPageText(bool isRoot, string text)
+  {
+    RecordingHttpMessageHandler handler = new();
+    SolrSearchService service = CreateService(handler);
+    Sheet sheet = CreateSheet(isRoot);
+    sheet.SetPageText(text);
+
+    await service.IndexSheetAsync(sheet);
+
+    using (JsonDocument json = JsonDocument.Parse(handler.Requests[0].Body!)) // Body is always set for POST.
+    {
+      JsonElement doc = Assert.Single(json.RootElement.EnumerateArray());
+      Assert.Equal(text, doc.GetProperty("page_text").GetString());
+    }
+  }
+
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public async Task IndexSheetAsync_SheetWithoutPageText_PostsNoPageText(bool isRoot)
+  {
+    RecordingHttpMessageHandler handler = new();
+    SolrSearchService service = CreateService(handler);
+
+    await service.IndexSheetAsync(CreateSheet(isRoot));
+
+    using (JsonDocument json = JsonDocument.Parse(handler.Requests[0].Body!)) // Body is always set for POST.
+    {
+      JsonElement doc = Assert.Single(json.RootElement.EnumerateArray());
+      Assert.False(doc.TryGetProperty("page_text", out _));
+    }
+  }
+
+  [Fact]
   public async Task RemoveSheetAsync_SheetId_PostsDeleteByIdCommand()
   {
     RecordingHttpMessageHandler handler = new();
@@ -202,6 +252,13 @@ public class SolrSearchServiceTests
     await service.RemoveSheetAsync(id);
 
     Assert.Equal($"{{\"delete\":{{\"id\":\"{id.Value}\"}}}}", handler.Requests[0].Body);
+  }
+
+  private static Sheet CreateSheet(bool isRoot)
+  {
+    Identity sourceFileId = Identity.New();
+    Sheet root = Sheet.CreateRoot(Identity.New(), "Invoices", sourceFileId, 0);
+    return isRoot ? root : Sheet.CreateChild(Identity.New(), root, 1, sourceFileId, 1);
   }
 
   private static SolrSearchService CreateService(RecordingHttpMessageHandler handler) =>

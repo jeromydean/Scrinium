@@ -37,7 +37,25 @@ public class SolrSchemaTests
     Assert.Contains(new SolrFieldDefinition("allowed_access_tokens", "string", MultiValued: true), SolrSchema.RequiredFields);
   }
 
+  [Fact]
+  public void RequiredFields_TextFields_AreSingleValuedTextGeneral()
+  {
+    Assert.Contains(new SolrFieldDefinition("name", "text_general"), SolrSchema.RequiredFields);
+    Assert.Contains(new SolrFieldDefinition("page_text", "text_general"), SolrSchema.RequiredFields);
+  }
+
+  [Fact]
+  public void GetFieldsToAdd_CoreWithoutPageText_ReturnsOnlyPageText()
+  {
+    List<SolrFieldDefinition> existing = SolrSchema.RequiredFields.Where(f => f.Name != "page_text").ToList();
+
+    SolrFieldDefinition missing = Assert.Single(SolrSchema.GetFieldsToAdd(existing));
+
+    Assert.Equal(new SolrFieldDefinition("page_text", "text_general"), missing);
+  }
+
   [Theory]
+  [InlineData("page_text", "text_general", true)]
   [InlineData("root_id", "text_general", false)]
   [InlineData("is_root", "booleans", false)]
   [InlineData("allowed_access_tokens", "string", false)]

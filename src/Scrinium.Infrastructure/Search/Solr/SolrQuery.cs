@@ -12,6 +12,9 @@ public static class SolrQuery
   /// <summary>The Solr field holding a root sheet's name (roots only).</summary>
   public const string NameField = "name";
 
+  /// <summary>The Solr field holding the text of a sheet's page (every sheet whose text is known).</summary>
+  public const string PageTextField = "page_text";
+
   /// <summary>The Solr field holding a sheet's position in its bundle.</summary>
   public const string SequenceNumberField = "sequence_number";
 
@@ -66,14 +69,42 @@ public static class SolrQuery
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(field);
 
-    string[] words = (userQuery ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+    return BuildFieldsQuery([field], userQuery);
+  }
+
+  /// <summary>
+  /// Builds the main query over several fields: every whitespace-separated word of
+  /// <paramref name="userQuery"/> must match within one of <paramref name="fields"/>, e.g.
+  /// <c>name:(a AND b) OR page_text:(a AND b)</c>. Words split across fields don't match. A blank
+  /// query matches all documents.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="fields"/> is null.</exception>
+  /// <exception cref="ArgumentException"><paramref name="fields"/> is empty or has a blank field.</exception>
+  public static string BuildFieldsQuery(IReadOnlyCollection<string> fields, string? userQuery)
+  {
+    ArgumentNullException.ThrowIfNull(fields);
+    if (fields.Count == 0)
+    {
+      throw new ArgumentException("At least one field is required.", nameof(fields));
+    }
+
+    if (fields.Any(string.IsNullOrWhiteSpace))
+    {
+      throw new ArgumentException("A field name cannot be blank.", nameof(fields));
+    }
+
+    string[] words = SplitWords(userQuery);
     if (words.Length == 0)
     {
       return "*:*";
     }
 
-    return $"{field}:({string.Join(" AND ", words.Select(EscapeTerm))})";
+    string terms = string.Join(" AND ", words.Select(EscapeTerm));
+    return string.Join(" OR ", fields.Select(field => $"{field}:({terms})"));
   }
+
+  private static string[] SplitWords(string? userQuery) =>
+    (userQuery ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
   /// <summary>Builds the security filter query, or <c>null</c> when there are no usable tokens.</summary>
   public static string? BuildAccessFilter(IEnumerable<string>? tokens)

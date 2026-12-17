@@ -54,6 +54,50 @@ public sealed class SheetRepositoryTests : IDisposable
     Assert.Empty(loaded.AllowedAccessTokens);
   }
 
+  [Theory]
+  [InlineData("Root page text")]
+  [InlineData("")]
+  public async Task GetByIdAsync_PageHasText_SetsPageText(string text)
+  {
+    Sheet root = await AddRootAsync();
+    await AddPageTextAsync(0, text);
+    await AddPageTextAsync(1, "Another page");
+    _database.Context.ChangeTracker.Clear();
+
+    Sheet? loaded = await _repository.GetByIdAsync(root.Id);
+
+    Assert.NotNull(loaded);
+    Assert.Equal(text, loaded.PageText);
+  }
+
+  [Fact]
+  public async Task GetByIdAsync_PageWithoutTextRow_LeavesPageTextNull()
+  {
+    Sheet root = await AddRootAsync();
+    await AddPageTextAsync(1, "Another page");
+    _database.Context.ChangeTracker.Clear();
+
+    Sheet? loaded = await _repository.GetByIdAsync(root.Id);
+
+    Assert.NotNull(loaded);
+    Assert.Null(loaded.PageText);
+  }
+
+  [Fact]
+  public async Task GetChildrenAsync_SomePagesHaveText_SetsEachChildsPageText()
+  {
+    Sheet root = await AddRootAsync();
+    Sheet first = await AddChildAsync(root, 1);
+    Sheet second = await AddChildAsync(root, 2);
+    await AddPageTextAsync(1, "Page one");
+    _database.Context.ChangeTracker.Clear();
+
+    IReadOnlyList<Sheet> children = await _repository.GetChildrenAsync(root.Id);
+
+    Assert.Equal([first.Id, second.Id], children.Select(c => c.Id));
+    Assert.Equal(["Page one", null], children.Select(c => c.PageText));
+  }
+
   [Fact]
   public async Task GetByIdAsync_Unknown_ReturnsNull()
   {
@@ -194,6 +238,12 @@ public sealed class SheetRepositoryTests : IDisposable
     Sheet root = Sheet.CreateRoot(Identity.New(), "Root", _sourceFile.Id, 0);
     await _repository.AddAsync(root);
     return root;
+  }
+
+  private async Task AddPageTextAsync(int sourceIndex, string text)
+  {
+    _database.Context.PageTexts.Add(PageText.Create(_sourceFile.Id, sourceIndex, text));
+    await _database.Context.SaveChangesAsync();
   }
 
   private async Task<Sheet> AddChildAsync(Sheet root, int sequenceNumber)

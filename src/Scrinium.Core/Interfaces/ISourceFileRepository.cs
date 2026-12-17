@@ -14,4 +14,7 @@ public interface ISourceFileRepository
 
   /// <summary>Adds a source file. Saves immediately.</summary>
   Task AddAsync(SourceFile sourceFile, CancellationToken ct = default);
+
+  /// <summary>Adds the text of some pages. Saves immediately.</summary>
+  Task AddPageTextsAsync(IEnumerable<PageText> pageTexts, CancellationToken ct = default);
 }

@@ -8,6 +8,7 @@ public class ScriniumDbContext : DbContext
 {
   public DbSet<Sheet> Sheets => Set<Sheet>();
   public DbSet<SourceFile> SourceFiles => Set<SourceFile>();
+  public DbSet<PageText> PageTexts => Set<PageText>();
   public DbSet<Tag> Tags => Set<Tag>();
   public DbSet<User> Users => Set<User>();
   public DbSet<Acl> Acls => Set<Acl>();
@@ -34,6 +35,15 @@ public class ScriniumDbContext : DbContext
       entity.HasIndex(e => e.ContentHash);
     });
 
+    modelBuilder.Entity<PageText>(entity =>
+    {
+      // Keyed by the page, like renditions: a sheet finds its text through SourceFileId and SourceIndex.
+      entity.HasKey(e => new { e.SourceFileId, e.SourceIndex });
+      entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.Text).IsRequired();
+      entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.SourceFileId).OnDelete(DeleteBehavior.Cascade);
+    });
+
     modelBuilder.Entity<Sheet>(entity =>
     {
       entity.HasKey(e => e.Id);
@@ -44,6 +54,9 @@ public class ScriniumDbContext : DbContext
 
       // Tokens are loaded from the Acls table by the repository, not stored on the row.
       entity.Ignore(e => e.AllowedAccessTokens);
+
+      // The page's text is loaded from the PageTexts table by the repository.
+      entity.Ignore(e => e.PageText);
 
       // A child points at its root; a root cannot be deleted while it has children.
       entity.HasOne<Sheet>().WithMany().HasForeignKey(e => e.ParentSheetId).OnDelete(DeleteBehavior.Restrict);

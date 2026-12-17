@@ -1,5 +1,6 @@
 # End-to-end smoke test (E2E-1): upload a file through the API as a dev user, wait for the Worker
-# to index it, then check Solr's access filter, the outbox and the search API (SEARCH-1).
+# to index it, then check Solr's access filter, the page text (TEXT-1), the outbox and the search API
+# (SEARCH-1, TEXT-1).
 #
 # Prerequisites (each in its own terminal):
 #   .\docker\up.ps1
@@ -140,13 +141,20 @@ Write-Check ($unrelated.Count -eq 0) "Solr returns nothing for an unrelated toke
 
 Write-Check ($pending -eq 0) "The outbox has no unprocessed messages (got $pending)"
 
-# 5. Search API (SEARCH-1): the run id is a word of the uploaded file name, so it finds only this bundle.
-$searchUri = "$ApiUrl/api/search?q=" + [Uri]::EscapeDataString($runId)
+# MockDocumentSplitter's synthetic text holds the file name, and every sheet's document gets its page's text.
+$withText = @($visible | Where-Object { "$(@($_.page_text)[0])".Contains($fileName) })
+Write-Check ($visible.Count -gt 0 -and $withText.Count -eq $visible.Count) "Every Solr document of the bundle has a page_text containing the file name (got $($withText.Count) of $($visible.Count))"
+
+# 5. Search API (SEARCH-1, TEXT-1): the run id is a word of the uploaded file name and of every page's
+# synthetic text, so it finds every sheet of this bundle and nothing else.
+$searchUri = "$ApiUrl/api/search?limit=100&q=" + [Uri]::EscapeDataString($runId)
 $search = Invoke-RestMethod -Uri $searchUri -Headers @{ Authorization = "Bearer $token" }
-$firstHit = @($search.hits)[0]
-Write-Check ($search.total -eq 1) "GET /api/search?q=<run id> finds 1 sheet (got $($search.total))"
-Write-Check ("$($firstHit.sheetId)" -eq $bundleId -and $firstHit.sequenceNumber -eq 0) "The hit is the uploaded bundle's root sheet (got $($firstHit.sheetId), sequence $($firstHit.sequenceNumber))"
-Write-Check ($firstHit.rootName -eq $fileName) "The hit's rootName is the uploaded file name (got '$($firstHit.rootName)')"
+$runHits = @($search.hits)
+Write-Check ($search.total -eq $sheetCount) "GET /api/search?q=<run id> finds all $sheetCount sheet(s) of the bundle (got $($search.total))"
+$rootHits = @($runHits | Where-Object { "$($_.sheetId)" -eq $bundleId -and $_.sequenceNumber -eq 0 })
+Write-Check ($rootHits.Count -eq 1) "The hits include the uploaded bundle's root sheet (got $($rootHits.Count))"
+$ownHits = @($runHits | Where-Object { "$($_.rootId)" -eq $bundleId -and $_.rootName -eq $fileName })
+Write-Check ($ownHits.Count -eq $runHits.Count -and $runHits.Count -eq $sheetCount) "Every hit is in the bundle and carries the root's name as rootName (got $($ownHits.Count) of $($runHits.Count))"
 
 # A blank query lists every visible sheet; page through them (100 at a time) to find this bundle's.
 $bundleHits = [System.Collections.Generic.List[object]]::new()

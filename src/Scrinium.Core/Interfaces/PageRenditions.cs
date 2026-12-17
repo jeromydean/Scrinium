@@ -5,8 +5,12 @@ namespace Scrinium.Core.Interfaces;
 /// <param name="OpenPreviewAsync">Opens the preview image.</param>
 /// <param name="OpenThumbnailAsync">Opens the thumbnail image.</param>
 /// <param name="OpenPageAsync">Opens the viewing copy: the page as a single-page PDF.</param>
+/// <param name="Text">
+/// The page's extracted text: <c>null</c> when not extracted, empty when the page has no text.
+/// </param>
 public sealed record PageRenditions(
   string ImageExtension,
   Func<CancellationToken, Task<Stream>> OpenPreviewAsync,
   Func<CancellationToken, Task<Stream>> OpenThumbnailAsync,
-  Func<CancellationToken, Task<Stream>> OpenPageAsync);
+  Func<CancellationToken, Task<Stream>> OpenPageAsync,
+  string? Text = null);

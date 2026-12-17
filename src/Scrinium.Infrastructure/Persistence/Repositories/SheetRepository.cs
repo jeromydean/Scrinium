@@ -23,12 +23,24 @@ public sealed class SheetRepository : ISheetRepository
     ArgumentNullException.ThrowIfNull(id);
 
     Sheet? sheet = await _context.Sheets.SingleOrDefaultAsync(s => s.Id == id, ct);
-    if (sheet is not null && sheet.IsRoot)
+    if (sheet is null)
+    {
+      return null;
+    }
+
+    if (sheet.IsRoot)
     {
       // Only roots have ACL rows; a child's access is decided by its root.
       sheet.SetAllowedAccessTokens(await _aclRepository.GetTokensForResourceAsync(id, ct));
     }
 
+    // The text belongs to the page the sheet shows, not to the sheet.
+    Identity sourceFileId = sheet.SourceFileId;
+    int sourceIndex = sheet.SourceIndex;
+    sheet.SetPageText(await _context.PageTexts
+      .Where(t => t.SourceFileId == sourceFileId && t.SourceIndex == sourceIndex)
+      .Select(t => t.Text)
+      .SingleOrDefaultAsync(ct));
     return sheet;
   }
 
@@ -36,10 +48,23 @@ public sealed class SheetRepository : ISheetRepository
   {
     ArgumentNullException.ThrowIfNull(rootId);
 
-    return await _context.Sheets
+    List<SheetWithText> rows = await _context.Sheets
       .Where(s => s.ParentSheetId == rootId)
       .OrderBy(s => s.SequenceNumber)
+      .Select(s => new SheetWithText(
+        s,
+        _context.PageTexts
+          .Where(t => t.SourceFileId == s.SourceFileId && t.SourceIndex == s.SourceIndex)
+          .Select(t => t.Text)
+          .FirstOrDefault()))
       .ToListAsync(ct);
+
+    foreach (SheetWithText row in rows)
+    {
+      row.Sheet.SetPageText(row.Text);
+    }
+
+    return rows.Select(r => r.Sheet).ToList();
   }
 
   public async Task<bool> HasChildrenAsync(Identity rootId, CancellationToken ct = default)
@@ -71,4 +96,6 @@ public sealed class SheetRepository : ISheetRepository
     _context.Sheets.Update(sheet);
     await _context.SaveChangesAsync(ct);
   }
+
+  private sealed record SheetWithText(Sheet Sheet, string? Text);
 }

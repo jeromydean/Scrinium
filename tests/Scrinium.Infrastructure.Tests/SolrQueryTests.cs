@@ -4,6 +4,8 @@ namespace Scrinium.Infrastructure.Tests;
 
 public class SolrQueryTests
 {
+  private static readonly string[] TwoFields = ["name", "page_text"];
+
   [Theory]
   [InlineData("plain", "plain")]
   [InlineData("a:b", "a\\:b")]
@@ -30,6 +32,42 @@ public class SolrQueryTests
   public void BuildFieldQuery_UserQuery_BuildsEscapedConjunction(string? userQuery, string expected)
   {
     Assert.Equal(expected, SolrQuery.BuildFieldQuery("name", userQuery));
+  }
+
+  [Theory]
+  [InlineData("invoice", "name:(invoice) OR page_text:(invoice)")]
+  [InlineData("acme  invoice", "name:(acme AND invoice) OR page_text:(acme AND invoice)")]
+  [InlineData("x) *:*", "name:(x\\) AND \\*\\:\\*) OR page_text:(x\\) AND \\*\\:\\*)")]
+  public void BuildFieldsQuery_UserQuery_JoinsEscapedConjunctionPerFieldWithOr(string userQuery, string expected)
+  {
+    Assert.Equal(expected, SolrQuery.BuildFieldsQuery(TwoFields, userQuery));
+  }
+
+  [Theory]
+  [InlineData(null)]
+  [InlineData("")]
+  [InlineData(" \t ")]
+  public void BuildFieldsQuery_BlankQuery_MatchesAll(string? userQuery)
+  {
+    Assert.Equal("*:*", SolrQuery.BuildFieldsQuery(TwoFields, userQuery));
+  }
+
+  [Fact]
+  public void BuildFieldsQuery_NoFields_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(() => SolrQuery.BuildFieldsQuery([], "invoice"));
+  }
+
+  [Fact]
+  public void BuildFieldsQuery_BlankField_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(() => SolrQuery.BuildFieldsQuery(["name", " "], "invoice"));
+  }
+
+  [Fact]
+  public void BuildFieldsQuery_NullFields_ThrowsArgumentNullException()
+  {
+    Assert.Throws<ArgumentNullException>(() => SolrQuery.BuildFieldsQuery(null!, "invoice")); // null! tests the guard.
   }
 
   [Fact]

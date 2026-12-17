@@ -241,5 +241,34 @@ public class SheetTests
     Assert.Equal(["user_alice"], root.AllowedAccessTokens);
   }
 
+  [Theory]
+  [InlineData("Invoice total 42")]
+  [InlineData("")]
+  public void SetPageText_Text_StoresIt(string text)
+  {
+    Sheet root = CreateRoot();
+
+    root.SetPageText(text);
+
+    Assert.Equal(text, root.PageText);
+  }
+
+  [Fact]
+  public void SetPageText_Null_ClearsIt()
+  {
+    Sheet root = CreateRoot();
+    root.SetPageText("old");
+
+    root.SetPageText(null);
+
+    Assert.Null(root.PageText);
+  }
+
+  [Fact]
+  public void SetPageText_NewSheet_IsNullUntilSet()
+  {
+    Assert.Null(CreateRoot().PageText);
+  }
+
   private static Sheet CreateRoot() => Sheet.CreateRoot(Identity.New(), "Root", SourceFileId, 0);
 }
