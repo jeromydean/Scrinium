@@ -1,6 +1,11 @@
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Scrinium.Client;
+using Scrinium.Client.Authentication;
+using Scrinium.Desktop.Authentication;
 
 namespace Scrinium.Desktop;
 
@@ -10,10 +15,15 @@ internal static class Program
   [STAThread]
   public static int Main(string[] args)
   {
-    Uri apiBaseUrl = ClientArguments.Parse(args);
+    ClientSettings settings = ClientArguments.Parse(args);
 
     ServiceCollection services = new();
-    services.AddScriniumClient(apiBaseUrl);
+    services.AddScriniumClient(settings);
+    services.AddHttpClient(WebViewSignInFlow.HttpClientName, client => client.Timeout = ClientServiceCollectionExtensions.ApiTimeout);
+    services.AddSingleton<ISignInFlow>(provider => new WebViewSignInFlow(
+      provider.GetRequiredService<IHttpClientFactory>(),
+      provider.GetRequiredService<IOptions<ScriniumClientOptions>>(),
+      FindMainWindow));
 
     using (ServiceProvider provider = services.BuildServiceProvider())
     {
@@ -28,4 +38,7 @@ internal static class Program
     AppBuilder.Configure(createApp)
       .UsePlatformDetect()
       .LogToTrace();
+
+  private static Window? FindMainWindow() =>
+    (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
 }

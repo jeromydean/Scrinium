@@ -3,9 +3,12 @@ namespace Scrinium.Client.Tests;
 public class ClientArgumentsTests
 {
   [Fact]
-  public void Parse_NoArguments_ReturnsDefaultApiUrl()
+  public void Parse_NoArguments_ReturnsDefaults()
   {
-    Assert.Equal(new Uri("http://localhost:5233/"), ClientArguments.Parse([]));
+    ClientSettings settings = ClientArguments.Parse([]);
+
+    Assert.Equal(new Uri("http://localhost:5233/"), settings.ApiBaseUrl);
+    Assert.Equal(new Uri("http://localhost:8180/realms/scrinium"), settings.Authority);
   }
 
   [Theory]
@@ -13,28 +16,56 @@ public class ClientArgumentsTests
   [InlineData("https://scrinium.example/api-root/", "https://scrinium.example/api-root/")]
   public void Parse_ApiUrlOption_ReturnsItWithTrailingSlash(string value, string expected)
   {
-    Assert.Equal(new Uri(expected), ClientArguments.Parse(["--other", "--api-url", value]));
-  }
-
-  [Fact]
-  public void Parse_ApiUrlLastWithoutValue_ThrowsArgumentException()
-  {
-    Assert.Throws<ArgumentException>(() => ClientArguments.Parse(["--api-url"]));
-  }
-
-  [Fact]
-  public void Parse_ApiUrlBlankValue_ThrowsArgumentException()
-  {
-    Assert.Throws<ArgumentException>(() => ClientArguments.Parse(["--api-url", " "]));
+    Assert.Equal(new Uri(expected), ClientArguments.Parse(["--other", "--api-url", value]).ApiBaseUrl);
   }
 
   [Theory]
-  [InlineData("localhost:5233/relative")]
-  [InlineData("/relative")]
-  [InlineData("ftp://localhost/")]
-  public void Parse_ApiUrlNotAbsoluteHttp_ThrowsArgumentException(string value)
+  [InlineData("https://id.example/realms/scrinium")]
+  [InlineData("http://localhost:9090/realms/other/")]
+  public void Parse_AuthorityOption_ReturnsItAsWritten(string value)
   {
-    Assert.Throws<ArgumentException>(() => ClientArguments.Parse(["--api-url", value]));
+    ClientSettings settings = ClientArguments.Parse(["--authority", value]);
+
+    Assert.Equal(value, settings.Authority.ToString());
+    Assert.Equal(ScriniumClientOptions.DefaultApiBaseUrl, settings.ApiBaseUrl);
+  }
+
+  [Fact]
+  public void Parse_BothOptions_ReturnsBoth()
+  {
+    ClientSettings settings = ClientArguments.Parse(["--authority", "https://id.example/realms/x", "--api-url", "https://api.example"]);
+
+    Assert.Equal(new Uri("https://api.example/"), settings.ApiBaseUrl);
+    Assert.Equal(new Uri("https://id.example/realms/x"), settings.Authority);
+  }
+
+  [Theory]
+  [InlineData("--api-url")]
+  [InlineData("--authority")]
+  public void Parse_OptionLastWithoutValue_ThrowsArgumentException(string option)
+  {
+    Assert.Throws<ArgumentException>(() => ClientArguments.Parse([option]));
+  }
+
+  [Theory]
+  [InlineData("--api-url")]
+  [InlineData("--authority")]
+  public void Parse_OptionBlankValue_ThrowsArgumentException(string option)
+  {
+    Assert.Throws<ArgumentException>(() => ClientArguments.Parse([option, " "]));
+  }
+
+  [Theory]
+  [InlineData("--api-url", "localhost:5233/relative")]
+  [InlineData("--api-url", "/relative")]
+  [InlineData("--api-url", "ftp://localhost/")]
+  [InlineData("--authority", "/realms/scrinium")]
+  [InlineData("--authority", "ftp://localhost/realms/scrinium")]
+  public void Parse_ValueNotAbsoluteHttp_ThrowsArgumentException(string option, string value)
+  {
+    ArgumentException ex = Assert.Throws<ArgumentException>(() => ClientArguments.Parse([option, value]));
+
+    Assert.Equal("args", ex.ParamName);
   }
 
   [Fact]

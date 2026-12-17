@@ -6,6 +6,30 @@ public sealed class ScriniumClientOptions
   /// <summary>The API address of the <c>http</c> launch profile, used when none is given.</summary>
   public static readonly Uri DefaultApiBaseUrl = new("http://localhost:5233/");
 
+  /// <summary>
+  /// The dev Keycloak realm, the same as the API's <c>Authentication:Jwt:Authority</c>. It must be
+  /// written exactly as the server names its issuer (<c>localhost</c>, not <c>127.0.0.1</c>).
+  /// </summary>
+  public static readonly Uri DefaultAuthority = new("http://localhost:8180/realms/scrinium");
+
+  /// <summary>The public Keycloak client the desktop app signs in with.</summary>
+  public const string DefaultClientId = "scrinium-desktop";
+
+  /// <summary>
+  /// Where the identity provider sends the user back. Nothing listens there: the sign-in window
+  /// stops at this address and reads the result from it.
+  /// </summary>
+  public static readonly Uri DefaultRedirectUri = new("http://127.0.0.1/signin-callback");
+
   /// <summary>The API's base address; always ends with <c>/</c>.</summary>
   public Uri ApiBaseUrl { get; set; } = DefaultApiBaseUrl;
+
+  /// <summary>The OpenID Connect issuer to sign in at.</summary>
+  public Uri Authority { get; set; } = DefaultAuthority;
+
+  /// <summary>The OAuth client id.</summary>
+  public string ClientId { get; set; } = DefaultClientId;
+
+  /// <summary>The redirect URI registered for <see cref="ClientId"/>.</summary>
+  public Uri RedirectUri { get; set; } = DefaultRedirectUri;
 }

@@ -7,10 +7,19 @@
         Width="900"
         Height="600">
   <DockPanel Margin="16">
-    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="12">
-      <TextBlock x:Name="StatusText" Text="{Binding StatusText}" VerticalAlignment="Center" />
-      <Button x:Name="CheckAgainButton" Content="Check again" Command="{Binding CheckApiCommand}" />
-      <ProgressBar x:Name="CheckingIndicator" IsIndeterminate="True" IsVisible="{Binding IsChecking}" Width="80" VerticalAlignment="Center" />
+    <StackPanel DockPanel.Dock="Top" Spacing="8">
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <TextBlock x:Name="StatusText" Text="{Binding StatusText}" VerticalAlignment="Center" />
+        <Button x:Name="CheckAgainButton" Content="Check again" Command="{Binding CheckApiCommand}" />
+        <ProgressBar x:Name="CheckingIndicator" IsIndeterminate="True" IsVisible="{Binding IsChecking}" Width="80" VerticalAlignment="Center" />
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <Button x:Name="SignInButton" Content="Sign in" Command="{Binding SignInCommand}" IsVisible="{Binding IsSignedOut}" />
+        <TextBlock x:Name="SigningInText" Text="Signing in..." IsVisible="{Binding IsSigningIn}" VerticalAlignment="Center" />
+        <TextBlock x:Name="SignedInText" Text="{Binding SignedInAs}" IsVisible="{Binding IsSignedIn}" VerticalAlignment="Center" />
+        <Button x:Name="SignOutButton" Content="Sign out" Command="{Binding SignOutCommand}" IsVisible="{Binding IsSignedIn}" />
+        <TextBlock x:Name="SignInErrorText" Text="{Binding SignInError}" IsVisible="{Binding HasSignInError}" Foreground="#C42B1C" VerticalAlignment="Center" />
+      </StackPanel>
     </StackPanel>
     <TextBlock Text="Search, upload and viewing come next (UI-2, UI-3)."
                HorizontalAlignment="Center"

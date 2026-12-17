@@ -1,20 +1,25 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Options;
+using Scrinium.Client.Authentication;
 
 namespace Scrinium.Client.ViewModels;
 
-/// <summary>The main window: shows the API's address and whether it can be reached.</summary>
+/// <summary>The main window: shows the API's address, whether it can be reached, and who is signed in.</summary>
 public sealed partial class MainWindowViewModel : ObservableObject
 {
   private readonly IScriniumApiClient _apiClient;
+  private readonly IAuthenticationService _authentication;
 
-  public MainWindowViewModel(IScriniumApiClient apiClient, IOptions<ScriniumClientOptions> options)
+  public MainWindowViewModel(IScriniumApiClient apiClient, IAuthenticationService authentication, IOptions<ScriniumClientOptions> options)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
+    ArgumentNullException.ThrowIfNull(authentication);
     ArgumentNullException.ThrowIfNull(options);
     _apiClient = apiClient;
+    _authentication = authentication;
     ApiBaseUrl = options.Value.ApiBaseUrl.ToString();
+    RefreshSignedIn();
   }
 
   /// <summary>The API's base address.</summary>
@@ -32,6 +37,30 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary>One sentence describing <see cref="Status"/>.</summary>
   public string StatusText => Describe(Status, ApiBaseUrl);
 
+  /// <summary><c>true</c> while a user is signed in.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsSignedOut))]
+  public partial bool IsSignedIn { get; private set; }
+
+  /// <summary><c>true</c> while nobody is signed in.</summary>
+  public bool IsSignedOut => !IsSignedIn;
+
+  /// <summary>"Signed in as &lt;name&gt;", or <c>null</c> while nobody is signed in.</summary>
+  [ObservableProperty]
+  public partial string? SignedInAs { get; private set; }
+
+  /// <summary><c>true</c> while the sign-in window is open.</summary>
+  [ObservableProperty]
+  public partial bool IsSigningIn { get; private set; }
+
+  /// <summary>Why the last sign-in failed, or <c>null</c>.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasSignInError))]
+  public partial string? SignInError { get; private set; }
+
+  /// <summary><c>true</c> when <see cref="SignInError"/> is set.</summary>
+  public bool HasSignInError => SignInError is not null;
+
   /// <summary>Returns the sentence shown for a status.</summary>
   /// <param name="status">The status, or <c>null</c> while checking.</param>
   /// <param name="apiBaseUrl">The API's base address.</param>
@@ -44,6 +73,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
     ApiStatus.Unreachable => $"The API at {apiBaseUrl} cannot be reached. Is it running?",
     _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown API status."),
   };
+
+  /// <summary>Returns the text shown for a signed-in user.</summary>
+  /// <param name="userName">The user's name, or <c>null</c> when unknown.</param>
+  public static string DescribeSignedIn(string? userName) =>
+    string.IsNullOrWhiteSpace(userName) ? "Signed in" : $"Signed in as {userName}";
 
   [RelayCommand]
   private async Task CheckApiAsync(CancellationToken ct)
@@ -58,5 +92,48 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
       IsChecking = false;
     }
+  }
+
+  // The toolkit's default (no concurrent executions) disables the command while the window is open.
+  [RelayCommand]
+  private async Task SignInAsync(CancellationToken ct)
+  {
+    SignInError = null;
+    IsSigningIn = true;
+    try
+    {
+      await _authentication.SignInAsync(ct);
+    }
+    catch (SignInException ex)
+    {
+      SignInError = ex.Message;
+      return;
+    }
+    catch (OperationCanceledException)
+    {
+      // The user closed the sign-in window: not an error.
+      return;
+    }
+    finally
+    {
+      IsSigningIn = false;
+      RefreshSignedIn();
+    }
+
+    await CheckApiAsync(ct);
+  }
+
+  [RelayCommand]
+  private async Task SignOutAsync(CancellationToken ct)
+  {
+    _authentication.SignOut();
+    RefreshSignedIn();
+    await CheckApiAsync(ct);
+  }
+
+  private void RefreshSignedIn()
+  {
+    IsSignedIn = _authentication.IsSignedIn;
+    SignedInAs = IsSignedIn ? DescribeSignedIn(_authentication.CurrentUser) : null;
   }
 }

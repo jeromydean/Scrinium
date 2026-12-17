@@ -51,7 +51,7 @@ Imported from [`keycloak/import/scrinium-realm.json`](keycloak/import/scrinium-r
 | OIDC authority (API on your machine) | `http://localhost:8180/realms/scrinium` |
 | API audience | `scrinium-api` |
 | Dev users | `devuser` / `devpass` (roles `user`, `document:read`, `document:write`; group `engineering`)<br>`devadmin` / `devpass` (adds `admin`, `document:delete`; group `finance`) |
-| Clients | `scrinium-api` (bearer-only resource), `scrinium-dev` (public, password grant for scripts), `scrinium-desktop` (public, Authorization Code + PKCE, loopback redirect) |
+| Clients | `scrinium-api` (bearer-only resource), `scrinium-dev` (public, password grant for scripts), `scrinium-desktop` (public, Authorization Code + PKCE; the desktop client signs in with it in an in-app web dialog, redirect `http://127.0.0.1/signin-callback`) |
 
 Access tokens carry the claims the API turns into Scrinium access tokens (`AccessTokens.FromClaims`):
 
