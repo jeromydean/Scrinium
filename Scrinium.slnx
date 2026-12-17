@@ -1,7 +1,9 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Scrinium.API/Scrinium.API.csproj" />
+    <Project Path="src/Scrinium.Client/Scrinium.Client.csproj" />
     <Project Path="src/Scrinium.Core/Scrinium.Core.csproj" />
+    <Project Path="src/Scrinium.Desktop/Scrinium.Desktop.csproj" />
     <Project Path="src/Scrinium.DocumentGenerator/Scrinium.DocumentGenerator.csproj" />
     <Project Path="src/Scrinium.Infrastructure/Scrinium.Infrastructure.csproj" />
     <Project Path="src/Scrinium.Ingestion/Scrinium.Ingestion.csproj" />
@@ -9,6 +11,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Scrinium.API.Tests/Scrinium.API.Tests.csproj" />
+    <Project Path="tests/Scrinium.Client.Tests/Scrinium.Client.Tests.csproj" />
     <Project Path="tests/Scrinium.Core.Tests/Scrinium.Core.Tests.csproj" />
     <Project Path="tests/Scrinium.Infrastructure.Tests/Scrinium.Infrastructure.Tests.csproj" />
     <Project Path="tests/Scrinium.Ingestion.Tests/Scrinium.Ingestion.Tests.csproj" />

@@ -9,12 +9,12 @@ Read **Current focus** at the start of every task, then only the item your task 
 _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-17
-- **Goal:** Search finds bundle names and page text; next is the name tokenizer or bundle browsing.
-- **Last done:** TEXT-1: `PageTexts` table (keyed by page, migration `AddPageTexts`), `Sheet.PageText` loaded by `SheetRepository`, Solr `page_text` on every sheet with text, search query `name:(...) OR page_text:(...)` (`SolrQuery.BuildFieldsQuery`). Mock splitter writes synthetic text with the file name. Verified live: `docker/e2e-smoke.ps1` passes (`q=<run id>` returns every sheet of the bundle).
-- **Next:** SEARCH-2 (name tokenizer), API-1.
+- **Goal:** A desktop client to use Scrinium as an end user (roadmap §1, reprioritized with the user).
+- **Last done:** UI-0: `Scrinium.Client` (typed `ScriniumApiClient.ProbeAsync`, `MainWindowViewModel`, `ClientArguments`, `AddScriniumClient`), `Scrinium.Desktop` (Avalonia 12.2.2, Fluent, compiled bindings, composition root in `Program`), `Scrinium.Client.Tests`. The app starts and opens its window; the user hasn't checked the status line by eye yet. TEXT-1 is done before it (see docs/HISTORY.md).
+- **Next:** User checks UI-0's window (API running: "sign-in required"; API stopped: "cannot be reached", then "Check again"). Then UI-4 (sign-in) needs a spec.
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Key files:** `src/Scrinium.Core/Models/PageText.cs`, `SheetRepository.cs`, `DocumentIngestionService.cs`, `SolrSearchService.cs`, `SolrQuery.cs`, `SolrSchema.cs`, `docker/e2e-smoke.ps1`, `docs/tasks/TEXT-1.md`.
-- **Watch out:** Words split across fields (one in the root's name, one in a child's text) don't match. Solr documents indexed before TEXT-1 have no `page_text` until re-indexed (no re-index job exists). `null` page text = not extracted; empty = no text. A blank `q` lists every visible sheet; `offset` max 10000, `limit` max 100. `ScriniumApiFactory.Search` is a shared mock: `Reset()` it per test. Smoke test needs `.\docker\up.ps1`, migrations, and API + Worker running (`dotnet run --project src\Scrinium.API --launch-profile http`, `dotnet run --project src\Scrinium.Worker`). If Solr has guessed fields, clear the core (see docs/HISTORY.md, E2E-1/SOLR-1). Migrations: `dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection "<DefaultConnection from docker/README.md>"`.
+- **Key files:** `src/Scrinium.Client/`, `src/Scrinium.Desktop/`, `tests/Scrinium.Client.Tests/`, `docs/tasks/UI-0.md`.
+- **Watch out:** Packages: Avalonia 12.2.2 (MIT; `Avalonia.Controls.WebView` is MIT only from 12.0.0, add it in UI-3), CommunityToolkit.Mvvm 8.4.2 (partial `[ObservableProperty]` properties). No Avalonia templates (tool install): views are hand-written `.axaml` + `.axaml.cs`. The client has no anonymous API endpoint to probe, so 401 from `api/search` means "up". The upload response's `bundleId` is `{"value": ...}` (UI-2 must read that). Smoke test needs `.\docker\up.ps1`, migrations, and API + Worker running (`dotnet run --project src\Scrinium.API --launch-profile http`, `dotnet run --project src\Scrinium.Worker`). Migrations: `dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection "<DefaultConnection from docker/README.md>"`.
 
 ## Non-goals (don't build these)
 
@@ -23,6 +23,17 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 ## Roadmap (open items, highest priority first)
 
+### 1. Desktop client (first usable version)
+Reprioritized 2026-12-17 with the user: a client to use the system as an end user comes first, so later server work can follow what using it shows. Each step needs a spec in `docs/tasks/` reviewed before code.
+- [ ] **UI-0** `src/Scrinium.Desktop` (Avalonia, MVVM) plus a typed API client, both in `Scrinium.slnx`: a window that reaches the API. Spec: [docs/tasks/UI-0.md](docs/tasks/UI-0.md). (implemented, unverified: the user still has to check the window by eye.)
+- [ ] **UI-4** Sign-in through the `scrinium-desktop` Keycloak client (Authorization Code + PKCE in the system browser, loopback redirect); token sent on every API call.
+- [ ] **UI-2** Search box and result list (`GET /api/search`, load more as you scroll, `rootName` shown) and upload (file picker and drag and drop, `POST /api/documents/upload`).
+- [ ] **MOCK-1** `MockDocumentSplitter` writes valid files: a minimal single-page PDF per page and small valid PNG thumbnail and preview images (no library), so the viewer works before ING-1.
+- [ ] **ASM-1** Endpoints checking the root sheet's ACL: a bundle's ordered sheet list (root, then children by `SequenceNumber`) and a sheet's rendition (page PDF, preview, thumbnail) streamed from SeaweedFS.
+- [ ] **UI-3** Page viewer: bundled pdf.js inside `Avalonia.Controls.WebView` (MIT from 12.0.0; Avalonia 12, no Accelerate packages). Flip through a bundle by loading each sheet's page rendition in order (root, then children by `SequenceNumber`), prefetching the next few. Verify on Windows (WebView2) and Linux (WebKitGTK 4.1, libsoup 3).
+- [ ] **UI-1** Bundle browsing (thumbnails of a bundle's sheets). Then API-1 (promote/demote), shaped by using the client.
+- [ ] **UI-5** Headless UI integration tests (`Avalonia.Headless.XUnit`; needs approval) once the client has enough UI to test: drive views and view models without a window, inside `dotnet test` and CI.
+
 ### 2. Security & search
 - [ ] **SEARCH-2** Name search misses words before a file extension: Solr's standard tokenizer keeps `invoice.pdf` as one word, so `q=invoice` doesn't match `Invoice.pdf` (found while verifying SEARCH-1). Needs a decision on the `name` analyzer (e.g. a field type that also splits on `.`, or indexing the name without its extension). Changes `SolrSchema`, so the existing `name` field must be replaced and the core re-indexed.
 - [ ] **API-1** Bundle browsing endpoints with ACL checks (check the root sheet's ACL for any sheet), plus promote/demote endpoints calling `ISheetHierarchyService`. (The old unmapped `BundleEndpoints` were removed.)
@@ -30,7 +41,7 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 ### 3. Ingestion & storage
 - [ ] **ING-1** Real splitter to replace `MockDocumentSplitter` (registered in the API): count the pages/frames of PDF, TIFF, JPEG, PNG; per page render a thumbnail and preview image and the single-page PDF viewing copy (PDF page cut out; image frame wrapped losslessly, JPEG as-is). Needs PDF/imaging libraries (license and package approval).
 - [ ] **CONV-1** Accept DOCX, XLSX and OXPS. OXPS has pages (sheets point at the original); DOCX/XLSX are stored with `PageCount` NULL plus a PDF conversion (`SourceFile.CreateConversion`) that sheets point at. Needs a converter decision (Gotenberg is ruled out without a new decision in ARCHITECTURE.md).
-- [ ] **ASM-1** Endpoints, all checking the root sheet's ACL: a bundle's ordered sheet list with each sheet's page rendition (what the viewer flips through); a whole-bundle PDF built by joining the page renditions in order; a download of a source file's original (follow `ConvertedFromId`).
+- [ ] **ASM-2** Endpoints, checking the root sheet's ACL: a whole-bundle PDF built by joining the page renditions in order; a download of a source file's original (follow `ConvertedFromId`). (The sheet list and rendition endpoints moved to ASM-1.)
 - [ ] **RENDER-1** Re-render a missing rendition (thumbnail, preview or page) on request; renditions are a cache keyed by `RenditionKeys`.
 - [ ] **ING-2** Metadata management via PostgreSQL (date, correspondent, document type; INGESTION.md §5).
 - [ ] **ING-3** OCR in the ingestion pipeline.
@@ -39,13 +50,6 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 - [ ] **TEST-1** API endpoint tests (needs `Microsoft.AspNetCore.Mvc.Testing`, needs approval).
 - [ ] **TEST-2** Container-based integration tests (e.g. Testcontainers) for repositories, `SolrSearchService` and `SeaweedFSStorageService` against real services (package needs approval).
 - [ ] **OPS-1** CI/CD pipeline.
-
-### 5. Desktop client
-- [ ] **UI-1** Basic file browsing.
-- [ ] **UI-2** Full-text search.
-- [ ] **UI-3** Page viewer: bundled pdf.js inside `Avalonia.Controls.WebView` (MIT; Avalonia 11.4+ only, no Accelerate packages). Flip through a bundle by loading each sheet's page rendition in order (root, then children by `SequenceNumber`), prefetching the next few. Verify on Windows (WebView2) and Linux (WebKitGTK 4.1, libsoup 3) early, before building the rest of the UI on it.
-- [ ] **UI-4** Sign-in through the `scrinium-desktop` Keycloak client (Authorization Code + PKCE, loopback redirect).
-- [ ] **UI-5** Headless UI integration tests (`Avalonia.Headless.XUnit`; needs approval) once the client has enough UI to test: drive views and view models without a window, inside `dotnet test` and CI.
 
 ### 6. Later
 - [ ] **LATER-1** Document tagging & organization.

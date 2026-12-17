@@ -10,7 +10,7 @@
 
 Scrinium ingests documents, stores each file once in SeaweedFS, turns every page into a **Sheet** grouped in a **Bundle**, keeps their metadata and access rules in PostgreSQL, and makes them searchable in Solr. Every search is filtered by the user's identity inside the index, so people only ever find what they are allowed to see.
 
-**Status:** early development. The API, Worker, ingestion and identity-aware search are implemented and unit/integration tested; the desktop client, OCR and a real PDF splitter are not built yet. Current work: [PLAN.md](PLAN.md).
+**Status:** early development. The API, Worker, ingestion and identity-aware search are implemented and unit/integration tested; the desktop client is started (a window that checks the API), and OCR and a real PDF splitter are not built yet. Current work: [PLAN.md](PLAN.md).
 
 ## ⚡ Local development
 
@@ -40,7 +40,7 @@ Service URLs, dev credentials and troubleshooting: [docker/README.md](docker/REA
 | **Object Storage** | SeaweedFS | Original files, plus a preview and thumbnail per page |
 | **Search Engine** | Apache Solr | Full-text and identity-aware search |
 | **Identity** | Keycloak | OIDC sign-in; roles and groups become access tokens |
-| **Frontend** | Avalonia UI | Desktop and WebAssembly client *(planned)* |
+| **Frontend** | Avalonia UI 12 | Desktop client *(in progress)*, WebAssembly *(later)* |
 | **OCR** | Tesseract | Text extraction from pages *(planned)* |
 | **Automation** | Elsa Workflows | Metadata-driven workflows *(later)* |
 
@@ -57,7 +57,8 @@ How the pieces fit together, a glossary, and the reasons behind each choice: [do
 | `src/Scrinium.Ingestion` | Document splitting (currently a mock; real PDF splitting and OCR planned) |
 | `src/Scrinium.DocumentGenerator` | Console app for stress-testing ingestion |
 | `tests/*.Tests` | xUnit tests, one project per production project |
-| *Avalonia client* | *Planned* |
+| `src/Scrinium.Client` | Typed API client and view models for the clients (no Avalonia reference) |
+| `src/Scrinium.Desktop` | Avalonia desktop app (`dotnet run --project src/Scrinium.Desktop`, optional `--api-url <url>`) |
 
 ## 🗺 Roadmap
 

@@ -1,0 +1,20 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Scrinium.Client.ViewModels"
+        x:Class="Scrinium.Desktop.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="Scrinium"
+        Width="900"
+        Height="600">
+  <DockPanel Margin="16">
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="12">
+      <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" />
+      <Button Content="Check again" Command="{Binding CheckApiCommand}" />
+      <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsChecking}" Width="80" VerticalAlignment="Center" />
+    </StackPanel>
+    <TextBlock Text="Search, upload and viewing come next (UI-2, UI-3)."
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center"
+               Opacity="0.6" />
+  </DockPanel>
+</Window>

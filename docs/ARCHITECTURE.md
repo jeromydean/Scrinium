@@ -8,7 +8,7 @@ Scrinium is a document management system for desktop (Avalonia) and web (WASM) c
 
 ## Tech stack
 
-- **UI:** C# / Avalonia UI (Desktop & WebAssembly), planned. Page viewer: bundled pdf.js in `Avalonia.Controls.WebView` (desktop) or the browser (WASM)
+- **UI:** C# / Avalonia 12 (Desktop now, WebAssembly later), started (UI-0). Page viewer: bundled pdf.js in `Avalonia.Controls.WebView` (desktop) or the browser (WASM)
 - **Backend:** .NET 10 Web API + Worker (outbox processor)
 - **Database:** PostgreSQL (metadata, hierarchy, ACLs, outbox; the source of truth)
 - **Storage:** SeaweedFS (blobs: each source file once, plus a thumbnail, preview and single-page PDF per page)
@@ -64,7 +64,7 @@ sequenceDiagram
 
 ## Components
 
-1. **Client (Avalonia):** user interaction, document viewing and management (planned). Pages are viewed with a bundled pdf.js: inside `Avalonia.Controls.WebView` on desktop (WebView2 on Windows, WebKitGTK 4.1 on Linux), in the browser for WASM.
+1. **Client (Avalonia):** user interaction, document viewing and management (in progress). `Scrinium.Client` holds the typed API client and the view models (CommunityToolkit.Mvvm) with no Avalonia reference, so a WASM head can reuse them and they are tested with plain xUnit; `Scrinium.Desktop` holds the Avalonia app, its views and the composition root. Pages are viewed with a bundled pdf.js: inside `Avalonia.Controls.WebView` on desktop (WebView2 on Windows, WebKitGTK 4.1 on Linux), in the browser for WASM.
 2. **API:** validates uploads, coordinates SeaweedFS writes, and writes metadata, ACLs and outbox messages in one PostgreSQL transaction. Never writes to Solr.
 3. **Worker:** polls the outbox and updates Solr (`OutboxDispatcher` + one handler per message type). Failed messages are retried up to `OutboxDispatcher.MaxAttempts`. Before its first batch it adds the explicit Solr fields (`SolrSchemaInitializer`, fields in `SolrSchema.RequiredFields`) and dispatches nothing until that succeeds.
 4. **PostgreSQL:** the single source of truth for metadata, hierarchy, ACLs and the outbox.
