@@ -17,8 +17,9 @@ public static class ClientServiceCollectionExtensions
   public static readonly TimeSpan UploadTimeout = TimeSpan.FromMinutes(5);
 
   /// <summary>
-  /// Adds the API client (which sends the signed-in user's token), the authentication service and
-  /// the view models. The host must also register an <see cref="ISignInFlow"/> and an
+  /// Adds the API client (which sends the signed-in user's token, renewed when needed), the
+  /// authentication service, the identity provider's <see cref="OidcTokenClient.HttpClientName"/>
+  /// client and the view models. The host must also register an <see cref="ISignInFlow"/> and an
   /// <see cref="IFilePicker"/>.
   /// </summary>
   /// <param name="services">The service collection.</param>
@@ -36,7 +37,11 @@ public static class ClientServiceCollectionExtensions
     });
     services.TryAddSingleton(TimeProvider.System);
     services.AddSingleton<ITokenStore, InMemoryTokenStore>();
-    services.AddSingleton<IAuthenticationService, AuthenticationService>();
+    services.AddHttpClient(OidcTokenClient.HttpClientName, client => client.Timeout = ApiTimeout);
+    services.AddSingleton<ITokenClient, OidcTokenClient>();
+    services.AddSingleton<AuthenticationService>();
+    services.AddSingleton<IAuthenticationService>(provider => provider.GetRequiredService<AuthenticationService>());
+    services.AddSingleton<IAccessTokenSource>(provider => provider.GetRequiredService<AuthenticationService>());
     services.AddTransient<BearerTokenHandler>();
     services.AddHttpClient<IScriniumApiClient, ScriniumApiClient>((provider, client) =>
     {

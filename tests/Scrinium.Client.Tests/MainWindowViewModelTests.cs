@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -335,11 +336,65 @@ public class MainWindowViewModelTests
     apiClient.Verify(c => c.ProbeAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
   }
 
-  private static AuthenticationService CreateAuthentication(Mock<ISignInFlow> flow)
+  [Fact]
+  public async Task SessionEnded_SignedIn_ShowsTheMessageSignsOutAndChecksTheApiAgain()
   {
+    // No UI context: the view model then handles the event on the raising thread.
+    SynchronizationContext.SetSynchronizationContext(null);
     FakeTimeProvider time = new();
-    return new AuthenticationService(flow.Object, new InMemoryTokenStore(time), time);
+    Mock<ITokenClient> tokenClient = new();
+    tokenClient.Setup(c => c.RefreshAsync("refresh-1", It.IsAny<CancellationToken>())).ReturnsAsync(TokenRefreshResult.SessionEnded("invalid_grant"));
+    Mock<ISignInFlow> flow = new();
+    flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SignInResult("access-1", TimeSpan.FromMinutes(5), TestTokens.IdToken("devuser"), "refresh-1"));
+    AuthenticationService auth = CreateAuthentication(flow, tokenClient, time);
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.SetupSequence(c => c.ProbeAsync(It.IsAny<CancellationToken>()))
+      .ReturnsAsync(ApiStatus.Reachable)
+      .ReturnsAsync(ApiStatus.SignInRequired);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, auth);
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    time.Advance(TimeSpan.FromMinutes(10));
+
+    // An API call needs the token; Keycloak refuses to renew it.
+    await auth.GetAccessTokenAsync(TestContext.Current.CancellationToken);
+
+    Assert.False(viewModel.IsSignedIn);
+    Assert.Null(viewModel.SignedInAs);
+    Assert.Equal(MainWindowViewModel.SessionEndedMessage, viewModel.SignInError);
+    Assert.True(viewModel.HasSignInError);
+    Assert.Equal(ApiStatus.SignInRequired, viewModel.Status);
+    apiClient.Verify(c => c.ProbeAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
   }
+
+  [Fact]
+  public async Task SignOutCommand_RevocationPending_ShowsSignedOutAtOnce()
+  {
+    TaskCompletionSource<bool> revocation = new();
+    Mock<ITokenClient> tokenClient = new();
+    tokenClient.Setup(c => c.RevokeAsync("refresh-1", It.IsAny<CancellationToken>())).Returns(revocation.Task);
+    Mock<ISignInFlow> flow = new();
+    flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SignInResult("access-1", TimeSpan.FromHours(1), TestTokens.IdToken("devuser"), "refresh-1"));
+    Mock<IScriniumApiClient> apiClient = new();
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, CreateAuthentication(flow, tokenClient, new FakeTimeProvider()));
+    await viewModel.SignInCommand.ExecuteAsync(null);
+
+    Task signingOut = viewModel.SignOutCommand.ExecuteAsync(null);
+
+    Assert.False(viewModel.IsSignedIn);
+    Assert.Null(viewModel.SignedInAs);
+    Assert.False(signingOut.IsCompleted);
+    revocation.SetResult(true);
+    await signingOut;
+    tokenClient.Verify(c => c.RevokeAsync("refresh-1", It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  private static AuthenticationService CreateAuthentication(Mock<ISignInFlow> flow) =>
+    CreateAuthentication(flow, new Mock<ITokenClient>(), new FakeTimeProvider());
+
+  private static AuthenticationService CreateAuthentication(Mock<ISignInFlow> flow, Mock<ITokenClient> tokenClient, FakeTimeProvider time) =>
+    new(flow.Object, new InMemoryTokenStore(time), tokenClient.Object, time, NullLogger<AuthenticationService>.Instance);
 
   private static Mock<ISignInFlow> SignedInFlow()
   {
@@ -350,13 +405,16 @@ public class MainWindowViewModelTests
   }
 
   // Searches answer one hit unless a test sets them up after creating the view model.
-  private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, Mock<ISignInFlow> flow)
+  private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, Mock<ISignInFlow> flow) =>
+    CreateViewModel(apiClient, CreateAuthentication(flow));
+
+  private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, AuthenticationService authentication)
   {
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(1, 0, SearchViewModel.PageSize, [new SearchHit(Guid.NewGuid(), Guid.NewGuid(), 0, "Bundle.pdf")]));
     return new(
       apiClient.Object,
-      CreateAuthentication(flow),
+      authentication,
       Options,
       new SearchViewModel(apiClient.Object),
       new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object),

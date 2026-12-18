@@ -44,15 +44,16 @@ public sealed class WebViewSignInFlowTests
   [Fact]
   public void ToResult_FullResponse_MapsTokensAndLifetime()
   {
-    SignInResult result = WebViewSignInFlow.ToResult(new OAuth2TokenResponse { AccessToken = "access-123", ExpiresIn = 3600, IdToken = "id-token" });
+    SignInResult result = WebViewSignInFlow.ToResult(
+      new OAuth2TokenResponse { AccessToken = "access-123", ExpiresIn = 3600, IdToken = "id-token", RefreshToken = "refresh-123" });
 
-    Assert.Equal(new SignInResult("access-123", TimeSpan.FromHours(1), "id-token"), result);
+    Assert.Equal(new SignInResult("access-123", TimeSpan.FromHours(1), "id-token", "refresh-123"), result);
   }
 
   [Fact]
-  public void ToResult_NoLifetimeNoIdToken_LeavesThemNull()
+  public void ToResult_NoLifetimeNoIdTokenNoRefreshToken_LeavesThemNull()
   {
-    Assert.Equal(new SignInResult("access-123", null, null), WebViewSignInFlow.ToResult(new OAuth2TokenResponse { AccessToken = "access-123" }));
+    Assert.Equal(new SignInResult("access-123", null, null, null), WebViewSignInFlow.ToResult(new OAuth2TokenResponse { AccessToken = "access-123" }));
   }
 
   [Theory]

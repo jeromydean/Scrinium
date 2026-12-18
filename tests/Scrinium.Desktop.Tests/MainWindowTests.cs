@@ -11,6 +11,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Scrinium.Client;
@@ -991,7 +992,9 @@ public sealed class MainWindowTests
     AuthenticationService authentication = new(
       signInFlow ?? new Mock<ISignInFlow>().Object,
       new InMemoryTokenStore(TimeProvider.System),
-      TimeProvider.System);
+      new Mock<ITokenClient>().Object,
+      TimeProvider.System,
+      NullLogger<AuthenticationService>.Instance);
     MainWindowViewModel viewModel = new(
       apiClient,
       authentication,

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Client.Authentication;
@@ -9,6 +10,7 @@ public class AuthenticationServiceTests
   private readonly FakeTimeProvider _time = new();
   private readonly InMemoryTokenStore _store;
   private readonly Mock<ISignInFlow> _flow = new();
+  private readonly Mock<ITokenClient> _tokenClient = new();
 
   public AuthenticationServiceTests()
   {
@@ -31,6 +33,14 @@ public class AuthenticationServiceTests
     Assert.Equal("devuser", session.UserName);
     Assert.True(service.IsSignedIn);
     Assert.Equal("devuser", service.CurrentUser);
+  }
+
+  [Fact]
+  public async Task SignInAsync_WithRefreshToken_StoresIt()
+  {
+    await SignInAsync(TimeSpan.FromHours(1));
+
+    Assert.Equal("refresh-1", _store.Current?.RefreshToken);
   }
 
   [Fact]
@@ -95,7 +105,17 @@ public class AuthenticationServiceTests
   }
 
   [Fact]
-  public async Task SignOut_SignedIn_ClearsTheStoreAndRaisesSignedInChanged()
+  public async Task IsSignedIn_TokenExpiredWithRefreshToken_IsTrue()
+  {
+    AuthenticationService service = await SignInAsync(TimeSpan.FromMinutes(5));
+
+    _time.Advance(TimeSpan.FromHours(1));
+
+    Assert.True(service.IsSignedIn);
+  }
+
+  [Fact]
+  public async Task SignOutAsync_SignedIn_ClearsTheStoreAndRaisesSignedInChanged()
   {
     _flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new SignInResult("access-123", null, null));
     AuthenticationService service = CreateService();
@@ -103,7 +123,7 @@ public class AuthenticationServiceTests
     int raised = 0;
     service.SignedInChanged += (_, _) => raised++;
 
-    service.SignOut();
+    await service.SignOutAsync(TestContext.Current.CancellationToken);
 
     Assert.Null(_store.Current);
     Assert.False(service.IsSignedIn);
@@ -111,12 +131,227 @@ public class AuthenticationServiceTests
   }
 
   [Fact]
-  public void Constructor_NullArguments_ThrowsArgumentNullException()
+  public async Task SignOutAsync_WithRefreshToken_SignsOutBeforeTheRevocationCompletes()
   {
-    Assert.Throws<ArgumentNullException>(() => new AuthenticationService(null!, _store, _time)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new AuthenticationService(_flow.Object, null!, _time)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new AuthenticationService(_flow.Object, _store, null!)); // null! tests the guard.
+    TaskCompletionSource<bool> revocation = new();
+    _tokenClient.Setup(c => c.RevokeAsync("refresh-1", It.IsAny<CancellationToken>())).Returns(revocation.Task);
+    AuthenticationService service = await SignInAsync(TimeSpan.FromHours(1));
+    int raised = 0;
+    service.SignedInChanged += (_, _) => raised++;
+
+    Task signingOut = service.SignOutAsync(TestContext.Current.CancellationToken);
+
+    Assert.False(signingOut.IsCompleted);
+    Assert.Null(_store.Current);
+    Assert.Equal(1, raised);
+    revocation.SetResult(true);
+    await signingOut;
+    _tokenClient.Verify(c => c.RevokeAsync("refresh-1", It.IsAny<CancellationToken>()), Times.Once);
   }
 
-  private AuthenticationService CreateService() => new(_flow.Object, _store, _time);
+  [Fact]
+  public async Task SignOutAsync_RevocationFails_DoesNotThrow()
+  {
+    _tokenClient.Setup(c => c.RevokeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+    AuthenticationService service = await SignInAsync(TimeSpan.FromHours(1));
+
+    await service.SignOutAsync(TestContext.Current.CancellationToken);
+
+    Assert.False(service.IsSignedIn);
+  }
+
+  [Fact]
+  public async Task SignOutAsync_NoRefreshToken_RevokesNothing()
+  {
+    _flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new SignInResult("access-123", null, null));
+    AuthenticationService service = CreateService();
+    await service.SignInAsync(TestContext.Current.CancellationToken);
+
+    await service.SignOutAsync(TestContext.Current.CancellationToken);
+
+    _tokenClient.Verify(c => c.RevokeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_NobodySignedIn_ReturnsNull()
+  {
+    Assert.Null(await CreateService().GetAccessTokenAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_FreshToken_ReturnsItWithoutRefreshing()
+  {
+    AuthenticationService service = await SignInAsync(TimeSpan.FromHours(1));
+
+    string? token = await service.GetAccessTokenAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal("access-1", token);
+    _tokenClient.Verify(c => c.RefreshAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_JustOutsideTheMargin_DoesNotRefresh()
+  {
+    AuthenticationService service = await SignInAsync(TimeSpan.FromMinutes(5));
+    _time.Advance(TimeSpan.FromMinutes(5) - AuthenticationService.RenewalMargin - TimeSpan.FromSeconds(1));
+
+    Assert.Equal("access-1", await service.GetAccessTokenAsync(TestContext.Current.CancellationToken));
+    _tokenClient.Verify(c => c.RefreshAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_WithinTheMargin_RenewsAndStoresTheNewTokens()
+  {
+    _tokenClient.Setup(c => c.RefreshAsync("refresh-1", It.IsAny<CancellationToken>()))
+      .ReturnsAsync(TokenRefreshResult.Renewed(new SignInResult("access-2", TimeSpan.FromHours(1), TestTokens.IdToken("devuser"), "refresh-2")));
+    AuthenticationService service = await SignInAsync(TimeSpan.FromMinutes(5));
+    _time.Advance(TimeSpan.FromMinutes(5) - AuthenticationService.RenewalMargin);
+
+    string? token = await service.GetAccessTokenAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal("access-2", token);
+    TokenSession session = Assert.IsType<TokenSession>(_store.Current);
+    Assert.Equal("access-2", session.AccessToken);
+    Assert.Equal(_time.GetUtcNow().AddHours(1), session.ExpiresAt);
+    Assert.Equal("refresh-2", session.RefreshToken);
+    Assert.Equal("devuser", session.UserName);
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_RenewedWithoutRotationOrIdToken_KeepsTheRefreshTokenAndName()
+  {
+    _tokenClient.Setup(c => c.RefreshAsync("refresh-1", It.IsAny<CancellationToken>()))
+      .ReturnsAsync(TokenRefreshResult.Renewed(new SignInResult("access-2", TimeSpan.FromHours(1), null, null)));
+    AuthenticationService service = await SignInAsync(TimeSpan.FromMinutes(5));
+    _time.Advance(TimeSpan.FromHours(2));
+
+    Assert.Equal("access-2", await service.GetAccessTokenAsync(TestContext.Current.CancellationToken));
+    Assert.Equal("refresh-1", _store.Current?.RefreshToken);
+    Assert.Equal("devuser", _store.Current?.UserName);
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_SessionEnded_ClearsTheSessionRaisesBothEventsAndReturnsNull()
+  {
+    _tokenClient.Setup(c => c.RefreshAsync("refresh-1", It.IsAny<CancellationToken>())).ReturnsAsync(TokenRefreshResult.SessionEnded("invalid_grant"));
+    AuthenticationService service = await SignInAsync(TimeSpan.FromMinutes(5));
+    int changed = 0;
+    int ended = 0;
+    service.SignedInChanged += (_, _) => changed++;
+    service.SessionEnded += (_, _) => ended++;
+    _time.Advance(TimeSpan.FromMinutes(10));
+
+    string? token = await service.GetAccessTokenAsync(TestContext.Current.CancellationToken);
+
+    Assert.Null(token);
+    Assert.Null(_store.Current);
+    Assert.False(service.IsSignedIn);
+    Assert.Equal(1, changed);
+    Assert.Equal(1, ended);
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_UnavailableBeforeExpiry_KeepsTheSessionAndReturnsTheOldToken()
+  {
+    _tokenClient.Setup(c => c.RefreshAsync("refresh-1", It.IsAny<CancellationToken>())).ReturnsAsync(TokenRefreshResult.Unavailable("HTTP 503"));
+    AuthenticationService service = await SignInAsync(TimeSpan.FromMinutes(5));
+    _time.Advance(TimeSpan.FromMinutes(4.5));
+
+    Assert.Equal("access-1", await service.GetAccessTokenAsync(TestContext.Current.CancellationToken));
+    Assert.True(service.IsSignedIn);
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_UnavailableAfterExpiry_KeepsTheSessionReturnsNullAndTriesAgainNextTime()
+  {
+    _tokenClient.Setup(c => c.RefreshAsync("refresh-1", It.IsAny<CancellationToken>())).ReturnsAsync(TokenRefreshResult.Unavailable("HTTP 503"));
+    AuthenticationService service = await SignInAsync(TimeSpan.FromMinutes(5));
+    _time.Advance(TimeSpan.FromMinutes(10));
+
+    Assert.Null(await service.GetAccessTokenAsync(TestContext.Current.CancellationToken));
+    Assert.Null(await service.GetAccessTokenAsync(TestContext.Current.CancellationToken));
+
+    Assert.True(service.IsSignedIn);
+    _tokenClient.Verify(c => c.RefreshAsync("refresh-1", It.IsAny<CancellationToken>()), Times.Exactly(2));
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_TwoConcurrentCalls_ShareOneRenewal()
+  {
+    TaskCompletionSource<TokenRefreshResult> refresh = new();
+    _tokenClient.Setup(c => c.RefreshAsync("refresh-1", It.IsAny<CancellationToken>())).Returns(refresh.Task);
+    AuthenticationService service = await SignInAsync(TimeSpan.FromMinutes(5));
+    _time.Advance(TimeSpan.FromMinutes(10));
+
+    Task<string?> first = service.GetAccessTokenAsync(TestContext.Current.CancellationToken);
+    Task<string?> second = service.GetAccessTokenAsync(TestContext.Current.CancellationToken);
+    refresh.SetResult(TokenRefreshResult.Renewed(new SignInResult("access-2", TimeSpan.FromHours(1), null, "refresh-2")));
+
+    Assert.Equal("access-2", await first);
+    Assert.Equal("access-2", await second);
+    _tokenClient.Verify(c => c.RefreshAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_SignedOutDuringRenewal_DiscardsTheRenewedTokens()
+  {
+    TaskCompletionSource<TokenRefreshResult> refresh = new();
+    _tokenClient.Setup(c => c.RefreshAsync("refresh-1", It.IsAny<CancellationToken>())).Returns(refresh.Task);
+    _tokenClient.Setup(c => c.RevokeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+    AuthenticationService service = await SignInAsync(TimeSpan.FromMinutes(5));
+    _time.Advance(TimeSpan.FromMinutes(10));
+
+    Task<string?> pending = service.GetAccessTokenAsync(TestContext.Current.CancellationToken);
+    await service.SignOutAsync(TestContext.Current.CancellationToken);
+    refresh.SetResult(TokenRefreshResult.Renewed(new SignInResult("access-2", TimeSpan.FromHours(1), null, "refresh-2")));
+
+    Assert.Null(await pending);
+    Assert.Null(_store.Current);
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_ExpiredWithoutRefreshToken_ReturnsNullWithoutRefreshing()
+  {
+    _flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new SignInResult("access-123", TimeSpan.FromMinutes(5), null));
+    AuthenticationService service = CreateService();
+    await service.SignInAsync(TestContext.Current.CancellationToken);
+    _time.Advance(TimeSpan.FromMinutes(10));
+
+    Assert.Null(await service.GetAccessTokenAsync(TestContext.Current.CancellationToken));
+    _tokenClient.Verify(c => c.RefreshAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_WithinTheMarginWithoutRefreshToken_ReturnsTheStillValidToken()
+  {
+    _flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new SignInResult("access-123", TimeSpan.FromMinutes(5), null));
+    AuthenticationService service = CreateService();
+    await service.SignInAsync(TestContext.Current.CancellationToken);
+    _time.Advance(TimeSpan.FromMinutes(4.5));
+
+    Assert.Equal("access-123", await service.GetAccessTokenAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public void Constructor_NullArguments_ThrowsArgumentNullException()
+  {
+    NullLogger<AuthenticationService> logger = NullLogger<AuthenticationService>.Instance;
+    Assert.Throws<ArgumentNullException>(() => new AuthenticationService(null!, _store, _tokenClient.Object, _time, logger)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new AuthenticationService(_flow.Object, null!, _tokenClient.Object, _time, logger)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new AuthenticationService(_flow.Object, _store, null!, _time, logger)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new AuthenticationService(_flow.Object, _store, _tokenClient.Object, null!, logger)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new AuthenticationService(_flow.Object, _store, _tokenClient.Object, _time, null!)); // null! tests the guard.
+  }
+
+  private AuthenticationService CreateService() => new(_flow.Object, _store, _tokenClient.Object, _time, NullLogger<AuthenticationService>.Instance);
+
+  // Signs in as devuser with "access-1" (valid for lifetime) and "refresh-1".
+  private async Task<AuthenticationService> SignInAsync(TimeSpan lifetime)
+  {
+    _flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SignInResult("access-1", lifetime, TestTokens.IdToken("devuser"), "refresh-1"));
+    AuthenticationService service = CreateService();
+    await service.SignInAsync(TestContext.Current.CancellationToken);
+    return service;
+  }
 }

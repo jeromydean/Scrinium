@@ -1,8 +1,8 @@
 namespace Scrinium.Client.Authentication;
 
 /// <summary>
-/// Keeps the session in memory only, so every app start needs a new sign-in. A session whose token
-/// has expired counts as gone.
+/// Keeps the session in memory only, so every app start needs a new sign-in. A session whose access
+/// token has expired counts as gone unless it has a refresh token.
 /// </summary>
 public sealed class InMemoryTokenStore : ITokenStore
 {
@@ -22,7 +22,7 @@ public sealed class InMemoryTokenStore : ITokenStore
     get
     {
       TokenSession? session = _session;
-      if (session?.ExpiresAt is { } expiresAt && _timeProvider.GetUtcNow() >= expiresAt)
+      if (session is { RefreshToken: null, ExpiresAt: { } expiresAt } && _timeProvider.GetUtcNow() >= expiresAt)
       {
         return null;
       }
@@ -35,6 +35,12 @@ public sealed class InMemoryTokenStore : ITokenStore
   {
     ArgumentNullException.ThrowIfNull(session);
     _session = session;
+  }
+
+  public bool Replace(TokenSession expected, TokenSession? replacement)
+  {
+    ArgumentNullException.ThrowIfNull(expected);
+    return ReferenceEquals(Interlocked.CompareExchange(ref _session, replacement, expected), expected);
   }
 
   public void Clear()

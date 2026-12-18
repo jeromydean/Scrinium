@@ -12,8 +12,14 @@ namespace Scrinium.Client.ViewModels;
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject
 {
+  /// <summary>Shown when the identity provider ended the session (it refused to renew it).</summary>
+  public const string SessionEndedMessage = "Your session has ended. Sign in again.";
+
   private readonly IScriniumApiClient _apiClient;
   private readonly IAuthenticationService _authentication;
+
+  // The UI thread's context, captured at construction: SessionEnded can be raised on an HTTP thread.
+  private readonly SynchronizationContext? _uiContext;
 
   public MainWindowViewModel(
     IScriniumApiClient apiClient,
@@ -35,6 +41,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Upload = upload;
     Viewer = viewer;
     ApiBaseUrl = options.Value.ApiBaseUrl.ToString();
+    _uiContext = SynchronizationContext.Current;
+    _authentication.SessionEnded += OnSessionEnded;
     RefreshSignedIn();
   }
 
@@ -165,11 +173,33 @@ public sealed partial class MainWindowViewModel : ObservableObject
   [RelayCommand]
   private async Task SignOutAsync(CancellationToken ct)
   {
-    _authentication.SignOut();
+    // The session is forgotten before SignOutAsync first waits; the revocation at the identity
+    // provider then runs while the window already shows the signed-out state.
+    Task signingOut = _authentication.SignOutAsync(ct);
     RefreshSignedIn();
     Viewer.Close();
     Search.Clear();
     await CheckApiAsync(ct);
+    await signingOut;
+  }
+
+  private void OnSessionEnded(object? sender, EventArgs e)
+  {
+    if (_uiContext is null)
+    {
+      ShowSessionEnded();
+    }
+    else
+    {
+      _uiContext.Post(_ => ShowSessionEnded(), null);
+    }
+  }
+
+  private void ShowSessionEnded()
+  {
+    RefreshSignedIn();
+    SignInError = SessionEndedMessage;
+    CheckApiCommand.Execute(null);
   }
 
   private void RefreshSignedIn()

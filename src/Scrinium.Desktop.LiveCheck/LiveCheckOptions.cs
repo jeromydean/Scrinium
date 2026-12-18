@@ -5,10 +5,14 @@ namespace Scrinium.Desktop.LiveCheck;
 /// <param name="Token">The access token the client signs in with.</param>
 /// <param name="OutputDirectory">Where screenshots are written.</param>
 /// <param name="Only">The one check to run, or <c>null</c> for all.</param>
-public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDirectory, string? Only)
+/// <param name="RefreshToken">The refresh token issued with <paramref name="Token"/>, or <c>null</c> when none was given.</param>
+public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDirectory, string? Only, string? RefreshToken = null)
 {
   /// <summary>The environment variable holding the access token.</summary>
   public const string TokenVariable = "SCRINIUM_LIVE_TOKEN";
+
+  /// <summary>The environment variable holding the refresh token (optional; the renewal check needs it).</summary>
+  public const string RefreshTokenVariable = "SCRINIUM_LIVE_REFRESH_TOKEN";
 
   /// <summary>The API's address when <c>--api-url</c> is not given (the API's <c>http</c> launch profile).</summary>
   public static readonly Uri DefaultApiUrl = new("http://localhost:5233/");
@@ -16,14 +20,16 @@ public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDir
   /// <summary>The usage text printed for bad arguments.</summary>
   public const string Usage =
     "Usage: Scrinium.Desktop.LiveCheck [--api-url <url>] [--output <directory>] [--only <check>]\n"
-    + "The access token is read from the " + TokenVariable + " environment variable (docker/ui-live-check.ps1 sets it).";
+    + "The access token is read from the " + TokenVariable + " environment variable and its refresh token from "
+    + RefreshTokenVariable + " (docker/ui-live-check.ps1 sets both).";
 
   /// <summary>Reads the options.</summary>
   /// <param name="args">The command-line arguments.</param>
   /// <param name="token">The value of <see cref="TokenVariable"/>, or <c>null</c> when unset.</param>
   /// <param name="defaultOutputDirectory">Where screenshots go when <c>--output</c> is not given.</param>
+  /// <param name="refreshToken">The value of <see cref="RefreshTokenVariable"/>, or <c>null</c> when unset; blank counts as unset.</param>
   /// <exception cref="ArgumentException">An unknown or incomplete argument, a bad URL, or no token; the message says which.</exception>
-  public static LiveCheckOptions Parse(IReadOnlyList<string> args, string? token, string defaultOutputDirectory)
+  public static LiveCheckOptions Parse(IReadOnlyList<string> args, string? token, string defaultOutputDirectory, string? refreshToken = null)
   {
     ArgumentNullException.ThrowIfNull(args);
     ArgumentException.ThrowIfNullOrWhiteSpace(defaultOutputDirectory);
@@ -64,7 +70,7 @@ public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDir
       throw new ArgumentException($"No access token: set {TokenVariable}.");
     }
 
-    return new LiveCheckOptions(apiUrl, token.Trim(), outputDirectory, only);
+    return new LiveCheckOptions(apiUrl, token.Trim(), outputDirectory, only, string.IsNullOrWhiteSpace(refreshToken) ? null : refreshToken.Trim());
   }
 
   private static Uri ParseApiUrl(string value)

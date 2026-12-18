@@ -67,9 +67,12 @@ Get a token:
 .\docker\get-dev-token.ps1                    # devuser; prints the token and its claims
 .\docker\get-dev-token.ps1 -User devadmin
 $token = .\docker\get-dev-token.ps1 -Quiet    # token only
+$response = .\docker\get-dev-token.ps1 -Raw  # whole response, incl. refresh_token (used by ui-live-check.ps1)
 ```
 
 The issuer (`iss`) is the URL used to request the token: `http://localhost:8180/...` from your machine, `http://keycloak:8080/...` from inside the container network.
+
+**Session lifetimes** (set in the realm file): access tokens last 1 hour (`accessTokenLifespan`), and a session ends after 2 hours without a token renewal (`ssoSessionIdleTimeout`) or after 10 hours in any case (`ssoSessionMaxLifespan`). The desktop client renews its access token with the refresh token before it expires (UI-6), and "Sign out" revokes the refresh token, which ends the session (Keycloak admin console: realm `scrinium` > Sessions). A realm imported before these settings existed falls back to Keycloak's default 30-minute idle timeout, shorter than the token, and renewal then fails: re-import it as described below.
 
 **Changed the realm file?** Keycloak only imports a realm that doesn't exist yet. Either wipe everything with `.\docker\down.ps1 -Volumes`, or delete just the realm and restart Keycloak:
 

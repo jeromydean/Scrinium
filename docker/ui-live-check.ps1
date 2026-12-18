@@ -27,7 +27,8 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repoRoot 'src\Scrinium.Desktop.LiveCheck'
 
-$token = if ($User) { & "$PSScriptRoot\get-dev-token.ps1" -User $User -Quiet } else { & "$PSScriptRoot\get-dev-token.ps1" -Quiet }
+# The refresh token lets the client renew against Keycloak (the 'renewal' check, UI-6).
+$response = if ($User) { & "$PSScriptRoot\get-dev-token.ps1" -User $User -Raw } else { & "$PSScriptRoot\get-dev-token.ps1" -Raw }
 
 $toolArgs = @('--api-url', $ApiUrl)
 if ($Only) { $toolArgs += @('--only', $Only) }
@@ -37,13 +38,16 @@ $runArgs = @('run', '--project', $project)
 if ($NoBuild) { $runArgs += '--no-build' }
 
 $previous = $env:SCRINIUM_LIVE_TOKEN
-$env:SCRINIUM_LIVE_TOKEN = $token
+$previousRefresh = $env:SCRINIUM_LIVE_REFRESH_TOKEN
+$env:SCRINIUM_LIVE_TOKEN = $response.access_token
+$env:SCRINIUM_LIVE_REFRESH_TOKEN = $response.refresh_token
 try {
   & dotnet @runArgs -- @toolArgs
   $exitCode = $LASTEXITCODE
 }
 finally {
   $env:SCRINIUM_LIVE_TOKEN = $previous
+  $env:SCRINIUM_LIVE_REFRESH_TOKEN = $previousRefresh
 }
 
 exit $exitCode

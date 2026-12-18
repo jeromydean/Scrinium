@@ -22,7 +22,10 @@ namespace Scrinium.Desktop.LiveCheck;
 internal static class Program
 {
   // Add a new check here (one per UI behavior; see Checks/).
-  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck()];
+  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new SessionRenewalCheck()];
+
+  // The Keycloak client get-dev-token.ps1 gets tokens from; a refresh must use the client that issued the token.
+  private const string DevClientId = "scrinium-dev";
 
   public static async Task<int> Main(string[] args)
   {
@@ -32,7 +35,8 @@ internal static class Program
       options = LiveCheckOptions.Parse(
         args,
         Environment.GetEnvironmentVariable(LiveCheckOptions.TokenVariable),
-        Path.Combine(AppContext.BaseDirectory, "screenshots"));
+        Path.Combine(AppContext.BaseDirectory, "screenshots"),
+        Environment.GetEnvironmentVariable(LiveCheckOptions.RefreshTokenVariable));
       if (options.Only is { } only && !Checks.Any(c => string.Equals(c.Name, only, StringComparison.OrdinalIgnoreCase)))
       {
         throw new ArgumentException($"No check named '{only}'. Checks: {string.Join(", ", Checks.Select(c => c.Name))}.");
@@ -54,8 +58,10 @@ internal static class Program
   private static async Task<int> RunAsync(LiveCheckOptions options, TextWriter output, CancellationToken ct)
   {
     ServiceCollection services = new();
-    services.AddScriniumClient(new ClientSettings(options.ApiUrl, new Uri("http://localhost/unused-authority/")));
-    services.AddSingleton<ISignInFlow>(new TokenSignInFlow(options.Token));
+    // The real dev realm: renewing the token goes to Keycloak like in the app.
+    services.AddScriniumClient(new ClientSettings(options.ApiUrl, ScriniumClientOptions.DefaultAuthority));
+    services.Configure<ScriniumClientOptions>(o => o.ClientId = DevClientId);
+    services.AddSingleton<ISignInFlow>(new TokenSignInFlow(options.Token, options.RefreshToken));
     services.AddSingleton<IFilePicker>(new NoFilePicker());
     using (ServiceProvider provider = services.BuildServiceProvider())
     {
@@ -99,7 +105,10 @@ internal static class Program
         }
 
         await output.WriteLineAsync($"Uploaded {upload.FileName}: bundle {upload.BundleId}, {upload.SheetCount} sheet(s).");
-        LiveSession session = new(window, viewModel, apiClient, upload, options.OutputDirectory, TimeProvider.System, output);
+        LiveSession session = new(window, viewModel, apiClient, upload, options.OutputDirectory, TimeProvider.System, output)
+        {
+          Tokens = new LiveTokens(options.Token, options.RefreshToken is not null, provider.GetRequiredService<ITokenStore>()),
+        };
         IReadOnlyList<CheckResult> results = await LiveCheckRunner.RunAsync(Checks, options.Only, async check =>
         {
           await output.WriteLineAsync($"  ....  {check.Name}");

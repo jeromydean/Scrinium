@@ -13,6 +13,24 @@ public sealed class LiveCheckOptionsTests
     Assert.Equal("token-123", options.Token);
     Assert.Equal(Output, options.OutputDirectory);
     Assert.Null(options.Only);
+    Assert.Null(options.RefreshToken);
+  }
+
+  [Fact]
+  public void Parse_RefreshToken_ReadsItTrimmed()
+  {
+    LiveCheckOptions options = LiveCheckOptions.Parse([], "token-123", Output, " refresh-123 ");
+
+    Assert.Equal("refresh-123", options.RefreshToken);
+  }
+
+  [Theory]
+  [InlineData(null)]
+  [InlineData("")]
+  [InlineData("   ")]
+  public void Parse_BlankRefreshToken_IsNull(string? refreshToken)
+  {
+    Assert.Null(LiveCheckOptions.Parse([], "token-123", Output, refreshToken).RefreshToken);
   }
 
   [Fact]

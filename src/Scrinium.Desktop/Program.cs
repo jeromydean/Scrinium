@@ -21,7 +21,7 @@ internal static class Program
 
     ServiceCollection services = new();
     services.AddScriniumClient(settings);
-    services.AddHttpClient(WebViewSignInFlow.HttpClientName, client => client.Timeout = ClientServiceCollectionExtensions.ApiTimeout);
+    // AddScriniumClient registers the "oidc" HttpClient the flow uses.
     services.AddSingleton<ISignInFlow>(provider => new WebViewSignInFlow(
       provider.GetRequiredService<IHttpClientFactory>(),
       provider.GetRequiredService<IOptions<ScriniumClientOptions>>(),

@@ -15,7 +15,7 @@ namespace Scrinium.Desktop.Authentication;
 public sealed class WebViewSignInFlow : ISignInFlow
 {
   /// <summary>The named <see cref="HttpClient"/> for discovery and the token request (no bearer token).</summary>
-  public const string HttpClientName = "oidc";
+  public const string HttpClientName = OidcTokenClient.HttpClientName;
 
   private const string Scope = "openid profile";
 
@@ -103,7 +103,7 @@ public sealed class WebViewSignInFlow : ISignInFlow
     };
   }
 
-  /// <summary>Maps the token response; fails when it has no access token.</summary>
+  /// <summary>Maps the token response, including the refresh token; fails when it has no access token.</summary>
   /// <param name="tokens">The token endpoint's response.</param>
   public static SignInResult ToResult(OAuth2TokenResponse tokens)
   {
@@ -115,6 +115,6 @@ public sealed class WebViewSignInFlow : ISignInFlow
     }
 
     TimeSpan? expiresIn = tokens.ExpiresIn is { } seconds ? TimeSpan.FromSeconds(seconds) : null;
-    return new SignInResult(tokens.AccessToken, expiresIn, tokens.IdToken);
+    return new SignInResult(tokens.AccessToken, expiresIn, tokens.IdToken, tokens.RefreshToken);
   }
 }

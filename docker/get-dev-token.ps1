@@ -4,6 +4,7 @@
 #   .\docker\get-dev-token.ps1                      # devuser (from .env), prints token + claims
 #   .\docker\get-dev-token.ps1 -User devadmin       # another realm user
 #   $token = .\docker\get-dev-token.ps1 -Quiet      # token only, for scripts
+#   $response = .\docker\get-dev-token.ps1 -Raw     # the whole token response (access_token, refresh_token, ...)
 #
 # Then: curl.exe -H "Authorization: Bearer $token" http://localhost:5233/...
 
@@ -11,7 +12,8 @@
 param(
   [string] $User,
   [string] $Password,
-  [switch] $Quiet
+  [switch] $Quiet,
+  [switch] $Raw
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,6 +35,11 @@ try {
 }
 catch {
   throw "Could not get a token from $tokenUrl ($($_.Exception.Message)). Is the stack running (.\docker\up.ps1)?"
+}
+
+if ($Raw) {
+  Write-Output $response
+  return
 }
 
 if ($Quiet) {
