@@ -9,7 +9,15 @@ public class ScriniumApiClientTests
   private const string BundleIdAsObject = """{"bundleId":{"value":"44444444-4444-4444-4444-444444444444"}}""";
   private const string BundleIdAsString = """{"bundleId":"44444444-4444-4444-4444-444444444444"}""";
 
+  private const string BundleJson = """
+    {"bundleId":"55555555-5555-5555-5555-555555555555","name":"Invoice.pdf","sheets":[
+      {"sheetId":"55555555-5555-5555-5555-555555555555","sequenceNumber":0},
+      {"sheetId":"66666666-6666-6666-6666-666666666666","sequenceNumber":1}]}
+    """;
+
   private static readonly Uri Api = new("http://api.test/");
+
+  private static readonly Guid BundleGuid = Guid.Parse("55555555-5555-5555-5555-555555555555");
 
   [Theory]
   [InlineData(HttpStatusCode.OK, ApiStatus.Reachable)]
@@ -298,6 +306,171 @@ public class ScriniumApiClientTests
       await cts.CancelAsync();
 
       await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.UploadAsync(content, "a.png", "image/png", cts.Token));
+    }
+  }
+
+  [Fact]
+  public async Task GetBundleSheetsAsync_Id_GetsItsSheetsPath()
+  {
+    RecordingHttpMessageHandler handler = new(BundleJson);
+
+    await CreateClient(handler).GetBundleSheetsAsync(BundleGuid, TestContext.Current.CancellationToken);
+
+    (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
+    Assert.Equal(HttpMethod.Get, method);
+    Assert.Equal("http://api.test/api/bundles/55555555-5555-5555-5555-555555555555/sheets", uri.ToString());
+  }
+
+  [Fact]
+  public async Task GetBundleSheetsAsync_Answer_ParsesNameAndSheetsInOrder()
+  {
+    BundleSheets bundle = await CreateClient(new RecordingHttpMessageHandler(BundleJson))
+      .GetBundleSheetsAsync(BundleGuid, TestContext.Current.CancellationToken);
+
+    Assert.Equal(BundleGuid, bundle.BundleId);
+    Assert.Equal("Invoice.pdf", bundle.Name);
+    Assert.Collection(
+      bundle.Sheets,
+      sheet => Assert.Equal(new BundleSheet(BundleGuid, 0), sheet),
+      sheet => Assert.Equal(new BundleSheet(Guid.Parse("66666666-6666-6666-6666-666666666666"), 1), sheet));
+  }
+
+  [Theory]
+  [InlineData("not json")]
+  [InlineData("""{"bundleId":"55555555-5555-5555-5555-555555555555","name":"a.pdf"}""")]
+  [InlineData("""{"bundleId":"55555555-5555-5555-5555-555555555555","sheets":[]}""")]
+  public async Task GetBundleSheetsAsync_UnreadableAnswer_ThrowsScriniumApiException(string body)
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler(body));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetBundleSheetsAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal("The API's answer could not be read.", ex.Message);
+  }
+
+  [Theory]
+  [InlineData(HttpStatusCode.Unauthorized, "Sign in again: the API didn't accept your sign-in.")]
+  [InlineData(HttpStatusCode.Forbidden, "Your account has no access to Scrinium documents.")]
+  [InlineData(HttpStatusCode.NotFound, "Not found.")]
+  [InlineData(HttpStatusCode.InternalServerError, "The API answered with an error (500).")]
+  public async Task GetBundleSheetsAsync_ErrorStatus_ThrowsWithTheSentenceAndStatusCode(HttpStatusCode statusCode, string expected)
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler("""{"detail":"The bundle was not found."}""", statusCode));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetBundleSheetsAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal(expected, ex.Message);
+    Assert.Equal(statusCode, ex.StatusCode);
+  }
+
+  [Fact]
+  public async Task GetBundleSheetsAsync_ConnectionFails_ThrowsCannotBeReached()
+  {
+    ScriniumApiClient client = CreateClient(new ThrowingHttpMessageHandler(new HttpRequestException("connection refused")));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetBundleSheetsAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal("The API cannot be reached.", ex.Message);
+    Assert.Null(ex.StatusCode);
+  }
+
+  [Fact]
+  public async Task GetPagePdfAsync_Found_ReturnsTheBytesFromThePageRenditionPath()
+  {
+    byte[] pdf = [0x25, 0x50, 0x44, 0x46, 1, 2, 3];
+    ByteResponseHandler handler = ByteResponseHandler.WithBytes(pdf);
+
+    byte[] result = await CreateClient(handler).GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken);
+
+    Assert.Equal(pdf, result);
+    Assert.Equal("http://api.test/api/sheets/55555555-5555-5555-5555-555555555555/renditions/page", Assert.Single(handler.RequestUris).ToString());
+  }
+
+  [Fact]
+  public async Task GetPagePdfAsync_EmptyBody_ReturnsNoBytes()
+  {
+    byte[] result = await CreateClient(ByteResponseHandler.WithBytes([])).GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken);
+
+    Assert.Empty(result);
+  }
+
+  [Fact]
+  public async Task GetPagePdfAsync_NotFound_ThrowsPageNotAvailable()
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler("""{"detail":"The rendition is not available."}""", HttpStatusCode.NotFound));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal("This page isn't available.", ex.Message);
+    Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
+  }
+
+  [Theory]
+  [InlineData(HttpStatusCode.Unauthorized, "Sign in again: the API didn't accept your sign-in.")]
+  [InlineData(HttpStatusCode.InternalServerError, "The API answered with an error (500).")]
+  public async Task GetPagePdfAsync_ErrorStatus_ThrowsWithTheSentence(HttpStatusCode statusCode, string expected)
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler("{}", statusCode));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal(expected, ex.Message);
+  }
+
+  [Fact]
+  public async Task GetPagePdfAsync_ContentLengthOverLimit_ThrowsTooLargeWithoutReading()
+  {
+    ByteResponseHandler handler = new(() =>
+    {
+      StreamContent content = new(new ZeroStream(0));
+      content.Headers.ContentLength = ScriniumApiClient.MaxPagePdfBytes + 1;
+      return content;
+    });
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(handler).GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal("This page is too large to show (over 50 MB).", ex.Message);
+  }
+
+  [Fact]
+  public async Task GetPagePdfAsync_BodyOverLimitWithoutContentLength_ThrowsTooLarge()
+  {
+    ByteResponseHandler handler = new(() => new StreamContent(new ZeroStream(ScriniumApiClient.MaxPagePdfBytes + 1)));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(handler).GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal("This page is too large to show (over 50 MB).", ex.Message);
+  }
+
+  [Fact]
+  public async Task GetPagePdfAsync_BodyExactlyAtLimit_ReturnsIt()
+  {
+    ByteResponseHandler handler = new(() => new StreamContent(new ZeroStream(ScriniumApiClient.MaxPagePdfBytes)));
+
+    byte[] result = await CreateClient(handler).GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriniumApiClient.MaxPagePdfBytes, result.LongLength);
+  }
+
+  [Fact]
+  public async Task GetPagePdfAsync_ConnectionFails_ThrowsCannotBeReached()
+  {
+    ScriniumApiClient client = CreateClient(new ThrowingHttpMessageHandler(new HttpRequestException("connection refused")));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal("The API cannot be reached.", ex.Message);
+  }
+
+  [Fact]
+  public async Task GetPagePdfAsync_CallerCancels_ThrowsOperationCanceledException()
+  {
+    ScriniumApiClient client = CreateClient(new ThrowingHttpMessageHandler(new TaskCanceledException("cancelled")));
+    using (CancellationTokenSource cancelled = new())
+    {
+      await cancelled.CancelAsync();
+
+      await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetPagePdfAsync(BundleGuid, cancelled.Token));
     }
   }
 

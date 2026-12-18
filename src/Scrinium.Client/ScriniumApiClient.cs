@@ -22,10 +22,21 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string ProbePath = "api/search?limit=1";
   private const string SearchPath = "api/search";
   private const string UploadPath = "api/documents/upload";
+  private const string BundlesPath = "api/bundles/";
+  private const string SheetsPath = "api/sheets/";
   private const int MaxServerMessageLength = 300;
 
   private const string UnreachableMessage = "The API cannot be reached.";
   private const string UnreadableMessage = "The API's answer could not be read.";
+
+  /// <summary>The largest page PDF the client accepts (the upload limit).</summary>
+  public const long MaxPagePdfBytes = 50L * 1024 * 1024;
+
+  /// <summary>The sentence shown when a page's rendition is missing (404).</summary>
+  public const string PageNotAvailableMessage = "This page isn't available.";
+
+  /// <summary>The sentence shown when a page is larger than <see cref="MaxPagePdfBytes"/>.</summary>
+  public const string PageTooLargeMessage = "This page is too large to show (over 50 MB).";
 
   private readonly HttpClient _httpClient;
 
@@ -131,6 +142,68 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     }
   }
 
+  public async Task<BundleSheets> GetBundleSheetsAsync(Guid bundleId, CancellationToken ct = default)
+  {
+    string path = BundlesPath + Uri.EscapeDataString(bundleId.ToString()) + "/sheets";
+
+    try
+    {
+      using (CancellationTokenSource timeout = CreateApiTimeout(ct))
+      using (HttpResponseMessage response = await _httpClient.GetAsync(path, timeout.Token))
+      {
+        await ThrowIfFailedAsync(response, timeout.Token);
+        BundleSheets? bundle = await ReadJsonAsync<BundleSheets>(response, timeout.Token);
+        if (bundle?.Sheets is null || bundle.Name is null)
+        {
+          throw new ScriniumApiException(UnreadableMessage, response.StatusCode);
+        }
+
+        return bundle;
+      }
+    }
+    catch (HttpRequestException ex)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+    catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+  }
+
+  public async Task<byte[]> GetPagePdfAsync(Guid sheetId, CancellationToken ct = default)
+  {
+    string path = SheetsPath + Uri.EscapeDataString(sheetId.ToString()) + "/renditions/page";
+
+    try
+    {
+      using (CancellationTokenSource timeout = CreateApiTimeout(ct))
+      using (HttpResponseMessage response = await _httpClient.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, timeout.Token))
+      {
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+          throw new ScriniumApiException(PageNotAvailableMessage, response.StatusCode);
+        }
+
+        await ThrowIfFailedAsync(response, timeout.Token);
+        if (response.Content.Headers.ContentLength > MaxPagePdfBytes)
+        {
+          throw new ScriniumApiException(PageTooLargeMessage, response.StatusCode);
+        }
+
+        return await ReadLimitedAsync(response, timeout.Token);
+      }
+    }
+    catch (HttpRequestException ex)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+    catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+  }
+
   /// <summary>
   /// Reads the new bundle's id from the upload answer: <c>{"bundleId": {"value": "&lt;guid&gt;"}}</c>
   /// or <c>{"bundleId": "&lt;guid&gt;"}</c>.
@@ -198,6 +271,29 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     catch (JsonException ex)
     {
       throw new ScriniumApiException(UnreadableMessage, response.StatusCode, ex);
+    }
+  }
+
+  // Reads the body, giving up as soon as it grows past MaxPagePdfBytes (a missing or wrong
+  // Content-Length can't make the client buffer more than that).
+  private static async Task<byte[]> ReadLimitedAsync(HttpResponseMessage response, CancellationToken ct)
+  {
+    using (Stream body = await response.Content.ReadAsStreamAsync(ct))
+    using (MemoryStream buffer = new())
+    {
+      byte[] chunk = new byte[81920];
+      int read;
+      while ((read = await body.ReadAsync(chunk, ct)) > 0)
+      {
+        if (buffer.Length + read > MaxPagePdfBytes)
+        {
+          throw new ScriniumApiException(PageTooLargeMessage, response.StatusCode);
+        }
+
+        buffer.Write(chunk, 0, read);
+      }
+
+      return buffer.ToArray();
     }
   }
 

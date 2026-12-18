@@ -16,6 +16,7 @@ using Scrinium.Client.Api;
 using Scrinium.Client.Authentication;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
+using Scrinium.Desktop.Viewer;
 using Scrinium.Desktop.Views;
 
 namespace Scrinium.Desktop.Tests;
@@ -532,6 +533,264 @@ public sealed class MainWindowTests
     }
   }
 
+  [AvaloniaFact]
+  public async Task ResultsList_DoubleClick_OpensTheViewerAtThatSheet()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    (Guid rootId, Guid childId) = AnswerViewer(apiClient, "Invoice.pdf");
+    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, "Invoice.pdf"), new SearchHit(childId, rootId, 1, "Invoice.pdf"));
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Control secondRow = ResultRow(window, 1);
+
+      DoubleClick(window, secondRow);
+      await WaitForAsync(() => viewModel.Viewer.IsOpen && !viewModel.Viewer.IsLoading);
+
+      Assert.True(Find<DockPanel>(window, "ViewerPanel").IsVisible);
+      Assert.False(Find<DockPanel>(window, "ResultsPanel").IsVisible);
+      Assert.Equal("Invoice.pdf", Find<TextBlock>(window, "ViewerTitleText").Text);
+      Assert.Equal("Page 2 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+      Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
+      Assert.Contains(PdfPageView.PlaceholderText, TextsIn(Find<PdfPageView>(window, "PageView")));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task ResultsList_EnterOnSelectedRow_OpensTheViewer()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    (Guid rootId, _) = AnswerViewer(apiClient, "Invoice.pdf");
+    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, "Invoice.pdf"));
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Find<ListBox>(window, "ResultsList").SelectedIndex = 0;
+      ResultRow(window, 0).Focus();
+      Dispatcher.UIThread.RunJobs();
+
+      window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+      await WaitForAsync(() => viewModel.Viewer.IsOpen && !viewModel.Viewer.IsLoading);
+
+      Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task ViewerButtons_Clicked_FlipPagesAndUpdateTheLabel()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    (Guid rootId, Guid childId) = AnswerViewer(apiClient, "Invoice.pdf");
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await OpenViewerAsync(viewModel, rootId);
+      Assert.False(Find<Button>(window, "PreviousPageButton").IsEffectivelyEnabled);
+
+      Click(window, Find<Button>(window, "NextPageButton"));
+      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 1 && !viewModel.Viewer.IsLoading);
+      Assert.Equal("Page 2 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+      Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
+      Assert.False(Find<Button>(window, "NextPageButton").IsEffectivelyEnabled);
+
+      Click(window, Find<Button>(window, "PreviousPageButton"));
+      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 0);
+      Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task ViewerPanel_ArrowKeys_FlipPages()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    (Guid rootId, _) = AnswerViewer(apiClient, "Invoice.pdf");
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await OpenViewerAsync(viewModel, rootId);
+      Assert.True(Find<DockPanel>(window, "ViewerPanel").IsFocused);
+
+      window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 1);
+      Assert.Equal("Page 2 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+
+      window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
+      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 0);
+      Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task ViewerPanel_Escape_ClosesTheViewerAndKeepsTheResults()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    (Guid rootId, _) = AnswerViewer(apiClient, "Invoice.pdf");
+    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, "Invoice.pdf"));
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await OpenViewerAsync(viewModel, rootId);
+
+      window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+      Dispatcher.UIThread.RunJobs();
+
+      Assert.False(viewModel.Viewer.IsOpen);
+      Assert.False(Find<DockPanel>(window, "ViewerPanel").IsVisible);
+      Assert.True(Find<DockPanel>(window, "ResultsPanel").IsVisible);
+      Assert.Equal(1, Find<ListBox>(window, "ResultsList").ItemCount);
+      Assert.True(Find<ListBox>(window, "ResultsList").IsKeyboardFocusWithin);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task BackToResultsButton_Clicked_ClosesTheViewerAndKeepsTheResults()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    (Guid rootId, _) = AnswerViewer(apiClient, "Invoice.pdf");
+    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, "Invoice.pdf"));
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await OpenViewerAsync(viewModel, rootId);
+
+      Click(window, Find<Button>(window, "BackToResultsButton"));
+
+      Assert.False(viewModel.Viewer.IsOpen);
+      Assert.True(Find<DockPanel>(window, "ResultsPanel").IsVisible);
+      Assert.Equal(1, Find<ListBox>(window, "ResultsList").ItemCount);
+      Assert.Null(Find<PdfPageView>(window, "PageView").Pdf);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task ViewerErrorText_PageMissing_ShowsTheSentence()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    (Guid rootId, _) = AnswerViewer(apiClient, "Invoice.pdf");
+    apiClient.Setup(c => c.GetPagePdfAsync(rootId, It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new ScriniumApiException("This page isn't available.", System.Net.HttpStatusCode.NotFound));
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await OpenViewerAsync(viewModel, rootId);
+
+      TextBlock error = Find<TextBlock>(window, "ViewerErrorText");
+      Assert.True(error.IsVisible);
+      Assert.Equal("This page isn't available.", error.Text);
+      Assert.True(Find<Button>(window, "NextPageButton").IsEffectivelyEnabled);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task Screenshot_Viewer_SavesPng()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
+    (Guid rootId, _) = AnswerViewer(apiClient, "Invoice-2026-01.pdf");
+    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, "Invoice-2026-01.pdf"));
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await OpenViewerAsync(viewModel, rootId);
+
+      // The page itself is drawn by the native web view; here its placeholder stands in.
+      string path = ViewCapture.SavePng(window, "main-window-viewer");
+
+      Assert.True(new FileInfo(path).Length > 0);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  // A two-page bundle: the root (hit's RootId) and one child. Each page's PDF is its id's first bytes.
+  private static (Guid RootId, Guid ChildId) AnswerViewer(Mock<IScriniumApiClient> apiClient, string name)
+  {
+    Guid rootId = Guid.NewGuid();
+    Guid childId = Guid.NewGuid();
+
+    // Signing in runs a search; Moq would answer an unset SearchAsync with null.
+    AnswerSearchWith(apiClient);
+    apiClient.Setup(c => c.GetBundleSheetsAsync(rootId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(rootId, name, [new BundleSheet(rootId, 0), new BundleSheet(childId, 1)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((Guid id, CancellationToken _) => PdfOf(id));
+    return (rootId, childId);
+  }
+
+  private static byte[] PdfOf(Guid sheetId) => sheetId.ToByteArray()[..4];
+
+  private static void AnswerSearchWith(Mock<IScriniumApiClient> apiClient, params SearchHit[] hits)
+  {
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SearchPage(hits.Length, 0, 50, hits));
+  }
+
+  private static async Task OpenViewerAsync(MainWindowViewModel viewModel, Guid rootId)
+  {
+    if (!viewModel.IsSignedIn)
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+    }
+
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Invoice.pdf", "Page 1", rootId, rootId));
+    await WaitForAsync(() => !viewModel.Viewer.IsLoading);
+  }
+
+  private static Control ResultRow(Window window, int index)
+  {
+    Dispatcher.UIThread.RunJobs();
+    return Find<ListBox>(window, "ResultsList").ContainerFromIndex(index)
+      ?? throw new InvalidOperationException($"No result row {index}.");
+  }
+
+  // Two real clicks on the same spot, close enough in time for a double-click.
+  private static void DoubleClick(Window window, Control control)
+  {
+    Dispatcher.UIThread.RunJobs();
+    Point center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)
+      ?? throw new InvalidOperationException("The control is not in the window.");
+    window.MouseDown(center, MouseButton.Left);
+    window.MouseUp(center, MouseButton.Left);
+    window.MouseDown(center, MouseButton.Left);
+    window.MouseUp(center, MouseButton.Left);
+    Dispatcher.UIThread.RunJobs();
+  }
+
   private static void AnswerSearches(Mock<IScriniumApiClient> apiClient, long total, int count)
   {
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
@@ -601,8 +860,12 @@ public sealed class MainWindowTests
       authentication,
       ClientOptions,
       new SearchViewModel(apiClient),
-      new UploadViewModel(apiClient, filePicker ?? new Mock<IFilePicker>().Object));
+      new UploadViewModel(apiClient, filePicker ?? new Mock<IFilePicker>().Object),
+      new ViewerViewModel(apiClient));
     MainWindow window = new() { DataContext = viewModel };
+
+    // WebView2 can't start on the headless platform's thread; the page area shows a placeholder.
+    window.FindControl<PdfPageView>("PageView")!.WebViewFactory = () => null; // The window always has its PageView.
     window.Show();
     Dispatcher.UIThread.RunJobs();
     return (window, viewModel);

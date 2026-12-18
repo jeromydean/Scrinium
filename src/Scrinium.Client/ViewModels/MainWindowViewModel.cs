@@ -7,7 +7,8 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// The main window: shows the API's address, whether it can be reached and who is signed in, and
-/// holds the search (<see cref="Search"/>) and the uploads (<see cref="Upload"/>).
+/// holds the search (<see cref="Search"/>), the uploads (<see cref="Upload"/>) and the page viewer
+/// (<see cref="Viewer"/>).
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject
 {
@@ -19,17 +20,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
     IAuthenticationService authentication,
     IOptions<ScriniumClientOptions> options,
     SearchViewModel search,
-    UploadViewModel upload)
+    UploadViewModel upload,
+    ViewerViewModel viewer)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(authentication);
     ArgumentNullException.ThrowIfNull(options);
     ArgumentNullException.ThrowIfNull(search);
     ArgumentNullException.ThrowIfNull(upload);
+    ArgumentNullException.ThrowIfNull(viewer);
     _apiClient = apiClient;
     _authentication = authentication;
     Search = search;
     Upload = upload;
+    Viewer = viewer;
     ApiBaseUrl = options.Value.ApiBaseUrl.ToString();
     RefreshSignedIn();
   }
@@ -42,6 +46,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   /// <summary>The upload list.</summary>
   public UploadViewModel Upload { get; }
+
+  /// <summary>The page viewer, which replaces the result list while it is open.</summary>
+  public ViewerViewModel Viewer { get; }
 
   /// <summary>The result of the last check, or <c>null</c> while none has finished.</summary>
   [ObservableProperty]
@@ -149,12 +156,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
     await Search.SearchCommand.ExecuteAsync(null);
   }
 
+  /// <summary>Opens a search result's bundle in the viewer, at the result's sheet.</summary>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task OpenResultAsync(SearchResultItem? item) =>
+    item is null || !IsSignedIn ? Task.CompletedTask : Viewer.OpenAsync(item.RootId, item.SheetId);
+
   // The upload list stays: it is a record of this session's uploads.
   [RelayCommand]
   private async Task SignOutAsync(CancellationToken ct)
   {
     _authentication.SignOut();
     RefreshSignedIn();
+    Viewer.Close();
     Search.Clear();
     await CheckApiAsync(ct);
   }

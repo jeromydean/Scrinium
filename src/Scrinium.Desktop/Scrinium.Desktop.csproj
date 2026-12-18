@@ -11,6 +11,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The page viewer (UI-3): viewer.html, viewer.js and the bundled pdf.js, next to the app. -->
+    <None Update="Viewer\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Scrinium.Client\Scrinium.Client.csproj" />
   </ItemGroup>
 

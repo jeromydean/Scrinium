@@ -83,11 +83,65 @@ public class MainWindowViewModelTests
     AuthenticationService auth = CreateAuthentication(new Mock<ISignInFlow>());
     SearchViewModel search = new(api);
     UploadViewModel upload = new(api, new Mock<IFilePicker>().Object);
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!)); // null! tests the guard.
+    using (ViewerViewModel viewer = new(api))
+    {
+      Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, viewer)); // null! tests the guard.
+      Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, viewer)); // null! tests the guard.
+      Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, viewer)); // null! tests the guard.
+      Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, viewer)); // null! tests the guard.
+      Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, viewer)); // null! tests the guard.
+      Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!)); // null! tests the guard.
+    }
+  }
+
+  [Fact]
+  public async Task OpenResultCommand_SignedIn_OpensTheResultsBundleAtItsSheet()
+  {
+    Guid rootId = Guid.NewGuid();
+    Guid childId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetBundleSheetsAsync(rootId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(rootId, "Invoice.pdf", [new BundleSheet(rootId, 0), new BundleSheet(childId, 1)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Invoice.pdf", "Page 2", childId, rootId));
+
+    Assert.True(viewModel.Viewer.IsOpen);
+    Assert.Equal("Invoice.pdf", viewModel.Viewer.Title);
+    Assert.Equal("Page 2 of 2", viewModel.Viewer.PageLabel);
+  }
+
+  [Fact]
+  public async Task OpenResultCommand_SignedOutOrNoItem_DoesNothing()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, new Mock<ISignInFlow>());
+
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Invoice.pdf", "Page 1", Guid.NewGuid(), Guid.NewGuid()));
+    await viewModel.OpenResultCommand.ExecuteAsync(null);
+
+    Assert.False(viewModel.Viewer.IsOpen);
+    apiClient.Verify(c => c.GetBundleSheetsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task SignOutCommand_ViewerOpen_ClosesTheViewer()
+  {
+    Guid rootId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetBundleSheetsAsync(rootId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(rootId, "Invoice.pdf", [new BundleSheet(rootId, 0)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Invoice.pdf", "Page 1", rootId, rootId));
+
+    await viewModel.SignOutCommand.ExecuteAsync(null);
+
+    Assert.False(viewModel.Viewer.IsOpen);
+    Assert.Null(viewModel.Viewer.CurrentPdf);
   }
 
   [Fact]
@@ -305,6 +359,7 @@ public class MainWindowViewModelTests
       CreateAuthentication(flow),
       Options,
       new SearchViewModel(apiClient.Object),
-      new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object));
+      new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object),
+      new ViewerViewModel(apiClient.Object));
   }
 }

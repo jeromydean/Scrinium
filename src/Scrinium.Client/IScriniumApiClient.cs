@@ -27,4 +27,19 @@ public interface IScriniumApiClient
   /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
   Task<Guid> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default);
+
+  /// <summary>Returns a bundle's sheets, the root first, then its children by sequence number.</summary>
+  /// <param name="bundleId">The bundle (its root sheet's id).</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+  Task<BundleSheets> GetBundleSheetsAsync(Guid bundleId, CancellationToken ct = default);
+
+  /// <summary>Downloads a sheet's page: a single-page PDF of at most 50 MB.</summary>
+  /// <param name="sheetId">The sheet.</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <returns>The PDF's bytes.</returns>
+  /// <exception cref="ScriniumApiException">The call failed or the page is too large; the message can be shown to the user.</exception>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+  Task<byte[]> GetPagePdfAsync(Guid sheetId, CancellationToken ct = default);
 }

@@ -1,15 +1,21 @@
+using System.ComponentModel;
+using System.Windows.Input;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Storage;
+using Scrinium.Desktop.Viewer;
 
 namespace Scrinium.Desktop.Views;
 
 /// <summary>
 /// The main window. Its data context is a <see cref="MainWindowViewModel"/>. The code-behind only
-/// turns scrolling and drops into the view model's commands.
+/// turns scrolling, drops, double-clicks and viewer keys into the view model's commands, and moves
+/// the keyboard focus between the results and the viewer.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -19,9 +25,17 @@ public sealed partial class MainWindow : Window
     AddHandler(DragDrop.DragOverEvent, OnDragOver);
     AddHandler(DragDrop.DropEvent, OnDrop);
     ResultsList.AddHandler(ScrollViewer.ScrollChangedEvent, OnResultsScrolled);
+    ResultsList.DoubleTapped += OnResultDoubleTapped;
+
+    // Tunnel: the list would otherwise take Enter for itself.
+    ResultsList.AddHandler(KeyDownEvent, OnResultsKeyDown, RoutingStrategies.Tunnel);
+    ViewerPanel.KeyDown += OnViewerKeyDown;
+    PageView.PageKeyPressed += OnPageKeyPressed;
   }
 
   private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
+
+  private ViewerViewModel? _observedViewer;
 
   /// <summary>
   /// <c>true</c> when the visible part of a list is within one viewport height of its end, which is
@@ -62,5 +76,113 @@ public sealed partial class MainWindow : Window
     {
       viewModel.Search.LoadMoreCommand.Execute(null);
     }
+  }
+
+  protected override void OnDataContextChanged(EventArgs e)
+  {
+    base.OnDataContextChanged(e);
+    if (_observedViewer is not null)
+    {
+      _observedViewer.PropertyChanged -= OnViewerPropertyChanged;
+    }
+
+    _observedViewer = ViewModel?.Viewer;
+    if (_observedViewer is not null)
+    {
+      _observedViewer.PropertyChanged += OnViewerPropertyChanged;
+    }
+  }
+
+  private void OnResultDoubleTapped(object? sender, TappedEventArgs e)
+  {
+    OpenSelectedResult();
+  }
+
+  private void OnResultsKeyDown(object? sender, KeyEventArgs e)
+  {
+    if (e.Key == Key.Enter && OpenSelectedResult())
+    {
+      e.Handled = true;
+    }
+  }
+
+  private bool OpenSelectedResult()
+  {
+    if (ResultsList.SelectedItem is not SearchResultItem item || ViewModel is not { } viewModel)
+    {
+      return false;
+    }
+
+    viewModel.OpenResultCommand.Execute(item);
+    return true;
+  }
+
+  private void OnViewerKeyDown(object? sender, KeyEventArgs e)
+  {
+    if (Run(ViewerKeys.FromKey(e.Key)))
+    {
+      e.Handled = true;
+    }
+  }
+
+  private void OnPageKeyPressed(object? sender, PageKeyEventArgs e)
+  {
+    Run(ViewerKeys.FromBrowserKey(e.Key));
+  }
+
+  private bool Run(ViewerKeyAction action)
+  {
+    if (ViewModel?.Viewer is not { IsOpen: true } viewer)
+    {
+      return false;
+    }
+
+    ICommand? command = action switch
+    {
+      ViewerKeyAction.Previous => viewer.PreviousCommand,
+      ViewerKeyAction.Next => viewer.NextCommand,
+      ViewerKeyAction.First => viewer.FirstCommand,
+      ViewerKeyAction.Last => viewer.LastCommand,
+      ViewerKeyAction.Close => viewer.CloseCommand,
+      _ => null,
+    };
+    if (command is null)
+    {
+      return false;
+    }
+
+    if (command.CanExecute(null))
+    {
+      command.Execute(null);
+    }
+
+    return true;
+  }
+
+  // Opening the viewer gives it the keyboard focus, so the keys flip pages; closing gives the focus
+  // back to the results.
+  private void OnViewerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName != nameof(ViewerViewModel.IsOpen))
+    {
+      return;
+    }
+
+    bool opened = _observedViewer is { IsOpen: true };
+    Dispatcher.UIThread.Post(
+      () =>
+      {
+        if (opened)
+        {
+          ViewerPanel.Focus();
+        }
+        else
+        {
+          // The list's rows take the focus, not the list itself.
+          int row = Math.Max(ResultsList.SelectedIndex, 0);
+          (ResultsList.ContainerFromIndex(row) ?? (Control)ResultsList).Focus();
+        }
+      },
+      DispatcherPriority.Input);
   }
 }

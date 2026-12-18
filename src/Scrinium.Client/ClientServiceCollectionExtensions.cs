@@ -47,6 +47,7 @@ public static class ClientServiceCollectionExtensions
       .AddHttpMessageHandler<BearerTokenHandler>();
     services.AddTransient<SearchViewModel>();
     services.AddTransient<UploadViewModel>();
+    services.AddTransient<ViewerViewModel>();
     services.AddTransient<MainWindowViewModel>();
     return services;
   }
