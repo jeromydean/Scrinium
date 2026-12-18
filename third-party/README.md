@@ -1,0 +1,137 @@
+# Third-party software
+
+Scrinium itself is MIT licensed ([LICENSE](../LICENSE)). This folder records the
+third-party software it uses and holds the license and notice texts those
+licenses require us to pass on.
+
+- `licenses/` has one file per component (or per family of packages with the
+  same license and copyright holder).
+- The whole folder is copied into the build and publish output of the programs we
+  distribute (`Scrinium.API`, `Scrinium.Worker`, `Scrinium.Desktop`) as
+  `third-party/`, so the notices travel with the binaries. Nearly every license
+  below (MIT, BSD, Apache-2.0, PostgreSQL) requires this when binaries are given
+  to anyone else.
+
+Audited 2026-12-18 from the resolved package graph (`dotnet list package
+--include-transitive`), the .nuspec metadata in the local NuGet cache, the actual
+build output folders, the vendored pdf.js release and `docker-compose.yml`.
+
+## Shipped with Scrinium.Desktop
+
+| Component | Version | License | File |
+|---|---|---|---|
+| Avalonia (`Avalonia.*`) | 12.2.2 | MIT | `avalonia.txt` |
+| Avalonia.Controls.WebView | 12.1.2 | MIT | `avalonia.txt` |
+| ANGLE (`Avalonia.Angle.Windows.Natives`, native `libEGL`/`libGLESv2`) | 2.1.27548.20260419 | BSD-3-Clause | `angle.txt` |
+| SkiaSharp, HarfBuzzSharp (managed + native assets) | 3.119.4, 8.3.1.3 | MIT | `skiasharp-harfbuzzsharp.txt` |
+| Native libraries inside SkiaSharp/HarfBuzzSharp (Skia, HarfBuzz, FreeType, libpng, zlib, Expat, libjpeg-turbo, libwebp, ...) | bundled | BSD-3-Clause, MIT, FTL, zlib, IJG, ... | `skiasharp-harfbuzzsharp-third-party-notices.txt` |
+| CommunityToolkit.Mvvm | 8.4.2 | MIT | `communitytoolkit-mvvm.md`, `communitytoolkit-mvvm-third-party-notices.txt` |
+| MicroCom.Runtime | 0.11.7 | MIT | `microcom-runtime.txt` |
+| Tmds.DBus.Protocol | 0.94.1 | MIT | `tmds-dbus-protocol.txt` |
+| Microsoft.Extensions.* | 10.0.x | MIT | `dotnet.txt`, `dotnet-runtime-10.0-third-party-notices.txt` |
+| pdf.js (`pdf.mjs`, `pdf.worker.mjs`) | 6.5.438 | Apache-2.0 | `pdfjs.txt` |
+| Adobe CMaps (`pdfjs/cmaps`) | from pdf.js 6.5.438 | BSD-3-Clause | `pdfjs-cmaps-adobe.txt` |
+| Foxit standard fonts (`pdfjs/standard_fonts/Foxit*.pfb`) | from pdf.js 6.5.438 | BSD-3-Clause (PDFium) | `pdfjs-fonts-foxit.txt` |
+| **Liberation Sans** (`pdfjs/standard_fonts/LiberationSans-*.ttf`) | **1.07.4** | **GPL-2.0 with font exception** (Red Hat Liberation license) | `pdfjs-fonts-liberation.txt`. See [Open items](#open-items) |
+| JBIG2 decoder (`pdfjs/wasm/jbig2*`) | from pdf.js 6.5.438 | BSD-3-Clause (PDFium) + Apache-2.0 (Mozilla wrapper) | `pdfjs-jbig2.txt`, `pdfjs-jbig2-wrapper.txt` |
+| OpenJPEG (`pdfjs/wasm/openjpeg*`) | from pdf.js 6.5.438 | BSD-2-Clause | `pdfjs-openjpeg.txt`, `pdfjs-openjpeg-wrapper.txt` |
+| qcms (`pdfjs/wasm/qcms_bg.wasm`) | from pdf.js 6.5.438 | MIT | `pdfjs-qcms.txt`, `pdfjs-qcms-wrapper.txt` |
+| QuickJS (`pdfjs/wasm/quickjs-eval*`) | from pdf.js 6.5.438 | MIT | `pdfjs-quickjs.txt`, `pdfjs-quickjs-wrapper.txt` |
+
+The pdf.js files are unmodified (see `src/Scrinium.Desktop/Viewer/pdfjs/VERSION`);
+their original license files also stay next to them in that folder. pdf.js has no
+Apache `NOTICE` file, so Apache-2.0 §4(d) adds nothing.
+
+## Shipped with Scrinium.API
+
+| Component | Version | License | File |
+|---|---|---|---|
+| ASP.NET Core packages (`Microsoft.AspNetCore.*`) | 10.0.x | MIT | `dotnet.txt`, `aspnetcore-third-party-notices.txt` |
+| Entity Framework Core (`Microsoft.EntityFrameworkCore.*`) | 10.0.x | MIT | `microsoft-identitymodel-openapi-efcore.txt` |
+| Npgsql, Npgsql.EntityFrameworkCore.PostgreSQL | 10.0.4 | PostgreSQL | `npgsql.txt` |
+| Swashbuckle.AspNetCore | 10.3.1 | MIT | `swashbuckle.txt` |
+| Microsoft.IdentityModel.*, System.IdentityModel.Tokens.Jwt, Microsoft.OpenApi | various | MIT | `microsoft-identitymodel-openapi-efcore.txt` |
+| Microsoft.Bcl.Cryptography, Microsoft.Extensions.* | 10.0.x | MIT | `dotnet.txt`, `dotnet-runtime-10.0-third-party-notices.txt` |
+| EF Core design-time tooling copied to the output by `Microsoft.EntityFrameworkCore.Design`: Roslyn (`Microsoft.CodeAnalysis.*`), `Microsoft.Build.Framework`, `Microsoft.VisualStudio.SolutionPersistence`, `System.CodeDom`, `System.Composition.*` | various | MIT | `dotnet.txt`, `roslyn-third-party-notices.rtf`, `msbuild-third-party-notices.txt`, `solution-persistence-notice.txt`, `dotnet-runtime-6.0-third-party-notices.txt`, `dotnet-runtime-9.0-third-party-notices.txt` |
+| Mono.TextTemplating (same) | 3.0.0 | MIT | `mono-texttemplating.txt` |
+| Newtonsoft.Json (same) | 13.0.x | MIT | `newtonsoft-json.md` |
+| Humanizer.Core (same) | 2.14.1 | MIT | `humanizer.txt` |
+
+## Shipped with Scrinium.Worker
+
+Microsoft.Extensions.* and System.Diagnostics.EventLog (MIT, `dotnet.txt`,
+`dotnet-runtime-10.0-third-party-notices.txt`), Entity Framework Core (MIT) and
+Npgsql (PostgreSQL, `npgsql.txt`).
+
+## Used but not distributed
+
+These have no notice obligations as long as we don't hand them to anyone. If that
+changes, add their files here.
+
+| Component | License | Where |
+|---|---|---|
+| xunit.v3, xunit.runner.visualstudio, xunit.analyzers | Apache-2.0 | test projects |
+| Moq | BSD-3-Clause | test projects |
+| Castle.Core (via Moq) | Apache-2.0 | test projects |
+| SQLitePCLRaw.* (SQLite itself is public domain) | Apache-2.0 | `Scrinium.API.Tests`, `Scrinium.Ingestion.Tests` |
+| Microsoft.NET.Test.Sdk, coverlet.collector, Microsoft.AspNetCore.Mvc.Testing, Microsoft.EntityFrameworkCore.Sqlite, Microsoft.Extensions.TimeProvider.Testing, Avalonia.Headless.XUnit | MIT | test projects |
+| Avalonia.Headless | MIT | `Scrinium.Desktop.LiveCheck` (dev tool) |
+| dotnet-ef | MIT | local tool (`dotnet-tools.json`) |
+| PostgreSQL (`postgres:19-alpine`) | PostgreSQL | dev stack, pulled from Docker Hub |
+| pgAdmin (`dpage/pgadmin4`) | PostgreSQL | dev stack |
+| Apache Solr (`solr`) | Apache-2.0 | dev stack |
+| SeaweedFS (`chrislusf/seaweedfs`) | Apache-2.0 | dev stack |
+| Keycloak (`quay.io/keycloak/keycloak`) | Apache-2.0 | dev stack |
+| .NET runtime and ASP.NET Core shared framework | MIT | installed on the target machine; the apps are framework-dependent. A self-contained publish ships the runtime: then its notices (`dotnet-runtime-10.0-third-party-notices.txt`, `aspnetcore-third-party-notices.txt`) are already here |
+
+The dev stack's container images are referenced, never rebuilt or redistributed
+by us. Images such as `postgres:*-alpine` contain GPL components (BusyBox, musl
+tools); that only matters if we ever ship images ourselves.
+
+## Not third-party
+
+`assets/logo.png` is the Scrinium author's own work.
+
+## Findings
+
+- No GPL, LGPL, AGPL or other copyleft license anywhere in the NuGet graph, and no
+  non-commercial or "source available" licenses.
+- The one copyleft item is Liberation Sans 1.07.4 (below).
+- None of the licenses restricts how Scrinium itself is licensed. Apache-2.0
+  (pdf.js) is compatible with MIT for a combined distribution.
+- `Microsoft.EntityFrameworkCore.Design` copies about 20 design-time assemblies
+  (Roslyn, MSBuild, Newtonsoft.Json, ...) into the API output. They are MIT, so
+  this is not a license problem, only weight.
+- `Avalonia.BuildServices` (pulled in by Avalonia) sends anonymous build
+  telemetry from developer machines. That is not a license matter. Set
+  `AVALONIA_TELEMETRY_OPTOUT=1` to turn it off.
+
+## Open items
+
+Tracked as `LIC-*` items in [PLAN.md](../PLAN.md).
+
+1. **Liberation Sans 1.07.4 is GPL-2.0 with a font exception.** pdf.js loads it as
+   data at runtime (as a substitute for non-embedded Helvetica/Arial), so it does
+   not affect Scrinium's own license (mere aggregation). Distributing it in
+   binary form still carries GPL-2.0 §3 duties: ship the font's source with it, or
+   a written offer to provide it. The license text is included; the source offer
+   is not yet. Options: add the source or offer, swap in Liberation Sans 2.x
+   (SIL OFL-1.1, permissive), or drop the Liberation fonts and let pdf.js fall
+   back to system fonts.
+2. **Keeping this current:** package versions float (`10.*`), so this list drifts.
+   Re-run the audit whenever packages change, at least before each release, and
+   add a license check to CI (OPS-1).
+
+## Updating
+
+When you add or upgrade a package, or vendor a file:
+
+1. `dotnet list package --include-transitive` and look up the new package's
+   `<license>` in its `.nuspec` (`%USERPROFILE%\.nuget\packages\<id>\<version>\`).
+2. Check the license is permissive (MIT, BSD, Apache-2.0, PostgreSQL, zlib,
+   OFL-1.1, ...). Anything else (GPL, LGPL, AGPL, SSPL, "non-commercial",
+   commercial) needs the user's decision first.
+3. Check whether it reaches a shipped output folder (`src/<App>/bin/...`). If it
+   does, copy its license and notice files from the `.nupkg` into `licenses/`
+   (if it only declares an SPDX expression, write the standard text with the
+   copyright line from the `.nuspec`), and add a row above.

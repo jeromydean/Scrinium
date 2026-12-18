@@ -10,8 +10,8 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-18
 - **Goal:** A desktop client to use Scrinium as an end user (roadmap §1, reprioritized with the user).
-- **Last done:** UI-6 (done; closed by the user without the manual dialog check): `AuthenticationService` (also `IAccessTokenSource`) renews the access token through `OidcTokenClient` (discovery, refresh, RFC 7009 revoke) when a call needs it (< 60 s left). Concurrent calls share one renewal. `invalid_grant` ends the session (`SessionEnded`, "Your session has ended. Sign in again."). Sign-out forgets the tokens first, then revokes. Realm: 2 h idle, 10 h maximum session. Live check `renewal` passes against real Keycloak.
-- **Next:** API-1 (promote/demote; needs a spec). UI-7 (Linux) deferred; UI-8 (persisted session) is a maybe for later. Every desktop UI item gets an `ILiveCheck`.
+- **Last done:** License audit (2026-12-18, uncommitted): `third-party/README.md` + `third-party/licenses/` (34 files), copied into API/Worker/Desktop output (`ThirdPartyLicensesTests`). No copyleft in NuGet. LIC-2 closed (logo is the user's own work). OPS-2 (SBOM) added.
+- **Next:** LIC-1: write `docs/tasks/LIC-1.md` recommending deleting the Liberation fonts (see the item: pdf.js never loads them here), get the user's OK, then implement. Then API-1 (needs a spec). New or upgraded packages: update `third-party/` (README "Updating").
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
 - **Dev stack:** Podman, not Docker (AGENTS.md). Live checks: `.\docker\up.ps1`, API and Worker as background tasks (`dotnet run --no-build`), then `.\docker\ui-live-check.ps1`; stop the API/Worker afterwards. A realm imported before UI-6 needs the new session lifetimes (docker/README.md; `kcadm.sh update realms/scrinium -s ssoSessionIdleTimeout=7200 -s ssoSessionMaxLifespan=36000` works without re-importing).
 - **Key files:** `src/Scrinium.Client/Authentication/` (`AuthenticationService`, `OidcTokenClient`, `InMemoryTokenStore`), `src/Scrinium.Desktop.LiveCheck/` (`Program.Checks`, `LiveSession`, `Checks/SessionRenewalCheck`), `src/Scrinium.Desktop/Viewer/`.
@@ -46,6 +46,7 @@ Reprioritized 2026-12-17 with the user: a client to use the system as an end use
 - [ ] **TEST-1** API endpoint tests (needs `Microsoft.AspNetCore.Mvc.Testing`, needs approval).
 - [ ] **TEST-2** Container-based integration tests (e.g. Testcontainers) for repositories, `SolrSearchService` and `SeaweedFSStorageService` against real services (package needs approval).
 - [ ] **OPS-1** CI/CD pipeline.
+- [ ] **OPS-2** Ship an SBOM (CycloneDX or SPDX) with every release of the API, Worker and Desktop, generated during publish. Must also list the vendored pdf.js files, which aren't in the NuGet graph. Tool needs approval (e.g. Microsoft `sbom-tool` / `Microsoft.Sbom.Targets`, or the CycloneDX .NET tool). Builds on OPS-1; can automate part of LIC-3. Asked for by the user 2026-12-18.
 
 ### 6. Later
 - [ ] **LATER-1** Document tagging & organization.
@@ -62,3 +63,5 @@ Reprioritized 2026-12-17 with the user: a client to use the system as an end use
 - [ ] **ISSUE-6** Optional: move the SQLite repository tests (`OutboxRepositoryTests`, `SheetRepositoryTests`, `SourceFileRepositoryTests`) to `Scrinium.Infrastructure.Tests` (would need the SQLite package there too, which needs approval).
 - [ ] **ISSUE-8** Two uploads of the same new file at the same moment can both store it (the `ContentHash` index is not unique). Harmless but wasteful; decide whether to make it unique for originals.
 - [ ] **ISSUE-9** With the unique (`ParentSheetId`, `SequenceNumber`) index, two concurrent appends to one bundle no longer duplicate a position: the second fails with `DbUpdateException` and the upload errors. Decide whether ingestion/demote should retry with a fresh sequence number or lock the root row.
+- [ ] **LIC-1** Liberation Sans 1.07.4 (pdf.js `standard_fonts`, shipped with the desktop app) is GPL-2.0 with a font exception: binary distribution needs its source or a written offer (GPL-2.0 §3). The user approved swapping in Liberation Sans 2.x (OFL-1.1), but a later finding changes the recommendation: with our viewer settings (`useSystemFonts` default true, XFA off) pdf.js never requests the Liberation files (`fetchStandardFontData` returns early for everything except Symbol/ZapfDingbats; only `#loadXfaFonts` uses them), and pdf.js's XFA tables (`LiberationSans*Mapping`) are built for 1.07.4, so 2.x could break XFA. New recommendation: delete the four `LiberationSans-*.ttf` and `LICENSE_LIBERATION` (no rendering change, no download). Next: write `docs/tasks/LIC-1.md` and get the user's choice (delete vs swap) and approval for deleting files.
+- [ ] **LIC-3** Keep `third-party/` current: versions float (`10.*`), so recheck on every package change and before releases; add an automated license/notice check to CI with OPS-1.

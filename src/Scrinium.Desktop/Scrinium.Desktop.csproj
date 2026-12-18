@@ -28,4 +28,8 @@
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.*" />
   </ItemGroup>
 
+  <!-- Third-party license and notice texts ship with the binaries (third-party/README.md). -->
+  <ItemGroup>
+    <None Include="..\..\third-party\**" LinkBase="third-party" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
