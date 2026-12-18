@@ -10,11 +10,11 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-17
 - **Goal:** A desktop client to use Scrinium as an end user (roadmap §1, reprioritized with the user).
-- **Last done:** UI-2: search (`SearchViewModel`, pages of 50, load more near the list end) and upload (`UploadViewModel`, picker + drop, one file at a time, `UploadFileRules` checks first) in the desktop client; verified live by the user. Earlier: UI-4, UI-5, TEST-3, UI-0 (docs/HISTORY.md).
-- **Next:** MOCK-1 (needs a spec in `docs/tasks/`), then ASM-1, UI-3 (reuses the WebView package), UI-1, UI-6. Each client step adds headless window tests.
+- **Last done:** MOCK-1: `MockDocumentSplitter` stores real renditions (single-page A4 PDF per page; PNG preview 600x848 and thumbnail 150x212), written by hand in `src/Scrinium.Ingestion/Rendering/` (no packages); verified live through the dev stack. Earlier: UI-2, UI-4 (docs/HISTORY.md).
+- **Next:** ASM-1 (needs a spec in `docs/tasks/`): sheet list and rendition endpoints with root-ACL checks. Then UI-3, UI-1, UI-6.
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Key files:** `src/Scrinium.Client/` (`ScriniumApiClient.cs`, `Api/`, `Uploads/`, `ViewModels/`), `src/Scrinium.Desktop/` (`Views/MainWindow.axaml(.cs)`, `Storage/`, `Program.cs`), `tests/Scrinium.Desktop.Tests/` (`MainWindowTests`, `Storage/`).
-- **Watch out:** The API HttpClient's timeout is now `UploadTimeout` (5 min); `ScriniumApiClient` cuts probe/search off after `ApiTimeout` itself. A toolkit command with `AllowConcurrentExecutions` cancels the previous run's token on a new run (used by search; why `UploadFilesCommand` takes no token). Moq returns `null` for an unset `SearchAsync`: tests that sign in must set it up (sign-in runs an empty search). Headless drops work (`window.DragDrop` with `DataTransfer`). WebView2 needs `app.manifest`; authority must be `http://localhost:8180/...`; xUnit stays on 3.2.2.
+- **Key files:** `src/Scrinium.Ingestion/` (`MockDocumentSplitter.cs`, `Rendering/`), `src/Scrinium.Core/Ingestion/RenditionKeys.cs`, `src/Scrinium.Infrastructure/Storage/SeaweedFS/` (blobs at `<BaseUrl>/filer/files/<key>`), `docker/e2e-smoke.ps1`.
+- **Watch out:** Renditions stored before MOCK-1 keep the old placeholder bytes (not valid PDF/PNG); only new uploads get real files. PDF text is printable ASCII only (others become `?`). ING-1 decides the real libraries: PDFium is the leading candidate (not thread-safe; untrusted native parsing argues for the Worker or a separate process), plus an imaging library for JPEG/PNG/TIFF. The agent's shell has no Docker on PATH, but `docker/DevStack.ps1` finds Podman (`Get-ComposeCommand`) from PowerShell. Moq returns `null` for an unset `SearchAsync`: client tests that sign in must set it up.
 
 ## Non-goals (don't build these)
 
@@ -25,7 +25,6 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 ### 1. Desktop client (first usable version)
 Reprioritized 2026-12-17 with the user: a client to use the system as an end user comes first, so later server work can follow what using it shows. Each step needs a spec in `docs/tasks/` reviewed before code.
-- [ ] **MOCK-1** `MockDocumentSplitter` writes valid files: a minimal single-page PDF per page and small valid PNG thumbnail and preview images (no library), so the viewer works before ING-1.
 - [ ] **ASM-1** Endpoints checking the root sheet's ACL: a bundle's ordered sheet list (root, then children by `SequenceNumber`) and a sheet's rendition (page PDF, preview, thumbnail) streamed from SeaweedFS.
 - [ ] **UI-3** Page viewer: bundled pdf.js inside `Avalonia.Controls.WebView` (MIT from 12.0.0; Avalonia 12, no Accelerate packages). Flip through a bundle by loading each sheet's page rendition in order (root, then children by `SequenceNumber`), prefetching the next few. Verify on Windows (WebView2) and Linux (WebKitGTK 4.1, libsoup 3).
 - [ ] **UI-1** Bundle browsing (thumbnails of a bundle's sheets). Then API-1 (promote/demote), shaped by using the client.
