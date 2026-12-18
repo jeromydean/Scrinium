@@ -8,13 +8,13 @@ Read **Current focus** at the start of every task, then only the item your task 
 
 _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
-- **Updated:** 2026-12-17
+- **Updated:** 2026-12-18
 - **Goal:** A desktop client to use Scrinium as an end user (roadmap §1, reprioritized with the user).
-- **Last done:** UI-3 implemented (spec `docs/tasks/UI-3.md`): double-click/Enter on a result opens `ViewerViewModel` in `MainWindow`; pages come from ASM-1's endpoints and are drawn by bundled pdf.js 6.5.438 in `PdfPageView`. Spike and a `PdfPageView` harness drew real mock-splitter pages in WebView2 (flip and resize included). Not marked done: waiting for the user's live check on Windows.
-- **Next:** the user checks UI-3 on Windows (open a smoke upload, flip, resize), then mark it done. Then UI-1, UI-6; UI-7 (Linux) deferred by the user.
+- **Last done:** UI-3 page viewer verified live by the user on Windows and moved to `docs/HISTORY.md`. Linux check stays open as UI-7.
+- **Next:** UI-1 (bundle browsing; needs a spec in `docs/tasks/` reviewed before code), then UI-6. UI-7 (Linux) deferred by the user.
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Key files:** `src/Scrinium.Client/ViewModels/ViewerViewModel.cs`, `src/Scrinium.Client/Viewing/PageCache.cs`, `src/Scrinium.Desktop/Viewer/` (`PdfPageView.cs`, `PdfPageScript.cs`, `viewer.html`, `viewer.js`, `pdfjs/`), `src/Scrinium.Desktop/Views/MainWindow.axaml(.cs)`.
-- **Watch out:** pdf.js is passed into the page as text and runs its worker code on the page's thread (no `Worker` starts from the `file://` origin); see ARCHITECTURE.md Decisions. pdf.js 6 documents have no `destroy()`: destroy the loading task. Headless UI tests set `PdfPageView.WebViewFactory = () => null` (WebView2 can't start on their thread). `--blame-hang-timeout` did not stop a hung xUnit v3 test here (ISSUE-10): run tests with a time limit. Moq returns `null` for an unset `SearchAsync`: tests that sign in must set it up.
+- **Key files:** `src/Scrinium.Client/ViewModels/ViewerViewModel.cs`, `src/Scrinium.Client/Viewing/PageCache.cs`, `src/Scrinium.Desktop/Viewer/`, `src/Scrinium.Desktop/Views/MainWindow.axaml(.cs)`.
+- **Watch out:** pdf.js is passed into the page as text and runs its worker code on the page's thread (no `Worker` from the `file://` origin); see ARCHITECTURE.md Decisions. Headless UI tests set `PdfPageView.WebViewFactory = () => null`. `--blame-hang-timeout` did not stop a hung xUnit v3 test (ISSUE-10): run tests with a time limit. Moq returns `null` for an unset `SearchAsync`: tests that sign in must set it up.
 
 ## Non-goals (don't build these)
 
@@ -25,7 +25,6 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 ### 1. Desktop client (first usable version)
 Reprioritized 2026-12-17 with the user: a client to use the system as an end user comes first, so later server work can follow what using it shows. Each step needs a spec in `docs/tasks/` reviewed before code.
-- [ ] **UI-3** Page viewer: bundled pdf.js inside `Avalonia.Controls.WebView` (MIT from 12.0.0; Avalonia 12, no Accelerate packages). Flip through a bundle by loading each sheet's page rendition in order (root, then children by `SequenceNumber`), prefetching the next few. Verify on Windows (WebView2) and Linux (WebKitGTK 4.1, libsoup 3). Spec: [docs/tasks/UI-3.md](docs/tasks/UI-3.md). (implemented; awaiting the user's live check on Windows; Linux moved to UI-7)
 - [ ] **UI-1** Bundle browsing (thumbnails of a bundle's sheets). Then API-1 (promote/demote), shaped by using the client.
 - [ ] **UI-7** Check the page viewer (UI-3) on Linux: WebKitGTK 4.1 and libsoup 3. Open a smoke-test upload from the results, flip pages, resize. In particular, check that pdf.js still loads from `blob:` URLs and runs its worker code on the page's thread there. Deferred by the user, 2026-12-17.
 - [ ] **VIEW-1** Give the viewer pdf.js's optional assets (`web/wasm`, `web/standard_fonts`, `web/cmaps` of the same release, about 4 MB). Without them, JPX/JBIG2 images (common in scans) may not draw, and CJK text without embedded fonts may be wrong. They can't be fetched from the `file://` page, so they need pdf.js's factory options (`WasmFactory`, `StandardFontDataFactory`, `CMapReaderFactory`) fed by the app. Found in UI-3. Matters once ING-1 stores real pages.
