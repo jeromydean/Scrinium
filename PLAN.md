@@ -10,11 +10,11 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-17
 - **Goal:** A desktop client to use Scrinium as an end user (roadmap §1, reprioritized with the user).
-- **Last done:** MOCK-1: `MockDocumentSplitter` stores real renditions (single-page A4 PDF per page; PNG preview 600x848 and thumbnail 150x212), written by hand in `src/Scrinium.Ingestion/Rendering/` (no packages); verified live through the dev stack. Earlier: UI-2, UI-4 (docs/HISTORY.md).
-- **Next:** ASM-1 (needs a spec in `docs/tasks/`): sheet list and rendition endpoints with root-ACL checks. Then UI-3, UI-1, UI-6.
+- **Last done:** ASM-1: `GET /api/bundles/{bundleId}/sheets` and `GET /api/sheets/{sheetId}/renditions/{kind}` (`BundleEndpoints`), decisions in `BundleReader` (root ACL, 404 for no access); `IStorageService.OpenBlobAsync` streams blobs (`DownloadBlobAsync` removed). Verified live. Earlier: MOCK-1, UI-2, UI-4 (docs/HISTORY.md).
+- **Next:** UI-3 (page viewer, needs a spec), then UI-1, UI-6. The client has no API method for the ASM-1 endpoints yet; that comes with UI-3/UI-1.
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Key files:** `src/Scrinium.Ingestion/` (`MockDocumentSplitter.cs`, `Rendering/`), `src/Scrinium.Core/Ingestion/RenditionKeys.cs`, `src/Scrinium.Infrastructure/Storage/SeaweedFS/` (blobs at `<BaseUrl>/filer/files/<key>`), `docker/e2e-smoke.ps1`.
-- **Watch out:** Renditions stored before MOCK-1 keep the old placeholder bytes (not valid PDF/PNG); only new uploads get real files. PDF text is printable ASCII only (others become `?`). ING-1 decides the real libraries: PDFium is the leading candidate (not thread-safe; untrusted native parsing argues for the Worker or a separate process), plus an imaging library for JPEG/PNG/TIFF. The agent's shell has no Docker on PATH, but `docker/DevStack.ps1` finds Podman (`Get-ComposeCommand`) from PowerShell. Moq returns `null` for an unset `SearchAsync`: client tests that sign in must set it up.
+- **Key files:** `src/Scrinium.API/Endpoints/BundleEndpoints.cs`, `src/Scrinium.Infrastructure/Services/BundleReader.cs`, `src/Scrinium.Core/Ingestion/RenditionKeys.cs` (`TryParseKind`, `KindNames`), `src/Scrinium.Infrastructure/Storage/SeaweedFS/` (`OpenBlobAsync`, `ResponseOwningStream`), `docker/e2e-smoke.ps1`.
+- **Watch out:** Renditions stored before MOCK-1 keep placeholder bytes (not valid PDF/PNG). Rendition responses carry `Cache-Control: private, max-age=300` and the content type SeaweedFS stored. Both dev realm users (`devuser`, `devadmin`) share role tokens, so they see each other's uploads; no-access is covered by tests only. The agent's shell has no Docker on PATH, but `docker/DevStack.ps1` finds Podman from PowerShell. Moq returns `null` for an unset `SearchAsync`: client tests that sign in must set it up.
 
 ## Non-goals (don't build these)
 
@@ -25,14 +25,13 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 ### 1. Desktop client (first usable version)
 Reprioritized 2026-12-17 with the user: a client to use the system as an end user comes first, so later server work can follow what using it shows. Each step needs a spec in `docs/tasks/` reviewed before code.
-- [ ] **ASM-1** Endpoints checking the root sheet's ACL: a bundle's ordered sheet list (root, then children by `SequenceNumber`) and a sheet's rendition (page PDF, preview, thumbnail) streamed from SeaweedFS.
 - [ ] **UI-3** Page viewer: bundled pdf.js inside `Avalonia.Controls.WebView` (MIT from 12.0.0; Avalonia 12, no Accelerate packages). Flip through a bundle by loading each sheet's page rendition in order (root, then children by `SequenceNumber`), prefetching the next few. Verify on Windows (WebView2) and Linux (WebKitGTK 4.1, libsoup 3).
 - [ ] **UI-1** Bundle browsing (thumbnails of a bundle's sheets). Then API-1 (promote/demote), shaped by using the client.
 - [ ] **UI-6** Keep the desktop session longer: renew the access token with the refresh token before it expires, and optionally keep the session across restarts (DPAPI / libsecret; needs a decision). Found in UI-4, which keeps tokens in memory only.
 
 ### 2. Security & search
 - [ ] **SEARCH-2** Name search misses words before a file extension: Solr's standard tokenizer keeps `invoice.pdf` as one word, so `q=invoice` doesn't match `Invoice.pdf` (found while verifying SEARCH-1). Needs a decision on the `name` analyzer (e.g. a field type that also splits on `.`, or indexing the name without its extension). Changes `SolrSchema`, so the existing `name` field must be replaced and the core re-indexed.
-- [ ] **API-1** Bundle browsing endpoints with ACL checks (check the root sheet's ACL for any sheet), plus promote/demote endpoints calling `ISheetHierarchyService`. (The old unmapped `BundleEndpoints` were removed.)
+- [ ] **API-1** Promote/demote endpoints calling `ISheetHierarchyService`, checking the root sheet's ACL. (Bundle browsing endpoints were done in ASM-1.)
 
 ### 3. Ingestion & storage
 - [ ] **ING-1** Real splitter to replace `MockDocumentSplitter` (registered in the API): count the pages/frames of PDF, TIFF, JPEG, PNG; per page render a thumbnail and preview image and the single-page PDF viewing copy (PDF page cut out; image frame wrapped losslessly, JPEG as-is). Needs PDF/imaging libraries (license and package approval).

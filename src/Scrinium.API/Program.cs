@@ -63,6 +63,9 @@ namespace Scrinium.API
       builder.Services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
       builder.Services.AddScoped<ISheetHierarchyService, SheetHierarchyService>();
 
+      // 6. Reading bundles and renditions (root-ACL checks)
+      builder.Services.AddScoped<IBundleReader, BundleReader>();
+
       WebApplication app = builder.Build();
 
       // Configure the HTTP request pipeline.
@@ -79,6 +82,7 @@ namespace Scrinium.API
 
       app.MapDocumentEndpoints();
       app.MapSearchEndpoints();
+      app.MapBundleEndpoints();
 
       app.Run();
     }

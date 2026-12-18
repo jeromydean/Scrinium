@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
+using Scrinium.Core.Models;
 using Scrinium.Infrastructure.Storage.SeaweedFS;
 
 namespace Scrinium.Infrastructure.Tests;
@@ -108,6 +110,105 @@ public class SeaweedFSStorageServiceTests
     Assert.Equal("/filer/files/" + key, handler.Requests[0].Uri.AbsolutePath);
   }
 
+  [Fact]
+  public async Task OpenBlobAsync_Found_ReturnsContentTypeLengthAndBytes()
+  {
+    byte[] bytes = [0x89, 0x50, 0x4E, 0x47, 1, 2, 3];
+    CannedResponseHandler handler = new(HttpStatusCode.OK, bytes, "image/png");
+    SeaweedFSStorageService service = new(new HttpClient(handler) { BaseAddress = Filer });
+
+    StoredBlob? blob = await service.OpenBlobAsync("abc-0-thumbnail", TestContext.Current.CancellationToken);
+
+    Assert.NotNull(blob);
+    await using (blob.Content)
+    {
+      Assert.Equal("image/png", blob.ContentType);
+      Assert.Equal(bytes.Length, blob.Length);
+      using (MemoryStream copy = new())
+      {
+        await blob.Content.CopyToAsync(copy, TestContext.Current.CancellationToken);
+        Assert.Equal(bytes, copy.ToArray());
+      }
+    }
+
+    Assert.Equal(HttpMethod.Get, handler.LastRequest?.Method);
+  }
+
+  [Fact]
+  public async Task OpenBlobAsync_NotFound_ReturnsNull()
+  {
+    SeaweedFSStorageService service = CreateService(new RecordingHttpMessageHandler("", HttpStatusCode.NotFound));
+
+    StoredBlob? blob = await service.OpenBlobAsync("abc-0-page", TestContext.Current.CancellationToken);
+
+    Assert.Null(blob);
+  }
+
+  [Fact]
+  public async Task OpenBlobAsync_FilerError_ThrowsHttpRequestException()
+  {
+    SeaweedFSStorageService service = CreateService(new RecordingHttpMessageHandler("{}", HttpStatusCode.InternalServerError));
+
+    await Assert.ThrowsAsync<HttpRequestException>(() => service.OpenBlobAsync("abc-0-page", TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task OpenBlobAsync_KeyWithPathCharacters_IsEscapedIntoOneSegment()
+  {
+    RecordingHttpMessageHandler handler = new();
+    SeaweedFSStorageService service = CreateService(handler);
+
+    StoredBlob? blob = await service.OpenBlobAsync("../x?y", TestContext.Current.CancellationToken);
+    blob?.Content.Dispose();
+
+    (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
+    Assert.Equal(HttpMethod.Get, method);
+    Assert.Equal("/filer/files/..%2Fx%3Fy", uri.AbsolutePath);
+  }
+
+  [Fact]
+  public async Task OpenBlobAsync_DisposingContent_DisposesResponse()
+  {
+    CannedResponseHandler handler = new(HttpStatusCode.OK, [1, 2, 3], "application/pdf");
+    SeaweedFSStorageService service = new(new HttpClient(handler) { BaseAddress = Filer });
+
+    StoredBlob? blob = await service.OpenBlobAsync("abc-0-page", TestContext.Current.CancellationToken);
+    Assert.NotNull(blob);
+    Assert.False(handler.LastContent?.IsDisposed);
+
+    await blob.Content.DisposeAsync();
+
+    Assert.True(handler.LastContent?.IsDisposed);
+  }
+
   private static SeaweedFSStorageService CreateService(RecordingHttpMessageHandler handler) =>
     new(new HttpClient(handler) { BaseAddress = Filer });
+
+  /// <summary>Answers every request with fixed bytes and a content type, and remembers the content it sent.</summary>
+  private sealed class CannedResponseHandler(HttpStatusCode statusCode, byte[] body, string contentType) : HttpMessageHandler
+  {
+    public HttpRequestMessage? LastRequest { get; private set; }
+
+    public TrackingContent? LastContent { get; private set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+      LastRequest = request;
+      LastContent = new TrackingContent(body);
+      LastContent.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+      return Task.FromResult(new HttpResponseMessage(statusCode) { Content = LastContent });
+    }
+  }
+
+  /// <summary>Byte content that records when it is disposed (disposing a response disposes its content).</summary>
+  private sealed class TrackingContent(byte[] body) : ByteArrayContent(body)
+  {
+    public bool IsDisposed { get; private set; }
+
+    protected override void Dispose(bool disposing)
+    {
+      IsDisposed = true;
+      base.Dispose(disposing);
+    }
+  }
 }

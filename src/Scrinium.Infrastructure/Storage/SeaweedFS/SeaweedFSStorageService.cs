@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Models;
 
 namespace Scrinium.Infrastructure.Storage.SeaweedFS;
 
@@ -50,12 +51,33 @@ public sealed class SeaweedFSStorageService : IStorageService
     }
   }
 
-  public async Task<Stream> DownloadBlobAsync(string blobKey, CancellationToken ct = default)
+  /// <inheritdoc />
+  public async Task<StoredBlob?> OpenBlobAsync(string blobKey, CancellationToken ct = default)
   {
-    HttpResponseMessage response = await _httpClient.GetAsync(BlobPath(blobKey), HttpCompletionOption.ResponseHeadersRead, ct);
-    response.EnsureSuccessStatusCode();
+    string path = BlobPath(blobKey);
 
-    return await response.Content.ReadAsStreamAsync(ct);
+    // Headers only: the body is streamed to the reader, never buffered here.
+    HttpResponseMessage response = await _httpClient.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, ct);
+    try
+    {
+      if (response.StatusCode == HttpStatusCode.NotFound)
+      {
+        response.Dispose();
+        return null;
+      }
+
+      response.EnsureSuccessStatusCode();
+
+      Stream content = await response.Content.ReadAsStreamAsync(ct);
+      HttpContentHeaders headers = response.Content.Headers;
+      return new StoredBlob(new ResponseOwningStream(content, response), headers.ContentType?.ToString(), headers.ContentLength);
+    }
+    catch
+    {
+      // Nothing took ownership of the response; release the connection before rethrowing.
+      response.Dispose();
+      throw;
+    }
   }
 
   public async Task DeleteBlobAsync(string blobKey, CancellationToken ct = default)
