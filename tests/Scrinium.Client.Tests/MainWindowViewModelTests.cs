@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Scrinium.Client.Api;
 using Scrinium.Client.Authentication;
+using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Client.Tests;
@@ -77,9 +79,77 @@ public class MainWindowViewModelTests
   [Fact]
   public void Constructor_NullArguments_ThrowsArgumentNullException()
   {
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, CreateAuthentication(new Mock<ISignInFlow>()), Options)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(new Mock<IScriniumApiClient>().Object, null!, Options)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(new Mock<IScriniumApiClient>().Object, CreateAuthentication(new Mock<ISignInFlow>()), null!)); // null! tests the guard.
+    IScriniumApiClient api = new Mock<IScriniumApiClient>().Object;
+    AuthenticationService auth = CreateAuthentication(new Mock<ISignInFlow>());
+    SearchViewModel search = new(api);
+    UploadViewModel upload = new(api, new Mock<IFilePicker>().Object);
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!)); // null! tests the guard.
+  }
+
+  [Fact]
+  public async Task SignInCommand_Succeeds_RunsOneEmptySearch()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    Mock<ISignInFlow> flow = SignedInFlow();
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, flow);
+    viewModel.Search.Query = "left over";
+
+    await viewModel.SignInCommand.ExecuteAsync(null);
+
+    apiClient.Verify(c => c.SearchAsync(string.Empty, 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    Assert.Equal("Bundle.pdf", Assert.Single(viewModel.Search.Results).Title);
+  }
+
+  [Fact]
+  public async Task SignInCommand_Fails_RunsNoSearch()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    Mock<ISignInFlow> flow = new();
+    flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new SignInException("Keycloak can't be reached."));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, flow);
+
+    await viewModel.SignInCommand.ExecuteAsync(null);
+
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task SignOutCommand_AfterASearch_ClearsTheResultsAndKeepsTheUploads()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await viewModel.Upload.UploadFilesCommand.ExecuteAsync(new IUploadSource[] { new InMemoryUploadSource("a.pdf", [1]) });
+    viewModel.Search.Query = "tax";
+
+    await viewModel.SignOutCommand.ExecuteAsync(null);
+
+    Assert.Empty(viewModel.Search.Results);
+    Assert.Equal(string.Empty, viewModel.Search.Query);
+    Assert.Null(viewModel.Search.ResultSummary);
+    Assert.Single(viewModel.Upload.Uploads);
+  }
+
+  [Fact]
+  public async Task CanUseDocuments_SignInAndOut_FollowsIsSignedIn()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), SignedInFlow());
+    List<string?> changed = [];
+    viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+    Assert.False(viewModel.CanUseDocuments);
+
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    Assert.True(viewModel.CanUseDocuments);
+
+    await viewModel.SignOutCommand.ExecuteAsync(null);
+    Assert.False(viewModel.CanUseDocuments);
+    Assert.Equal(2, changed.Count(n => n == nameof(MainWindowViewModel.CanUseDocuments)));
   }
   [Fact]
   public void Constructor_NobodySignedIn_IsSignedOut()
@@ -217,6 +287,24 @@ public class MainWindowViewModelTests
     return new AuthenticationService(flow.Object, new InMemoryTokenStore(time), time);
   }
 
-  private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, Mock<ISignInFlow> flow) =>
-    new(apiClient.Object, CreateAuthentication(flow), Options);
+  private static Mock<ISignInFlow> SignedInFlow()
+  {
+    Mock<ISignInFlow> flow = new();
+    flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SignInResult("access-123", null, TestTokens.IdToken("devuser")));
+    return flow;
+  }
+
+  // Searches answer one hit unless a test sets them up after creating the view model.
+  private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, Mock<ISignInFlow> flow)
+  {
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SearchPage(1, 0, SearchViewModel.PageSize, [new SearchHit(Guid.NewGuid(), Guid.NewGuid(), 0, "Bundle.pdf")]));
+    return new(
+      apiClient.Object,
+      CreateAuthentication(flow),
+      Options,
+      new SearchViewModel(apiClient.Object),
+      new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object));
+  }
 }

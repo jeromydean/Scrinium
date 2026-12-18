@@ -1,3 +1,5 @@
+using Scrinium.Client.Api;
+
 namespace Scrinium.Client;
 
 /// <summary>Calls the Scrinium API.</summary>
@@ -6,4 +8,23 @@ public interface IScriniumApiClient
   /// <summary>Checks whether the API can be reached and whether it needs a signed-in user.</summary>
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
   Task<ApiStatus> ProbeAsync(CancellationToken ct = default);
+
+  /// <summary>Returns one page of the sheets the signed-in user may see whose bundle name matches.</summary>
+  /// <param name="query">The search text; empty matches everything.</param>
+  /// <param name="offset">The index of the first hit, 0 to 10000.</param>
+  /// <param name="limit">The page size, 1 to 100.</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+  Task<SearchPage> SearchAsync(string query, int offset, int limit, CancellationToken ct = default);
+
+  /// <summary>Uploads one file as a new bundle.</summary>
+  /// <param name="content">The file's bytes.</param>
+  /// <param name="fileName">The file's name, e.g. <c>Invoice.pdf</c>.</param>
+  /// <param name="contentType">The file's media type, e.g. <c>application/pdf</c>.</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <returns>The id of the new bundle.</returns>
+  /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+  Task<Guid> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default);
 }

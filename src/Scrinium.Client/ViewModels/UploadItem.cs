@@ -1,0 +1,40 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using Scrinium.Client.Uploads;
+
+namespace Scrinium.Client.ViewModels;
+
+/// <summary>One file in the upload list.</summary>
+public sealed partial class UploadItem : ObservableObject
+{
+  /// <param name="fileName">The file's name.</param>
+  public UploadItem(string fileName)
+  {
+    ArgumentNullException.ThrowIfNull(fileName);
+    FileName = fileName;
+  }
+
+  /// <summary>The file's name.</summary>
+  public string FileName { get; }
+
+  /// <summary>Where the file is in the upload.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(StateText))]
+  public partial UploadState State { get; set; } = UploadState.Waiting;
+
+  /// <summary>The result sentence, or <c>null</c> while it isn't finished.</summary>
+  [ObservableProperty]
+  public partial string? Message { get; set; }
+
+  /// <summary><see cref="State"/> as a word for the list.</summary>
+  public string StateText => Describe(State);
+
+  /// <summary>Returns the word shown for a state.</summary>
+  public static string Describe(UploadState state) => state switch
+  {
+    UploadState.Waiting => "Waiting",
+    UploadState.Uploading => "Uploading...",
+    UploadState.Done => "Done",
+    UploadState.Failed => "Failed",
+    _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Unknown upload state."),
+  };
+}

@@ -11,11 +11,30 @@ public sealed class RecordingHttpMessageHandler(string responseBody = "{}", Http
 {
   public List<(HttpMethod Method, Uri Uri, string? Body)> Requests { get; } = [];
 
+  /// <summary>The parts of each multipart request, in order, with their own content headers.</summary>
+  public List<IReadOnlyList<RecordedPart>> MultipartRequests { get; } = [];
+
   public Queue<string> ResponseBodies { get; } = new();
 
   protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
   {
-    string? body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+    string? body = null;
+    if (request.Content is MultipartContent multipart)
+    {
+      // Each part is read once; the parts' streams can't always be read a second time.
+      List<RecordedPart> parts = [];
+      foreach (HttpContent part in multipart)
+      {
+        parts.Add(new RecordedPart(part.Headers, await part.ReadAsStringAsync(cancellationToken)));
+      }
+
+      MultipartRequests.Add(parts);
+    }
+    else if (request.Content is not null)
+    {
+      body = await request.Content.ReadAsStringAsync(cancellationToken);
+    }
+
     Requests.Add((request.Method, request.RequestUri!, body)); // RequestUri is always set by HttpClient.
 
     return new HttpResponseMessage(statusCode)

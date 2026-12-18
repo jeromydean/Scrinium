@@ -5,25 +5,43 @@ using Scrinium.Client.Authentication;
 
 namespace Scrinium.Client.ViewModels;
 
-/// <summary>The main window: shows the API's address, whether it can be reached, and who is signed in.</summary>
+/// <summary>
+/// The main window: shows the API's address, whether it can be reached and who is signed in, and
+/// holds the search (<see cref="Search"/>) and the uploads (<see cref="Upload"/>).
+/// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject
 {
   private readonly IScriniumApiClient _apiClient;
   private readonly IAuthenticationService _authentication;
 
-  public MainWindowViewModel(IScriniumApiClient apiClient, IAuthenticationService authentication, IOptions<ScriniumClientOptions> options)
+  public MainWindowViewModel(
+    IScriniumApiClient apiClient,
+    IAuthenticationService authentication,
+    IOptions<ScriniumClientOptions> options,
+    SearchViewModel search,
+    UploadViewModel upload)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(authentication);
     ArgumentNullException.ThrowIfNull(options);
+    ArgumentNullException.ThrowIfNull(search);
+    ArgumentNullException.ThrowIfNull(upload);
     _apiClient = apiClient;
     _authentication = authentication;
+    Search = search;
+    Upload = upload;
     ApiBaseUrl = options.Value.ApiBaseUrl.ToString();
     RefreshSignedIn();
   }
 
   /// <summary>The API's base address.</summary>
   public string ApiBaseUrl { get; }
+
+  /// <summary>The search box and result list.</summary>
+  public SearchViewModel Search { get; }
+
+  /// <summary>The upload list.</summary>
+  public UploadViewModel Upload { get; }
 
   /// <summary>The result of the last check, or <c>null</c> while none has finished.</summary>
   [ObservableProperty]
@@ -40,10 +58,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary><c>true</c> while a user is signed in.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(IsSignedOut))]
+  [NotifyPropertyChangedFor(nameof(CanUseDocuments))]
   public partial bool IsSignedIn { get; private set; }
 
   /// <summary><c>true</c> while nobody is signed in.</summary>
   public bool IsSignedOut => !IsSignedIn;
+
+  /// <summary><c>true</c> when search and upload can be used (a user is signed in).</summary>
+  public bool CanUseDocuments => IsSignedIn;
 
   /// <summary>"Signed in as &lt;name&gt;", or <c>null</c> while nobody is signed in.</summary>
   [ObservableProperty]
@@ -121,13 +143,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     await CheckApiAsync(ct);
+
+    // Show the user's documents right away.
+    Search.Query = string.Empty;
+    await Search.SearchCommand.ExecuteAsync(null);
   }
 
+  // The upload list stays: it is a record of this session's uploads.
   [RelayCommand]
   private async Task SignOutAsync(CancellationToken ct)
   {
     _authentication.SignOut();
     RefreshSignedIn();
+    Search.Clear();
     await CheckApiAsync(ct);
   }
 

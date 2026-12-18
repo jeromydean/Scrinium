@@ -5,7 +5,8 @@
         x:DataType="vm:MainWindowViewModel"
         Title="Scrinium"
         Width="900"
-        Height="600">
+        Height="600"
+        DragDrop.AllowDrop="True">
   <DockPanel Margin="16">
     <StackPanel DockPanel.Dock="Top" Spacing="8">
       <StackPanel Orientation="Horizontal" Spacing="12">
@@ -20,10 +21,76 @@
         <Button x:Name="SignOutButton" Content="Sign out" Command="{Binding SignOutCommand}" IsVisible="{Binding IsSignedIn}" />
         <TextBlock x:Name="SignInErrorText" Text="{Binding SignInError}" IsVisible="{Binding HasSignInError}" Foreground="#C42B1C" VerticalAlignment="Center" />
       </StackPanel>
+      <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,4,0,0">
+        <TextBox x:Name="SearchBox"
+                 Grid.Column="0"
+                 Text="{Binding Search.Query}"
+                 PlaceholderText="Search documents by name"
+                 IsEnabled="{Binding CanUseDocuments}">
+          <TextBox.KeyBindings>
+            <KeyBinding Gesture="Enter" Command="{Binding Search.SearchCommand}" />
+          </TextBox.KeyBindings>
+        </TextBox>
+        <Button x:Name="SearchButton"
+                Grid.Column="1"
+                Margin="8,0,0,0"
+                Content="Search"
+                Command="{Binding Search.SearchCommand}"
+                IsEnabled="{Binding CanUseDocuments}" />
+        <Button x:Name="UploadButton"
+                Grid.Column="2"
+                Margin="8,0,0,0"
+                Content="Upload files..."
+                Command="{Binding Upload.PickAndUploadCommand}"
+                IsEnabled="{Binding CanUseDocuments}" />
+      </Grid>
     </StackPanel>
-    <TextBlock Text="Search, upload and viewing come next (UI-2, UI-3)."
-               HorizontalAlignment="Center"
-               VerticalAlignment="Center"
-               Opacity="0.6" />
+
+    <DockPanel DockPanel.Dock="Right" Width="300" Margin="16,12,0,0">
+      <TextBlock DockPanel.Dock="Top" Text="Uploads" FontWeight="SemiBold" Margin="0,0,0,8" />
+      <TextBlock x:Name="DropHint"
+                 DockPanel.Dock="Top"
+                 Text="Drop files here to upload"
+                 Opacity="0.6">
+        <TextBlock.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="CanUseDocuments" />
+            <Binding Path="!Upload.HasUploads" />
+          </MultiBinding>
+        </TextBlock.IsVisible>
+      </TextBlock>
+      <ListBox x:Name="UploadsList" ItemsSource="{Binding Upload.Uploads}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:UploadItem">
+            <StackPanel Spacing="2">
+              <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding StateText}" />
+              <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Opacity="0.8" />
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+
+    <DockPanel Margin="0,12,0,0">
+      <TextBlock x:Name="ResultSummaryText" DockPanel.Dock="Top" Text="{Binding Search.ResultSummary}" Margin="0,0,0,4" />
+      <TextBlock x:Name="SearchErrorText"
+                 DockPanel.Dock="Top"
+                 Text="{Binding Search.SearchError}"
+                 IsVisible="{Binding Search.HasSearchError}"
+                 Foreground="#C42B1C"
+                 TextWrapping="Wrap"
+                 Margin="0,0,0,4" />
+      <ListBox x:Name="ResultsList" ItemsSource="{Binding Search.Results}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:SearchResultItem">
+            <StackPanel Spacing="2">
+              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Detail}" Opacity="0.7" />
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
   </DockPanel>
 </Window>

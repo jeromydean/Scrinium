@@ -1,0 +1,8 @@
+namespace Scrinium.Client.Api;
+
+/// <summary>One page of search results, as <c>GET /api/search</c> returns it.</summary>
+/// <param name="Total">How many sheets match in all.</param>
+/// <param name="Offset">The index of the first hit on this page.</param>
+/// <param name="Limit">The page size that was asked for.</param>
+/// <param name="Hits">The hits on this page.</param>
+public sealed record SearchPage(long Total, int Offset, int Limit, IReadOnlyList<SearchHit> Hits);

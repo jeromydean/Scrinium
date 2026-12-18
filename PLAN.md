@@ -10,11 +10,11 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-17
 - **Goal:** A desktop client to use Scrinium as an end user (roadmap §1, reprioritized with the user).
-- **Last done:** UI-4: sign-in in an in-app web dialog (`Avalonia.Controls.WebView` 12.1.2 `WebAuthenticationBroker`, `NativeWebDialog`, `NonPersistent`), token in memory, `BearerTokenHandler` on the API client, Sign in / Sign out in `MainWindow`; verified live by the user. Earlier: UI-5, TEST-3, UI-0 (docs/HISTORY.md).
-- **Next:** UI-2 (search and upload) needs a spec in `docs/tasks/UI-2.md`. Then MOCK-1, ASM-1, UI-3 (reuses the WebView package), UI-1, UI-6. Each client step adds headless window tests.
+- **Last done:** UI-2: search (`SearchViewModel`, pages of 50, load more near the list end) and upload (`UploadViewModel`, picker + drop, one file at a time, `UploadFileRules` checks first) in the desktop client; verified live by the user. Earlier: UI-4, UI-5, TEST-3, UI-0 (docs/HISTORY.md).
+- **Next:** MOCK-1 (needs a spec in `docs/tasks/`), then ASM-1, UI-3 (reuses the WebView package), UI-1, UI-6. Each client step adds headless window tests.
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Key files:** `src/Scrinium.Client/` (`Authentication/`, `ViewModels/`), `src/Scrinium.Desktop/` (`Authentication/WebViewSignInFlow.cs`, `Program.cs`, `app.manifest`), `tests/Scrinium.Desktop.Tests/` (`MainWindowTests`, `ViewCapture`), `Scrinium.slnLaunch`.
-- **Watch out:** `Scrinium.Desktop` needs its `app.manifest` (Windows 10/11 `supportedOS`) for WebView2. The authority must be `http://localhost:8180/...` (issuer compared as a string). The broker takes no CancellationToken: closing the dialog is the cancel. `IsSignedIn` in the view model isn't re-evaluated when the token expires. CA1416 on `WebAuthenticatorMode.NativeWebDialog` needs the positive `OperatingSystem.Is*` guard in a sync method. xUnit stays on 3.2.2. Headless tests: `Dispatcher.UIThread.RunJobs()` before reading layout. Upload response `bundleId` is `{"value": ...}` (UI-2).
+- **Key files:** `src/Scrinium.Client/` (`ScriniumApiClient.cs`, `Api/`, `Uploads/`, `ViewModels/`), `src/Scrinium.Desktop/` (`Views/MainWindow.axaml(.cs)`, `Storage/`, `Program.cs`), `tests/Scrinium.Desktop.Tests/` (`MainWindowTests`, `Storage/`).
+- **Watch out:** The API HttpClient's timeout is now `UploadTimeout` (5 min); `ScriniumApiClient` cuts probe/search off after `ApiTimeout` itself. A toolkit command with `AllowConcurrentExecutions` cancels the previous run's token on a new run (used by search; why `UploadFilesCommand` takes no token). Moq returns `null` for an unset `SearchAsync`: tests that sign in must set it up (sign-in runs an empty search). Headless drops work (`window.DragDrop` with `DataTransfer`). WebView2 needs `app.manifest`; authority must be `http://localhost:8180/...`; xUnit stays on 3.2.2.
 
 ## Non-goals (don't build these)
 
@@ -25,7 +25,6 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 ### 1. Desktop client (first usable version)
 Reprioritized 2026-12-17 with the user: a client to use the system as an end user comes first, so later server work can follow what using it shows. Each step needs a spec in `docs/tasks/` reviewed before code.
-- [ ] **UI-2** Search box and result list (`GET /api/search`, load more as you scroll, `rootName` shown) and upload (file picker and drag and drop, `POST /api/documents/upload`).
 - [ ] **MOCK-1** `MockDocumentSplitter` writes valid files: a minimal single-page PDF per page and small valid PNG thumbnail and preview images (no library), so the viewer works before ING-1.
 - [ ] **ASM-1** Endpoints checking the root sheet's ACL: a bundle's ordered sheet list (root, then children by `SequenceNumber`) and a sheet's rendition (page PDF, preview, thumbnail) streamed from SeaweedFS.
 - [ ] **UI-3** Page viewer: bundled pdf.js inside `Avalonia.Controls.WebView` (MIT from 12.0.0; Avalonia 12, no Accelerate packages). Flip through a bundle by loading each sheet's page rendition in order (root, then children by `SequenceNumber`), prefetching the next few. Verify on Windows (WebView2) and Linux (WebKitGTK 4.1, libsoup 3).

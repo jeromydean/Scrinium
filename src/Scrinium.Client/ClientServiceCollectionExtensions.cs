@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Scrinium.Client.Authentication;
+using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Client;
@@ -12,9 +13,13 @@ public static class ClientServiceCollectionExtensions
   /// <summary>How long one API call may take before it counts as unreachable.</summary>
   public static readonly TimeSpan ApiTimeout = TimeSpan.FromSeconds(10);
 
+  /// <summary>How long one upload may take; files can be 50 MB.</summary>
+  public static readonly TimeSpan UploadTimeout = TimeSpan.FromMinutes(5);
+
   /// <summary>
   /// Adds the API client (which sends the signed-in user's token), the authentication service and
-  /// the view models. The host must also register an <see cref="ISignInFlow"/>.
+  /// the view models. The host must also register an <see cref="ISignInFlow"/> and an
+  /// <see cref="IFilePicker"/>.
   /// </summary>
   /// <param name="services">The service collection.</param>
   /// <param name="settings">The settings from <see cref="ClientArguments.Parse"/>.</param>
@@ -36,9 +41,12 @@ public static class ClientServiceCollectionExtensions
     services.AddHttpClient<IScriniumApiClient, ScriniumApiClient>((provider, client) =>
     {
       client.BaseAddress = provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.ApiBaseUrl;
-      client.Timeout = ApiTimeout;
+      // The longest call (an upload); ScriniumApiClient cuts every other call off after ApiTimeout.
+      client.Timeout = UploadTimeout;
     })
       .AddHttpMessageHandler<BearerTokenHandler>();
+    services.AddTransient<SearchViewModel>();
+    services.AddTransient<UploadViewModel>();
     services.AddTransient<MainWindowViewModel>();
     return services;
   }

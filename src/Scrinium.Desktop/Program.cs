@@ -5,7 +5,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Scrinium.Client;
 using Scrinium.Client.Authentication;
+using Scrinium.Client.Uploads;
 using Scrinium.Desktop.Authentication;
+using Scrinium.Desktop.Storage;
 
 namespace Scrinium.Desktop;
 
@@ -24,6 +26,7 @@ internal static class Program
       provider.GetRequiredService<IHttpClientFactory>(),
       provider.GetRequiredService<IOptions<ScriniumClientOptions>>(),
       FindMainWindow));
+    services.AddSingleton<IFilePicker>(_ => new AvaloniaFilePicker(FindMainWindow));
 
     using (ServiceProvider provider = services.BuildServiceProvider())
     {
