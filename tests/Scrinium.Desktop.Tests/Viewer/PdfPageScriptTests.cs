@@ -46,6 +46,31 @@ public class PdfPageScriptTests
   }
 
   [Fact]
+  public void AssetLoaded_IdAndBytes_PassesTheIdAsANumberAndBase64ThatRoundTrips()
+  {
+    byte[] data = [0x00, 0x61, 0x73, 0x6D, 0xFF];
+
+    string script = PdfPageScript.AssetLoaded(12, data);
+
+    JsonElement[] arguments = JsonArguments(script, "assetLoaded");
+    Assert.Equal(2, arguments.Length);
+    Assert.Equal(12, arguments[0].GetInt32());
+    Assert.Equal(data, Convert.FromBase64String(arguments[1].GetString() ?? string.Empty));
+  }
+
+  [Fact]
+  public void AssetFailed_Id_CallsAssetFailedWithTheId()
+  {
+    Assert.Equal("scrinium.assetFailed(7);", PdfPageScript.AssetFailed(7));
+  }
+
+  [Fact]
+  public void AssetLoaded_NullData_ThrowsArgumentNullException()
+  {
+    Assert.Throws<ArgumentNullException>(() => PdfPageScript.AssetLoaded(1, null!)); // null! tests the guard.
+  }
+
+  [Fact]
   public void ShowPage_Null_ThrowsArgumentNullException()
   {
     Assert.Throws<ArgumentNullException>(() => PdfPageScript.ShowPage(null!)); // null! tests the guard.
@@ -60,5 +85,15 @@ public class PdfPageScriptTests
     Assert.EndsWith(");", script, StringComparison.Ordinal);
     string list = script[prefix.Length..^2];
     return JsonSerializer.Deserialize<string[]>("[" + list + "]") ?? [];
+  }
+
+  // Like Arguments, for calls whose arguments aren't all strings.
+  private static JsonElement[] JsonArguments(string script, string function)
+  {
+    string prefix = "scrinium." + function + "(";
+    Assert.StartsWith(prefix, script, StringComparison.Ordinal);
+    Assert.EndsWith(");", script, StringComparison.Ordinal);
+    string list = script[prefix.Length..^2];
+    return JsonSerializer.Deserialize<JsonElement[]>("[" + list + "]") ?? [];
   }
 }

@@ -1,7 +1,9 @@
 // Scrinium page viewer (UI-3). Called from PdfPageView through InvokeScript (see PdfPageScript.cs);
 // answers through invokeCSharpAction, which Avalonia.Controls.WebView provides.
 //
-// Messages to the app: "ready" (pdf.js loaded), "rendered", "error:<text>", "key:<KeyboardEvent.key>".
+// Messages to the app: "ready" (pdf.js loaded), "rendered", "error:<text>", "key:<KeyboardEvent.key>",
+// "asset:<id>:<kind>:<filename>" (VIEW-1: pdf.js wants an optional file; answered by assetLoaded or
+// assetFailed).
 "use strict";
 
 (() => {
@@ -17,6 +19,34 @@
   let renderTask = null;
   let generation = 0;
   let resizeTimer = 0;
+
+  // pdf.js's optional files (wasm decoders, standard fonts, CMaps), asked for from the app because
+  // this page can't fetch anything. Promises by "<kind>/<filename>", kept for the life of the page so
+  // each file crosses at most once; a failed one is dropped so the next page asks again.
+  const assets = new Map();
+  const pendingAssets = new Map();
+  let nextAssetId = 0;
+
+  function requestAsset(kind, filename) {
+    const key = kind + "/" + filename;
+    let promise = assets.get(key);
+    if (!promise) {
+      const id = ++nextAssetId;
+      promise = new Promise((resolve, reject) => pendingAssets.set(id, { resolve, reject, key }));
+      assets.set(key, promise);
+      post("asset:" + id + ":" + kind + ":" + filename);
+    }
+
+    return promise;
+  }
+
+  // Passed to getDocument as BinaryDataFactory. pdf.js creates it with its URL options (unused here)
+  // and calls fetch({ kind, filename }) from its worker code, expecting a Uint8Array.
+  class AppBinaryDataFactory {
+    async fetch({ kind, filename }) {
+      return requestAsset(kind, filename);
+    }
+  }
 
   function post(message) {
     if (typeof invokeCSharpAction === "function") {
@@ -119,7 +149,7 @@
       const myGeneration = ++generation;
       try {
         await forget();
-        const task = pdfjs.getDocument({ data: toBytes(base64), isEvalSupported: false });
+        const task = pdfjs.getDocument({ data: toBytes(base64), isEvalSupported: false, BinaryDataFactory: AppBinaryDataFactory });
         currentTask = task;
         const pdf = await task.promise;
         if (myGeneration !== generation) {
@@ -145,6 +175,23 @@
       generation++;
       await forget();
       setMessage(text);
+    },
+
+    assetLoaded(id, base64) {
+      const pending = pendingAssets.get(id);
+      if (pending) {
+        pendingAssets.delete(id);
+        pending.resolve(toBytes(base64));
+      }
+    },
+
+    assetFailed(id) {
+      const pending = pendingAssets.get(id);
+      if (pending) {
+        pendingAssets.delete(id);
+        assets.delete(pending.key);
+        pending.reject(new Error("The app could not provide " + pending.key + "."));
+      }
     },
 
     async clear() {

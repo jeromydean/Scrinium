@@ -41,6 +41,23 @@ public static class PdfPageScript
   /// <summary>Empties the page area.</summary>
   public static string Clear() => Call("clear");
 
+  /// <summary>Answers a <see cref="PdfAssetRequest"/> with the file's bytes.</summary>
+  /// <param name="id">The request's id.</param>
+  /// <param name="data">The file's bytes; sent as base64.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="data"/> is null.</exception>
+  public static string AssetLoaded(int id, byte[] data)
+  {
+    ArgumentNullException.ThrowIfNull(data);
+    return CallWithId("assetLoaded", id, Convert.ToBase64String(data));
+  }
+
+  /// <summary>Answers a <see cref="PdfAssetRequest"/> that can't be served; pdf.js then goes without it.</summary>
+  /// <param name="id">The request's id.</param>
+  public static string AssetFailed(int id) => CallWithId("assetFailed", id);
+
   private static string Call(string function, params string[] arguments) =>
     "scrinium." + function + "(" + string.Join(",", arguments.Select(a => JsonSerializer.Serialize(a))) + ");";
+
+  private static string CallWithId(string function, int id, params string[] arguments) =>
+    "scrinium." + function + "(" + string.Join(",", arguments.Select(a => JsonSerializer.Serialize(a)).Prepend(JsonSerializer.Serialize(id))) + ");";
 }
