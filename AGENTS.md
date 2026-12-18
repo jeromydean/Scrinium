@@ -30,6 +30,7 @@ Run from the repo root. These work in any shell.
 | Test (all) | `dotnet test --nologo -v q --tl:off --blame-hang-timeout 2m --blame-hang-dump-type none` |
 | Test (one) | `dotnet test tests/<Project>.Tests --nologo -v q --tl:off --blame-hang-timeout 2m --blame-hang-dump-type none --filter "FullyQualifiedName~TestName" -- RunConfiguration.TreatNoTestsAsError=true` |
 | Check format | `dotnet format --verify-no-changes` |
+| UI live check | `.\docker\ui-live-check.ps1` (needs the dev stack, API and Worker; see below). `-Only <check>` runs one check |
 | Fix format | `dotnet format` |
 | New class library | `dotnet new classlib -n <Name> -o src/<Name>`, `dotnet sln add src/<Name>`, then delete the template's empty `src/<Name>/Class1.cs` |
 | New test project | `dotnet new xunit -n <Name>.Tests -o tests/<Name>.Tests`, `dotnet sln add tests/<Name>.Tests`, `dotnet add tests/<Name>.Tests reference src/<Name>`. The template is xUnit v2: in the `.csproj` replace `xunit` with `xunit.v3` `3.2.2`, set `xunit.runner.visualstudio` to `3.1.5`, and add `<OutputType>Exe</OutputType>`. Then replace `UnitTest1.cs` with real tests |
@@ -41,6 +42,10 @@ What the flags do:
 - `TreatNoTestsAsError` makes a filter that matches nothing fail, instead of "passing" with zero tests. It applies per test project, so name the test project: across the whole solution, every project without a matching test fails the run.
 
 Do not run `dotnet watch` or long-running `dotnet run` servers unless asked.
+
+**Local dev stack: this machine has Podman, not Docker.** `docker` is not on the PATH; don't conclude the stack can't run. Use `.\docker\up.ps1` / `.\docker\down.ps1` (they pick Podman), `podman ps` to see containers, and `podman machine start` if Podman can't reach its machine. Details in `docker/README.md`.
+
+**Verify desktop UI changes yourself with the UI live check** (`src/Scrinium.Desktop.LiveCheck`, run by `docker/ui-live-check.ps1`). It uploads a fresh document through the running API, drives the real `MainWindow` headless against it with real clicks and keys, prints `PASS`/`FAIL` per check, writes screenshots, and exits 0 (all pass), 1 (a check failed or the stack isn't ready) or 2 (bad arguments). To run it: `.\docker\up.ps1`; then start the API (`dotnet run --project src/Scrinium.API --launch-profile http --no-build`) and the Worker (`dotnet run --project src/Scrinium.Worker --no-build`) as background tasks; run the script; look at the screenshots it lists; stop the API and Worker afterwards. For a UI change, add a check under `Checks/` and register it in `Program.Checks`. It is not a test project on purpose: `dotnet test` must not need the stack. It can't see the real Keycloak sign-in dialog or the page drawn by WebView2; those still need the user.
 
 **If the build breaks for reasons outside your change:**
 - `NU1901`–`NU1904` means a NuGet package has a published vulnerability. Stop and report the package to the user. Don't suppress the warning or change versions yourself.
@@ -122,6 +127,7 @@ When adding something that already has an example, read the example and its test
 | Multi-step workflow over a real DB | `src/Scrinium.Infrastructure/Services/DocumentIngestionService.cs` | `tests/Scrinium.Ingestion.Tests/DocumentIngestionIntegrationTests.cs` |
 | Client view model | `src/Scrinium.Client/ViewModels/MainWindowViewModel.cs` | `tests/Scrinium.Client.Tests/MainWindowViewModelTests.cs` (Moq `IScriniumApiClient`) |
 | Avalonia view (headless) | `src/Scrinium.Desktop/Views/MainWindow.axaml` (`x:Name` on controls tests use) | `tests/Scrinium.Desktop.Tests/MainWindowTests.cs` (`[AvaloniaFact]`, real mouse clicks, `ViewCapture.SavePng` screenshots) |
+| UI live check (real window against the running stack) | `src/Scrinium.Desktop.LiveCheck/Checks/ThumbnailStripCheck.cs` (`ILiveCheck`, `LiveSession` helpers), registered in `Program.Checks` | Run `.\docker\ui-live-check.ps1 -Only <name>`; pure helpers are tested in `tests/Scrinium.Desktop.LiveCheck.Tests/` |
 
 Unfamiliar term (Bundle, Sheet, principal token, outbox…)? See the glossary in `docs/ARCHITECTURE.md`. Before changing a design decision listed there, ask the user.
 
@@ -213,7 +219,7 @@ Resolve conflicts only when the user asks.
 - **Finished items:** move `- [x]` items out of `PLAN.md` into `docs/HISTORY.md` under a dated heading, newest first. `PLAN.md` keeps open items only.
 - **Done means verified.** Mark an item `- [x]` only when:
   1. the Definition of done passes, **and**
-  2. a passing test covers the behavior, or you actually ran it and saw it work.
+  2. a passing test covers the behavior, or you actually ran it and saw it work. For desktop UI items, a passing UI live check (with its screenshots looked at) counts as running it.
   
   If it builds but you couldn't verify it, leave it `- [ ]` and append `(implemented, unverified)`.
 - A project that is not in `Scrinium.slnx` is not built, so nothing in it can be marked done.

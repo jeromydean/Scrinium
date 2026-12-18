@@ -1,0 +1,216 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Scrinium.Client;
+using Scrinium.Client.ViewModels;
+using Scrinium.Desktop.Views;
+
+namespace Scrinium.Desktop.LiveCheck;
+
+/// <summary>
+/// What a live check works with: the real <see cref="MainWindow"/> (headless, signed in), its view
+/// model, the API client and the uploaded document, plus helpers for real input, waiting and
+/// screenshots. Use it from the UI thread only.
+/// </summary>
+public sealed class LiveSession
+{
+  /// <summary>How long <see cref="WaitForAsync"/> waits by default (real network).</summary>
+  public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(20);
+
+  private static readonly TimeSpan WaitStep = TimeSpan.FromMilliseconds(50);
+
+  private readonly TimeProvider _timeProvider;
+  private readonly TextWriter _log;
+
+  /// <param name="window">The shown, signed-in window.</param>
+  /// <param name="viewModel">The window's view model.</param>
+  /// <param name="apiClient">The signed-in API client.</param>
+  /// <param name="upload">The document uploaded for this run.</param>
+  /// <param name="outputDirectory">Where screenshots go.</param>
+  /// <param name="timeProvider">The clock used for waiting.</param>
+  /// <param name="log">Where notes and screenshot paths are written.</param>
+  public LiveSession(
+    MainWindow window,
+    MainWindowViewModel viewModel,
+    IScriniumApiClient apiClient,
+    LiveUpload upload,
+    string outputDirectory,
+    TimeProvider timeProvider,
+    TextWriter log)
+  {
+    ArgumentNullException.ThrowIfNull(window);
+    ArgumentNullException.ThrowIfNull(viewModel);
+    ArgumentNullException.ThrowIfNull(apiClient);
+    ArgumentNullException.ThrowIfNull(upload);
+    ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
+    ArgumentNullException.ThrowIfNull(timeProvider);
+    ArgumentNullException.ThrowIfNull(log);
+    Window = window;
+    ViewModel = viewModel;
+    ApiClient = apiClient;
+    Upload = upload;
+    OutputDirectory = outputDirectory;
+    _timeProvider = timeProvider;
+    _log = log;
+  }
+
+  /// <summary>The real main window.</summary>
+  public MainWindow Window { get; }
+
+  /// <summary>The window's view model.</summary>
+  public MainWindowViewModel ViewModel { get; }
+
+  /// <summary>The signed-in API client, for reading what the server holds.</summary>
+  public IScriniumApiClient ApiClient { get; }
+
+  /// <summary>The document uploaded for this run.</summary>
+  public LiveUpload Upload { get; }
+
+  /// <summary>Where screenshots go.</summary>
+  public string OutputDirectory { get; }
+
+  /// <summary>Fails the check with <paramref name="message"/> unless <paramref name="condition"/> holds.</summary>
+  /// <exception cref="LiveCheckFailedException"><paramref name="condition"/> is <c>false</c>.</exception>
+  public static void Expect(bool condition, string message)
+  {
+    if (!condition)
+    {
+      throw new LiveCheckFailedException(message);
+    }
+  }
+
+  /// <summary>Writes a note under the current check.</summary>
+  public void Note(string message) => _log.WriteLine("        " + message);
+
+  /// <summary>Finds a named control of the window.</summary>
+  /// <exception cref="LiveCheckFailedException">There is no such control.</exception>
+  public T Find<T>(string name)
+    where T : Control =>
+    Window.FindControl<T>(name) ?? throw new LiveCheckFailedException($"The window has no {typeof(T).Name} named {name}.");
+
+  /// <summary>A real mouse click in the middle of the control, after pending layout has run.</summary>
+  public void Click(Control control)
+  {
+    Point center = CenterOf(control);
+    Window.MouseDown(center, MouseButton.Left);
+    Window.MouseUp(center, MouseButton.Left);
+    Dispatcher.UIThread.RunJobs();
+  }
+
+  /// <summary>Two real clicks on the same spot, close enough together for a double-click.</summary>
+  public void DoubleClick(Control control)
+  {
+    Point center = CenterOf(control);
+    Window.MouseDown(center, MouseButton.Left);
+    Window.MouseUp(center, MouseButton.Left);
+    Window.MouseDown(center, MouseButton.Left);
+    Window.MouseUp(center, MouseButton.Left);
+    Dispatcher.UIThread.RunJobs();
+  }
+
+  /// <summary>A real key press (down and up) on the focused control.</summary>
+  public void PressKey(Key key, PhysicalKey physicalKey)
+  {
+    Window.KeyPress(key, RawInputModifiers.None, physicalKey, null);
+    Window.KeyRelease(key, RawInputModifiers.None, physicalKey, null);
+    Dispatcher.UIThread.RunJobs();
+  }
+
+  /// <summary>Types text into the focused control.</summary>
+  public void TypeText(string text)
+  {
+    Window.KeyTextInput(text);
+    Dispatcher.UIThread.RunJobs();
+  }
+
+  /// <summary>Lets the UI thread run until <paramref name="condition"/> holds, for at most <see cref="DefaultWait"/>.</summary>
+  /// <exception cref="LiveCheckFailedException">The condition did not hold in time.</exception>
+  public async Task WaitForAsync(Func<bool> condition, string what, CancellationToken ct)
+  {
+    ArgumentNullException.ThrowIfNull(condition);
+    DateTimeOffset deadline = _timeProvider.GetUtcNow() + DefaultWait;
+    while (!condition() && _timeProvider.GetUtcNow() < deadline)
+    {
+      Dispatcher.UIThread.RunJobs();
+      await Task.Delay(WaitStep, _timeProvider, ct);
+    }
+
+    Dispatcher.UIThread.RunJobs();
+    Expect(condition(), string.Format(CultureInfo.InvariantCulture, "Timed out after {0} s waiting for: {1}.", DefaultWait.TotalSeconds, what));
+  }
+
+  /// <summary>Renders the window and writes <c>&lt;name&gt;.png</c> to <see cref="OutputDirectory"/>.</summary>
+  /// <returns>The PNG's full path.</returns>
+  public string SaveScreenshot(string name)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(name);
+    Dispatcher.UIThread.RunJobs();
+    using (WriteableBitmap frame = Window.CaptureRenderedFrame()
+      ?? throw new LiveCheckFailedException("The window rendered no frame."))
+    {
+      Directory.CreateDirectory(OutputDirectory);
+      string path = Path.GetFullPath(Path.Combine(OutputDirectory, name + ".png"));
+      frame.Save(path, PngBitmapEncoderOptions.Default);
+      Note("Screenshot: " + path);
+      return path;
+    }
+  }
+
+  /// <summary>Closes the viewer and empties the results, so the next check starts the same way.</summary>
+  public void Reset()
+  {
+    if (ViewModel.Viewer.IsOpen)
+    {
+      ViewModel.Viewer.CloseCommand.Execute(null);
+    }
+
+    ViewModel.Search.Clear();
+    Dispatcher.UIThread.RunJobs();
+  }
+
+  /// <summary>Types the run id into the search box, presses Enter and waits for every sheet of the upload.</summary>
+  /// <exception cref="LiveCheckFailedException">The results don't arrive or don't match.</exception>
+  public async Task SearchForUploadAsync(CancellationToken ct)
+  {
+    TextBox searchBox = Find<TextBox>("SearchBox");
+    Click(searchBox);
+    searchBox.Clear();
+    TypeText(Upload.RunId);
+    PressKey(Key.Enter, PhysicalKey.Enter);
+    await WaitForAsync(
+      () => !ViewModel.Search.IsSearching && ViewModel.Search.Results.Count == Upload.SheetCount,
+      $"{Upload.SheetCount} result(s) for the run id",
+      ct);
+  }
+
+  /// <summary>Searches for the upload, double-clicks its root sheet's row and waits for the first page.</summary>
+  /// <exception cref="LiveCheckFailedException">The viewer doesn't open or the page doesn't load.</exception>
+  public async Task OpenUploadAsync(CancellationToken ct)
+  {
+    await SearchForUploadAsync(ct);
+    int row = ViewModel.Search.Results.ToList().FindIndex(r => r.SheetId == Upload.BundleId);
+    Expect(row >= 0, "The results don't include the upload's root sheet.");
+    ListBox results = Find<ListBox>("ResultsList");
+    Dispatcher.UIThread.RunJobs();
+    Control rowControl = results.ContainerFromIndex(row)
+      ?? throw new LiveCheckFailedException($"Result row {row} is not shown.");
+    DoubleClick(rowControl);
+    await WaitForAsync(
+      () => ViewModel.Viewer.IsOpen && !ViewModel.Viewer.IsLoading && ViewModel.Viewer.PageCount == Upload.SheetCount,
+      "the viewer to show the upload's first page",
+      ct);
+  }
+
+  private Point CenterOf(Control control)
+  {
+    ArgumentNullException.ThrowIfNull(control);
+    Dispatcher.UIThread.RunJobs();
+    return control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), Window)
+      ?? throw new LiveCheckFailedException($"{control.Name ?? control.GetType().Name} is not in the window.");
+  }
+}

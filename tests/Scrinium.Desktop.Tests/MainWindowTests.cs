@@ -6,6 +6,8 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -736,6 +738,141 @@ public sealed class MainWindowTests
       window.Close();
     }
   }
+
+  [AvaloniaFact]
+  public async Task ThumbnailList_ViewerOpened_ShowsOneEntryPerSheetWithItsImageAndLabel()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    List<Guid> sheets = AnswerBundleWithThumbnails(apiClient, "Scan.pdf", 4);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await OpenViewerAsync(viewModel, sheets[0]);
+
+      ItemsControl list = Find<ItemsControl>(window, "ThumbnailList");
+      Assert.Equal(4, list.ItemCount);
+      Button first = ThumbnailButton(window, 0);
+      Assert.Contains("Page 1", first.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+      Image image = first.GetVisualDescendants().OfType<Image>().Single();
+      Assert.Equal(new Size(30, 42), Assert.IsType<Bitmap>(image.Source).Size);
+      Assert.Contains("current", ThumbnailFrame(window, 0).Classes);
+      Assert.DoesNotContain("current", ThumbnailFrame(window, 1).Classes);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task ThumbnailList_ThirdEntryClicked_ShowsThatPageAndArrowKeysStillFlip()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    List<Guid> sheets = AnswerBundleWithThumbnails(apiClient, "Scan.pdf", 4);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await OpenViewerAsync(viewModel, sheets[0]);
+      Find<ItemsControl>(window, "ThumbnailList").ScrollIntoView(2);
+
+      Click(window, ThumbnailButton(window, 2));
+      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 2 && !viewModel.Viewer.IsLoading);
+
+      Assert.Equal("Page 3 of 4", Find<TextBlock>(window, "PageLabelText").Text);
+      Assert.Equal(PdfOf(sheets[2]), Find<PdfPageView>(window, "PageView").Pdf);
+      Assert.Contains("current", ThumbnailFrame(window, 2).Classes);
+      Assert.DoesNotContain("current", ThumbnailFrame(window, 1).Classes);
+      Assert.False(viewModel.Viewer.Thumbnails[0].IsCurrent); // Scrolled out: the strip has no container for it.
+      Assert.True(Find<DockPanel>(window, "ViewerPanel").IsFocused);
+
+      window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 3);
+      Assert.Equal("Page 4 of 4", Find<TextBlock>(window, "PageLabelText").Text);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task ThumbnailList_EndPressed_ScrollsTheLastThumbnailIntoView()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    List<Guid> sheets = AnswerBundleWithThumbnails(apiClient, "Scan.pdf", 8);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await OpenViewerAsync(viewModel, sheets[0]);
+      ScrollViewer scroller = Find<ScrollViewer>(window, "ThumbnailScroller");
+      Assert.Equal(0, scroller.Offset.Y);
+
+      window.KeyPress(Key.End, RawInputModifiers.None, PhysicalKey.End, null);
+      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 7 && !viewModel.Viewer.IsLoading);
+      Dispatcher.UIThread.RunJobs();
+
+      Assert.True(scroller.Offset.Y > 0);
+      Button last = ThumbnailButton(window, 7);
+      Point top = last.TranslatePoint(new Point(0, 0), scroller) ?? throw new InvalidOperationException("Not in the strip.");
+      Assert.InRange(top.Y, 0, scroller.Viewport.Height - last.Bounds.Height);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task Screenshot_ViewerWithThumbnails_SavesPng()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
+    List<Guid> sheets = AnswerBundleWithThumbnails(apiClient, "Scan-2026-12.pdf", 4);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await OpenViewerAsync(viewModel, sheets[0]);
+      Find<ItemsControl>(window, "ThumbnailList").ScrollIntoView(1);
+      Click(window, ThumbnailButton(window, 1));
+      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 1 && !viewModel.Viewer.IsLoading);
+
+      // The page itself is drawn by the native web view; here its placeholder stands in.
+      string path = ViewCapture.SavePng(window, "main-window-viewer-thumbnails");
+
+      Assert.True(new FileInfo(path).Length > 0);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  // A bundle of count sheets, the first being the root. Thumbnails are real PNGs in alternating colors.
+  private static List<Guid> AnswerBundleWithThumbnails(Mock<IScriniumApiClient> apiClient, string name, int count)
+  {
+    List<Guid> sheets = [.. Enumerable.Range(0, count).Select(_ => Guid.NewGuid())];
+    AnswerSearchWith(apiClient);
+    apiClient.Setup(c => c.GetBundleSheetsAsync(sheets[0], It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(sheets[0], name, sheets.Select((id, i) => new BundleSheet(id, i)).ToList()));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((Guid id, CancellationToken _) => PdfOf(id));
+    byte[] blue = TestImages.Png(Colors.LightSteelBlue, 30, 42);
+    byte[] green = TestImages.Png(Colors.LightGreen, 30, 42);
+    apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((Guid id, CancellationToken _) => sheets.IndexOf(id) % 2 == 0 ? blue : green);
+    return sheets;
+  }
+
+  private static Button ThumbnailButton(Window window, int index)
+  {
+    Dispatcher.UIThread.RunJobs();
+    Control container = Find<ItemsControl>(window, "ThumbnailList").ContainerFromIndex(index)
+      ?? throw new InvalidOperationException($"No thumbnail {index}.");
+    return container.GetVisualDescendants().OfType<Button>().First();
+  }
+
+  private static Border ThumbnailFrame(Window window, int index) =>
+    ThumbnailButton(window, index).GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("thumbnailFrame"));
 
   // A two-page bundle: the root (hit's RootId) and one child. Each page's PDF is its id's first bytes.
   private static (Guid RootId, Guid ChildId) AnswerViewer(Mock<IScriniumApiClient> apiClient, string name)

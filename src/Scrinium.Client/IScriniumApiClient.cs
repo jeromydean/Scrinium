@@ -42,4 +42,12 @@ public interface IScriniumApiClient
   /// <exception cref="ScriniumApiException">The call failed or the page is too large; the message can be shown to the user.</exception>
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
   Task<byte[]> GetPagePdfAsync(Guid sheetId, CancellationToken ct = default);
+
+  /// <summary>Downloads a sheet's thumbnail: an image of at most 2 MB.</summary>
+  /// <param name="sheetId">The sheet.</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <returns>The image's bytes.</returns>
+  /// <exception cref="ScriniumApiException">The call failed or the thumbnail is too large; the message can be shown to the user.</exception>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+  Task<byte[]> GetThumbnailAsync(Guid sheetId, CancellationToken ct = default);
 }

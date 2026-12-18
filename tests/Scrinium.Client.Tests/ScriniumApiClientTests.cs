@@ -474,6 +474,99 @@ public class ScriniumApiClientTests
     }
   }
 
+  [Fact]
+  public async Task GetThumbnailAsync_Found_ReturnsTheBytesFromTheThumbnailRenditionPath()
+  {
+    byte[] png = [0x89, 0x50, 0x4E, 0x47, 1, 2, 3];
+    ByteResponseHandler handler = ByteResponseHandler.WithBytes(png);
+
+    byte[] result = await CreateClient(handler).GetThumbnailAsync(BundleGuid, TestContext.Current.CancellationToken);
+
+    Assert.Equal(png, result);
+    Assert.Equal("http://api.test/api/sheets/55555555-5555-5555-5555-555555555555/renditions/thumbnail", Assert.Single(handler.RequestUris).ToString());
+  }
+
+  [Fact]
+  public async Task GetThumbnailAsync_NotFound_ThrowsThumbnailNotAvailable()
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler("""{"detail":"The rendition is not available."}""", HttpStatusCode.NotFound));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetThumbnailAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal("This thumbnail isn't available.", ex.Message);
+    Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
+  }
+
+  [Theory]
+  [InlineData(HttpStatusCode.Unauthorized, "Sign in again: the API didn't accept your sign-in.")]
+  [InlineData(HttpStatusCode.Forbidden, "Your account has no access to Scrinium documents.")]
+  [InlineData(HttpStatusCode.InternalServerError, "The API answered with an error (500).")]
+  public async Task GetThumbnailAsync_ErrorStatus_ThrowsWithTheSentence(HttpStatusCode statusCode, string expected)
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler("{}", statusCode));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetThumbnailAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal(expected, ex.Message);
+  }
+
+  [Fact]
+  public async Task GetThumbnailAsync_ContentLengthOverLimit_ThrowsTooLargeWithoutReading()
+  {
+    ByteResponseHandler handler = new(() =>
+    {
+      StreamContent content = new(new ZeroStream(0));
+      content.Headers.ContentLength = ScriniumApiClient.MaxThumbnailBytes + 1;
+      return content;
+    });
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(handler).GetThumbnailAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal("This thumbnail is too large to show (over 2 MB).", ex.Message);
+  }
+
+  [Fact]
+  public async Task GetThumbnailAsync_BodyOverLimitWithoutContentLength_ThrowsTooLarge()
+  {
+    ByteResponseHandler handler = new(() => new StreamContent(new ZeroStream(ScriniumApiClient.MaxThumbnailBytes + 1)));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(handler).GetThumbnailAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal("This thumbnail is too large to show (over 2 MB).", ex.Message);
+  }
+
+  [Fact]
+  public async Task GetThumbnailAsync_BodyExactlyAtLimit_ReturnsIt()
+  {
+    ByteResponseHandler handler = new(() => new StreamContent(new ZeroStream(ScriniumApiClient.MaxThumbnailBytes)));
+
+    byte[] result = await CreateClient(handler).GetThumbnailAsync(BundleGuid, TestContext.Current.CancellationToken);
+
+    Assert.Equal(ScriniumApiClient.MaxThumbnailBytes, result.LongLength);
+  }
+
+  [Fact]
+  public async Task GetThumbnailAsync_ConnectionFails_ThrowsCannotBeReached()
+  {
+    ScriniumApiClient client = CreateClient(new ThrowingHttpMessageHandler(new HttpRequestException("connection refused")));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetThumbnailAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal("The API cannot be reached.", ex.Message);
+  }
+
+  [Fact]
+  public async Task GetThumbnailAsync_CallerCancels_ThrowsOperationCanceledException()
+  {
+    ScriniumApiClient client = CreateClient(new ThrowingHttpMessageHandler(new TaskCanceledException("cancelled")));
+    using (CancellationTokenSource cancelled = new())
+    {
+      await cancelled.CancelAsync();
+
+      await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetThumbnailAsync(BundleGuid, cancelled.Token));
+    }
+  }
+
   private static ScriniumApiClient CreateClient(HttpMessageHandler handler) =>
     new(new HttpClient(handler) { BaseAddress = Api });
 }

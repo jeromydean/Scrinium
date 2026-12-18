@@ -1,0 +1,79 @@
+namespace Scrinium.Desktop.LiveCheck;
+
+/// <summary>What the live check runs against, read from the command line and the environment.</summary>
+/// <param name="ApiUrl">The API's address, ending with <c>/</c>.</param>
+/// <param name="Token">The access token the client signs in with.</param>
+/// <param name="OutputDirectory">Where screenshots are written.</param>
+/// <param name="Only">The one check to run, or <c>null</c> for all.</param>
+public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDirectory, string? Only)
+{
+  /// <summary>The environment variable holding the access token.</summary>
+  public const string TokenVariable = "SCRINIUM_LIVE_TOKEN";
+
+  /// <summary>The API's address when <c>--api-url</c> is not given (the API's <c>http</c> launch profile).</summary>
+  public static readonly Uri DefaultApiUrl = new("http://localhost:5233/");
+
+  /// <summary>The usage text printed for bad arguments.</summary>
+  public const string Usage =
+    "Usage: Scrinium.Desktop.LiveCheck [--api-url <url>] [--output <directory>] [--only <check>]\n"
+    + "The access token is read from the " + TokenVariable + " environment variable (docker/ui-live-check.ps1 sets it).";
+
+  /// <summary>Reads the options.</summary>
+  /// <param name="args">The command-line arguments.</param>
+  /// <param name="token">The value of <see cref="TokenVariable"/>, or <c>null</c> when unset.</param>
+  /// <param name="defaultOutputDirectory">Where screenshots go when <c>--output</c> is not given.</param>
+  /// <exception cref="ArgumentException">An unknown or incomplete argument, a bad URL, or no token; the message says which.</exception>
+  public static LiveCheckOptions Parse(IReadOnlyList<string> args, string? token, string defaultOutputDirectory)
+  {
+    ArgumentNullException.ThrowIfNull(args);
+    ArgumentException.ThrowIfNullOrWhiteSpace(defaultOutputDirectory);
+
+    Uri apiUrl = DefaultApiUrl;
+    string outputDirectory = defaultOutputDirectory;
+    string? only = null;
+    for (int i = 0; i < args.Count; i++)
+    {
+      string name = args[i];
+      if (name is not ("--api-url" or "--output" or "--only"))
+      {
+        throw new ArgumentException($"Unknown argument '{name}'.");
+      }
+
+      if (i + 1 >= args.Count || string.IsNullOrWhiteSpace(args[i + 1]))
+      {
+        throw new ArgumentException($"{name} needs a value.");
+      }
+
+      string value = args[++i];
+      switch (name)
+      {
+        case "--api-url":
+          apiUrl = ParseApiUrl(value);
+          break;
+        case "--output":
+          outputDirectory = value;
+          break;
+        default:
+          only = value;
+          break;
+      }
+    }
+
+    if (string.IsNullOrWhiteSpace(token))
+    {
+      throw new ArgumentException($"No access token: set {TokenVariable}.");
+    }
+
+    return new LiveCheckOptions(apiUrl, token.Trim(), outputDirectory, only);
+  }
+
+  private static Uri ParseApiUrl(string value)
+  {
+    if (!Uri.TryCreate(value, UriKind.Absolute, out Uri? url) || (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps))
+    {
+      throw new ArgumentException($"--api-url '{value}' is not an http(s) address.");
+    }
+
+    return url.AbsoluteUri.EndsWith('/') ? url : new Uri(url.AbsoluteUri + "/");
+  }
+}

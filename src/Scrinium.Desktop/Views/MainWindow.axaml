@@ -8,6 +8,24 @@
         Width="900"
         Height="600"
         DragDrop.AllowDrop="True">
+  <Window.Styles>
+    <Style Selector="Button.thumbnail">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.thumbnailFrame">
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="3" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="4" />
+    </Style>
+    <Style Selector="Border.thumbnailFrame.current">
+      <Setter Property="BorderBrush" Value="#0067C0" />
+      <Setter Property="Background" Value="#1A0067C0" />
+    </Style>
+  </Window.Styles>
   <DockPanel Margin="16">
     <StackPanel DockPanel.Dock="Top" Spacing="8">
       <StackPanel Orientation="Horizontal" Spacing="12">
@@ -121,6 +139,41 @@
                      Foreground="#C42B1C"
                      TextWrapping="Wrap" />
         </StackPanel>
+        <ScrollViewer x:Name="ThumbnailScroller"
+                      DockPanel.Dock="Left"
+                      Width="170"
+                      Margin="0,0,12,0"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+          <ItemsControl x:Name="ThumbnailList" ItemsSource="{Binding Viewer.Thumbnails}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <VirtualizingStackPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ThumbnailItem">
+                <!-- Not focusable: the viewer panel keeps the focus, so its keys keep flipping pages. -->
+                <Button Classes="thumbnail"
+                        Focusable="False"
+                        Margin="0,0,0,6"
+                        Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Viewer.GoToPageCommand}"
+                        CommandParameter="{Binding}">
+                  <Border Classes="thumbnailFrame" Classes.current="{Binding IsCurrent}">
+                    <StackPanel Spacing="4">
+                      <Panel Width="120" Height="170">
+                        <Border Background="#F0F0F0" BorderBrush="#D0D0D0" BorderThickness="1" />
+                        <Image Source="{Binding Image, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}"
+                               Stretch="Uniform" />
+                      </Panel>
+                      <TextBlock Text="{Binding Label}" HorizontalAlignment="Center" />
+                    </StackPanel>
+                  </Border>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
         <viewer:PdfPageView x:Name="PageView" Pdf="{Binding Viewer.CurrentPdf}" />
       </DockPanel>
     </Panel>

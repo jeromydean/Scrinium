@@ -38,6 +38,15 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   /// <summary>The sentence shown when a page is larger than <see cref="MaxPagePdfBytes"/>.</summary>
   public const string PageTooLargeMessage = "This page is too large to show (over 50 MB).";
 
+  /// <summary>The largest thumbnail the client accepts.</summary>
+  public const long MaxThumbnailBytes = 2L * 1024 * 1024;
+
+  /// <summary>The sentence shown when a sheet's thumbnail is missing (404).</summary>
+  public const string ThumbnailNotAvailableMessage = "This thumbnail isn't available.";
+
+  /// <summary>The sentence shown when a thumbnail is larger than <see cref="MaxThumbnailBytes"/>.</summary>
+  public const string ThumbnailTooLargeMessage = "This thumbnail is too large to show (over 2 MB).";
+
   private readonly HttpClient _httpClient;
 
   public ScriniumApiClient(HttpClient httpClient)
@@ -171,9 +180,15 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     }
   }
 
-  public async Task<byte[]> GetPagePdfAsync(Guid sheetId, CancellationToken ct = default)
+  public Task<byte[]> GetPagePdfAsync(Guid sheetId, CancellationToken ct = default) =>
+    GetRenditionAsync(sheetId, "page", new RenditionLimits(MaxPagePdfBytes, PageNotAvailableMessage, PageTooLargeMessage), ct);
+
+  public Task<byte[]> GetThumbnailAsync(Guid sheetId, CancellationToken ct = default) =>
+    GetRenditionAsync(sheetId, "thumbnail", new RenditionLimits(MaxThumbnailBytes, ThumbnailNotAvailableMessage, ThumbnailTooLargeMessage), ct);
+
+  private async Task<byte[]> GetRenditionAsync(Guid sheetId, string kind, RenditionLimits limits, CancellationToken ct)
   {
-    string path = SheetsPath + Uri.EscapeDataString(sheetId.ToString()) + "/renditions/page";
+    string path = SheetsPath + Uri.EscapeDataString(sheetId.ToString()) + "/renditions/" + Uri.EscapeDataString(kind);
 
     try
     {
@@ -182,16 +197,16 @@ public sealed class ScriniumApiClient : IScriniumApiClient
       {
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-          throw new ScriniumApiException(PageNotAvailableMessage, response.StatusCode);
+          throw new ScriniumApiException(limits.NotAvailableMessage, response.StatusCode);
         }
 
         await ThrowIfFailedAsync(response, timeout.Token);
-        if (response.Content.Headers.ContentLength > MaxPagePdfBytes)
+        if (response.Content.Headers.ContentLength > limits.MaxBytes)
         {
-          throw new ScriniumApiException(PageTooLargeMessage, response.StatusCode);
+          throw new ScriniumApiException(limits.TooLargeMessage, response.StatusCode);
         }
 
-        return await ReadLimitedAsync(response, timeout.Token);
+        return await ReadLimitedAsync(response, limits, timeout.Token);
       }
     }
     catch (HttpRequestException ex)
@@ -274,9 +289,9 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     }
   }
 
-  // Reads the body, giving up as soon as it grows past MaxPagePdfBytes (a missing or wrong
+  // Reads the body, giving up as soon as it grows past the limit (a missing or wrong
   // Content-Length can't make the client buffer more than that).
-  private static async Task<byte[]> ReadLimitedAsync(HttpResponseMessage response, CancellationToken ct)
+  private static async Task<byte[]> ReadLimitedAsync(HttpResponseMessage response, RenditionLimits limits, CancellationToken ct)
   {
     using (Stream body = await response.Content.ReadAsStreamAsync(ct))
     using (MemoryStream buffer = new())
@@ -285,9 +300,9 @@ public sealed class ScriniumApiClient : IScriniumApiClient
       int read;
       while ((read = await body.ReadAsync(chunk, ct)) > 0)
       {
-        if (buffer.Length + read > MaxPagePdfBytes)
+        if (buffer.Length + read > limits.MaxBytes)
         {
-          throw new ScriniumApiException(PageTooLargeMessage, response.StatusCode);
+          throw new ScriniumApiException(limits.TooLargeMessage, response.StatusCode);
         }
 
         buffer.Write(chunk, 0, read);

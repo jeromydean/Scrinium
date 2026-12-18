@@ -89,6 +89,7 @@ dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup
 dotnet run --project src\Scrinium.API --launch-profile http   # terminal 2
 dotnet run --project src\Scrinium.Worker                       # terminal 3
 .\docker\e2e-smoke.ps1                                         # -User devadmin, -ApiUrl, -TimeoutSeconds
+.\docker\ui-live-check.ps1                                     # the desktop window against the API; -Only <check>, -Output <dir>
 ```
 
 It uploads a unique PDF as `devuser` (so de-duplication never reuses an earlier file), waits for the Worker, then checks that Solr returns every sheet of the new bundle for the user's tokens and none for an unrelated token, and that the outbox has no unprocessed messages. Exit code 0 means every check passed.
@@ -128,6 +129,7 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 | `up.ps1` / `down.ps1` | Start (with user-secrets) / stop (`-Volumes` wipes data) |
 | `get-dev-token.ps1` | Dev access token from Keycloak |
 | `e2e-smoke.ps1` | End-to-end smoke test (upload -> Worker -> Solr access filter, outbox drained) |
+| `ui-live-check.ps1` | UI live check (TEST-4): uploads a document, then drives the real desktop window headless against the API (clicks, keys, screenshots). Same prerequisites as `e2e-smoke.ps1` |
 | `postgres/init/` | First-start SQL (creates the `keycloak` database) |
 | `pgadmin/servers.json` | Preconfigured pgAdmin server |
 | `keycloak/import/` | Realm, roles, users, clients |

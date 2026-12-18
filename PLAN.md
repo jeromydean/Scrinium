@@ -10,11 +10,12 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-18
 - **Goal:** A desktop client to use Scrinium as an end user (roadmap §1, reprioritized with the user).
-- **Last done:** UI-3 page viewer verified live by the user on Windows and moved to `docs/HISTORY.md`. Linux check stays open as UI-7.
-- **Next:** UI-1 (bundle browsing; needs a spec in `docs/tasks/` reviewed before code), then UI-6. UI-7 (Linux) deferred by the user.
+- **Last done:** TEST-4: `docker/ui-live-check.ps1` runs `src/Scrinium.Desktop.LiveCheck`, which drives the real window headless against the running stack (checks `search-and-open`, `thumbnails`). Moved to `docs/HISTORY.md` with UI-1.
+- **Next:** API-1 (promote/demote; needs a spec), shaped by using the client; then UI-6. UI-7 (Linux) deferred by the user. Every desktop UI item gets an `ILiveCheck` and is verified with the live check.
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Key files:** `src/Scrinium.Client/ViewModels/ViewerViewModel.cs`, `src/Scrinium.Client/Viewing/PageCache.cs`, `src/Scrinium.Desktop/Viewer/`, `src/Scrinium.Desktop/Views/MainWindow.axaml(.cs)`.
-- **Watch out:** pdf.js is passed into the page as text and runs its worker code on the page's thread (no `Worker` from the `file://` origin); see ARCHITECTURE.md Decisions. Headless UI tests set `PdfPageView.WebViewFactory = () => null`. `--blame-hang-timeout` did not stop a hung xUnit v3 test (ISSUE-10): run tests with a time limit. Moq returns `null` for an unset `SearchAsync`: tests that sign in must set it up.
+- **Dev stack:** Podman, not Docker (AGENTS.md). Live checks: `.\docker\up.ps1`, API and Worker as background tasks (`dotnet run --no-build`), then `.\docker\ui-live-check.ps1`; stop the API/Worker afterwards.
+- **Key files:** `src/Scrinium.Desktop.LiveCheck/` (`Program.Checks`, `LiveSession`, `Checks/`), `src/Scrinium.Client/ViewModels/ViewerViewModel.cs`, `src/Scrinium.Desktop/Views/MainWindow.axaml(.cs)`.
+- **Watch out:** don't dispose `HeadlessUnitTestSession` in the live check (it hangs). `FakeTimeProvider.AutoAdvanceAmount` doesn't fire `Task.Delay` timers: advance the clock in the test. The thumbnail strip virtualizes (use `ScrollIntoView` before reaching a container); its buttons must stay non-focusable. `dotnet format` adds `[Obsolete]` around `Bitmap.Save(Stream)`. `--blame-hang-timeout` doesn't stop hung xUnit v3 tests (ISSUE-10): run tests with a time limit.
 
 ## Non-goals (don't build these)
 
@@ -25,7 +26,6 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 ### 1. Desktop client (first usable version)
 Reprioritized 2026-12-17 with the user: a client to use the system as an end user comes first, so later server work can follow what using it shows. Each step needs a spec in `docs/tasks/` reviewed before code.
-- [ ] **UI-1** Bundle browsing (thumbnails of a bundle's sheets). Then API-1 (promote/demote), shaped by using the client.
 - [ ] **UI-7** Check the page viewer (UI-3) on Linux: WebKitGTK 4.1 and libsoup 3. Open a smoke-test upload from the results, flip pages, resize. In particular, check that pdf.js still loads from `blob:` URLs and runs its worker code on the page's thread there. Deferred by the user, 2026-12-17.
 - [ ] **VIEW-1** Give the viewer pdf.js's optional assets (`web/wasm`, `web/standard_fonts`, `web/cmaps` of the same release, about 4 MB). Without them, JPX/JBIG2 images (common in scans) may not draw, and CJK text without embedded fonts may be wrong. They can't be fetched from the `file://` page, so they need pdf.js's factory options (`WasmFactory`, `StandardFontDataFactory`, `CMapReaderFactory`) fed by the app. Found in UI-3. Matters once ING-1 stores real pages.
 - [ ] **UI-6** Keep the desktop session longer: renew the access token with the refresh token before it expires, and optionally keep the session across restarts (DPAPI / libsecret; needs a decision). Found in UI-4, which keeps tokens in memory only.

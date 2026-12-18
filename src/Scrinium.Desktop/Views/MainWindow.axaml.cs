@@ -14,8 +14,8 @@ namespace Scrinium.Desktop.Views;
 
 /// <summary>
 /// The main window. Its data context is a <see cref="MainWindowViewModel"/>. The code-behind only
-/// turns scrolling, drops, double-clicks and viewer keys into the view model's commands, and moves
-/// the keyboard focus between the results and the viewer.
+/// turns scrolling, drops, double-clicks and viewer keys into the view model's commands, moves the
+/// keyboard focus between the results and the viewer, and keeps the current thumbnail in view.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -159,10 +159,36 @@ public sealed partial class MainWindow : Window
     return true;
   }
 
+  // Keeps the current page's thumbnail visible when the page changes by buttons or keys.
+  private void ScrollCurrentThumbnailIntoView()
+  {
+    if (_observedViewer is not { IsOpen: true } viewer || viewer.CurrentIndex >= viewer.Thumbnails.Count)
+    {
+      return;
+    }
+
+    int index = viewer.CurrentIndex;
+    Dispatcher.UIThread.Post(
+      () =>
+      {
+        if (index < ThumbnailList.ItemCount)
+        {
+          ThumbnailList.ScrollIntoView(index);
+        }
+      },
+      DispatcherPriority.Background);
+  }
+
   // Opening the viewer gives it the keyboard focus, so the keys flip pages; closing gives the focus
   // back to the results.
   private void OnViewerPropertyChanged(object? sender, PropertyChangedEventArgs e)
   {
+    if (e.PropertyName == nameof(ViewerViewModel.CurrentIndex))
+    {
+      ScrollCurrentThumbnailIntoView();
+      return;
+    }
+
     if (e.PropertyName != nameof(ViewerViewModel.IsOpen))
     {
       return;

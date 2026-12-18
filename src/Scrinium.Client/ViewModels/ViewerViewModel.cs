@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -21,6 +22,9 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
   /// <summary>How many pages the cache keeps.</summary>
   public const int CacheCapacity = 10;
 
+  /// <summary>How many thumbnails are fetched at the same time.</summary>
+  public const int ThumbnailConcurrency = 4;
+
   /// <summary>The sentence shown for a bundle without sheets.</summary>
   public const string NoPagesMessage = "This bundle has no pages.";
 
@@ -42,6 +46,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
   private CancellationTokenSource _bundleCancellation = new();
   private IReadOnlyList<BundleSheet> _sheets = [];
   private int _index;
+  private ThumbnailItem? _currentThumbnail;
 
   public ViewerViewModel(IScriniumApiClient apiClient)
   {
@@ -77,6 +82,9 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
   /// <summary><c>true</c> when <see cref="PageError"/> is set.</summary>
   public bool HasPageError => PageError is not null;
 
+  /// <summary>One entry per sheet of the open bundle, in bundle order; empty while none is open.</summary>
+  public ObservableCollection<ThumbnailItem> Thumbnails { get; } = new();
+
   /// <summary><c>true</c> when a page before the current one exists.</summary>
   public bool CanGoPrevious => _sheets.Count > 0 && _index > 0;
 
@@ -101,7 +109,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
   /// </summary>
   /// <param name="bundleId">The bundle (its root sheet's id).</param>
   /// <param name="sheetId">The sheet to show first.</param>
-  /// <returns>A task that completes when the page is shown and the prefetch has finished.</returns>
+  /// <returns>A task that completes when the page is shown and the prefetch and thumbnails have finished.</returns>
   public async Task OpenAsync(Guid bundleId, Guid sheetId)
   {
     CancellationToken ct = Reset(isOpen: true);
@@ -145,8 +153,16 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
       return;
     }
 
+    for (int i = 0; i < _sheets.Count; i++)
+    {
+      Thumbnails.Add(new ThumbnailItem(_sheets[i].SheetId, i));
+    }
+
     int start = FindIndex(_sheets, sheetId);
-    await ShowAsync(start < 0 ? 0 : start);
+    // The current page's fetch starts first; the thumbnails follow.
+    Task show = ShowAsync(start < 0 ? 0 : start);
+    Task thumbnails = LoadThumbnailsAsync(generation, ct);
+    await Task.WhenAll(show, thumbnails);
   }
 
   /// <summary>Cancels everything still loading.</summary>
@@ -177,6 +193,17 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
   [RelayCommand(CanExecute = nameof(CanGoNext), AllowConcurrentExecutions = true)]
   private Task LastAsync() => CanGoNext ? ShowAsync(_sheets.Count - 1) : Task.CompletedTask;
 
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task GoToPageAsync(ThumbnailItem? item)
+  {
+    if (item is null || item.Index >= Thumbnails.Count || !ReferenceEquals(Thumbnails[item.Index], item) || item.Index == _index)
+    {
+      return Task.CompletedTask;
+    }
+
+    return ShowAsync(item.Index);
+  }
+
   private static int FindIndex(IReadOnlyList<BundleSheet> sheets, Guid sheetId)
   {
     for (int i = 0; i < sheets.Count; i++)
@@ -203,6 +230,8 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     _failed.Clear();
     _sheets = [];
     _index = 0;
+    _currentThumbnail = null;
+    Thumbnails.Clear();
     IsOpen = isOpen;
     Title = string.Empty;
     PageLabel = string.Empty;
@@ -219,6 +248,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     int position = ++_position;
     CancellationToken ct = _bundleCancellation.Token;
     _index = index;
+    MarkCurrentThumbnail(index);
     PageLabel = DescribePage(index, _sheets.Count);
     PageError = null;
     RaiseNavigationChanged();
@@ -358,6 +388,70 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         _inFlight.Remove(sheetId);
       }
     }
+  }
+
+  private void MarkCurrentThumbnail(int index)
+  {
+    if (_currentThumbnail is not null)
+    {
+      _currentThumbnail.IsCurrent = false;
+    }
+
+    _currentThumbnail = index < Thumbnails.Count ? Thumbnails[index] : null;
+    if (_currentThumbnail is not null)
+    {
+      _currentThumbnail.IsCurrent = true;
+    }
+  }
+
+  // Fetches every thumbnail once, in bundle order, at most ThumbnailConcurrency at a time.
+  private async Task LoadThumbnailsAsync(int generation, CancellationToken ct)
+  {
+    ThumbnailItem[] items = [.. Thumbnails];
+    int next = -1;
+
+    async Task WorkAsync()
+    {
+      while (generation == _generation)
+      {
+        int i = Interlocked.Increment(ref next);
+        if (i >= items.Length)
+        {
+          return;
+        }
+
+        ThumbnailItem item = items[i];
+        try
+        {
+          byte[] image = await _apiClient.GetThumbnailAsync(item.SheetId, ct);
+          if (generation == _generation)
+          {
+            item.Image = image;
+          }
+        }
+        catch (ScriniumApiException)
+        {
+          // Not retried while the bundle stays open; the strip shows a placeholder.
+          if (generation == _generation)
+          {
+            item.HasFailed = true;
+          }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+          // Another bundle was opened or the viewer was closed.
+          return;
+        }
+      }
+    }
+
+    Task[] workers = new Task[Math.Min(ThumbnailConcurrency, items.Length)];
+    for (int w = 0; w < workers.Length; w++)
+    {
+      workers[w] = WorkAsync();
+    }
+
+    await Task.WhenAll(workers);
   }
 
   private void RaiseNavigationChanged()

@@ -1,0 +1,129 @@
+using System.Net;
+using System.Text;
+using Microsoft.Extensions.Time.Testing;
+using Moq;
+using Scrinium.Client;
+using Scrinium.Client.Api;
+
+namespace Scrinium.Desktop.LiveCheck.Tests;
+
+public sealed class LiveUploadTests
+{
+  private const string RunId = "0123456789abcdef0123456789abcdef";
+  private readonly Mock<IScriniumApiClient> _apiClient = new();
+  private readonly Guid _bundleId = Guid.NewGuid();
+  private readonly FakeTimeProvider _time = new();
+  private readonly List<string> _uploaded = [];
+
+  public LiveUploadTests()
+  {
+    _apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .Callback<Stream, string, string, CancellationToken>((content, name, type, _) =>
+      {
+        using (StreamReader reader = new(content, Encoding.ASCII, leaveOpen: true))
+        {
+          _uploaded.Add(name + "|" + type + "|" + reader.ReadToEnd());
+        }
+      })
+      .ReturnsAsync(_bundleId);
+    _apiClient.Setup(c => c.GetBundleSheetsAsync(_bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(_bundleId, LiveUpload.FileNameFor(RunId), [new BundleSheet(_bundleId, 0), new BundleSheet(Guid.NewGuid(), 1)]));
+    _start = _time.GetUtcNow();
+  }
+
+  [Fact]
+  public void FileNameFor_RunId_KeepsAHyphenAfterTheId()
+  {
+    Assert.Equal("scrinium-live-" + RunId + "-check.pdf", LiveUpload.FileNameFor(RunId));
+  }
+
+  [Fact]
+  public async Task CreateAsync_IndexedAtOnce_UploadsTheNamedPdfAndReturnsTheBundle()
+  {
+    AnswerSearchTotals(2);
+
+    LiveUpload upload = await LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken);
+
+    Assert.Equal(new LiveUpload(_bundleId, RunId, LiveUpload.FileNameFor(RunId), 2), upload);
+    string sent = Assert.Single(_uploaded);
+    Assert.StartsWith(LiveUpload.FileNameFor(RunId) + "|application/pdf|%PDF-1.4", sent, StringComparison.Ordinal);
+    Assert.Contains(RunId, sent.Split('|')[2], StringComparison.Ordinal);
+    _apiClient.Verify(c => c.SearchAsync(RunId, 0, 1, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task CreateAsync_IndexedLater_WaitsUntilSearchFindsEverySheet()
+  {
+    AnswerSearchTotals(0, 1, 2);
+
+    LiveUpload upload = await RunWithClockAsync(LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken));
+
+    Assert.Equal(2, upload.SheetCount);
+    _apiClient.Verify(c => c.SearchAsync(RunId, 0, 1, It.IsAny<CancellationToken>()), Times.Exactly(3));
+  }
+
+  [Fact]
+  public async Task CreateAsync_NeverIndexed_FailsAfterTheTimeoutMentioningTheWorker()
+  {
+    AnswerSearchTotals(1);
+
+    LiveCheckFailedException ex = await Assert.ThrowsAsync<LiveCheckFailedException>(
+      () => RunWithClockAsync(LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken)));
+
+    Assert.Contains("found 1 of 2", ex.Message, StringComparison.Ordinal);
+    Assert.Contains("Worker", ex.Message, StringComparison.Ordinal);
+    Assert.True(_time.GetUtcNow() - _start >= LiveUpload.IndexTimeout);
+  }
+
+  [Fact]
+  public async Task CreateAsync_NoSheets_Fails()
+  {
+    _apiClient.Setup(c => c.GetBundleSheetsAsync(_bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(_bundleId, "x", []));
+
+    await Assert.ThrowsAsync<LiveCheckFailedException>(
+      () => LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task CreateAsync_UploadFails_PassesTheApiErrorOn()
+  {
+    _apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new ScriniumApiException("The API cannot be reached.", (HttpStatusCode?)null));
+
+    await Assert.ThrowsAsync<ScriniumApiException>(
+      () => LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken));
+  }
+
+  [Theory]
+  [InlineData("")]
+  [InlineData(" ")]
+  public async Task CreateAsync_EmptyRunId_Throws(string runId)
+  {
+    await Assert.ThrowsAsync<ArgumentException>(
+      () => LiveUpload.CreateAsync(_apiClient.Object, runId, _time, TestContext.Current.CancellationToken));
+  }
+
+  private readonly DateTimeOffset _start;
+
+  // Moves the fake clock a second at a time until the call finishes (at most 2 minutes of fake time).
+  private async Task<T> RunWithClockAsync<T>(Task<T> call)
+  {
+    for (int i = 0; i < 120 && !call.IsCompleted; i++)
+    {
+      _time.Advance(TimeSpan.FromSeconds(1));
+      await Task.Yield();
+    }
+
+    Assert.True(call.IsCompleted, "The call did not finish within 2 minutes of fake time.");
+    return await call;
+  }
+
+  // Each search answers the next total; the last one repeats.
+  private void AnswerSearchTotals(params long[] totals)
+  {
+    int call = 0;
+    _apiClient.Setup(c => c.SearchAsync(RunId, 0, 1, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() => new SearchPage(totals[Math.Min(call++, totals.Length - 1)], 0, 1, []));
+  }
+}
