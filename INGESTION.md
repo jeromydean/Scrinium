@@ -7,14 +7,14 @@ This document defines the mandatory workflow for any file entering the **Scriniu
 - **Payload:** A file upload request via REST, optionally naming an existing bundle (its root sheet id) to append to.
 
 ## 2. Validation
-- **MIME Type Validation:** Only `application/pdf`, `image/jpeg`, `image/png`, and `image/tiff` are accepted today. DOCX, XLSX and OXPS are planned (PLAN.md CONV-1).
+- **MIME Type Validation:** Only `application/pdf`, `image/jpeg`, `image/png`, and `image/tiff` are accepted today. DOC, DOCX, RTF, ODT, TXT, XLS, XLSX, ODS, PPT, PPTX and ODP are planned (PLAN.md CONV-1, converted to PDF by Gotenberg); XPS/OXPS maybe later (LATER-5).
 - **Size Constraint:** Files must not exceed the configured maximum size (default: 50MB).
 - **Access:** The caller must have at least one principal token. Appending to an existing bundle requires one of the caller's tokens to be on that bundle's root sheet.
 
 ## 3. Source Files
 The uploaded file is stored **once**, unchanged, as a **source file**. Pages are never cut out into files of their own.
 - **Record:** Each stored file gets a `SourceFiles` row: `BlobKey`, `FileName`, `ContentType`, `SizeBytes`, `ContentHash` (lowercase hex SHA-256), `PageCount`, and `ConvertedFromId`.
-- **Formats with pages** (PDF, TIFF, JPEG, PNG, and later OXPS): sheets point straight at the original upload. `PageCount` is its number of pages or frames.
+- **Formats with pages** (PDF, TIFF, JPEG, PNG): sheets point straight at the original upload. `PageCount` is its number of pages or frames.
 - **Formats without fixed pages** (DOCX, XLSX; planned): the original is kept (`PageCount` is `NULL`) so users can get the original format back, and a PDF conversion is stored as a second `SourceFiles` row whose `ConvertedFromId` points at the original. Sheets point at the conversion.
 - **Identical uploads** (same `ContentHash`, original uploads only) are stored once: the existing source file and its renditions are reused.
 - **Lifetime:** a source file's blob may only be deleted once no sheet points at it (enforced by a foreign key; delete flow is ISSUE-3).
