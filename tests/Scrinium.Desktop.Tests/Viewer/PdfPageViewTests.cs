@@ -44,6 +44,16 @@ public class PdfPageViewTests
   }
 
   [Fact]
+  public void ShippedStandardFonts_Always_ExcludeGplLiberationFonts()
+  {
+    string standardFonts = Path.Combine(Path.GetDirectoryName(PdfPageView.ViewerUri.LocalPath)!, "pdfjs", "standard_fonts"); // GetDirectoryName of a file path is never null.
+
+    Assert.True(File.Exists(Path.Combine(standardFonts, "FoxitSymbol.pfb")));
+    Assert.Empty(Directory.GetFiles(standardFonts, "LiberationSans-*"));
+    Assert.False(File.Exists(Path.Combine(standardFonts, "LICENSE_LIBERATION")));
+  }
+
+  [Fact]
   public void ViewerPage_ContentSecurityPolicy_AllowsWebAssemblyButNoNetwork()
   {
     string html = File.ReadAllText(PdfPageView.ViewerUri.LocalPath);

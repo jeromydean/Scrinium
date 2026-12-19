@@ -3,3 +3,4 @@ Source: https://github.com/mozilla/pdf.js/releases/download/v6.5.438/pdfjs-6.5.4
 SHA-256 of the zip: fcbe9ba21d9911843e3502adc178a7f549a524a4055f887bedc942e5490c6ba1
 Files taken from the zip unchanged: build/pdf.mjs, build/pdf.worker.mjs, LICENSE (Apache License 2.0).
 Folders taken from the zip unchanged (VIEW-1), with their licence files: web/wasm -> wasm/, web/standard_fonts -> standard_fonts/, web/cmaps -> cmaps/.
+Removed from standard_fonts/ (LIC-1): LiberationSans-Regular.ttf, -Bold.ttf, -Italic.ttf, -BoldItalic.ttf and LICENSE_LIBERATION (GPL-2.0). pdf.js never loads them here (useSystemFonts on, XFA off).

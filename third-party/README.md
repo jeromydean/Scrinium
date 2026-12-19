@@ -32,7 +32,6 @@ build output folders, the vendored pdf.js release and `docker-compose.yml`.
 | pdf.js (`pdf.mjs`, `pdf.worker.mjs`) | 6.5.438 | Apache-2.0 | `pdfjs.txt` |
 | Adobe CMaps (`pdfjs/cmaps`) | from pdf.js 6.5.438 | BSD-3-Clause | `pdfjs-cmaps-adobe.txt` |
 | Foxit standard fonts (`pdfjs/standard_fonts/Foxit*.pfb`) | from pdf.js 6.5.438 | BSD-3-Clause (PDFium) | `pdfjs-fonts-foxit.txt` |
-| **Liberation Sans** (`pdfjs/standard_fonts/LiberationSans-*.ttf`) | **1.07.4** | **GPL-2.0 with font exception** (Red Hat Liberation license) | `pdfjs-fonts-liberation.txt`. See [Open items](#open-items) |
 | JBIG2 decoder (`pdfjs/wasm/jbig2*`) | from pdf.js 6.5.438 | BSD-3-Clause (PDFium) + Apache-2.0 (Mozilla wrapper) | `pdfjs-jbig2.txt`, `pdfjs-jbig2-wrapper.txt` |
 | OpenJPEG (`pdfjs/wasm/openjpeg*`) | from pdf.js 6.5.438 | BSD-2-Clause | `pdfjs-openjpeg.txt`, `pdfjs-openjpeg-wrapper.txt` |
 | qcms (`pdfjs/wasm/qcms_bg.wasm`) | from pdf.js 6.5.438 | MIT | `pdfjs-qcms.txt`, `pdfjs-qcms-wrapper.txt` |
@@ -96,7 +95,11 @@ tools); that only matters if we ever ship images ourselves.
 
 - No GPL, LGPL, AGPL or other copyleft license anywhere in the NuGet graph, and no
   non-commercial or "source available" licenses.
-- The one copyleft item is Liberation Sans 1.07.4 (below).
+- The shipped programs contain no copyleft components. pdf.js's release also
+  includes Liberation Sans 1.07.4 (GPL-2.0 with a font exception); we removed
+  it (LIC-1) because pdf.js never loads it with our settings (`useSystemFonts`
+  on, so only Symbol/ZapfDingbats are fetched; XFA forms off). Don't add it back
+  when updating pdf.js (`PdfPageViewTests` checks this).
 - None of the licenses restricts how Scrinium itself is licensed. Apache-2.0
   (pdf.js) is compatible with MIT for a combined distribution.
 - `Microsoft.EntityFrameworkCore.Design` copies about 20 design-time assemblies
@@ -110,15 +113,7 @@ tools); that only matters if we ever ship images ourselves.
 
 Tracked as `LIC-*` items in [PLAN.md](../PLAN.md).
 
-1. **Liberation Sans 1.07.4 is GPL-2.0 with a font exception.** pdf.js loads it as
-   data at runtime (as a substitute for non-embedded Helvetica/Arial), so it does
-   not affect Scrinium's own license (mere aggregation). Distributing it in
-   binary form still carries GPL-2.0 §3 duties: ship the font's source with it, or
-   a written offer to provide it. The license text is included; the source offer
-   is not yet. Options: add the source or offer, swap in Liberation Sans 2.x
-   (SIL OFL-1.1, permissive), or drop the Liberation fonts and let pdf.js fall
-   back to system fonts.
-2. **Keeping this current:** package versions float (`10.*`), so this list drifts.
+1. **Keeping this current:** package versions float (`10.*`), so this list drifts.
    Re-run the audit whenever packages change, at least before each release, and
    add a license check to CI (OPS-1).
 

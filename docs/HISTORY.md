@@ -2,6 +2,10 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-19: LIC-1 no GPL fonts in the desktop app
+
+- [x] **LIC-1** (spec: `docs/tasks/LIC-1.md`) Deleted pdf.js's `standard_fonts/LiberationSans-{Regular,Bold,Italic,BoldItalic}.ttf` (1.07.4, GPL-2.0 with a font exception) and `LICENSE_LIBERATION`, and `third-party/licenses/pdfjs-fonts-liberation.txt`; `pdfjs/VERSION` records the removal. Reason: pdf.js 6.5.438 never loads them in our viewer (`fetchStandardFontData` returns early for everything except Symbol/ZapfDingbats while `useSystemFonts` is on; only `#loadXfaFonts` uses them and XFA is off), and its XFA tables are built for 1.07.4, so the 2.x swap the user first agreed to was dropped. `PdfAssetRequest` unchanged (a `.ttf` request now gets `assetFailed`). Tests: new `PdfPageViewTests.ShippedStandardFonts_Always_ExcludeGplLiberationFonts` (mutation-checked: a dummy `LiberationSans-Regular.ttf` in the output fails it); `ThirdPartyLicensesTests` (Desktop) no longer expects the deleted license copy. MSBuild's incremental clean removes the old copies from existing `bin/` folders. Verified live: UI live check `search-and-open` and `thumbnails` passed against the Podman stack, and the agent looked at `viewer.png` and `thumbnails.png`. `third-party/README.md` now says the shipped apps contain no copyleft components.
+
 ## 2026-12-18: License audit
 
 - [x] **LIC-2** `assets/logo.png` is the user's own work (confirmed by the user, 2026-12-18), so it is not third-party; recorded in `third-party/README.md`. Part of the license audit that added `third-party/` (README inventory and `licenses/`, copied into the API, Worker and Desktop output; tests: `ThirdPartyLicensesTests` in `Scrinium.API.Tests`, `Scrinium.Worker.Tests`, `Scrinium.Desktop.Tests`).
