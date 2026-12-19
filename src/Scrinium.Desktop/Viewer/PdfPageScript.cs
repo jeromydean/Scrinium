@@ -5,7 +5,9 @@ namespace Scrinium.Desktop.Viewer;
 /// <summary>
 /// Builds the script calls <see cref="PdfPageView"/> sends to <c>viewer.js</c>. Every argument is
 /// written with <see cref="JsonSerializer"/>, whose default encoder also escapes <c>&lt;</c>,
-/// <c>&gt;</c>, <c>&amp;</c> and quotes, so no text can break out of its string.
+/// <c>&gt;</c>, <c>&amp;</c> and quotes, so no text can break out of its string. Every call is
+/// prefixed with <c>void</c> so the script evaluates to <c>undefined</c>: most viewer functions are
+/// async, and WebKitGTK's adapter throws "Unsupported result type" for a returned Promise (UI-7).
 /// </summary>
 public static class PdfPageScript
 {
@@ -55,9 +57,11 @@ public static class PdfPageScript
   /// <param name="id">The request's id.</param>
   public static string AssetFailed(int id) => CallWithId("assetFailed", id);
 
+  private const string Prefix = "void scrinium.";
+
   private static string Call(string function, params string[] arguments) =>
-    "scrinium." + function + "(" + string.Join(",", arguments.Select(a => JsonSerializer.Serialize(a))) + ");";
+    Prefix + function + "(" + string.Join(",", arguments.Select(a => JsonSerializer.Serialize(a))) + ");";
 
   private static string CallWithId(string function, int id, params string[] arguments) =>
-    "scrinium." + function + "(" + string.Join(",", arguments.Select(a => JsonSerializer.Serialize(a)).Prepend(JsonSerializer.Serialize(id))) + ");";
+    Prefix + function + "(" + string.Join(",", arguments.Select(a => JsonSerializer.Serialize(a)).Prepend(JsonSerializer.Serialize(id))) + ");";
 }

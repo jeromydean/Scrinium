@@ -1,6 +1,6 @@
 # VIEW-1: Optional pdf.js assets for the page viewer
 
-**PLAN item:** Roadmap §1 "Desktop client (first usable version)", VIEW-1. **Status:** approved by the user (2026-12-18): spec, download and the CSP change approved; checking option 1 (verified with ING-1).
+**PLAN item:** Roadmap §1 "Desktop client (first usable version)", VIEW-1. **Status:** approved by the user (2026-12-18): spec, download and the CSP change approved; checking option 1 (verified with ING-1). Changed by the user on 2026-12-19: checked before ING-1 with synthetic fixtures and a throwaway harness (see "Verification" at the end). Done.
 
 **Goal:** The page viewer draws JPX (JPEG 2000) and JBIG2 images, and text that uses CJK CMaps or standard fonts that aren't embedded. pdf.js gets these assets from the app's files when it asks for them. The web page still makes no requests, and its security rules stay as UI-3 set them, apart from allowing WebAssembly.
 
@@ -94,3 +94,9 @@
   - A refused file gives a pdf.js warning, the page still loads, and the file is asked for again next time.
   - JBIG2 was not covered (no encoder at hand); it uses the same `WasmImage` / `wasmUrl` path as JPX.
   - Not covered by Node: WebView2 itself, including that it accepts `'wasm-unsafe-eval'`. That still waits for ING-1 (option 1).
+
+**Verification (2026-12-19, the user's choice instead of waiting for ING-1):**
+- Fixtures: four synthetic one-page PDFs in `tests/Scrinium.Desktop.Tests/Viewer/Fixtures/` (JPX, JBIG2 with an MMR generic region, non-embedded Japanese with `UniJIS-UCS2-H`, non-embedded Symbol), each saying what should be visible; made by `make_fixtures.py` there and kept in shape by `ViewerFixturesTests`. In Node against the checked-in pdf.js, all four decode (JPX to the exact colours, JBIG2 to the ring, text to 日本語のテキスト and αβγδ ∀∃∞∑). JBIG2 is now covered.
+- Harness: a throwaway Avalonia program outside the repo (agent's scratch folder, never committed) that hosts the real `PdfPageView` with local PDFs, logs every message from the page and saves the drawn canvas as PNG (`toDataURL` posted back through `invokeCSharpAction`).
+- Windows (WebView2), run by the agent: all six steps passed with no `error:` messages. Asked for exactly `openjpeg.wasm`, `jbig2.wasm`, `UniJIS-UCS2-H.bcmap` + `Adobe-Japan1-UCS2.bcmap`, `FoxitSymbol.pfb`; the first page shown again asked for nothing; a narrower window redrew it. The agent looked at the canvas PNGs: the four colours, the black ring with its dot, the Japanese text and the Greek/math glyphs were all drawn correctly. So WebView2 accepts `'wasm-unsafe-eval'` and the decoders run there.
+- Linux (WebKitGTK) is UI-7, checked with the same harness and fixtures.

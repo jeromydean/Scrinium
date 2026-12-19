@@ -42,7 +42,7 @@ public class PdfPageScriptTests
   [Fact]
   public void Clear_Always_CallsClearWithoutArguments()
   {
-    Assert.Equal("scrinium.clear();", PdfPageScript.Clear());
+    Assert.Equal("void scrinium.clear();", PdfPageScript.Clear());
   }
 
   [Fact]
@@ -61,7 +61,7 @@ public class PdfPageScriptTests
   [Fact]
   public void AssetFailed_Id_CallsAssetFailedWithTheId()
   {
-    Assert.Equal("scrinium.assetFailed(7);", PdfPageScript.AssetFailed(7));
+    Assert.Equal("void scrinium.assetFailed(7);", PdfPageScript.AssetFailed(7));
   }
 
   [Fact]
@@ -76,11 +76,31 @@ public class PdfPageScriptTests
     Assert.Throws<ArgumentNullException>(() => PdfPageScript.ShowPage(null!)); // null! tests the guard.
   }
 
-  // Reads the call's arguments back: the text between "scrinium.<function>(" and ");" is a list of
+  public static TheoryData<string> EveryScript() =>
+  [
+    PdfPageScript.LoadPdfJs("a", "b"),
+    PdfPageScript.ShowPage([1, 2, 3]),
+    PdfPageScript.ShowMessage("text"),
+    PdfPageScript.Clear(),
+    PdfPageScript.AssetLoaded(1, [1]),
+    PdfPageScript.AssetFailed(1),
+  ];
+
+  // WebKitGTK's adapter throws "Unsupported result type" when a script evaluates to a Promise (the
+  // async viewer functions return one), which crashed the viewer on Linux (UI-7).
+  [Theory]
+  [MemberData(nameof(EveryScript))]
+  public void EveryScript_Always_EvaluatesToUndefined(string script)
+  {
+    Assert.StartsWith("void scrinium.", script, StringComparison.Ordinal);
+    Assert.EndsWith(");", script, StringComparison.Ordinal);
+  }
+
+  // Reads the call's arguments back: the text between "void scrinium.<function>(" and ");" is a list of
   // JSON strings, so wrapping it in [] must parse as a JSON array of the original values.
   private static string[] Arguments(string script, string function)
   {
-    string prefix = "scrinium." + function + "(";
+    string prefix = "void scrinium." + function + "(";
     Assert.StartsWith(prefix, script, StringComparison.Ordinal);
     Assert.EndsWith(");", script, StringComparison.Ordinal);
     string list = script[prefix.Length..^2];
@@ -90,7 +110,7 @@ public class PdfPageScriptTests
   // Like Arguments, for calls whose arguments aren't all strings.
   private static JsonElement[] JsonArguments(string script, string function)
   {
-    string prefix = "scrinium." + function + "(";
+    string prefix = "void scrinium." + function + "(";
     Assert.StartsWith(prefix, script, StringComparison.Ordinal);
     Assert.EndsWith(");", script, StringComparison.Ordinal);
     string list = script[prefix.Length..^2];

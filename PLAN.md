@@ -8,14 +8,14 @@ Read **Current focus** at the start of every task, then only the item your task 
 
 _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
-- **Updated:** 2026-12-18
+- **Updated:** 2026-12-19
 - **Goal:** A desktop client to use Scrinium as an end user (roadmap §1, reprioritized with the user).
-- **Last done:** LIC-1 (2026-12-19): the GPL-2.0 Liberation Sans 1.07.4 fonts are no longer shipped (pdf.js never loads them here: `useSystemFonts` on, XFA off); `PdfPageViewTests.ShippedStandardFonts_Always_ExcludeGplLiberationFonts` keeps them out. The shipped apps now contain no copyleft components. Before that: the license audit (`third-party/`).
-- **Next:** API-1 (promote/demote; needs a spec). Later: OPS-2 (SBOM), LIC-3 (keep `third-party/` current). New or upgraded packages, or a pdf.js update: update `third-party/` (README "Updating") and don't bring the Liberation fonts back.
+- **Last done:** UI-7 and VIEW-1 verified (2026-12-19): the viewer draws the synthetic fixtures (`tests/Scrinium.Desktop.Tests/Viewer/Fixtures/`) correctly in WebView2 (Windows) and WebKitGTK (Fedora 45 VM). Linux needed one fix: `PdfPageScript` calls are `void`-prefixed, because the GTK adapter throws on a Promise result.
+- **Next:** SEARCH-2 (needs a spec), API-1 (needs a spec). Later: OPS-2, LIC-3.
 - **Blockers:** None. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Dev stack:** Podman, not Docker (AGENTS.md). Live checks: `.\docker\up.ps1`, API and Worker as background tasks (`dotnet run --no-build`), then `.\docker\ui-live-check.ps1`; stop the API/Worker afterwards. A realm imported before UI-6 needs the new session lifetimes (docker/README.md; `kcadm.sh update realms/scrinium -s ssoSessionIdleTimeout=7200 -s ssoSessionMaxLifespan=36000` works without re-importing).
-- **Key files:** `src/Scrinium.Client/Authentication/` (`AuthenticationService`, `OidcTokenClient`, `InMemoryTokenStore`), `src/Scrinium.Desktop.LiveCheck/` (`Program.Checks`, `LiveSession`, `Checks/SessionRenewalCheck`), `src/Scrinium.Desktop/Viewer/`.
-- **Watch out:** a refresh must use the client that issued the token (the live check uses `scrinium-dev`, the app `scrinium-desktop`). `CA1001` is on: no `SemaphoreSlim` fields without `IDisposable`. Headless runs can't start WebView2. Don't dispose `HeadlessUnitTestSession` in the live check (it hangs). `FakeTimeProvider.AutoAdvanceAmount` doesn't fire `Task.Delay` timers. `--blame-hang-timeout` doesn't stop hung xUnit v3 tests (ISSUE-10): run tests with a time limit.
+- **Dev stack:** Podman, not Docker (AGENTS.md). Live checks: `.\docker\up.ps1`, API and Worker as background tasks (`dotnet run --no-build`), then `.\docker\ui-live-check.ps1`; stop the API/Worker afterwards.
+- **Key files:** `src/Scrinium.Desktop/Viewer/` (`PdfPageView`, `PdfPageScript`, `viewer.js`, `PdfAssetRequest`), `tests/Scrinium.Desktop.Tests/Viewer/Fixtures/` (README says what each page shows).
+- **Watch out:** a script sent with `InvokeScript` must not evaluate to a Promise or object (WebKitGTK throws; WebView2 doesn't), so keep the `void` prefix. In a GPU-less Linux VM Mesa prints a DRI3 warning; harmless. The live check can't see WebView2's drawing. A refresh must use the client that issued the token. `CA1001` is on. Headless runs can't start WebView2. `--blame-hang-timeout` doesn't stop hung xUnit v3 tests (ISSUE-10): run tests with a time limit.
 
 ## Non-goals (don't build these)
 
@@ -26,8 +26,6 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 ### 1. Desktop client (first usable version)
 Reprioritized 2026-12-17 with the user: a client to use the system as an end user comes first, so later server work can follow what using it shows. Each step needs a spec in `docs/tasks/` reviewed before code.
-- [ ] **UI-7** Check the page viewer (UI-3) on Linux: WebKitGTK 4.1 and libsoup 3. Open a smoke-test upload from the results, flip pages, resize. In particular, check that pdf.js still loads from `blob:` URLs and runs its worker code on the page's thread there. Deferred by the user, 2026-12-17.
-- [ ] **VIEW-1** Give the viewer pdf.js's optional assets (`web/wasm`, `web/standard_fonts`, `web/cmaps` of the same release, about 4 MB). Without them, JPX/JBIG2 images (common in scans) may not draw, and CJK text without embedded fonts may be wrong. They can't be fetched from the `file://` page, so they need pdf.js's factory options (`WasmFactory`, `StandardFontDataFactory`, `CMapReaderFactory`) fed by the app. Found in UI-3. Matters once ING-1 stores real pages. Spec: [docs/tasks/VIEW-1.md](docs/tasks/VIEW-1.md). (implemented, unverified): served on demand through one `BinaryDataFactory` (pdf.js 6.5 has no separate factories); run in Node against the real pdf.js with synthetic JPX, CJK and Symbol PDFs (all passed); checking it in WebView2 waits for ING-1 (user's choice, 2026-12-18).
 - [ ] **UI-8** *(maybe; decide after everything else is built)* Keep the desktop session across restarts. Needs a package decision (`System.Security.Cryptography.ProtectedData` for DPAPI, not pre-approved; libsecret on Linux) and a choice between storing the normal refresh token, which lives only as long as the Keycloak session (2 h idle), and `offline_access` tokens, which last for weeks.
 
 ### 2. Security & search
@@ -35,7 +33,7 @@ Reprioritized 2026-12-17 with the user: a client to use the system as an end use
 - [ ] **API-1** Promote/demote endpoints calling `ISheetHierarchyService`, checking the root sheet's ACL. (Bundle browsing endpoints were done in ASM-1.)
 
 ### 3. Ingestion & storage
-- [ ] **ING-1** Real splitter to replace `MockDocumentSplitter` (registered in the API): count the pages/frames of PDF, TIFF, JPEG, PNG; per page render a thumbnail and preview image and the single-page PDF viewing copy (PDF page cut out; image frame wrapped losslessly, JPEG as-is). Needs PDF/imaging libraries (license and package approval). Its live verification also checks VIEW-1: upload synthetic PDFs with a JPX image, a JBIG2 image and non-embedded CJK text, and see them drawn in the viewer on Windows.
+- [ ] **ING-1** Real splitter to replace `MockDocumentSplitter` (registered in the API): count the pages/frames of PDF, TIFF, JPEG, PNG; per page render a thumbnail and preview image and the single-page PDF viewing copy (PDF page cut out; image frame wrapped losslessly, JPEG as-is). Needs PDF/imaging libraries (license and package approval). (VIEW-1's assets were checked in WebView2 before it, with synthetic fixtures.)
 - [ ] **CONV-1** Accept DOCX, XLSX and OXPS. OXPS has pages (sheets point at the original); DOCX/XLSX are stored with `PageCount` NULL plus a PDF conversion (`SourceFile.CreateConversion`) that sheets point at. Needs a converter decision (Gotenberg is ruled out without a new decision in ARCHITECTURE.md).
 - [ ] **ASM-2** Endpoints, checking the root sheet's ACL: a whole-bundle PDF built by joining the page renditions in order; a download of a source file's original (follow `ConvertedFromId`). (The sheet list and rendition endpoints moved to ASM-1.)
 - [ ] **RENDER-1** Re-render a missing rendition (thumbnail, preview or page) on request; renditions are a cache keyed by `RenditionKeys`.

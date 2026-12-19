@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Synthetic PDFs for checking the viewer by eye (VIEW-1, UI-7); see Viewer/Fixtures/README.md. -->
+    <None Update="Viewer\Fixtures\*.pdf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Scrinium.Desktop\Scrinium.Desktop.csproj" />
   </ItemGroup>
 
