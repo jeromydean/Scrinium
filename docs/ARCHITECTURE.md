@@ -21,16 +21,18 @@ Scrinium is a document management system for desktop (Avalonia) and web (WASM) c
 | Term | Meaning |
 |---|---|
 | **Sheet** | One page or frame of a source file: a row in the flat `Sheets` table. Holds `SourceFileId` + `SourceIndex` (which page), `ParentSheetId`, `SequenceNumber`. |
-| **Root sheet** | A sheet whose `ParentSheetId` is `NULL`. `SequenceNumber` 0. Starts a bundle, carries its `Name`, and is the only kind of sheet with ACL rows. |
+| **Root sheet** | A sheet whose `ParentSheetId` is `NULL`. `SequenceNumber` 0. Starts a bundle, carries its document number, and is the only kind of sheet with ACL rows. |
 | **Child sheet** | A sheet whose `ParentSheetId` is a root sheet's id. `SequenceNumber` 1 and up. Has no ACL rows: its root decides access. |
-| **Bundle** | A root sheet plus every child that points at it (a root alone is a one-page bundle). Not a row or table: identified by the root sheet's id. API parameters named `bundleId` take a root sheet id. |
+| **Bundle** | A root sheet plus every child that points at it (a root alone is a one-page bundle). Not a row or table: identified by the root sheet's id. API parameters named `bundleId` take a root sheet id. Has no name; people know it by its document number. |
+| **Document number** | A bundle's sequential number, shown as "Document 10423" (`DocumentTitle.For`). Stored on the root sheet (`Sheets.DocumentNumber`, unique; `null` on children), allocated from the PostgreSQL sequence `DocumentNumbers` through `IDocumentNumberAllocator`. Never reused, gaps allowed. A new upload or a promotion gets a new number; demotion retires one; appending keeps it. Indexed as `doc_number` on root documents. |
+| **Upload facts** | `Sheets.UploadedAt` and `UploadedBy` (the uploader's `sub`), set on every new sheet, one timestamp per upload. On the sheet, not the source file, because a re-upload by someone else reuses the file. `null` on sheets from before DOC-2. Not indexed yet (SEARCH-2). |
 | **Source file** | A stored file sheets point at (`SourceFiles` table): an original upload, or a PDF conversion of an original without fixed pages (`ConvertedFromId` points at the original). Stored once per content hash. |
 | **SourceIndex** | A sheet's 0-based page or frame index within its source file. |
 | **SequenceNumber** | A sheet's position in its bundle: 0 for the root, 1.. for children. |
 | **Promotion / demotion** | Promotion: a child becomes a root (gets a copy of its old root's ACL; later siblings move up). Demotion: a root without children becomes the last child of another bundle (its ACL rows are deleted). Hierarchies are one level deep. |
 | **Rendition** | A pre-rendered form of one page of a source file: thumbnail and preview (images) and page (the single-page PDF viewing copy). Blob key from `RenditionKeys.For(sourceFileId, sourceIndex, kind)`; a cache that can be re-rendered. |
 | **Page text** | The extracted text of one page of a source file: a `PageTexts` row keyed by (`SourceFileId`, `SourceIndex`), like a rendition, never by sheet. No row = not extracted yet; empty = the page has no text. Loaded onto `Sheet.PageText` by `SheetRepository` and indexed in Solr as `page_text` on every sheet that has it. Synthetic (from `MockDocumentSplitter`) until OCR. |
-| **page_text** | Solr `text_general` field on any sheet document (root or child) whose page text is known. A word search matches it or a root's `name`. |
+| **page_text** | Solr `text_general` field on any sheet document (root or child) whose page text is known. A word search matches it only (SEARCH-2 adds more fields). |
 | **Principal token** | A string that grants access: `user_<sub>`, `role_<realm role>`, `dept_<group>`. Built from JWT claims by `AccessTokens.FromClaims`, stored per resource in the `Acls` table (`PrincipalToken`), and indexed in Solr as `allowed_access_tokens`. The code calls these "access tokens" (`AccessTokens`, `allowed_access_tokens`). |
 | **JWT access token** | The bearer token Keycloak issues. **Not** the same thing as a principal token: the API turns a JWT's claims into principal tokens. |
 | **ACL** | The `Acls` rows (`ResourceId`, `PrincipalToken`) that say which principal tokens may see a bundle. Only root sheets have rows; a user sees a whole bundle or none of it. |
@@ -102,7 +104,7 @@ Change one of these only with the user's agreement; record the new decision here
 
 ## Search and metadata model (decided with the user 2026-12-19)
 
-Settled in one design discussion so the later items don't reopen it. **Status:** planned. DOC-2, ING-4, SEARCH-3 and SEARCH-2 (specs in `docs/tasks/`) build the first part; the rest is recorded for LATER-1, LATER-4, ING-2, UI-9 and future facets. Each task updates the glossary and the sections above when it lands.
+Settled in one design discussion so the later items don't reopen it. **Status:** DOC-2 done (document numbers, upload facts, no names); ING-4, SEARCH-3 and SEARCH-2 (specs in `docs/tasks/`) build the first part; the rest is recorded for LATER-1, LATER-4, ING-2, UI-9 and future facets. Each task updates the glossary and the sections above when it lands.
 
 **Three levels of data, each with one home:**
 

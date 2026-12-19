@@ -7,10 +7,11 @@ namespace Scrinium.Desktop.LiveCheck;
 
 /// <summary>The document a live run uploads and then looks at through the window.</summary>
 /// <param name="BundleId">The new bundle (its root sheet's id).</param>
+/// <param name="DocumentNumber">The new bundle's document number, from the bundle sheet list.</param>
 /// <param name="RunId">A word found in the file name and in every page's text, so a search finds only this upload.</param>
-/// <param name="FileName">The uploaded file's name, which becomes the bundle's name.</param>
+/// <param name="FileName">The uploaded file's name.</param>
 /// <param name="SheetCount">How many sheets the server made of it.</param>
-public sealed record LiveUpload(Guid BundleId, string RunId, string FileName, int SheetCount)
+public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId, string FileName, int SheetCount)
 {
   /// <summary>How long the Worker may take to index the upload.</summary>
   public static readonly TimeSpan IndexTimeout = TimeSpan.FromSeconds(60);
@@ -29,7 +30,7 @@ public sealed record LiveUpload(Guid BundleId, string RunId, string FileName, in
     Encoding.ASCII.GetBytes(string.Format(CultureInfo.InvariantCulture, "%PDF-1.4\n% Scrinium UI live check {0}\n%%EOF\n", runId));
 
   /// <summary>
-  /// Uploads the run's file, reads how many sheets it became, and waits until a search for the run id
+  /// Uploads the run's file, reads its document number and how many sheets it became, and waits until a search for the run id
   /// finds all of them (the Worker has indexed it).
   /// </summary>
   /// <param name="apiClient">The signed-in API client.</param>
@@ -65,7 +66,7 @@ public sealed record LiveUpload(Guid BundleId, string RunId, string FileName, in
       found = page.Total;
       if (found >= bundle.Sheets.Count)
       {
-        return new LiveUpload(bundleId, runId, fileName, bundle.Sheets.Count);
+        return new LiveUpload(bundleId, bundle.DocumentNumber, runId, fileName, bundle.Sheets.Count);
       }
 
       if (timeProvider.GetUtcNow() >= deadline)

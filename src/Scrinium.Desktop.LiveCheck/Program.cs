@@ -104,7 +104,7 @@ internal static class Program
           return LiveCheckReport.Failed;
         }
 
-        await output.WriteLineAsync($"Uploaded {upload.FileName}: bundle {upload.BundleId}, {upload.SheetCount} sheet(s).");
+        await output.WriteLineAsync($"Uploaded {upload.FileName}: document {upload.DocumentNumber}, bundle {upload.BundleId}, {upload.SheetCount} sheet(s).");
         LiveSession session = new(window, viewModel, apiClient, upload, options.OutputDirectory, TimeProvider.System, output)
         {
           Tokens = new LiveTokens(options.Token, options.RefreshToken is not null, provider.GetRequiredService<ITokenStore>()),

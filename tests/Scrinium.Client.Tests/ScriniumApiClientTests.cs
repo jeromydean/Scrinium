@@ -10,7 +10,7 @@ public class ScriniumApiClientTests
   private const string BundleIdAsString = """{"bundleId":"44444444-4444-4444-4444-444444444444"}""";
 
   private const string BundleJson = """
-    {"bundleId":"55555555-5555-5555-5555-555555555555","name":"Invoice.pdf","sheets":[
+    {"bundleId":"55555555-5555-5555-5555-555555555555","documentNumber":10423,"sheets":[
       {"sheetId":"55555555-5555-5555-5555-555555555555","sequenceNumber":0},
       {"sheetId":"66666666-6666-6666-6666-666666666666","sequenceNumber":1}]}
     """;
@@ -102,12 +102,12 @@ public class ScriniumApiClientTests
   }
 
   [Fact]
-  public async Task SearchAsync_Answer_ParsesThePageIncludingANullRootName()
+  public async Task SearchAsync_Answer_ParsesThePageIncludingANullDocumentNumber()
   {
     const string body = """
       {"total":2,"offset":0,"limit":50,"hits":[
-        {"sheetId":"11111111-1111-1111-1111-111111111111","rootId":"22222222-2222-2222-2222-222222222222","sequenceNumber":0,"rootName":"Invoice.pdf"},
-        {"sheetId":"33333333-3333-3333-3333-333333333333","rootId":"22222222-2222-2222-2222-222222222222","sequenceNumber":1,"rootName":null}
+        {"sheetId":"11111111-1111-1111-1111-111111111111","rootId":"22222222-2222-2222-2222-222222222222","sequenceNumber":0,"documentNumber":10423},
+        {"sheetId":"33333333-3333-3333-3333-333333333333","rootId":"22222222-2222-2222-2222-222222222222","sequenceNumber":1,"documentNumber":null}
       ]}
       """;
 
@@ -118,7 +118,7 @@ public class ScriniumApiClientTests
     Assert.Equal(50, page.Limit);
     Assert.Collection(
       page.Hits,
-      h => Assert.Equal(new SearchHit(Guid.Parse("11111111-1111-1111-1111-111111111111"), Guid.Parse("22222222-2222-2222-2222-222222222222"), 0, "Invoice.pdf"), h),
+      h => Assert.Equal(new SearchHit(Guid.Parse("11111111-1111-1111-1111-111111111111"), Guid.Parse("22222222-2222-2222-2222-222222222222"), 0, 10423), h),
       h => Assert.Equal(new SearchHit(Guid.Parse("33333333-3333-3333-3333-333333333333"), Guid.Parse("22222222-2222-2222-2222-222222222222"), 1, null), h));
   }
 
@@ -322,13 +322,13 @@ public class ScriniumApiClientTests
   }
 
   [Fact]
-  public async Task GetBundleSheetsAsync_Answer_ParsesNameAndSheetsInOrder()
+  public async Task GetBundleSheetsAsync_Answer_ParsesDocumentNumberAndSheetsInOrder()
   {
     BundleSheets bundle = await CreateClient(new RecordingHttpMessageHandler(BundleJson))
       .GetBundleSheetsAsync(BundleGuid, TestContext.Current.CancellationToken);
 
     Assert.Equal(BundleGuid, bundle.BundleId);
-    Assert.Equal("Invoice.pdf", bundle.Name);
+    Assert.Equal(10423, bundle.DocumentNumber);
     Assert.Collection(
       bundle.Sheets,
       sheet => Assert.Equal(new BundleSheet(BundleGuid, 0), sheet),
@@ -337,7 +337,9 @@ public class ScriniumApiClientTests
 
   [Theory]
   [InlineData("not json")]
-  [InlineData("""{"bundleId":"55555555-5555-5555-5555-555555555555","name":"a.pdf"}""")]
+  [InlineData("""{"bundleId":"55555555-5555-5555-5555-555555555555","documentNumber":1}""")]
+  [InlineData("""{"bundleId":"55555555-5555-5555-5555-555555555555","name":"a.pdf","sheets":[]}""")]
+  [InlineData("""{"bundleId":"55555555-5555-5555-5555-555555555555","documentNumber":0,"sheets":[]}""")]
   [InlineData("""{"bundleId":"55555555-5555-5555-5555-555555555555","sheets":[]}""")]
   public async Task GetBundleSheetsAsync_UnreadableAnswer_ThrowsScriniumApiException(string body)
   {

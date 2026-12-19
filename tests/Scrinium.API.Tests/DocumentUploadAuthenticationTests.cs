@@ -59,6 +59,40 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
   }
 
   [Fact]
+  public async Task Upload_DevUserToken_RecordsTheSubjectAsUploaderOnEverySheet()
+  {
+    string token = TestTokens.Create(_factory.SigningKey, TestTokens.DevUserClaims());
+
+    HttpResponseMessage response = await PostPdfAsync(token);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    Identity bundleId = await ReadBundleIdAsync(response);
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      List<Sheet> sheets = await db.Sheets
+        .Where(s => s.Id == bundleId || s.ParentSheetId == bundleId)
+        .ToListAsync(TestContext.Current.CancellationToken);
+      Assert.NotEmpty(sheets);
+      Assert.All(sheets, s => Assert.Equal(TestTokens.DevUserSubject, s.UploadedBy));
+      Assert.NotNull(sheets.Single(s => s.Id == bundleId).DocumentNumber);
+    }
+  }
+
+  [Fact]
+  public async Task Upload_ValidTokenWithRolesButNoSubject_Returns403AndIngestsNothing()
+  {
+    Dictionary<string, object> claims = TestTokens.DevUserClaims();
+    claims.Remove("sub");
+    string token = TestTokens.Create(_factory.SigningKey, claims);
+    int sheetsBefore = await CountSheetsAsync();
+
+    HttpResponseMessage response = await PostPdfAsync(token);
+
+    Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    Assert.Equal(sheetsBefore, await CountSheetsAsync());
+  }
+
+  [Fact]
   public async Task Upload_TokenSignedWithUnknownKey_Returns401()
   {
     string token = TestTokens.Create(TestTokens.CreateSigningKey(), TestTokens.DevUserClaims());
@@ -123,6 +157,14 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
 
         return await client.SendAsync(request);
       }
+    }
+  }
+
+  private async Task<int> CountSheetsAsync()
+  {
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      return await db.Sheets.CountAsync(TestContext.Current.CancellationToken);
     }
   }
 

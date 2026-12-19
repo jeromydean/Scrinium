@@ -143,7 +143,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
       return;
     }
 
-    Title = bundle.Name;
+    Title = DocumentTitle.For(bundle.DocumentNumber);
     _sheets = bundle.Sheets;
     if (_sheets.Count == 0)
     {

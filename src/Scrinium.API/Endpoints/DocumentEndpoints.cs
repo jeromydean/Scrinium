@@ -23,8 +23,10 @@ public static class DocumentEndpoints
   private static async Task<IResult> UploadAsync(HttpContext context, IDocumentIngestionService ingestionService)
   {
     IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
-    if (tokens.Count == 0)
+    string? subject = AccessTokens.FindSubject(context.User);
+    if (tokens.Count == 0 || subject is null)
     {
+      // Every new sheet records who uploaded it, so a token without a subject cannot upload.
       return Results.Problem("An authenticated user with at least one access token is required.", statusCode: StatusCodes.Status403Forbidden);
     }
 
@@ -66,7 +68,7 @@ public static class DocumentEndpoints
 
       try
       {
-        Identity resultBundleId = await ingestionService.IngestDocumentAsync(stream, file.FileName, file.ContentType, bundleId, tokens, context.RequestAborted);
+        Identity resultBundleId = await ingestionService.IngestDocumentAsync(stream, file.FileName, file.ContentType, bundleId, tokens, subject, context.RequestAborted);
         return Results.Ok(new { BundleId = resultBundleId });
       }
       catch (KeyNotFoundException)

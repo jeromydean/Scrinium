@@ -8,8 +8,8 @@ namespace Scrinium.Core.Models;
 /// </summary>
 public sealed class Sheet
 {
-  /// <summary>The maximum length of <see cref="Name"/> (matches the database column).</summary>
-  public const int MaxNameLength = 255;
+  /// <summary>The maximum length of <see cref="UploadedBy"/> (matches the database column).</summary>
+  public const int MaxUploadedByLength = 255;
 
   private Sheet() { }
 
@@ -28,8 +28,23 @@ public sealed class Sheet
   /// <summary>The 0-based page or frame index within the source file.</summary>
   public int SourceIndex { get; private set; }
 
-  /// <summary>The bundle name. Set on root sheets only; <c>null</c> on children.</summary>
-  public string? Name { get; private set; }
+  /// <summary>
+  /// The bundle's document number, which people can say out loud ("document 10423"). Set on root
+  /// sheets only; <c>null</c> on children. Numbers are never reused.
+  /// </summary>
+  public long? DocumentNumber { get; private set; }
+
+  /// <summary>
+  /// When this page entered Scrinium as this sheet. Every new sheet has one; <c>null</c> only for
+  /// sheets stored before upload facts were recorded.
+  /// </summary>
+  public DateTimeOffset? UploadedAt { get; private set; }
+
+  /// <summary>
+  /// The subject of the user who uploaded this sheet. Every new sheet has one; <c>null</c> only for
+  /// sheets stored before upload facts were recorded.
+  /// </summary>
+  public string? UploadedBy { get; private set; }
 
   /// <summary>
   /// The principal tokens from this sheet's own ACL rows. Only root sheets have ACL rows, so this is
@@ -54,14 +69,15 @@ public sealed class Sheet
 
   /// <summary>Creates a root sheet, which starts a new bundle.</summary>
   /// <exception cref="ArgumentNullException">An id is null.</exception>
-  /// <exception cref="ArgumentException"><paramref name="name"/> is blank or too long.</exception>
-  /// <exception cref="ArgumentOutOfRangeException"><paramref name="sourceIndex"/> is negative.</exception>
-  public static Sheet CreateRoot(Identity id, string name, Identity sourceFileId, int sourceIndex)
+  /// <exception cref="ArgumentException"><paramref name="uploadedBy"/> is blank or too long.</exception>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="documentNumber"/> is below 1 or <paramref name="sourceIndex"/> is negative.</exception>
+  public static Sheet CreateRoot(Identity id, long documentNumber, Identity sourceFileId, int sourceIndex, DateTimeOffset uploadedAt, string uploadedBy)
   {
     ArgumentNullException.ThrowIfNull(id);
     ArgumentNullException.ThrowIfNull(sourceFileId);
-    ValidateName(name);
+    ArgumentOutOfRangeException.ThrowIfLessThan(documentNumber, 1);
     ArgumentOutOfRangeException.ThrowIfNegative(sourceIndex);
+    ValidateUploadedBy(uploadedBy);
 
     return new Sheet
     {
@@ -70,21 +86,24 @@ public sealed class Sheet
       SequenceNumber = 0,
       SourceFileId = sourceFileId,
       SourceIndex = sourceIndex,
-      Name = name,
+      DocumentNumber = documentNumber,
+      UploadedAt = uploadedAt,
+      UploadedBy = uploadedBy,
     };
   }
 
   /// <summary>Creates a child sheet in the bundle of <paramref name="root"/>.</summary>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
-  /// <exception cref="ArgumentException"><paramref name="root"/> is not a root sheet.</exception>
+  /// <exception cref="ArgumentException"><paramref name="root"/> is not a root sheet, or <paramref name="uploadedBy"/> is blank or too long.</exception>
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="sequenceNumber"/> is below 1 or <paramref name="sourceIndex"/> is negative.</exception>
-  public static Sheet CreateChild(Identity id, Sheet root, int sequenceNumber, Identity sourceFileId, int sourceIndex)
+  public static Sheet CreateChild(Identity id, Sheet root, int sequenceNumber, Identity sourceFileId, int sourceIndex, DateTimeOffset uploadedAt, string uploadedBy)
   {
     ArgumentNullException.ThrowIfNull(id);
     ArgumentNullException.ThrowIfNull(root);
     ArgumentNullException.ThrowIfNull(sourceFileId);
     ArgumentOutOfRangeException.ThrowIfLessThan(sequenceNumber, 1);
     ArgumentOutOfRangeException.ThrowIfNegative(sourceIndex);
+    ValidateUploadedBy(uploadedBy);
 
     if (!root.IsRoot)
     {
@@ -98,15 +117,20 @@ public sealed class Sheet
       SequenceNumber = sequenceNumber,
       SourceFileId = sourceFileId,
       SourceIndex = sourceIndex,
+      UploadedAt = uploadedAt,
+      UploadedBy = uploadedBy,
     };
   }
 
-  /// <summary>Turns this child sheet into a root sheet that starts its own bundle.</summary>
-  /// <exception cref="ArgumentException"><paramref name="name"/> is blank or too long.</exception>
+  /// <summary>
+  /// Turns this child sheet into a root sheet that starts its own bundle, numbered
+  /// <paramref name="documentNumber"/>. Upload facts are kept.
+  /// </summary>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="documentNumber"/> is below 1.</exception>
   /// <exception cref="InvalidOperationException">This sheet is already a root.</exception>
-  public void Promote(string name)
+  public void Promote(long documentNumber)
   {
-    ValidateName(name);
+    ArgumentOutOfRangeException.ThrowIfLessThan(documentNumber, 1);
 
     if (IsRoot)
     {
@@ -115,12 +139,13 @@ public sealed class Sheet
 
     ParentSheetId = null;
     SequenceNumber = 0;
-    Name = name;
+    DocumentNumber = documentNumber;
   }
 
   /// <summary>
-  /// Turns this root sheet into a child of <paramref name="newRoot"/>. The caller must make sure this
-  /// sheet has no children first (that needs the database).
+  /// Turns this root sheet into a child of <paramref name="newRoot"/>. Its document number is retired
+  /// (cleared); upload facts are kept. The caller must make sure this sheet has no children first
+  /// (that needs the database).
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="newRoot"/> is null.</exception>
   /// <exception cref="ArgumentException"><paramref name="newRoot"/> is this sheet or is not a root.</exception>
@@ -148,7 +173,7 @@ public sealed class Sheet
 
     ParentSheetId = newRoot.Id;
     SequenceNumber = sequenceNumber;
-    Name = null;
+    DocumentNumber = null;
     AllowedAccessTokens = [];
   }
 
@@ -181,16 +206,16 @@ public sealed class Sheet
     PageText = text;
   }
 
-  private static void ValidateName(string name)
+  private static void ValidateUploadedBy(string uploadedBy)
   {
-    if (string.IsNullOrWhiteSpace(name))
+    if (string.IsNullOrWhiteSpace(uploadedBy))
     {
-      throw new ArgumentException("The name cannot be blank.", nameof(name));
+      throw new ArgumentException("The uploader cannot be blank.", nameof(uploadedBy));
     }
 
-    if (name.Length > MaxNameLength)
+    if (uploadedBy.Length > MaxUploadedByLength)
     {
-      throw new ArgumentException($"The name cannot be longer than {MaxNameLength} characters.", nameof(name));
+      throw new ArgumentException($"The uploader cannot be longer than {MaxUploadedByLength} characters.", nameof(uploadedBy));
     }
   }
 }

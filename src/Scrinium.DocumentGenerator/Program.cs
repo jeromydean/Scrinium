@@ -26,6 +26,9 @@ internal static class Program
   // Synthetic token so generated documents are visible to administrators in search.
   private static readonly string[] GeneratorTokens = ["role_admin"];
 
+  // Recorded as UploadedBy on every sheet the generator makes.
+  private const string GeneratorUploader = "scrinium-document-generator";
+
   private static async Task<int> Main()
   {
     string? connectionString = Environment.GetEnvironmentVariable(ConnectionStringVariable);
@@ -43,6 +46,8 @@ internal static class Program
     services.AddScoped<ISheetRepository, SheetRepository>();
     services.AddScoped<ISourceFileRepository, SourceFileRepository>();
     services.AddScoped<IOutboxRepository, OutboxRepository>();
+    services.AddScoped<IDocumentNumberAllocator, PostgresDocumentNumberAllocator>();
+    services.AddSingleton(TimeProvider.System);
     services.AddScoped<IDocumentSplitter, MockDocumentSplitter>();
     services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
 
@@ -81,7 +86,7 @@ internal static class Program
           using (MemoryStream stream = new(Encoding.UTF8.GetBytes("%PDF-1.4 simulated content " + fileName)))
           {
             // The first document creates the bundle; the rest are appended to it.
-            bundleId = await ingestionService.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, GeneratorTokens);
+            bundleId = await ingestionService.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, GeneratorTokens, GeneratorUploader);
           }
 
           Console.WriteLine($"  Document {d + 1}/{docsPerBundle} ingested into {bundleId}");

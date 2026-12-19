@@ -39,6 +39,7 @@ namespace Scrinium.API
       builder.Services.AddScoped<ISourceFileRepository, SourceFileRepository>();
       builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
       builder.Services.AddScoped<IAclRepository, AclRepository>();
+      builder.Services.AddScoped<IDocumentNumberAllocator, PostgresDocumentNumberAllocator>();
 
       // 3. Storage - SeaweedFS
       builder.Services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>
@@ -60,6 +61,7 @@ namespace Scrinium.API
       // TODO: MockDocumentSplitter fakes two pages per upload; replace with a real PDF splitter (see PLAN.md).
       builder.Services.AddScoped<IDocumentSplitter, MockDocumentSplitter>();
 
+      builder.Services.AddSingleton(TimeProvider.System);
       builder.Services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
       builder.Services.AddScoped<ISheetHierarchyService, SheetHierarchyService>();
 

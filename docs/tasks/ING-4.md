@@ -1,6 +1,6 @@
 # ING-4: Extract and store source-file metadata
 
-**PLAN item:** Roadmap §3 "Ingestion & storage", ING-4. **Status:** draft (written 2026-12-19 from the search and metadata discussion; see "Search and metadata model" in `docs/ARCHITECTURE.md`).
+**PLAN item:** Roadmap §3 "Ingestion & storage", ING-4. **Status:** ready (approved by the user 2026-12-19; written 2026-12-19 from the search and metadata discussion; see "Search and metadata model" in `docs/ARCHITECTURE.md`).
 
 **Goal:** Ingestion extracts a new source file's embedded metadata (title, author, dates, producing application, and any other key/value pairs the format holds) and stores it in PostgreSQL in the upload's transaction, so SEARCH-2 can index it. Until the real extractor exists (ING-1), a mock produces synthetic metadata.
 

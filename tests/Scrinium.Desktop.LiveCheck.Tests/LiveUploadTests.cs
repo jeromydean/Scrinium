@@ -27,7 +27,7 @@ public sealed class LiveUploadTests
       })
       .ReturnsAsync(_bundleId);
     _apiClient.Setup(c => c.GetBundleSheetsAsync(_bundleId, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(_bundleId, LiveUpload.FileNameFor(RunId), [new BundleSheet(_bundleId, 0), new BundleSheet(Guid.NewGuid(), 1)]));
+      .ReturnsAsync(new BundleSheets(_bundleId, 10423, [new BundleSheet(_bundleId, 0), new BundleSheet(Guid.NewGuid(), 1)]));
     _start = _time.GetUtcNow();
   }
 
@@ -38,13 +38,13 @@ public sealed class LiveUploadTests
   }
 
   [Fact]
-  public async Task CreateAsync_IndexedAtOnce_UploadsTheNamedPdfAndReturnsTheBundle()
+  public async Task CreateAsync_IndexedAtOnce_UploadsTheNamedPdfAndReturnsTheBundleWithItsNumber()
   {
     AnswerSearchTotals(2);
 
     LiveUpload upload = await LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken);
 
-    Assert.Equal(new LiveUpload(_bundleId, RunId, LiveUpload.FileNameFor(RunId), 2), upload);
+    Assert.Equal(new LiveUpload(_bundleId, 10423, RunId, LiveUpload.FileNameFor(RunId), 2), upload);
     string sent = Assert.Single(_uploaded);
     Assert.StartsWith(LiveUpload.FileNameFor(RunId) + "|application/pdf|%PDF-1.4", sent, StringComparison.Ordinal);
     Assert.Contains(RunId, sent.Split('|')[2], StringComparison.Ordinal);
@@ -79,7 +79,7 @@ public sealed class LiveUploadTests
   public async Task CreateAsync_NoSheets_Fails()
   {
     _apiClient.Setup(c => c.GetBundleSheetsAsync(_bundleId, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(_bundleId, "x", []));
+      .ReturnsAsync(new BundleSheets(_bundleId, 1, []));
 
     await Assert.ThrowsAsync<LiveCheckFailedException>(
       () => LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken));

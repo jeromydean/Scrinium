@@ -313,7 +313,7 @@ public sealed class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     apiClient.Setup(c => c.SearchAsync("invoice", 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SearchPage(3, 0, 50, [Hit("Invoice-2026-01.pdf", 0), Hit(null, 0), Hit("Invoice-2026-02.pdf", 2)]));
+      .ReturnsAsync(new SearchPage(3, 0, 50, [Hit(10423, 0), Hit(null, 0), Hit(10424, 2)]));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -328,8 +328,8 @@ public sealed class MainWindowTests
       ListBox results = Find<ListBox>(window, "ResultsList");
       Assert.Equal(3, results.ItemCount);
       List<string?> texts = TextsIn(results);
-      Assert.Contains("Invoice-2026-01.pdf", texts);
-      Assert.Contains("(unnamed)", texts);
+      Assert.Contains("Document 10423", texts);
+      Assert.Contains("Document ?", texts);
       Assert.Contains("Page 3", texts);
       Assert.Equal("3 of 3 shown", Find<TextBlock>(window, "ResultSummaryText").Text);
     }
@@ -345,7 +345,7 @@ public sealed class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     apiClient.Setup(c => c.SearchAsync("tax", 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SearchPage(1, 0, 50, [Hit("Tax.pdf", 0)]));
+      .ReturnsAsync(new SearchPage(1, 0, 50, [Hit(88, 0)]));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -514,7 +514,7 @@ public sealed class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SearchPage(4, 0, 50, [Hit("Invoice-2026-01.pdf", 0), Hit("Invoice-2026-01.pdf", 1), Hit("Contract-Example.pdf", 0), Hit(null, 0)]));
+      .ReturnsAsync(new SearchPage(4, 0, 50, [Hit(10423, 0), Hit(10423, 1), Hit(9001, 0), Hit(null, 0)]));
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
     Mock<IFilePicker> picker = new();
     picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([UploadSource("Scan-0001.png")]);
@@ -540,8 +540,8 @@ public sealed class MainWindowTests
   public async Task ResultsList_DoubleClick_OpensTheViewerAtThatSheet()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, Guid childId) = AnswerViewer(apiClient, "Invoice.pdf");
-    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, "Invoice.pdf"), new SearchHit(childId, rootId, 1, "Invoice.pdf"));
+    (Guid rootId, Guid childId) = AnswerViewer(apiClient, 10423);
+    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, 10423), new SearchHit(childId, rootId, 1, 10423));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -553,7 +553,7 @@ public sealed class MainWindowTests
 
       Assert.True(Find<DockPanel>(window, "ViewerPanel").IsVisible);
       Assert.False(Find<DockPanel>(window, "ResultsPanel").IsVisible);
-      Assert.Equal("Invoice.pdf", Find<TextBlock>(window, "ViewerTitleText").Text);
+      Assert.Equal("Document 10423", Find<TextBlock>(window, "ViewerTitleText").Text);
       Assert.Equal("Page 2 of 2", Find<TextBlock>(window, "PageLabelText").Text);
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.Contains(PdfPageView.PlaceholderText, TextsIn(Find<PdfPageView>(window, "PageView")));
@@ -568,8 +568,8 @@ public sealed class MainWindowTests
   public async Task ResultsList_EnterOnSelectedRow_OpensTheViewer()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, _) = AnswerViewer(apiClient, "Invoice.pdf");
-    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, "Invoice.pdf"));
+    (Guid rootId, _) = AnswerViewer(apiClient, 10423);
+    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, 10423));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -593,7 +593,7 @@ public sealed class MainWindowTests
   public async Task ViewerButtons_Clicked_FlipPagesAndUpdateTheLabel()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, Guid childId) = AnswerViewer(apiClient, "Invoice.pdf");
+    (Guid rootId, Guid childId) = AnswerViewer(apiClient, 10423);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -620,7 +620,7 @@ public sealed class MainWindowTests
   public async Task ViewerPanel_ArrowKeys_FlipPages()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, _) = AnswerViewer(apiClient, "Invoice.pdf");
+    (Guid rootId, _) = AnswerViewer(apiClient, 10423);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -645,8 +645,8 @@ public sealed class MainWindowTests
   public async Task ViewerPanel_Escape_ClosesTheViewerAndKeepsTheResults()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, _) = AnswerViewer(apiClient, "Invoice.pdf");
-    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, "Invoice.pdf"));
+    (Guid rootId, _) = AnswerViewer(apiClient, 10423);
+    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, 10423));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -672,8 +672,8 @@ public sealed class MainWindowTests
   public async Task BackToResultsButton_Clicked_ClosesTheViewerAndKeepsTheResults()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, _) = AnswerViewer(apiClient, "Invoice.pdf");
-    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, "Invoice.pdf"));
+    (Guid rootId, _) = AnswerViewer(apiClient, 10423);
+    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, 10423));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -697,7 +697,7 @@ public sealed class MainWindowTests
   public async Task ViewerErrorText_PageMissing_ShowsTheSentence()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, _) = AnswerViewer(apiClient, "Invoice.pdf");
+    (Guid rootId, _) = AnswerViewer(apiClient, 10423);
     apiClient.Setup(c => c.GetPagePdfAsync(rootId, It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("This page isn't available.", System.Net.HttpStatusCode.NotFound));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
@@ -721,8 +721,8 @@ public sealed class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
-    (Guid rootId, _) = AnswerViewer(apiClient, "Invoice-2026-01.pdf");
-    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, "Invoice-2026-01.pdf"));
+    (Guid rootId, _) = AnswerViewer(apiClient, 10423);
+    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, 10423));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -744,7 +744,7 @@ public sealed class MainWindowTests
   public async Task ThumbnailList_ViewerOpened_ShowsOneEntryPerSheetWithItsImageAndLabel()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    List<Guid> sheets = AnswerBundleWithThumbnails(apiClient, "Scan.pdf", 4);
+    List<Guid> sheets = AnswerBundleWithThumbnails(apiClient, 512, 4);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -769,7 +769,7 @@ public sealed class MainWindowTests
   public async Task ThumbnailList_ThirdEntryClicked_ShowsThatPageAndArrowKeysStillFlip()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    List<Guid> sheets = AnswerBundleWithThumbnails(apiClient, "Scan.pdf", 4);
+    List<Guid> sheets = AnswerBundleWithThumbnails(apiClient, 512, 4);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -800,7 +800,7 @@ public sealed class MainWindowTests
   public async Task ThumbnailList_EndPressed_ScrollsTheLastThumbnailIntoView()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    List<Guid> sheets = AnswerBundleWithThumbnails(apiClient, "Scan.pdf", 8);
+    List<Guid> sheets = AnswerBundleWithThumbnails(apiClient, 512, 8);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -828,7 +828,7 @@ public sealed class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
-    List<Guid> sheets = AnswerBundleWithThumbnails(apiClient, "Scan-2026-12.pdf", 4);
+    List<Guid> sheets = AnswerBundleWithThumbnails(apiClient, 513, 4);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -849,12 +849,12 @@ public sealed class MainWindowTests
   }
 
   // A bundle of count sheets, the first being the root. Thumbnails are real PNGs in alternating colors.
-  private static List<Guid> AnswerBundleWithThumbnails(Mock<IScriniumApiClient> apiClient, string name, int count)
+  private static List<Guid> AnswerBundleWithThumbnails(Mock<IScriniumApiClient> apiClient, long documentNumber, int count)
   {
     List<Guid> sheets = [.. Enumerable.Range(0, count).Select(_ => Guid.NewGuid())];
     AnswerSearchWith(apiClient);
     apiClient.Setup(c => c.GetBundleSheetsAsync(sheets[0], It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(sheets[0], name, sheets.Select((id, i) => new BundleSheet(id, i)).ToList()));
+      .ReturnsAsync(new BundleSheets(sheets[0], documentNumber, sheets.Select((id, i) => new BundleSheet(id, i)).ToList()));
     apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((Guid id, CancellationToken _) => PdfOf(id));
     byte[] blue = TestImages.Png(Colors.LightSteelBlue, 30, 42);
@@ -876,7 +876,7 @@ public sealed class MainWindowTests
     ThumbnailButton(window, index).GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("thumbnailFrame"));
 
   // A two-page bundle: the root (hit's RootId) and one child. Each page's PDF is its id's first bytes.
-  private static (Guid RootId, Guid ChildId) AnswerViewer(Mock<IScriniumApiClient> apiClient, string name)
+  private static (Guid RootId, Guid ChildId) AnswerViewer(Mock<IScriniumApiClient> apiClient, long documentNumber)
   {
     Guid rootId = Guid.NewGuid();
     Guid childId = Guid.NewGuid();
@@ -884,7 +884,7 @@ public sealed class MainWindowTests
     // Signing in runs a search; Moq would answer an unset SearchAsync with null.
     AnswerSearchWith(apiClient);
     apiClient.Setup(c => c.GetBundleSheetsAsync(rootId, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(rootId, name, [new BundleSheet(rootId, 0), new BundleSheet(childId, 1)]));
+      .ReturnsAsync(new BundleSheets(rootId, documentNumber, [new BundleSheet(rootId, 0), new BundleSheet(childId, 1)]));
     apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((Guid id, CancellationToken _) => PdfOf(id));
     return (rootId, childId);
@@ -905,7 +905,7 @@ public sealed class MainWindowTests
       await viewModel.SignInCommand.ExecuteAsync(null);
     }
 
-    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Invoice.pdf", "Page 1", rootId, rootId));
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", rootId, rootId));
     await WaitForAsync(() => !viewModel.Viewer.IsLoading);
   }
 
@@ -936,10 +936,10 @@ public sealed class MainWindowTests
         total,
         offset,
         limit,
-        Enumerable.Range(offset, (int)Math.Max(0, Math.Min(count, total - offset))).Select(i => Hit($"Bundle {i}.pdf", 0)).ToList()));
+        Enumerable.Range(offset, (int)Math.Max(0, Math.Min(count, total - offset))).Select(i => Hit(i + 1, 0)).ToList()));
   }
 
-  private static SearchHit Hit(string? rootName, int sequenceNumber) => new(Guid.NewGuid(), Guid.NewGuid(), sequenceNumber, rootName);
+  private static SearchHit Hit(long? documentNumber, int sequenceNumber) => new(Guid.NewGuid(), Guid.NewGuid(), sequenceNumber, documentNumber);
 
   private static ISignInFlow SignedInFlow()
   {

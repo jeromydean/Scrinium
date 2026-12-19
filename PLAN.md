@@ -9,13 +9,13 @@ Read **Current focus** at the start of every task, then only the item your task 
 _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-19
-- **Goal:** Searchable metadata and document numbers (search and metadata model decided with the user; see "Search and metadata model" in `docs/ARCHITECTURE.md`).
-- **Last done:** Specs written for review (no code yet): `docs/tasks/DOC-2.md`, `ING-4.md`, `SEARCH-3.md`, `SEARCH-2.md`. Before that: UI-7 and VIEW-1 verified on WebView2 and WebKitGTK.
-- **Next:** implement DOC-2 (spec ready). Then ING-4 → SEARCH-3 → SEARCH-2 (specs still drafts: review each before implementing), then UI-9 (needs a spec). API-1 needs a spec (builds on DOC-2's `PromoteAsync` without a name).
-- **Blockers:** None for DOC-2; ING-4, SEARCH-3, SEARCH-2 need review. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Dev stack:** Podman, not Docker (AGENTS.md). Live checks: `.\docker\up.ps1`, API and Worker as background tasks (`dotnet run --no-build`), then `.\docker\ui-live-check.ps1`; stop the API/Worker afterwards.
-- **Key files:** `src/Scrinium.Infrastructure/Search/Solr/` (`SolrSchema`, `SolrQuery`, `SolrSearchService`), `src/Scrinium.Core/Models/Sheet.cs`, `DocumentIngestionService`, `SheetIndexingHandler`.
-- **Watch out:** SQLite tests have no sequences (DOC-2 allocates numbers through `IDocumentNumberAllocator`). Changing a Solr field's type needs SEARCH-3's rebuild. Keep the `void` prefix on `InvokeScript` calls (WebKitGTK). `--blame-hang-timeout` doesn't stop hung xUnit v3 tests (ISSUE-10): run tests with a time limit.
+- **Goal:** Searchable metadata and document numbers (see "Search and metadata model" in `docs/ARCHITECTURE.md`).
+- **Last done:** DOC-2 (verified live): bundles have document numbers instead of names; sheets record `UploadedAt`/`UploadedBy`; migration applied to the dev database (roots 1–19).
+- **Next:** implement ING-4 (spec approved). Then SEARCH-3 → SEARCH-2 (specs still drafts: review each before implementing), then UI-9 (needs a spec). API-1 needs a spec (`PromoteAsync(sheetId, tokens)` now allocates the number).
+- **Blockers:** None for ING-4; SEARCH-3, SEARCH-2 need review. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
+- **Dev stack:** Podman, not Docker (AGENTS.md). Live checks: `.\docker\up.ps1`, API and Worker as background tasks (`dotnet run --no-build`), then `.\docker\ui-live-check.ps1`; stop the API/Worker afterwards. New migrations: `dotnet ef ... --startup-project src/Scrinium.API` (only the API references EF Design).
+- **Key files:** `src/Scrinium.Infrastructure/Search/Solr/` (`SolrSchema`, `SolrQuery`, `SolrSearchService`), `Sheet.cs`, `DocumentIngestionService`, `PostgresDocumentNumberAllocator`, `SheetIndexingHandler`.
+- **Watch out:** Solr roots indexed before DOC-2 still have `name` and no `doc_number` (they show "Document ?" until SEARCH-3's rebuild). SQLite tests use counting fake allocators. Keep the `void` prefix on `InvokeScript` calls (WebKitGTK). `--blame-hang-timeout` doesn't stop hung xUnit v3 tests (ISSUE-10): run tests with a time limit.
 
 ## Non-goals (don't build these)
 
@@ -30,7 +30,6 @@ Reprioritized 2026-12-17 with the user: a client to use the system as an end use
 - [ ] **UI-8** *(maybe; decide after everything else is built)* Keep the desktop session across restarts. Needs a package decision (`System.Security.Cryptography.ProtectedData` for DPAPI, not pre-approved; libsecret on Linux) and a choice between storing the normal refresh token, which lives only as long as the Keycloak session (2 h idle), and `offline_access` tokens, which last for weeks.
 
 ### 2. Security & search
-- [ ] **DOC-2** Remove bundle names; add sequential document numbers (root sheets, PostgreSQL sequence) and per-sheet `UploadedAt`/`UploadedBy`. Spec: [docs/tasks/DOC-2.md](docs/tasks/DOC-2.md) (ready).
 - [ ] **SEARCH-3** Worker command `rebuild-search-index`: empty the core, replace changed fields/types, delete retired fields, queue every sheet through the outbox. Spec: [docs/tasks/SEARCH-3.md](docs/tasks/SEARCH-3.md) (draft, awaiting review). Needs DOC-2.
 - [ ] **SEARCH-2** Search fields (document number, upload facts, file name with a file-name analyzer, file metadata, English page text), structured metadata filters, one hit per bundle, highlighted snippets; fixes `q=invoice` not matching `Invoice.pdf`. Spec: [docs/tasks/SEARCH-2.md](docs/tasks/SEARCH-2.md) (draft, awaiting review). Needs DOC-2, ING-4, SEARCH-3.
 - [ ] **SEARCH-4** Facet counts and filtering in the Carvana style (multi-select facets that keep showing the other options' counts). Approach is already decided in `docs/ARCHITECTURE.md` "Search and metadata model" (JSON Facet API over all matching sheets, collapse and own filter excluded, `unique(root_id)` counts). Needs SEARCH-2; needs a spec.
@@ -44,7 +43,7 @@ Reprioritized 2026-12-17 with the user: a client to use the system as an end use
 - [ ] **RENDER-1** Re-render a missing rendition (thumbnail, preview or page) on request; renditions are a cache keyed by `RenditionKeys`.
 - [ ] **ING-2** Metadata management via PostgreSQL (date, correspondent, document type; INGESTION.md §5). Must choose bundle level vs special keys of LATER-4's sheet metadata (see `docs/ARCHITECTURE.md` "Search and metadata model").
 - [ ] **ING-3** OCR in the ingestion pipeline. Also record where each page's text came from (text layer vs OCR) and index it as `text_source` (reserved by SEARCH-2).
-- [ ] **ING-4** Extract and store source-file metadata (`SourceFileMetadata` key/value rows; GPS/location dropped; synthetic values from a mock extractor until ING-1). Spec: [docs/tasks/ING-4.md](docs/tasks/ING-4.md) (draft, awaiting review).
+- [ ] **ING-4** Extract and store source-file metadata (`SourceFileMetadata` key/value rows; GPS/location dropped; synthetic values from a mock extractor until ING-1). Spec: [docs/tasks/ING-4.md](docs/tasks/ING-4.md) (ready).
 
 ### 4. Testing & DevOps
 - [ ] **TEST-1** API endpoint tests (needs `Microsoft.AspNetCore.Mvc.Testing`, needs approval).

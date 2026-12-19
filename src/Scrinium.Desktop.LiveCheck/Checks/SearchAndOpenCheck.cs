@@ -1,5 +1,6 @@
 using System.Text;
 using Avalonia.Controls;
+using Scrinium.Client;
 using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Desktop.LiveCheck.Checks;
@@ -25,7 +26,8 @@ public sealed class SearchAndOpenCheck : ILiveCheck
     session.SaveScreenshot("search-results");
 
     await session.OpenUploadAsync(ct);
-    LiveSession.Expect(session.Find<TextBlock>("ViewerTitleText").Text == upload.FileName, $"The viewer's title is {upload.FileName}.");
+    string expectedTitle = DocumentTitle.For(upload.DocumentNumber);
+    LiveSession.Expect(session.Find<TextBlock>("ViewerTitleText").Text == expectedTitle, $"The viewer's title is '{expectedTitle}'.");
     string expectedLabel = ViewerViewModel.DescribePage(0, upload.SheetCount);
     LiveSession.Expect(session.Find<TextBlock>("PageLabelText").Text == expectedLabel, $"The page label reads '{expectedLabel}'.");
     LiveSession.Expect(!session.Find<TextBlock>("ViewerErrorText").IsVisible, "No page error is shown (got: " + viewer.PageError + ").");

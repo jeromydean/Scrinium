@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
@@ -18,9 +19,13 @@ namespace Scrinium.Ingestion.Tests;
 public sealed class DocumentIngestionIntegrationTests : IDisposable
 {
   private static readonly string[] CallerTokens = ["user_alice"];
+  private const string Uploader = "alice";
+  private static readonly DateTimeOffset Now = new(2026, 12, 19, 14, 0, 0, TimeSpan.Zero);
 
   private readonly SqliteTestDatabase _database = new();
   private readonly Mock<IStorageService> _storage = new();
+  private readonly CountingDocumentNumberAllocator _numbers = new(first: 10423);
+  private readonly FakeTimeProvider _time = new(Now);
   private readonly DocumentIngestionService _ingestionService;
   private int _blobCounter;
   private int _fileCounter;
@@ -50,15 +55,95 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
         Assert.Null(root.ParentSheetId);
         Assert.Equal(0, root.SequenceNumber);
         Assert.Equal(0, root.SourceIndex);
-        Assert.Equal("test.pdf", root.Name);
       },
       child =>
       {
         Assert.Equal(rootId, child.ParentSheetId);
         Assert.Equal(1, child.SequenceNumber);
         Assert.Equal(1, child.SourceIndex);
-        Assert.Null(child.Name);
       });
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_NewBundle_RootGetsTheAllocatorsNextNumberAndChildrenNone()
+  {
+    Identity rootId = await IngestAsync("test.pdf", null, CallerTokens);
+
+    List<Sheet> sheets = await Db.Sheets.ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(10423, sheets.Single(s => s.Id == rootId).DocumentNumber);
+    Assert.All(sheets.Where(s => s.IsChild), s => Assert.Null(s.DocumentNumber));
+    Assert.Equal(1, _numbers.Allocated);
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_TwoUploads_GetDifferentNumbers()
+  {
+    Identity first = await IngestAsync("a.pdf", null, CallerTokens);
+    Identity second = await IngestAsync("b.pdf", null, CallerTokens);
+
+    Sheet firstRoot = await Db.Sheets.SingleAsync(s => s.Id == first, TestContext.Current.CancellationToken);
+    Sheet secondRoot = await Db.Sheets.SingleAsync(s => s.Id == second, TestContext.Current.CancellationToken);
+    Assert.Equal(10423, firstRoot.DocumentNumber);
+    Assert.Equal(10424, secondRoot.DocumentNumber);
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_ExistingBundle_KeepsItsNumberAndAllocatesNone()
+  {
+    Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
+
+    await IngestAsync("second.pdf", rootId, CallerTokens);
+
+    Db.ChangeTracker.Clear();
+    Sheet root = await Db.Sheets.SingleAsync(s => s.Id == rootId, TestContext.Current.CancellationToken);
+    Assert.Equal(10423, root.DocumentNumber);
+    Assert.Equal(1, _numbers.Allocated);
+    Assert.Single(await Db.Sheets.Where(s => s.DocumentNumber != null).ToListAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_NewBundle_EverySheetHasTheUploadTimeAndUploader()
+  {
+    await IngestAsync("test.pdf", null, CallerTokens);
+
+    List<Sheet> sheets = await Db.Sheets.ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(MockDocumentSplitter.PageCount, sheets.Count);
+    Assert.All(sheets, s => Assert.Equal((Now, Uploader), (s.UploadedAt, s.UploadedBy)));
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_ExistingBundle_AppendedSheetsGetTheirOwnUploadFacts()
+  {
+    Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
+    _time.Advance(TimeSpan.FromHours(2));
+
+    await IngestAsync("second.pdf", rootId, CallerTokens, uploadedBy: "bob");
+
+    Db.ChangeTracker.Clear();
+    List<Sheet> sheets = await Db.Sheets.ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(2, sheets.Count(s => s.UploadedAt == Now && s.UploadedBy == Uploader));
+    Assert.Equal(2, sheets.Count(s => s.UploadedAt == Now.AddHours(2) && s.UploadedBy == "bob"));
+  }
+
+  [Theory]
+  [InlineData("")]
+  [InlineData(" ")]
+  public async Task IngestDocumentAsync_BlankUploadedBy_ThrowsArgumentExceptionAndStoresNothing(string uploadedBy)
+  {
+    ArgumentException ex = await Assert.ThrowsAsync<ArgumentException>(() => IngestAsync("test.pdf", null, CallerTokens, uploadedBy: uploadedBy));
+
+    Assert.Equal("uploadedBy", ex.ParamName);
+    _storage.Verify(s => s.UploadBlobAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_UploadedByTooLong_ThrowsArgumentException()
+  {
+    string uploadedBy = new('a', Sheet.MaxUploadedByLength + 1);
+
+    ArgumentException ex = await Assert.ThrowsAsync<ArgumentException>(() => IngestAsync("test.pdf", null, CallerTokens, uploadedBy: uploadedBy));
+
+    Assert.Equal("uploadedBy", ex.ParamName);
   }
 
   [Fact]
@@ -122,7 +207,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     using (MemoryStream stream = new(new byte[16]))
     {
-      await service.IngestDocumentAsync(stream, "scan.pdf", ContentTypes.Pdf, null, CallerTokens, TestContext.Current.CancellationToken);
+      await service.IngestDocumentAsync(stream, "scan.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken);
     }
 
     List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
@@ -177,17 +262,6 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_LongFileName_TruncatesRootName()
-  {
-    string longName = new string('a', Sheet.MaxNameLength + 50) + ".pdf";
-
-    Identity rootId = await IngestAsync(longName, null, CallerTokens);
-
-    Sheet root = await Db.Sheets.SingleAsync(s => s.Id == rootId, TestContext.Current.CancellationToken);
-    Assert.Equal(Sheet.MaxNameLength, root.Name?.Length);
-  }
-
-  [Fact]
   public async Task IngestDocumentAsync_ExistingBundleWithAccess_AppendsEveryPageAsChildren()
   {
     Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
@@ -235,7 +309,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     using (NonSeekableStream stream = new(content))
     {
-      await _ingestionService.IngestDocumentAsync(stream, "streamed.pdf", ContentTypes.Pdf, null, CallerTokens, TestContext.Current.CancellationToken);
+      await _ingestionService.IngestDocumentAsync(stream, "streamed.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken);
     }
 
     SourceFile file = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
@@ -292,7 +366,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     using (LengthOnlyStream stream = new(UploadValidator.MaxFileSizeBytes + 1))
     {
-      await Assert.ThrowsAsync<ArgumentException>(() => _ingestionService.IngestDocumentAsync(stream, "big.pdf", ContentTypes.Pdf, null, CallerTokens, TestContext.Current.CancellationToken));
+      await Assert.ThrowsAsync<ArgumentException>(() => _ingestionService.IngestDocumentAsync(stream, "big.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken));
     }
   }
 
@@ -307,7 +381,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     using (MemoryStream stream = new(new byte[16]))
     {
-      await Assert.ThrowsAsync<InvalidOperationException>(() => service.IngestDocumentAsync(stream, "empty.pdf", ContentTypes.Pdf, null, CallerTokens, TestContext.Current.CancellationToken));
+      await Assert.ThrowsAsync<InvalidOperationException>(() => service.IngestDocumentAsync(stream, "empty.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken));
     }
 
     _storage.Verify(s => s.DeleteBlobAsync("blob-1", It.IsAny<CancellationToken>()), Times.Once);
@@ -330,7 +404,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     using (MemoryStream stream = new(new byte[16]))
     {
-      await Assert.ThrowsAsync<HttpRequestException>(() => service.IngestDocumentAsync(stream, "test.pdf", ContentTypes.Pdf, null, CallerTokens, TestContext.Current.CancellationToken));
+      await Assert.ThrowsAsync<HttpRequestException>(() => service.IngestDocumentAsync(stream, "test.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken));
     }
 
     // The original, the rendition that was stored, and the one whose PUT failed part-way.
@@ -344,13 +418,13 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
   public void Dispose() => _database.Dispose();
 
-  private async Task<Identity> IngestAsync(string fileName, Identity? bundleId, string[] tokens, byte[]? content = null)
+  private async Task<Identity> IngestAsync(string fileName, Identity? bundleId, string[] tokens, byte[]? content = null, string uploadedBy = Uploader)
   {
     // Different content per call by default, so uploads are not de-duplicated by accident.
     content ??= Encoding.UTF8.GetBytes("%PDF-1.4 file " + Interlocked.Increment(ref _fileCounter));
     using (MemoryStream stream = new(content))
     {
-      return await _ingestionService.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, tokens);
+      return await _ingestionService.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, tokens, uploadedBy);
     }
   }
 
@@ -373,6 +447,8 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
       new OutboxRepository(Db),
       aclRepository,
       splitter,
+      _numbers,
+      _time,
       NullLogger<DocumentIngestionService>.Instance);
   }
 }

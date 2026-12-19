@@ -29,11 +29,9 @@ public sealed class SolrSearchService : ISearchService
   // Ties (equal scores, e.g. a blank query) are broken by bundle and position, so pages never overlap.
   private const string SearchSort = "score desc," + SolrQuery.RootIdField + " asc," + SolrQuery.SequenceNumberField + " asc";
 
-  private const string SearchFieldList = SolrQuery.IdField + "," + SolrQuery.RootIdField + "," + SolrQuery.SequenceNumberField + "," + SolrQuery.NameField;
+  private const string SearchFieldList = SolrQuery.IdField + "," + SolrQuery.RootIdField + "," + SolrQuery.SequenceNumberField + "," + SolrQuery.DocNumberField;
 
-  private const string RootNameFieldList = SolrQuery.IdField + "," + SolrQuery.NameField;
-
-  private static readonly string[] SearchFields = [SolrQuery.NameField, SolrQuery.PageTextField];
+  private const string RootNumberFieldList = SolrQuery.IdField + "," + SolrQuery.DocNumberField;
 
   private readonly HttpClient _httpClient;
 
@@ -55,10 +53,10 @@ public sealed class SolrSearchService : ISearchService
       return SheetSearchResult.Empty;
     }
 
-    // A root's name and every sheet's page text are searchable; all words must match within one of
-    // them. There are no copy fields into _text_ (the _default configset ships that copyField commented out).
+    // Every sheet's page text is searchable; all words must match. There are no copy fields into
+    // _text_ (the _default configset ships that copyField commented out).
     string url = SolrQuery.BuildSelectUrl(
-      SolrQuery.BuildFieldsQuery(SearchFields, query),
+      SolrQuery.BuildFieldQuery(SolrQuery.PageTextField, query),
       [SheetDocTypeFilter, accessFilter],
       offset,
       limit,
@@ -67,15 +65,15 @@ public sealed class SolrSearchService : ISearchService
 
     (long total, List<SheetDocument> docs) = await SelectAsync(url, ct);
 
-    Dictionary<Identity, string?> rootNames = docs
+    Dictionary<Identity, long?> rootNumbers = docs
       .Where(d => d.IsRoot)
       .DistinctBy(d => d.Id)
-      .ToDictionary(d => d.Id, d => d.Name);
+      .ToDictionary(d => d.Id, d => d.DocumentNumber);
 
-    await AddRootNamesAsync(docs.Select(d => d.RootId).Where(id => !rootNames.ContainsKey(id)), rootNames, ct);
+    await AddRootNumbersAsync(docs.Select(d => d.RootId).Where(id => !rootNumbers.ContainsKey(id)), rootNumbers, ct);
 
     List<SheetSearchHit> hits = docs
-      .Select(d => new SheetSearchHit(d.Id, d.RootId, d.SequenceNumber, rootNames.GetValueOrDefault(d.RootId)))
+      .Select(d => new SheetSearchHit(d.Id, d.RootId, d.SequenceNumber, rootNumbers.GetValueOrDefault(d.RootId)))
       .ToList();
     return new SheetSearchResult(total, hits);
   }
@@ -98,7 +96,11 @@ public sealed class SolrSearchService : ISearchService
     if (sheet.IsRoot)
     {
       // Only roots carry tokens; children are filtered through their root (see the class remarks).
-      document.Add(SolrQuery.NameField, sheet.Name ?? string.Empty);
+      if (sheet.DocumentNumber is long documentNumber)
+      {
+        document.Add(SolrQuery.DocNumberField, documentNumber);
+      }
+
       document.Add(SolrQuery.AccessTokensField, sheet.AllowedAccessTokens.ToArray());
     }
 
@@ -127,9 +129,9 @@ public sealed class SolrSearchService : ISearchService
     }
   }
 
-  // A child's document has no name: look up its root's in one request for the whole page. No access
+  // A child's document has no number: look up its root's in one request for the whole page. No access
   // filter is needed, because a child is only visible when its root is.
-  private async Task AddRootNamesAsync(IEnumerable<Identity> rootIds, Dictionary<Identity, string?> rootNames, CancellationToken ct)
+  private async Task AddRootNumbersAsync(IEnumerable<Identity> rootIds, Dictionary<Identity, long?> rootNumbers, CancellationToken ct)
   {
     List<string> ids = rootIds.Select(id => id.Value.ToString()).Distinct(StringComparer.Ordinal).ToList();
     string? idQuery = SolrQuery.BuildIdQuery(ids);
@@ -138,11 +140,11 @@ public sealed class SolrSearchService : ISearchService
       return;
     }
 
-    string url = SolrQuery.BuildSelectUrl(idQuery, [SheetDocTypeFilter], 0, ids.Count, fieldList: RootNameFieldList);
+    string url = SolrQuery.BuildSelectUrl(idQuery, [SheetDocTypeFilter], 0, ids.Count, fieldList: RootNumberFieldList);
     (_, List<SheetDocument> roots) = await SelectAsync(url, ct);
     foreach (SheetDocument root in roots)
     {
-      rootNames[root.Id] = root.Name;
+      rootNumbers[root.Id] = root.DocumentNumber;
     }
   }
 
@@ -177,11 +179,11 @@ public sealed class SolrSearchService : ISearchService
     string? rootIdText = ReadString(element, SolrQuery.RootIdField);
     Identity rootId = rootIdText is null ? id : new Identity(Guid.Parse(rootIdText));
     int sequenceNumber = (int)(ReadInt64(element, SolrQuery.SequenceNumberField) ?? 0);
-    return new SheetDocument(id, rootId, sequenceNumber, ReadString(element, SolrQuery.NameField));
+    return new SheetDocument(id, rootId, sequenceNumber, ReadInt64(element, SolrQuery.DocNumberField));
   }
 
   /// <summary>The fields of a sheet document that searches read.</summary>
-  private sealed record SheetDocument(Identity Id, Identity RootId, int SequenceNumber, string? Name)
+  private sealed record SheetDocument(Identity Id, Identity RootId, int SequenceNumber, long? DocumentNumber)
   {
     public bool IsRoot => Id == RootId;
   }

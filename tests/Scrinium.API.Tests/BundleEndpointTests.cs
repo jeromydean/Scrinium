@@ -13,6 +13,7 @@ namespace Scrinium.API.Tests;
 public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
 {
   private static readonly string DevUserToken = "user_" + TestTokens.DevUserSubject;
+  private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
 
   private readonly ScriniumApiFactory _factory;
 
@@ -54,7 +55,8 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
       JsonElement root = body.RootElement;
       Assert.Equal(JsonValueKind.String, root.GetProperty("bundleId").ValueKind);
       Assert.Equal(bundle.RootId.Value, root.GetProperty("bundleId").GetGuid());
-      Assert.Equal("Invoice.pdf", root.GetProperty("name").GetString());
+      Assert.Equal(bundle.DocumentNumber, root.GetProperty("documentNumber").GetInt64());
+      Assert.False(root.TryGetProperty("name", out _));
       Assert.Collection(
         root.GetProperty("sheets").EnumerateArray(),
         sheet => AssertSheet(sheet, bundle.RootId, 0),
@@ -260,9 +262,10 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
     Identity sourceFileId = Identity.New();
     string contentHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
     SourceFile sourceFile = SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, name, ContentTypes.Pdf, 100, contentHash, childCount + 1);
-    Sheet root = Sheet.CreateRoot(Identity.New(), name, sourceFileId, 0);
+    long documentNumber = await _factory.DocumentNumbers.NextAsync(TestContext.Current.CancellationToken);
+    Sheet root = Sheet.CreateRoot(Identity.New(), documentNumber, sourceFileId, 0, UploadedAt, TestTokens.DevUserSubject);
     List<Sheet> children = Enumerable.Range(1, childCount)
-      .Select(i => Sheet.CreateChild(Identity.New(), root, i, sourceFileId, i))
+      .Select(i => Sheet.CreateChild(Identity.New(), root, i, sourceFileId, i, UploadedAt, TestTokens.DevUserSubject))
       .ToList();
 
     using (ScriniumDbContext db = _factory.CreateDbContext())
@@ -280,7 +283,7 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
-    return new SeededBundle(root.Id, sourceFileId, children.Select(c => c.Id).ToList());
+    return new SeededBundle(root.Id, documentNumber, sourceFileId, children.Select(c => c.Id).ToList());
   }
 
   private async Task<HttpResponseMessage> GetAsync(string path, string? token)
@@ -297,5 +300,5 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
     }
   }
 
-  private sealed record SeededBundle(Identity RootId, Identity SourceFileId, IReadOnlyList<Identity> ChildIds);
+  private sealed record SeededBundle(Identity RootId, long DocumentNumber, Identity SourceFileId, IReadOnlyList<Identity> ChildIds);
 }

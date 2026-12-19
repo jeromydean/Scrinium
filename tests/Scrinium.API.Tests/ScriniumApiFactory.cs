@@ -17,7 +17,8 @@ using Scrinium.Infrastructure.Persistence;
 namespace Scrinium.API.Tests;
 
 /// <summary>
-/// Hosts the real API in memory with SQLite instead of PostgreSQL, a mocked blob store and search, and a
+/// Hosts the real API in memory with SQLite instead of PostgreSQL (document numbers from a counter
+/// instead of the sequence), a mocked blob store and search, and a
 /// static OIDC configuration holding a test signing key, so no request leaves the process.
 /// </summary>
 public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
@@ -45,6 +46,9 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
 
   public Mock<IStorageService> Storage { get; } = new();
 
+  /// <summary>Hands out document numbers to the API and to tests that seed bundles directly.</summary>
+  public CountingDocumentNumberAllocator DocumentNumbers { get; } = new();
+
   /// <summary>Replaces Solr. Call <c>Reset()</c> before each test that sets it up or verifies it.</summary>
   public Mock<ISearchService> Search { get; } = new();
 
@@ -66,6 +70,9 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
       services.RemoveAll<DbContextOptions<ScriniumDbContext>>();
       services.RemoveAll<IDbContextOptionsConfiguration<ScriniumDbContext>>();
       services.AddDbContext<ScriniumDbContext>(options => options.UseSqlite(_connection));
+
+      services.RemoveAll<IDocumentNumberAllocator>();
+      services.AddSingleton<IDocumentNumberAllocator>(DocumentNumbers);
 
       services.RemoveAll<IStorageService>();
       services.AddSingleton(Storage.Object);

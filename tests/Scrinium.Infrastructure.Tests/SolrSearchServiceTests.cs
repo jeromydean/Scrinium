@@ -10,12 +10,13 @@ public class SolrSearchServiceTests
 {
   private static readonly Uri SolrCore = new("http://solr.test/solr/scrinium/");
   private static readonly string[] Tokens = ["user_1"];
+  private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
 
   [Fact]
   public async Task SearchSheetsAsync_SolrResponse_ParsesSingleAndMultiValuedFields()
   {
     Guid id = Guid.NewGuid();
-    RecordingHttpMessageHandler handler = new($$$"""{"response":{"numFound":7,"docs":[{"id":"{{{id}}}","root_id":["{{{id}}}"],"sequence_number":[0],"name":["Invoices"]}]}}""");
+    RecordingHttpMessageHandler handler = new($$$"""{"response":{"numFound":7,"docs":[{"id":"{{{id}}}","root_id":["{{{id}}}"],"sequence_number":[0],"doc_number":[10423]}]}}""");
     SolrSearchService service = CreateService(handler);
 
     SheetSearchResult result = await service.SearchSheetsAsync("text", Tokens, 0, 20, TestContext.Current.CancellationToken);
@@ -25,11 +26,11 @@ public class SolrSearchServiceTests
     Assert.Equal(new Identity(id), hit.SheetId);
     Assert.Equal(new Identity(id), hit.RootId);
     Assert.Equal(0, hit.SequenceNumber);
-    Assert.Equal("Invoices", hit.RootName);
+    Assert.Equal(10423, hit.DocumentNumber);
   }
 
   [Fact]
-  public async Task SearchSheetsAsync_Query_SendsEscapedNameAndPageTextQueryWithTypeAndRootJoinAccessFilter()
+  public async Task SearchSheetsAsync_Query_SendsEscapedPageTextOnlyQueryWithTypeAndRootJoinAccessFilter()
   {
     RecordingHttpMessageHandler handler = new("""{"response":{"numFound":0,"docs":[]}}""");
     SolrSearchService service = CreateService(handler);
@@ -40,7 +41,8 @@ public class SolrSearchServiceTests
     Assert.Equal(HttpMethod.Get, method);
     Assert.Equal("/solr/scrinium/select", uri.AbsolutePath);
     string query = Uri.UnescapeDataString(uri.Query);
-    Assert.Contains("q=name:(a\\:b) OR page_text:(a\\:b)&", query, StringComparison.Ordinal);
+    Assert.Contains("q=page_text:(a\\:b)&", query, StringComparison.Ordinal);
+    Assert.DoesNotContain("name:", query, StringComparison.Ordinal);
     Assert.DoesNotContain("_text_", query, StringComparison.Ordinal);
     Assert.Contains("fq=doc_type:sheet", query, StringComparison.Ordinal);
     Assert.Contains("fq={!join from=id to=root_id}allowed_access_tokens:(\"user_1\" OR \"role_admin\")", query, StringComparison.Ordinal);
@@ -58,46 +60,46 @@ public class SolrSearchServiceTests
     Assert.Contains("&start=40&", query, StringComparison.Ordinal);
     Assert.Contains("&rows=10&", query, StringComparison.Ordinal);
     Assert.Contains("&sort=score desc,root_id asc,sequence_number asc&", query, StringComparison.Ordinal);
-    Assert.EndsWith("&fl=id,root_id,sequence_number,name", query, StringComparison.Ordinal);
+    Assert.EndsWith("&fl=id,root_id,sequence_number,doc_number", query, StringComparison.Ordinal);
   }
 
   [Fact]
-  public async Task SearchSheetsAsync_OnlyRootHits_DoesNotLookUpRootNames()
+  public async Task SearchSheetsAsync_OnlyRootHits_UsesTheirOwnNumbersWithoutALookup()
   {
     Guid rootA = Guid.NewGuid();
     Guid rootB = Guid.NewGuid();
-    RecordingHttpMessageHandler handler = new($$$"""{"response":{"numFound":2,"docs":[{"id":"{{{rootA}}}","root_id":"{{{rootA}}}","sequence_number":0,"name":"A"},{"id":"{{{rootB}}}","root_id":"{{{rootB}}}","sequence_number":0,"name":"B"}]}}""");
+    RecordingHttpMessageHandler handler = new($$$"""{"response":{"numFound":2,"docs":[{"id":"{{{rootA}}}","root_id":"{{{rootA}}}","sequence_number":0,"doc_number":1},{"id":"{{{rootB}}}","root_id":"{{{rootB}}}","sequence_number":0,"doc_number":2}]}}""");
     SolrSearchService service = CreateService(handler);
 
     SheetSearchResult result = await service.SearchSheetsAsync("x", Tokens, 0, 20, TestContext.Current.CancellationToken);
 
     Assert.Single(handler.Requests);
-    Assert.Equal(["A", "B"], result.Hits.Select(h => h.RootName));
+    Assert.Equal([1L, 2L], result.Hits.Select(h => h.DocumentNumber));
   }
 
   [Fact]
-  public async Task SearchSheetsAsync_ChildHits_LooksUpEachRootNameOnceInOneRequest()
+  public async Task SearchSheetsAsync_ChildHits_LooksUpEachRootNumberOnceInOneRequest()
   {
     Guid rootA = Guid.NewGuid();
     Guid rootB = Guid.NewGuid();
     RecordingHttpMessageHandler handler = new();
     handler.ResponseBodies.Enqueue($$$"""{"response":{"numFound":3,"docs":[{"id":"{{{Guid.NewGuid()}}}","root_id":"{{{rootA}}}","sequence_number":1},{"id":"{{{Guid.NewGuid()}}}","root_id":"{{{rootA}}}","sequence_number":2},{"id":"{{{Guid.NewGuid()}}}","root_id":"{{{rootB}}}","sequence_number":1}]}}""");
-    handler.ResponseBodies.Enqueue($$$"""{"response":{"numFound":2,"docs":[{"id":"{{{rootA}}}","name":"Invoices"},{"id":"{{{rootB}}}","name":"Contracts"}]}}""");
+    handler.ResponseBodies.Enqueue($$$"""{"response":{"numFound":2,"docs":[{"id":"{{{rootA}}}","doc_number":10423},{"id":"{{{rootB}}}","doc_number":77}]}}""");
     SolrSearchService service = CreateService(handler);
 
     SheetSearchResult result = await service.SearchSheetsAsync(string.Empty, Tokens, 0, 20, TestContext.Current.CancellationToken);
 
     Assert.Equal(3, result.Total);
-    Assert.Equal(["Invoices", "Invoices", "Contracts"], result.Hits.Select(h => h.RootName));
+    Assert.Equal([10423L, 10423L, 77L], result.Hits.Select(h => h.DocumentNumber));
     Assert.Equal(2, handler.Requests.Count);
     string lookup = Uri.UnescapeDataString(handler.Requests[1].Uri.Query);
     Assert.Contains($"q=id:(\"{rootA}\" OR \"{rootB}\")", lookup, StringComparison.Ordinal);
     Assert.Contains("&rows=2&", lookup, StringComparison.Ordinal);
-    Assert.EndsWith("&fl=id,name", lookup, StringComparison.Ordinal);
+    Assert.EndsWith("&fl=id,doc_number", lookup, StringComparison.Ordinal);
   }
 
   [Fact]
-  public async Task SearchSheetsAsync_RootMissingFromIndex_LeavesRootNameNull()
+  public async Task SearchSheetsAsync_RootMissingFromIndex_LeavesDocumentNumberNull()
   {
     RecordingHttpMessageHandler handler = new();
     handler.ResponseBodies.Enqueue($$$"""{"response":{"numFound":1,"docs":[{"id":"{{{Guid.NewGuid()}}}","root_id":"{{{Guid.NewGuid()}}}","sequence_number":1}]}}""");
@@ -106,7 +108,7 @@ public class SolrSearchServiceTests
 
     SheetSearchResult result = await service.SearchSheetsAsync(string.Empty, Tokens, 0, 20, TestContext.Current.CancellationToken);
 
-    Assert.Null(Assert.Single(result.Hits).RootName);
+    Assert.Null(Assert.Single(result.Hits).DocumentNumber);
   }
 
   [Fact]
@@ -144,11 +146,11 @@ public class SolrSearchServiceTests
   }
 
   [Fact]
-  public async Task IndexSheetAsync_Root_PostsOwnFieldsWithTokensAndOwnIdAsRootId()
+  public async Task IndexSheetAsync_Root_PostsOwnFieldsWithTokensDocNumberAndOwnIdAsRootId()
   {
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
-    Sheet root = Sheet.CreateRoot(Identity.New(), "Invoices", Identity.New(), 0);
+    Sheet root = Sheet.CreateRoot(Identity.New(), 10423, Identity.New(), 0, UploadedAt, "alice");
     root.SetAllowedAccessTokens(["user_1"]);
 
     await service.IndexSheetAsync(root, TestContext.Current.CancellationToken);
@@ -163,19 +165,22 @@ public class SolrSearchServiceTests
       Assert.Equal("sheet", doc.GetProperty("doc_type").GetString());
       Assert.Equal(root.Id.Value.ToString(), doc.GetProperty("root_id").GetString());
       Assert.True(doc.GetProperty("is_root").GetBoolean());
-      Assert.Equal("Invoices", doc.GetProperty("name").GetString());
+      Assert.Equal(10423, doc.GetProperty("doc_number").GetInt64());
+      Assert.False(doc.TryGetProperty("name", out _));
+      Assert.False(doc.TryGetProperty("uploaded_at", out _));
+      Assert.False(doc.TryGetProperty("uploaded_by", out _));
       Assert.Equal("user_1", Assert.Single(doc.GetProperty("allowed_access_tokens").EnumerateArray()).GetString());
     }
   }
 
   [Fact]
-  public async Task IndexSheetAsync_Child_PostsOwnFieldsWithRootIdAndNoTokens()
+  public async Task IndexSheetAsync_Child_PostsOwnFieldsWithRootIdAndNoTokensNameOrDocNumber()
   {
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
     Identity sourceFileId = Identity.New();
-    Sheet root = Sheet.CreateRoot(Identity.New(), "Invoices", sourceFileId, 0);
-    Sheet child = Sheet.CreateChild(Identity.New(), root, 2, sourceFileId, 2);
+    Sheet root = Sheet.CreateRoot(Identity.New(), 10423, sourceFileId, 0, UploadedAt, "alice");
+    Sheet child = Sheet.CreateChild(Identity.New(), root, 2, sourceFileId, 2, UploadedAt, "alice");
 
     await service.IndexSheetAsync(child, TestContext.Current.CancellationToken);
 
@@ -189,11 +194,12 @@ public class SolrSearchServiceTests
       Assert.Equal(2, doc.GetProperty("source_index").GetInt32());
       Assert.False(doc.TryGetProperty("allowed_access_tokens", out _));
       Assert.False(doc.TryGetProperty("name", out _));
+      Assert.False(doc.TryGetProperty("doc_number", out _));
     }
   }
 
   [Fact]
-  public async Task SearchSheetsAsync_SeveralWords_EachFieldMustMatchEveryWord()
+  public async Task SearchSheetsAsync_SeveralWords_PageTextMustMatchEveryWord()
   {
     RecordingHttpMessageHandler handler = new("""{"response":{"numFound":0,"docs":[]}}""");
     SolrSearchService service = CreateService(handler);
@@ -201,7 +207,7 @@ public class SolrSearchServiceTests
     await service.SearchSheetsAsync("acme invoice", Tokens, 0, 20, TestContext.Current.CancellationToken);
 
     string query = Uri.UnescapeDataString(handler.Requests[0].Uri.Query);
-    Assert.Contains("q=name:(acme AND invoice) OR page_text:(acme AND invoice)&", query, StringComparison.Ordinal);
+    Assert.Contains("q=page_text:(acme AND invoice)&", query, StringComparison.Ordinal);
   }
 
   [Theory]
@@ -257,8 +263,8 @@ public class SolrSearchServiceTests
   private static Sheet CreateSheet(bool isRoot)
   {
     Identity sourceFileId = Identity.New();
-    Sheet root = Sheet.CreateRoot(Identity.New(), "Invoices", sourceFileId, 0);
-    return isRoot ? root : Sheet.CreateChild(Identity.New(), root, 1, sourceFileId, 1);
+    Sheet root = Sheet.CreateRoot(Identity.New(), 1, sourceFileId, 0, UploadedAt, "alice");
+    return isRoot ? root : Sheet.CreateChild(Identity.New(), root, 1, sourceFileId, 1, UploadedAt, "alice");
   }
 
   private static SolrSearchService CreateService(RecordingHttpMessageHandler handler) =>

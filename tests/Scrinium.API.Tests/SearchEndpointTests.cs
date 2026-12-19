@@ -94,14 +94,14 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
-  public async Task Search_Hits_ReturnsTotalRootNameAndPlainGuidStrings()
+  public async Task Search_Hits_ReturnsTotalDocumentNumberAndPlainGuidStrings()
   {
     Guid rootId = Guid.NewGuid();
     Guid childId = Guid.NewGuid();
     SheetSearchResult result = new(42,
     [
-      new SheetSearchHit(Identity.FromGuid(rootId), Identity.FromGuid(rootId), 0, "Invoices.pdf"),
-      new SheetSearchHit(Identity.FromGuid(childId), Identity.FromGuid(rootId), 2, "Invoices.pdf"),
+      new SheetSearchHit(Identity.FromGuid(rootId), Identity.FromGuid(rootId), 0, 10423),
+      new SheetSearchHit(Identity.FromGuid(childId), Identity.FromGuid(rootId), 2, null),
     ]);
     SetupSearch(result);
 
@@ -122,7 +122,8 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
           Assert.Equal(rootId, hit.GetProperty("sheetId").GetGuid());
           Assert.Equal(rootId, hit.GetProperty("rootId").GetGuid());
           Assert.Equal(0, hit.GetProperty("sequenceNumber").GetInt32());
-          Assert.Equal("Invoices.pdf", hit.GetProperty("rootName").GetString());
+          Assert.Equal(10423, hit.GetProperty("documentNumber").GetInt64());
+          Assert.False(hit.TryGetProperty("rootName", out _));
         },
         hit =>
         {
@@ -130,7 +131,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
           Assert.Equal(childId, hit.GetProperty("sheetId").GetGuid());
           Assert.Equal(rootId, hit.GetProperty("rootId").GetGuid());
           Assert.Equal(2, hit.GetProperty("sequenceNumber").GetInt32());
-          Assert.Equal("Invoices.pdf", hit.GetProperty("rootName").GetString());
+          Assert.Equal(JsonValueKind.Null, hit.GetProperty("documentNumber").ValueKind);
         });
     }
   }

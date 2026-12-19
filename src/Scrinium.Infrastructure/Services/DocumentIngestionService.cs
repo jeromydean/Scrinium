@@ -26,6 +26,8 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
   private readonly IOutboxRepository _outboxRepository;
   private readonly IAclRepository _aclRepository;
   private readonly IDocumentSplitter _splitter;
+  private readonly IDocumentNumberAllocator _documentNumberAllocator;
+  private readonly TimeProvider _timeProvider;
   private readonly ILogger<DocumentIngestionService> _logger;
 
   public DocumentIngestionService(
@@ -36,6 +38,8 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       IOutboxRepository outboxRepository,
       IAclRepository aclRepository,
       IDocumentSplitter splitter,
+      IDocumentNumberAllocator documentNumberAllocator,
+      TimeProvider timeProvider,
       ILogger<DocumentIngestionService> logger)
   {
     ArgumentNullException.ThrowIfNull(dbContext);
@@ -45,6 +49,8 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     ArgumentNullException.ThrowIfNull(outboxRepository);
     ArgumentNullException.ThrowIfNull(aclRepository);
     ArgumentNullException.ThrowIfNull(splitter);
+    ArgumentNullException.ThrowIfNull(documentNumberAllocator);
+    ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(logger);
 
     _dbContext = dbContext;
@@ -54,15 +60,22 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     _outboxRepository = outboxRepository;
     _aclRepository = aclRepository;
     _splitter = splitter;
+    _documentNumberAllocator = documentNumberAllocator;
+    _timeProvider = timeProvider;
     _logger = logger;
   }
 
-  public async Task<Identity> IngestDocumentAsync(Stream fileStream, string fileName, string contentType, Identity? bundleId, IEnumerable<string> tokens, CancellationToken ct = default)
+  public async Task<Identity> IngestDocumentAsync(Stream fileStream, string fileName, string contentType, Identity? bundleId, IEnumerable<string> tokens, string uploadedBy, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(fileStream);
     ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
     ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
     ArgumentNullException.ThrowIfNull(tokens);
+    ArgumentException.ThrowIfNullOrWhiteSpace(uploadedBy);
+    if (uploadedBy.Length > Sheet.MaxUploadedByLength)
+    {
+      throw new ArgumentException($"The uploader cannot be longer than {Sheet.MaxUploadedByLength} characters.", nameof(uploadedBy));
+    }
 
     IReadOnlyList<string> callerTokens = AccessTokens.Normalize(tokens);
     if (callerTokens.Count == 0)
@@ -85,7 +98,9 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
         throw new ArgumentException("File size exceeds the limit of 50MB.", nameof(fileStream));
       }
 
-      return await IngestSeekableAsync(content, fileName, contentType, bundleId, callerTokens, ct);
+      // One timestamp per upload: every sheet of this upload gets the same UploadedAt.
+      Upload upload = new(_timeProvider.GetUtcNow(), uploadedBy);
+      return await IngestSeekableAsync(content, fileName, contentType, bundleId, callerTokens, upload, ct);
     }
     finally
     {
@@ -97,7 +112,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     }
   }
 
-  private async Task<Identity> IngestSeekableAsync(Stream content, string fileName, string contentType, Identity? bundleId, IReadOnlyList<string> callerTokens, CancellationToken ct)
+  private async Task<Identity> IngestSeekableAsync(Stream content, string fileName, string contentType, Identity? bundleId, IReadOnlyList<string> callerTokens, Upload upload, CancellationToken ct)
   {
     content.Position = 0;
     string contentHash = Convert.ToHexStringLower(await SHA256.HashDataAsync(content, ct));
@@ -114,13 +129,13 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
 
         // PageCount is always set here: GetOrStoreSourceFileAsync only returns files with pages.
         int pageCount = sourceFile.PageCount ?? 0;
-        Sheet root = existingRoot ?? await CreateRootAsync(fileName, sourceFile.Id, callerTokens, ct);
+        Sheet root = existingRoot ?? await CreateRootAsync(sourceFile.Id, callerTokens, upload, ct);
         int firstChildIndex = existingRoot is null ? 1 : 0;
         int sequenceNumber = await _sheetRepository.GetNextSequenceNumberAsync(root.Id, ct);
 
         for (int sourceIndex = firstChildIndex; sourceIndex < pageCount; sourceIndex++)
         {
-          Sheet child = Sheet.CreateChild(Identity.New(), root, sequenceNumber++, sourceFile.Id, sourceIndex);
+          Sheet child = Sheet.CreateChild(Identity.New(), root, sequenceNumber++, sourceFile.Id, sourceIndex, upload.At, upload.By);
           await _sheetRepository.AddAsync(child, ct);
           await AddIndexMessageAsync(child.Id, ct);
         }
@@ -200,10 +215,10 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     return sourceFile;
   }
 
-  private async Task<Sheet> CreateRootAsync(string fileName, Identity sourceFileId, IReadOnlyList<string> callerTokens, CancellationToken ct)
+  private async Task<Sheet> CreateRootAsync(Identity sourceFileId, IReadOnlyList<string> callerTokens, Upload upload, CancellationToken ct)
   {
-    string name = fileName.Length > Sheet.MaxNameLength ? fileName[..Sheet.MaxNameLength] : fileName;
-    Sheet root = Sheet.CreateRoot(Identity.New(), name, sourceFileId, sourceIndex: 0);
+    long documentNumber = await _documentNumberAllocator.NextAsync(ct);
+    Sheet root = Sheet.CreateRoot(Identity.New(), documentNumber, sourceFileId, sourceIndex: 0, upload.At, upload.By);
     root.SetAllowedAccessTokens(callerTokens);
 
     await _sheetRepository.AddAsync(root, ct);
@@ -258,6 +273,9 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       }
     }
   }
+
+  /// <summary>The upload facts every new sheet of one upload shares.</summary>
+  private sealed record Upload(DateTimeOffset At, string By);
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "Could not delete orphaned blob {BlobKey} after a failed ingestion")]
   private static partial void LogBlobCleanupFailed(ILogger logger, Exception exception, string blobKey);

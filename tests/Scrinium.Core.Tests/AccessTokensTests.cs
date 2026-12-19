@@ -89,6 +89,47 @@ public class AccessTokensTests
     Assert.False(AccessTokens.Grants([" "], [" "]));
   }
 
+  [Theory]
+  [InlineData("sub")]
+  [InlineData(ClaimTypes.NameIdentifier)]
+  public void FindSubject_SubjectClaim_ReturnsItsTrimmedValue(string claimType)
+  {
+    ClaimsPrincipal principal = Authenticated(new Claim(ClaimTypes.Role, "admin"), new Claim(claimType, " abc "));
+
+    Assert.Equal("abc", AccessTokens.FindSubject(principal));
+  }
+
+  [Fact]
+  public void FindSubject_BlankThenRealSubject_SkipsTheBlankOne()
+  {
+    ClaimsPrincipal principal = Authenticated(new Claim("sub", "  "), new Claim(ClaimTypes.NameIdentifier, "abc"));
+
+    Assert.Equal("abc", AccessTokens.FindSubject(principal));
+  }
+
+  [Fact]
+  public void FindSubject_NoSubjectClaim_ReturnsNull()
+  {
+    ClaimsPrincipal principal = Authenticated(new Claim(ClaimTypes.Role, "admin"));
+
+    Assert.Null(AccessTokens.FindSubject(principal));
+  }
+
+  [Fact]
+  public void FindSubject_UnauthenticatedUser_ReturnsNull()
+  {
+    ClaimsPrincipal principal = new(new ClaimsIdentity([new Claim("sub", "abc")]));
+
+    Assert.Null(AccessTokens.FindSubject(principal));
+  }
+
+  [Fact]
+  public void FindSubject_NullPrincipal_ThrowsArgumentNullException()
+  {
+    // null! deliberately violates the contract to test the guard clause.
+    Assert.Throws<ArgumentNullException>(() => AccessTokens.FindSubject(null!));
+  }
+
   private static ClaimsPrincipal Authenticated(params Claim[] claims) =>
     new(new ClaimsIdentity(claims, authenticationType: "Test"));
 }

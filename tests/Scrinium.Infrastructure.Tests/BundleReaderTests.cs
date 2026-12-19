@@ -16,27 +16,31 @@ public class BundleReaderTests
   private readonly Mock<ISheetRepository> _sheets = new();
   private readonly Mock<IStorageService> _storage = new();
   private readonly Identity _sourceFileId = Identity.New();
+  private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
+  private const string Uploader = "alice";
+  private long _lastNumber = 10422;
 
   [Fact]
-  public async Task GetSheetsAsync_RootWithChildren_ReturnsRootThenChildrenInOrderWithName()
+  public async Task GetSheetsAsync_RootWithChildren_ReturnsRootThenChildrenInOrderWithDocumentNumber()
   {
-    Sheet root = SetupRoot("Invoice.pdf", RootAcl);
-    Sheet first = Sheet.CreateChild(Identity.New(), root, 1, _sourceFileId, 1);
-    Sheet second = Sheet.CreateChild(Identity.New(), root, 2, _sourceFileId, 2);
+    Sheet root = SetupRoot(RootAcl);
+    Sheet first = Sheet.CreateChild(Identity.New(), root, 1, _sourceFileId, 1, UploadedAt, Uploader);
+    Sheet second = Sheet.CreateChild(Identity.New(), root, 2, _sourceFileId, 2, UploadedAt, Uploader);
     _sheets.Setup(s => s.GetChildrenAsync(root.Id, It.IsAny<CancellationToken>())).ReturnsAsync([first, second]);
 
     BundleSheetsResult result = await CreateReader().GetSheetsAsync(root.Id, CallerTokens, TestContext.Current.CancellationToken);
 
     BundleSheetsResult.Found found = Assert.IsType<BundleSheetsResult.Found>(result);
     Assert.Equal(root.Id, found.Bundle.BundleId);
-    Assert.Equal("Invoice.pdf", found.Bundle.Name);
+    Assert.Equal(root.DocumentNumber, found.Bundle.DocumentNumber);
+    Assert.Equal(10423, found.Bundle.DocumentNumber);
     Assert.Equal([root.Id, first.Id, second.Id], found.Bundle.Sheets.Select(s => s.Id));
   }
 
   [Fact]
   public async Task GetSheetsAsync_OnePageBundle_ReturnsRootOnly()
   {
-    Sheet root = SetupRoot("Letter.pdf", RootAcl);
+    Sheet root = SetupRoot(RootAcl);
     _sheets.Setup(s => s.GetChildrenAsync(root.Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
 
     BundleSheetsResult result = await CreateReader().GetSheetsAsync(root.Id, CallerTokens, TestContext.Current.CancellationToken);
@@ -57,7 +61,7 @@ public class BundleReaderTests
   [Fact]
   public async Task GetSheetsAsync_RootSharesNoTokenWithCaller_ReturnsNotFoundWithoutLoadingChildren()
   {
-    Sheet root = SetupRoot("Secret.pdf", OtherAcl);
+    Sheet root = SetupRoot(OtherAcl);
 
     BundleSheetsResult result = await CreateReader().GetSheetsAsync(root.Id, CallerTokens, TestContext.Current.CancellationToken);
 
@@ -68,7 +72,7 @@ public class BundleReaderTests
   [Fact]
   public async Task GetSheetsAsync_ChildIdWhoseRootCallerMaySee_ReturnsNotABundle()
   {
-    Sheet root = SetupRoot("Invoice.pdf", RootAcl);
+    Sheet root = SetupRoot(RootAcl);
     Sheet child = SetupChild(root, 1);
 
     BundleSheetsResult result = await CreateReader().GetSheetsAsync(child.Id, CallerTokens, TestContext.Current.CancellationToken);
@@ -79,7 +83,7 @@ public class BundleReaderTests
   [Fact]
   public async Task GetSheetsAsync_ChildIdWhoseRootCallerMayNotSee_ReturnsNotFound()
   {
-    Sheet root = SetupRoot("Secret.pdf", OtherAcl);
+    Sheet root = SetupRoot(OtherAcl);
     Sheet child = SetupChild(root, 1);
 
     BundleSheetsResult result = await CreateReader().GetSheetsAsync(child.Id, CallerTokens, TestContext.Current.CancellationToken);
@@ -100,7 +104,7 @@ public class BundleReaderTests
   [InlineData(RenditionKind.Thumbnail)]
   public async Task OpenRenditionAsync_RootSheet_OpensItsRenditionKey(RenditionKind kind)
   {
-    Sheet root = SetupRoot("Invoice.pdf", RootAcl);
+    Sheet root = SetupRoot(RootAcl);
     StoredBlob blob = SetupBlob(RenditionKeys.For(root.SourceFileId, root.SourceIndex, kind));
 
     RenditionResult result = await CreateReader().OpenRenditionAsync(root.Id, kind, CallerTokens, TestContext.Current.CancellationToken);
@@ -112,7 +116,7 @@ public class BundleReaderTests
   [Fact]
   public async Task OpenRenditionAsync_ChildSheet_ChecksRootAclAndOpensChildsPageKey()
   {
-    Sheet root = SetupRoot("Invoice.pdf", RootAcl);
+    Sheet root = SetupRoot(RootAcl);
     Sheet child = SetupChild(root, 1, sourceIndex: 4);
     StoredBlob blob = SetupBlob(RenditionKeys.For(_sourceFileId, 4, RenditionKind.Page));
 
@@ -125,7 +129,7 @@ public class BundleReaderTests
   [Fact]
   public async Task OpenRenditionAsync_NoAccessToRoot_ReturnsNotFoundWithoutCallingStorage()
   {
-    Sheet root = SetupRoot("Secret.pdf", OtherAcl);
+    Sheet root = SetupRoot(OtherAcl);
     Sheet child = SetupChild(root, 1);
 
     RenditionResult rootResult = await CreateReader().OpenRenditionAsync(root.Id, RenditionKind.Page, CallerTokens, TestContext.Current.CancellationToken);
@@ -139,7 +143,7 @@ public class BundleReaderTests
   [Fact]
   public async Task OpenRenditionAsync_BlobMissing_ReturnsRenditionMissing()
   {
-    Sheet root = SetupRoot("Invoice.pdf", RootAcl);
+    Sheet root = SetupRoot(RootAcl);
     _storage.Setup(s => s.OpenBlobAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((StoredBlob?)null);
 
     RenditionResult result = await CreateReader().OpenRenditionAsync(root.Id, RenditionKind.Preview, CallerTokens, TestContext.Current.CancellationToken);
@@ -166,9 +170,9 @@ public class BundleReaderTests
 
   private BundleReader CreateReader() => new(_sheets.Object, _storage.Object);
 
-  private Sheet SetupRoot(string name, string[] aclTokens)
+  private Sheet SetupRoot(string[] aclTokens)
   {
-    Sheet root = Sheet.CreateRoot(Identity.New(), name, _sourceFileId, 0);
+    Sheet root = Sheet.CreateRoot(Identity.New(), ++_lastNumber, _sourceFileId, 0, UploadedAt, Uploader);
     root.SetAllowedAccessTokens(aclTokens);
     _sheets.Setup(s => s.GetByIdAsync(root.Id, It.IsAny<CancellationToken>())).ReturnsAsync(root);
     return root;
@@ -176,7 +180,7 @@ public class BundleReaderTests
 
   private Sheet SetupChild(Sheet root, int sequenceNumber, int sourceIndex = 1)
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), root, sequenceNumber, _sourceFileId, sourceIndex);
+    Sheet child = Sheet.CreateChild(Identity.New(), root, sequenceNumber, _sourceFileId, sourceIndex, UploadedAt, Uploader);
     _sheets.Setup(s => s.GetByIdAsync(child.Id, It.IsAny<CancellationToken>())).ReturnsAsync(child);
     return child;
   }

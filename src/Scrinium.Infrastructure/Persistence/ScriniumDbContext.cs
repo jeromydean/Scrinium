@@ -18,8 +18,17 @@ public class ScriniumDbContext : DbContext
   {
   }
 
+  /// <summary>The PostgreSQL sequence document numbers come from (see <see cref="Sheet.DocumentNumber"/>).</summary>
+  public const string DocumentNumberSequence = "DocumentNumbers";
+
   protected override void OnModelCreating(ModelBuilder modelBuilder)
   {
+    // SQLite (the tests) has no sequences; numbers come through IDocumentNumberAllocator there.
+    if (Database.IsNpgsql())
+    {
+      modelBuilder.HasSequence<long>(DocumentNumberSequence);
+    }
+
     modelBuilder.Entity<SourceFile>(entity =>
     {
       entity.HasKey(e => e.Id);
@@ -50,7 +59,7 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.ParentSheetId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
       entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
-      entity.Property(e => e.Name).HasMaxLength(Sheet.MaxNameLength);
+      entity.Property(e => e.UploadedBy).HasMaxLength(Sheet.MaxUploadedByLength);
 
       // Tokens are loaded from the Acls table by the repository, not stored on the row.
       entity.Ignore(e => e.AllowedAccessTokens);
@@ -68,6 +77,9 @@ public class ScriniumDbContext : DbContext
       // NULLs are distinct in unique indexes on PostgreSQL and SQLite.
       entity.HasIndex(e => new { e.ParentSheetId, e.SequenceNumber }).IsUnique();
       entity.HasIndex(e => e.SourceFileId);
+
+      // A document number belongs to one bundle only. Children (NULL) don't collide.
+      entity.HasIndex(e => e.DocumentNumber).IsUnique();
     });
 
     modelBuilder.Entity<Tag>(entity =>

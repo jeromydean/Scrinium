@@ -54,7 +54,7 @@ public static class SearchEndpoints
     SheetSearchResult result = await searchService.SearchSheetsAsync(query, tokens, offsetValue, limitValue, context.RequestAborted);
 
     List<SearchHitResponse> hits = result.Hits
-      .Select(h => new SearchHitResponse(h.SheetId.Value, h.RootId.Value, h.SequenceNumber, h.RootName))
+      .Select(h => new SearchHitResponse(h.SheetId.Value, h.RootId.Value, h.SequenceNumber, h.DocumentNumber))
       .ToList();
     return Results.Ok(new SearchResponse(result.Total, offsetValue, limitValue, hits));
   }

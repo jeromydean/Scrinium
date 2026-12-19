@@ -21,12 +21,12 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task OpenAsync_SheetInBundle_ShowsThatPageWithTitleAndLabel()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 5);
+    List<Guid> sheets = SetupBundle(10423, 5);
 
     await _viewer.OpenAsync(_bundleId, sheets[2]);
 
     Assert.True(_viewer.IsOpen);
-    Assert.Equal("Invoice.pdf", _viewer.Title);
+    Assert.Equal("Document 10423", _viewer.Title);
     Assert.Equal("Page 3 of 5", _viewer.PageLabel);
     Assert.Equal(PdfOf(sheets[2]), _viewer.CurrentPdf);
     Assert.Equal(2, _viewer.CurrentIndex);
@@ -37,7 +37,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task OpenAsync_SheetNotInBundle_StartsAtTheRoot()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 3);
+    List<Guid> sheets = SetupBundle(10423, 3);
 
     await _viewer.OpenAsync(_bundleId, Guid.NewGuid());
 
@@ -48,7 +48,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task OpenAsync_WhileLoading_IsLoadingWithoutPage()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 1);
+    List<Guid> sheets = SetupBundle(10423, 1);
     TaskCompletionSource<byte[]> page = new();
     _apiClient.Setup(c => c.GetPagePdfAsync(sheets[0], It.IsAny<CancellationToken>())).Returns(page.Task);
 
@@ -66,7 +66,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task NavigationCommands_FlipThroughTheBundleAndStopAtBothEnds()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 4);
+    List<Guid> sheets = SetupBundle(10423, 4);
     await _viewer.OpenAsync(_bundleId, sheets[0]);
     Assert.False(_viewer.CanGoPrevious);
     Assert.False(_viewer.PreviousCommand.CanExecute(null));
@@ -95,7 +95,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task OpenAsync_OnePageBundle_CannotFlip()
   {
-    List<Guid> sheets = SetupBundle("Letter.pdf", 1);
+    List<Guid> sheets = SetupBundle(5, 1);
 
     await _viewer.OpenAsync(_bundleId, sheets[0]);
 
@@ -109,7 +109,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task OpenAsync_InTheMiddle_PrefetchesTheNextThreeAndThePreviousOneOnly()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 8);
+    List<Guid> sheets = SetupBundle(10423, 8);
     List<Guid> fetched = RecordFetches();
 
     await _viewer.OpenAsync(_bundleId, sheets[2]);
@@ -120,7 +120,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task NextCommand_PageAlreadyPrefetched_IsNotFetchedAgain()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 3);
+    List<Guid> sheets = SetupBundle(10423, 3);
     await _viewer.OpenAsync(_bundleId, sheets[0]);
 
     await _viewer.NextCommand.ExecuteAsync(null);
@@ -138,7 +138,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task Cache_ElevenPagesKept_DropsTheLeastRecentlyUsedAndFetchesItAgain()
   {
-    List<Guid> sheets = SetupBundle("Big.pdf", 15);
+    List<Guid> sheets = SetupBundle(6, 15);
     await _viewer.OpenAsync(_bundleId, sheets[0]);
 
     // Pages 0..14 are shown or prefetched in turn; at most 10 are kept, so page 0 is dropped.
@@ -157,7 +157,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task OpenAsync_PageFails_ShowsTheErrorAndStillFlips()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 3);
+    List<Guid> sheets = SetupBundle(10423, 3);
     _apiClient.Setup(c => c.GetPagePdfAsync(sheets[0], It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("This page isn't available.", HttpStatusCode.NotFound));
 
@@ -178,7 +178,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task Prefetch_PageFails_IsFetchedAgainOnlyWhenTheUserReachesIt()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 6);
+    List<Guid> sheets = SetupBundle(10423, 6);
     _apiClient.SetupSequence(c => c.GetPagePdfAsync(sheets[2], It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("The API cannot be reached.", (HttpStatusCode?)null))
       .ReturnsAsync(PdfOf(sheets[2]));
@@ -216,7 +216,7 @@ public sealed class ViewerViewModelTests : IDisposable
   public async Task OpenAsync_BundleWithoutSheets_ShowsNoPages()
   {
     _apiClient.Setup(c => c.GetBundleSheetsAsync(_bundleId, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(_bundleId, "Empty.pdf", []));
+      .ReturnsAsync(new BundleSheets(_bundleId, 3, []));
 
     await _viewer.OpenAsync(_bundleId, _bundleId);
 
@@ -230,14 +230,14 @@ public sealed class ViewerViewModelTests : IDisposable
     Guid oldBundle = Guid.NewGuid();
     TaskCompletionSource<BundleSheets> oldAnswer = new();
     _apiClient.Setup(c => c.GetBundleSheetsAsync(oldBundle, It.IsAny<CancellationToken>())).Returns(oldAnswer.Task);
-    List<Guid> sheets = SetupBundle("New.pdf", 2);
+    List<Guid> sheets = SetupBundle(2, 2);
 
     Task openingOld = _viewer.OpenAsync(oldBundle, oldBundle);
     await _viewer.OpenAsync(_bundleId, sheets[0]);
-    oldAnswer.SetResult(new BundleSheets(oldBundle, "Old.pdf", [new BundleSheet(oldBundle, 0)]));
+    oldAnswer.SetResult(new BundleSheets(oldBundle, 1, [new BundleSheet(oldBundle, 0)]));
     await openingOld;
 
-    Assert.Equal("New.pdf", _viewer.Title);
+    Assert.Equal("Document 2", _viewer.Title);
     Assert.Equal("Page 1 of 2", _viewer.PageLabel);
     Assert.Equal(PdfOf(sheets[0]), _viewer.CurrentPdf);
     _apiClient.Verify(c => c.GetPagePdfAsync(oldBundle, It.IsAny<CancellationToken>()), Times.Never);
@@ -246,7 +246,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task NextCommand_SlowPageArrivesAfterFlippingOn_IsDropped()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 3);
+    List<Guid> sheets = SetupBundle(10423, 3);
     TaskCompletionSource<byte[]> slow = new();
     _apiClient.Setup(c => c.GetPagePdfAsync(sheets[0], It.IsAny<CancellationToken>())).Returns(slow.Task);
 
@@ -262,7 +262,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task Close_WhileFetching_CancelsAndEmptiesTheViewer()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 2);
+    List<Guid> sheets = SetupBundle(10423, 2);
     CancellationToken passed = default;
     TaskCompletionSource<byte[]> page = new();
     _apiClient.Setup(c => c.GetPagePdfAsync(sheets[0], It.IsAny<CancellationToken>()))
@@ -289,7 +289,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task OpenAsync_Bundle_FillsThumbnailsInOrderAndMarksTheOpenedSheetCurrent()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 3);
+    List<Guid> sheets = SetupBundle(10423, 3);
 
     await _viewer.OpenAsync(_bundleId, sheets[1]);
 
@@ -303,7 +303,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task OpenAsync_Bundle_FetchesEveryThumbnailOnceAndShowsItsImage()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 6);
+    List<Guid> sheets = SetupBundle(10423, 6);
     List<Guid> fetched = [];
     _apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .Callback<Guid, CancellationToken>((id, _) => fetched.Add(id))
@@ -320,7 +320,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task OpenAsync_ManySheets_FetchesAtMostFourThumbnailsAtOnce()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 10);
+    List<Guid> sheets = SetupBundle(10423, 10);
     List<TaskCompletionSource<byte[]>> pending = [];
     List<Guid> fetched = [];
     _apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -355,7 +355,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task NavigationCommands_MoveTheCurrentThumbnail()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 4);
+    List<Guid> sheets = SetupBundle(10423, 4);
     await _viewer.OpenAsync(_bundleId, sheets[0]);
 
     await _viewer.NextCommand.ExecuteAsync(null);
@@ -374,7 +374,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task GoToPageCommand_Thumbnail_ShowsThatPageAndMarksItCurrent()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 5);
+    List<Guid> sheets = SetupBundle(10423, 5);
     await _viewer.OpenAsync(_bundleId, sheets[0]);
 
     await _viewer.GoToPageCommand.ExecuteAsync(_viewer.Thumbnails[3]);
@@ -389,7 +389,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task GoToPageCommand_NullOrItemOfAnotherBundle_StaysOnThePage()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 3);
+    List<Guid> sheets = SetupBundle(10423, 3);
     await _viewer.OpenAsync(_bundleId, sheets[0]);
 
     await _viewer.GoToPageCommand.ExecuteAsync(null);
@@ -402,7 +402,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task OpenAsync_ThumbnailFails_MarksItFailedWithoutPageErrorAndLoadsTheOthers()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 3);
+    List<Guid> sheets = SetupBundle(10423, 3);
     _apiClient.Setup(c => c.GetThumbnailAsync(sheets[1], It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException(ScriniumApiClient.ThumbnailNotAvailableMessage, HttpStatusCode.NotFound));
 
@@ -420,7 +420,7 @@ public sealed class ViewerViewModelTests : IDisposable
   [Fact]
   public async Task Close_WhileThumbnailsLoad_CancelsThemAndEmptiesTheStrip()
   {
-    List<Guid> sheets = SetupBundle("Invoice.pdf", 2);
+    List<Guid> sheets = SetupBundle(10423, 2);
     List<CancellationToken> passed = [];
     _apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .Returns((Guid _, CancellationToken ct) =>
@@ -448,8 +448,8 @@ public sealed class ViewerViewModelTests : IDisposable
   {
     Guid oldBundle = Guid.NewGuid();
     _apiClient.Setup(c => c.GetBundleSheetsAsync(oldBundle, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(oldBundle, "Old.pdf", [new BundleSheet(oldBundle, 0)]));
-    List<Guid> sheets = SetupBundle("New.pdf", 2);
+      .ReturnsAsync(new BundleSheets(oldBundle, 1, [new BundleSheet(oldBundle, 0)]));
+    List<Guid> sheets = SetupBundle(2, 2);
     TaskCompletionSource<byte[]> lateThumbnail = new();
     _apiClient.Setup(c => c.GetThumbnailAsync(oldBundle, It.IsAny<CancellationToken>())).Returns(lateThumbnail.Task);
 
@@ -485,11 +485,11 @@ public sealed class ViewerViewModelTests : IDisposable
   // Each sheet's thumbnail is the last 4 bytes of its id.
   private static byte[] ThumbnailOf(Guid sheetId) => sheetId.ToByteArray()[^4..];
 
-  private List<Guid> SetupBundle(string name, int count)
+  private List<Guid> SetupBundle(long documentNumber, int count)
   {
     List<Guid> sheets = [_bundleId, .. Enumerable.Range(1, count - 1).Select(_ => Guid.NewGuid())];
     _apiClient.Setup(c => c.GetBundleSheetsAsync(_bundleId, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(_bundleId, name, sheets.Select((id, i) => new BundleSheet(id, i)).ToList()));
+      .ReturnsAsync(new BundleSheets(_bundleId, documentNumber, sheets.Select((id, i) => new BundleSheet(id, i)).ToList()));
     _apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((Guid id, CancellationToken _) => PdfOf(id));
     _apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))

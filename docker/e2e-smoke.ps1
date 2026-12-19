@@ -124,6 +124,15 @@ $sheetCount = [int](Invoke-Psql "SELECT count(*) FROM ""Sheets"" WHERE ""Id"" = 
 Write-Host "Bundle $bundleId has $sheetCount sheet(s) in PostgreSQL." -ForegroundColor Cyan
 Write-Check ($sheetCount -gt 0) 'The bundle has sheets in PostgreSQL'
 
+# DOC-2: the bundle has a document number, and every sheet records the upload time and the uploader's subject.
+$bundleSheets = Invoke-RestMethod -Uri "$ApiUrl/api/bundles/$bundleId/sheets" -Headers @{ Authorization = "Bearer $token" }
+$documentNumber = $bundleSheets.documentNumber
+Write-Host "Bundle $bundleId is document $documentNumber." -ForegroundColor Cyan
+Write-Check ($documentNumber -is [long] -or $documentNumber -is [int]) "GET /api/bundles/{id}/sheets returns a documentNumber (got '$documentNumber')"
+Write-Check ($null -eq $bundleSheets.PSObject.Properties['name']) 'The bundle sheet list has no name'
+$withUploadFacts = [int](Invoke-Psql "SELECT count(*) FROM ""Sheets"" WHERE (""Id"" = '$bundleId' OR ""ParentSheetId"" = '$bundleId') AND ""UploadedAt"" IS NOT NULL AND ""UploadedBy"" = '$($claims.sub)';")
+Write-Check ($withUploadFacts -eq $sheetCount) "Every sheet has UploadedAt and the token's subject as UploadedBy (got $withUploadFacts of $sheetCount)"
+
 # 3. Wait for the Worker to drain the outbox and index every sheet.
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 do {
@@ -153,8 +162,8 @@ $runHits = @($search.hits)
 Write-Check ($search.total -eq $sheetCount) "GET /api/search?q=<run id> finds all $sheetCount sheet(s) of the bundle (got $($search.total))"
 $rootHits = @($runHits | Where-Object { "$($_.sheetId)" -eq $bundleId -and $_.sequenceNumber -eq 0 })
 Write-Check ($rootHits.Count -eq 1) "The hits include the uploaded bundle's root sheet (got $($rootHits.Count))"
-$ownHits = @($runHits | Where-Object { "$($_.rootId)" -eq $bundleId -and $_.rootName -eq $fileName })
-Write-Check ($ownHits.Count -eq $runHits.Count -and $runHits.Count -eq $sheetCount) "Every hit is in the bundle and carries the root's name as rootName (got $($ownHits.Count) of $($runHits.Count))"
+$ownHits = @($runHits | Where-Object { "$($_.rootId)" -eq $bundleId -and $_.documentNumber -eq $documentNumber -and $null -eq $_.PSObject.Properties['rootName'] })
+Write-Check ($ownHits.Count -eq $runHits.Count -and $runHits.Count -eq $sheetCount) "Every hit is in the bundle and carries the bundle's documentNumber, no rootName (got $($ownHits.Count) of $($runHits.Count))"
 
 # A blank query lists every visible sheet; page through them (100 at a time) to find this bundle's.
 $bundleHits = [System.Collections.Generic.List[object]]::new()
@@ -164,8 +173,8 @@ do {
   foreach ($hit in @($page.hits)) { if ("$($hit.rootId)" -eq $bundleId) { $bundleHits.Add($hit) } }
   $offset += 100
 } while ($offset -lt $page.total -and $offset -le 10000)
-$namedChildren = @($bundleHits | Where-Object { $_.sequenceNumber -gt 0 -and $_.rootName -eq $fileName })
-Write-Check ($bundleHits.Count -eq $sheetCount -and $namedChildren.Count -eq ($sheetCount - 1)) "A blank search returns every sheet of the bundle, children with the root's name (got $($bundleHits.Count) sheet(s), $($namedChildren.Count) named child(ren))"
+$numberedChildren = @($bundleHits | Where-Object { $_.sequenceNumber -gt 0 -and $_.documentNumber -eq $documentNumber })
+Write-Check ($bundleHits.Count -eq $sheetCount -and $numberedChildren.Count -eq ($sheetCount - 1)) "A blank search returns every sheet of the bundle, children with the bundle's documentNumber (got $($bundleHits.Count) sheet(s), $($numberedChildren.Count) numbered child(ren))"
 
 $failed = [int](Invoke-Psql 'SELECT count(*) FROM "OutboxMessages" WHERE "ProcessedAt" IS NULL AND "LastError" IS NOT NULL;')
 if ($failed -gt 0) {

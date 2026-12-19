@@ -19,28 +19,31 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
   private readonly ISheetRepository _sheetRepository;
   private readonly IAclRepository _aclRepository;
   private readonly IOutboxRepository _outboxRepository;
+  private readonly IDocumentNumberAllocator _documentNumberAllocator;
 
   public SheetHierarchyService(
     ScriniumDbContext dbContext,
     ISheetRepository sheetRepository,
     IAclRepository aclRepository,
-    IOutboxRepository outboxRepository)
+    IOutboxRepository outboxRepository,
+    IDocumentNumberAllocator documentNumberAllocator)
   {
     ArgumentNullException.ThrowIfNull(dbContext);
     ArgumentNullException.ThrowIfNull(sheetRepository);
     ArgumentNullException.ThrowIfNull(aclRepository);
     ArgumentNullException.ThrowIfNull(outboxRepository);
+    ArgumentNullException.ThrowIfNull(documentNumberAllocator);
 
     _dbContext = dbContext;
     _sheetRepository = sheetRepository;
     _aclRepository = aclRepository;
     _outboxRepository = outboxRepository;
+    _documentNumberAllocator = documentNumberAllocator;
   }
 
-  public async Task PromoteAsync(Identity sheetId, string name, IEnumerable<string> tokens, CancellationToken ct = default)
+  public async Task PromoteAsync(Identity sheetId, IEnumerable<string> tokens, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sheetId);
-    ArgumentException.ThrowIfNullOrWhiteSpace(name);
     ArgumentNullException.ThrowIfNull(tokens);
 
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
@@ -55,7 +58,8 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
       EnsureAccess(oldRoot, tokens);
 
       int oldPosition = sheet.SequenceNumber;
-      sheet.Promote(name);
+      // The promoted sheet starts a new bundle, so it gets a new number.
+      sheet.Promote(await _documentNumberAllocator.NextAsync(ct));
       sheet.SetAllowedAccessTokens(oldRoot.AllowedAccessTokens);
       await _sheetRepository.UpdateAsync(sheet, ct);
 

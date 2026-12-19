@@ -9,8 +9,8 @@ public static class SolrQuery
   /// <summary>The Solr unique key field.</summary>
   public const string IdField = "id";
 
-  /// <summary>The Solr field holding a root sheet's name (roots only).</summary>
-  public const string NameField = "name";
+  /// <summary>The Solr field holding a bundle's document number (root sheets only).</summary>
+  public const string DocNumberField = "doc_number";
 
   /// <summary>The Solr field holding the text of a sheet's page (every sheet whose text is known).</summary>
   public const string PageTextField = "page_text";

@@ -22,6 +22,8 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("DocumentNumbers");
+
             modelBuilder.Entity("Scrinium.Core.Models.Acl", b =>
                 {
                     b.Property<Guid>("Id")
@@ -98,9 +100,8 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<string>("Name")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)");
+                    b.Property<long?>("DocumentNumber")
+                        .HasColumnType("bigint");
 
                     b.Property<Guid?>("ParentSheetId")
                         .HasColumnType("uuid");
@@ -114,7 +115,17 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<int>("SourceIndex")
                         .HasColumnType("integer");
 
+                    b.Property<DateTimeOffset?>("UploadedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UploadedBy")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("DocumentNumber")
+                        .IsUnique();
 
                     b.HasIndex("SourceFileId");
 

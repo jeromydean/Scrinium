@@ -97,6 +97,6 @@ public static class BundleEndpoints
     List<BundleSheetResponse> sheets = bundle.Sheets
       .Select(s => new BundleSheetResponse(s.Id.Value, s.SequenceNumber))
       .ToList();
-    return new BundleSheetsResponse(bundle.BundleId.Value, bundle.Name, sheets);
+    return new BundleSheetsResponse(bundle.BundleId.Value, bundle.DocumentNumber, sheets);
   }
 }

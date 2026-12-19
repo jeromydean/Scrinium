@@ -1,6 +1,6 @@
 # DOC-2: Remove bundle names; add document numbers and upload facts
 
-**PLAN item:** Roadmap §2 "Security & search", DOC-2. **Status:** ready (reviewed by the user 2026-12-19; written 2026-12-19 from the search and metadata discussion; see "Search and metadata model" in `docs/ARCHITECTURE.md`).
+**PLAN item:** Roadmap §2 "Security & search", DOC-2. **Status:** done 2026-12-19 (see docs/HISTORY.md); was ready (reviewed by the user 2026-12-19; written 2026-12-19 from the search and metadata discussion; see "Search and metadata model" in `docs/ARCHITECTURE.md`).
 
 **Goal:** A bundle no longer has a name. Each bundle (root sheet) gets a sequential **document number** that people can say out loud ("document 10423"), and every sheet records when and by whom it was uploaded. Search hits, the bundle sheet list, the client and the viewer show the number where they showed the name.
 

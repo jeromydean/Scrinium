@@ -13,6 +13,9 @@ public sealed class SheetRepositoryTests : IDisposable
   private readonly AclRepository _aclRepository;
   private readonly SheetRepository _repository;
   private readonly SourceFile _sourceFile;
+  private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 10, 15, 30, TimeSpan.Zero);
+  private const string Uploader = "alice";
+  private long _lastNumber;
 
   public SheetRepositoryTests()
   {
@@ -34,9 +37,36 @@ public sealed class SheetRepositoryTests : IDisposable
 
     Assert.NotNull(loaded);
     Assert.True(loaded.IsRoot);
-    Assert.Equal("Root", loaded.Name);
+    Assert.Equal(root.DocumentNumber, loaded.DocumentNumber);
     Assert.Equal(_sourceFile.Id, loaded.SourceFileId);
     Assert.Equal(["role_admin", "user_alice"], loaded.AllowedAccessTokens.Order());
+  }
+
+  [Fact]
+  public async Task GetByIdAsync_Sheets_RoundTripDocumentNumberAndUploadFacts()
+  {
+    Sheet root = Sheet.CreateRoot(Identity.New(), 10423, _sourceFile.Id, 0, UploadedAt, Uploader);
+    await _repository.AddAsync(root, TestContext.Current.CancellationToken);
+    Sheet child = Sheet.CreateChild(Identity.New(), root, 1, _sourceFile.Id, 1, UploadedAt.AddMinutes(5), "bob");
+    await _repository.AddAsync(child, TestContext.Current.CancellationToken);
+    _database.Context.ChangeTracker.Clear();
+
+    Sheet? loadedRoot = await _repository.GetByIdAsync(root.Id, TestContext.Current.CancellationToken);
+    Sheet? loadedChild = await _repository.GetByIdAsync(child.Id, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(loadedRoot);
+    Assert.NotNull(loadedChild);
+    Assert.Equal((10423L, UploadedAt, Uploader), (loadedRoot.DocumentNumber, loadedRoot.UploadedAt, loadedRoot.UploadedBy));
+    Assert.Equal(((long?)null, UploadedAt.AddMinutes(5), "bob"), (loadedChild.DocumentNumber, loadedChild.UploadedAt, loadedChild.UploadedBy));
+  }
+
+  [Fact]
+  public async Task AddAsync_DuplicateDocumentNumber_IsRejectedByUniqueIndex()
+  {
+    await _repository.AddAsync(Sheet.CreateRoot(Identity.New(), 7, _sourceFile.Id, 0, UploadedAt, Uploader), TestContext.Current.CancellationToken);
+    Sheet duplicate = Sheet.CreateRoot(Identity.New(), 7, _sourceFile.Id, 1, UploadedAt, Uploader);
+
+    await Assert.ThrowsAsync<DbUpdateException>(() => _repository.AddAsync(duplicate, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -160,14 +190,14 @@ public sealed class SheetRepositoryTests : IDisposable
     Sheet root = await AddRootAsync();
     Sheet child = await AddChildAsync(root, 1);
 
-    child.Promote("Promoted");
+    child.Promote(900);
     await _repository.UpdateAsync(child, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
     Sheet stored = await _database.Context.Sheets.SingleAsync(s => s.Id == child.Id, TestContext.Current.CancellationToken);
     Assert.Null(stored.ParentSheetId);
     Assert.Equal(0, stored.SequenceNumber);
-    Assert.Equal("Promoted", stored.Name);
+    Assert.Equal(900, stored.DocumentNumber);
   }
 
   [Fact]
@@ -183,14 +213,14 @@ public sealed class SheetRepositoryTests : IDisposable
     Sheet stored = await _database.Context.Sheets.SingleAsync(s => s.Id == sheet.Id, TestContext.Current.CancellationToken);
     Assert.Equal(newRoot.Id, stored.ParentSheetId);
     Assert.Equal(3, stored.SequenceNumber);
-    Assert.Null(stored.Name);
+    Assert.Null(stored.DocumentNumber);
   }
 
   [Fact]
   public async Task AddAsync_ChildOfUnknownRoot_IsRejectedByForeignKey()
   {
-    Sheet unsavedRoot = Sheet.CreateRoot(Identity.New(), "Not saved", _sourceFile.Id, 0);
-    Sheet orphan = Sheet.CreateChild(Identity.New(), unsavedRoot, 1, _sourceFile.Id, 1);
+    Sheet unsavedRoot = Sheet.CreateRoot(Identity.New(), 999, _sourceFile.Id, 0, UploadedAt, Uploader);
+    Sheet orphan = Sheet.CreateChild(Identity.New(), unsavedRoot, 1, _sourceFile.Id, 1, UploadedAt, Uploader);
 
     await Assert.ThrowsAsync<DbUpdateException>(() => _repository.AddAsync(orphan, TestContext.Current.CancellationToken));
   }
@@ -235,7 +265,7 @@ public sealed class SheetRepositoryTests : IDisposable
 
   private async Task<Sheet> AddRootAsync()
   {
-    Sheet root = Sheet.CreateRoot(Identity.New(), "Root", _sourceFile.Id, 0);
+    Sheet root = Sheet.CreateRoot(Identity.New(), ++_lastNumber, _sourceFile.Id, 0, UploadedAt, Uploader);
     await _repository.AddAsync(root);
     return root;
   }
@@ -248,7 +278,7 @@ public sealed class SheetRepositoryTests : IDisposable
 
   private async Task<Sheet> AddChildAsync(Sheet root, int sequenceNumber)
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), root, sequenceNumber, _sourceFile.Id, sequenceNumber);
+    Sheet child = Sheet.CreateChild(Identity.New(), root, sequenceNumber, _sourceFile.Id, sequenceNumber, UploadedAt, Uploader);
     await _repository.AddAsync(child);
     return child;
   }

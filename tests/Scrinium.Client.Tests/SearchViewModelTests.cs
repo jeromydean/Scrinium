@@ -20,7 +20,7 @@ public class SearchViewModelTests
 
     Assert.Equal(50, viewModel.Results.Count);
     Assert.Equal(120, viewModel.Total);
-    Assert.Equal("Bundle 0", viewModel.Results[0].Title);
+    Assert.Equal("Document 0", viewModel.Results[0].Title);
     Assert.False(viewModel.IsSearching);
     Assert.Null(viewModel.SearchError);
     Assert.Equal("50 of 120 shown", viewModel.ResultSummary);
@@ -55,7 +55,7 @@ public class SearchViewModelTests
     await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
     Assert.Equal(70, viewModel.Results.Count);
-    Assert.Equal("Bundle 50", viewModel.Results[50].Title);
+    Assert.Equal("Document 50", viewModel.Results[50].Title);
     Assert.Equal("70 of 70 shown", viewModel.ResultSummary);
     Assert.False(viewModel.IsLoadingMore);
   }
@@ -209,13 +209,13 @@ public class SearchViewModelTests
     Task firstRun = viewModel.SearchCommand.ExecuteAsync(null);
     viewModel.Query = "new";
     Task secondRun = viewModel.SearchCommand.ExecuteAsync(null);
-    second.SetResult(new SearchPage(1, 0, 50, [new SearchHit(Guid.NewGuid(), RootId, 0, "New.pdf")]));
+    second.SetResult(new SearchPage(1, 0, 50, [new SearchHit(Guid.NewGuid(), RootId, 0, 2)]));
     await secondRun;
-    first.SetResult(new SearchPage(9, 0, 50, [new SearchHit(Guid.NewGuid(), RootId, 0, "Old.pdf")]));
+    first.SetResult(new SearchPage(9, 0, 50, [new SearchHit(Guid.NewGuid(), RootId, 0, 1)]));
     await firstRun;
 
     SearchResultItem item = Assert.Single(viewModel.Results);
-    Assert.Equal("New.pdf", item.Title);
+    Assert.Equal("Document 2", item.Title);
     Assert.Equal(1, viewModel.Total);
     Assert.False(viewModel.IsSearching);
     Assert.True(Assert.Single(tokens).IsCancellationRequested);
@@ -319,20 +319,20 @@ public class SearchViewModelTests
   }
 
   [Fact]
-  public async Task SearchCommand_HitWithoutNameOnTheFirstPage_ShowsUnnamedAndPage1()
+  public async Task SearchCommand_HitWithoutNumberOnTheFirstPage_ShowsDocumentQuestionMarkAndPage1()
   {
     Guid sheetId = Guid.NewGuid();
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), 0, 50, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SearchPage(2, 0, 50, [new SearchHit(sheetId, RootId, 0, null), new SearchHit(Guid.NewGuid(), RootId, 4, "Scan.tif")]));
+      .ReturnsAsync(new SearchPage(2, 0, 50, [new SearchHit(sheetId, RootId, 0, null), new SearchHit(Guid.NewGuid(), RootId, 4, 10423)]));
     SearchViewModel viewModel = new(apiClient.Object);
 
     await viewModel.SearchCommand.ExecuteAsync(null);
 
     Assert.Collection(
       viewModel.Results,
-      r => Assert.Equal(new SearchResultItem("(unnamed)", "Page 1", sheetId, RootId), r),
-      r => Assert.Equal(("Scan.tif", "Page 5"), (r.Title, r.Detail)));
+      r => Assert.Equal(new SearchResultItem("Document ?", "Page 1", sheetId, RootId), r),
+      r => Assert.Equal(("Document 10423", "Page 5"), (r.Title, r.Detail)));
   }
 
   [Fact]
@@ -343,6 +343,6 @@ public class SearchViewModelTests
 
   private static SearchPage Page(long total, int offset, int count) =>
     new(total, offset, SearchViewModel.PageSize, Enumerable.Range(offset, count)
-      .Select(i => new SearchHit(Guid.NewGuid(), RootId, 0, $"Bundle {i}"))
+      .Select(i => new SearchHit(Guid.NewGuid(), RootId, 0, (long)i))
       .ToList());
 }

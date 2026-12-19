@@ -61,6 +61,27 @@ public static class AccessTokens
     return tokens;
   }
 
+  /// <summary>
+  /// Returns the subject of an authenticated <paramref name="principal"/>: the trimmed value of its
+  /// first non-blank <c>sub</c> or <see cref="ClaimTypes.NameIdentifier"/> claim, the same value
+  /// <see cref="FromClaims"/> turns into a <see cref="UserPrefix"/> token. <c>null</c> when there is none.
+  /// </summary>
+  /// <param name="principal">The current user.</param>
+  public static string? FindSubject(ClaimsPrincipal principal)
+  {
+    ArgumentNullException.ThrowIfNull(principal);
+
+    if (principal.Identity?.IsAuthenticated != true)
+    {
+      return null;
+    }
+
+    return principal.Claims
+      .Where(c => c.Type is ClaimTypes.NameIdentifier or "sub")
+      .Select(c => c.Value.Trim())
+      .FirstOrDefault(v => v.Length > 0);
+  }
+
   /// <summary>Removes blank and duplicate tokens, keeping the first occurrence of each.</summary>
   /// <param name="tokens">The raw tokens.</param>
   /// <returns>The usable tokens.</returns>

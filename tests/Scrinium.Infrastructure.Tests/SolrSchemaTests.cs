@@ -38,10 +38,33 @@ public class SolrSchemaTests
   }
 
   [Fact]
-  public void RequiredFields_TextFields_AreSingleValuedTextGeneral()
+  public void RequiredFields_PageText_IsSingleValuedTextGeneral()
   {
-    Assert.Contains(new SolrFieldDefinition("name", "text_general"), SolrSchema.RequiredFields);
     Assert.Contains(new SolrFieldDefinition("page_text", "text_general"), SolrSchema.RequiredFields);
+  }
+
+  [Fact]
+  public void RequiredFields_DocNumber_IsSingleValuedPlong()
+  {
+    Assert.Contains(new SolrFieldDefinition("doc_number", "plong"), SolrSchema.RequiredFields);
+  }
+
+  [Fact]
+  public void RequiredFields_RetiredNameField_IsNotRequired()
+  {
+    // The old field stays in existing cores, unused, until the index rebuild (SEARCH-3) deletes it.
+    Assert.DoesNotContain(SolrSchema.RequiredFields, f => f.Name == "name");
+  }
+
+  [Fact]
+  public void GetFieldsToAdd_CoreWithOldNameFieldAndNoDocNumber_AddsDocNumberAndIgnoresName()
+  {
+    List<SolrFieldDefinition> existing = SolrSchema.RequiredFields.Where(f => f.Name != "doc_number").ToList();
+    existing.Add(new SolrFieldDefinition("name", "text_general"));
+
+    SolrFieldDefinition missing = Assert.Single(SolrSchema.GetFieldsToAdd(existing));
+
+    Assert.Equal(new SolrFieldDefinition("doc_number", "plong"), missing);
   }
 
   [Fact]

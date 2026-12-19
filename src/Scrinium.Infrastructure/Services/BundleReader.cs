@@ -49,8 +49,8 @@ public sealed class BundleReader : IBundleReader
     IReadOnlyList<Sheet> children = await _sheets.GetChildrenAsync(root.Id, ct);
     List<Sheet> ordered = [root, .. children];
 
-    // A root always has a name (Sheet.CreateRoot and Promote require one).
-    return new BundleSheetsResult.Found(new BundleSheets(root.Id, root.Name ?? string.Empty, ordered));
+    // A root always has a number (Sheet.CreateRoot and Promote require one; the migration numbered older roots).
+    return new BundleSheetsResult.Found(new BundleSheets(root.Id, root.DocumentNumber ?? 0, ordered));
   }
 
   /// <inheritdoc />

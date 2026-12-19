@@ -162,7 +162,8 @@ public sealed class ScriniumApiClient : IScriniumApiClient
       {
         await ThrowIfFailedAsync(response, timeout.Token);
         BundleSheets? bundle = await ReadJsonAsync<BundleSheets>(response, timeout.Token);
-        if (bundle?.Sheets is null || bundle.Name is null)
+        // A missing number reads as 0; every bundle has a number of at least 1.
+        if (bundle?.Sheets is null || bundle.DocumentNumber < 1)
         {
           throw new ScriniumApiException(UnreadableMessage, response.StatusCode);
         }
