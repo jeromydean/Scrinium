@@ -178,6 +178,29 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.ToTable("SourceFiles");
                 });
 
+            modelBuilder.Entity("Scrinium.Core.Models.SourceFileMetadata", b =>
+                {
+                    b.Property<Guid>("SourceFileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.HasKey("SourceFileId", "Ordinal");
+
+                    b.ToTable("SourceFileMetadata");
+                });
+
             modelBuilder.Entity("Scrinium.Core.Models.Tag", b =>
                 {
                     b.Property<Guid>("Id")
@@ -244,6 +267,15 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ConvertedFromId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.SourceFileMetadata", b =>
+                {
+                    b.HasOne("Scrinium.Core.Models.SourceFile", null)
+                        .WithMany()
+                        .HasForeignKey("SourceFileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

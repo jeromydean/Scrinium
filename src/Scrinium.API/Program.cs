@@ -60,6 +60,8 @@ namespace Scrinium.API
       // 5. Ingestion
       // TODO: MockDocumentSplitter fakes two pages per upload; replace with a real PDF splitter (see PLAN.md).
       builder.Services.AddScoped<IDocumentSplitter, MockDocumentSplitter>();
+      // TODO: MockFileMetadataExtractor returns synthetic metadata; replace with a real extractor (ING-1).
+      builder.Services.AddScoped<IFileMetadataExtractor, MockFileMetadataExtractor>();
 
       builder.Services.AddSingleton(TimeProvider.System);
       builder.Services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();

@@ -229,6 +229,145 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   }
 
   [Fact]
+  public async Task IngestDocumentAsync_NewBundle_StoresTheExtractedMetadataInOrder()
+  {
+    await IngestAsync("Invoice 7.pdf", null, CallerTokens);
+
+    Identity sourceFileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    List<SourceFileMetadata> rows = await Db.SourceFileMetadata.OrderBy(m => m.Ordinal).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.All(rows, m => Assert.Equal(sourceFileId, m.SourceFileId));
+    Assert.Equal([0, 1, 2, 3, 4, 5, 6], rows.Select(m => m.Ordinal));
+    Assert.Equal(
+      [
+        ("title", "Invoice 7"),
+        ("author", MockFileMetadataExtractor.Author),
+        ("keyword", "synthetic"),
+        ("keyword", "scrinium"),
+        ("created", MockFileMetadataExtractor.Created),
+        ("creator_app", MockFileMetadataExtractor.CreatorApp),
+        ("synthetic", "true"),
+      ],
+      rows.Select(m => (m.Key, m.Value)));
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_ExtractorOutput_IsFilteredByThePolicyBeforeStoring()
+  {
+    Mock<IFileMetadataExtractor> extractor = new();
+    extractor
+      .Setup(e => e.ExtractAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(
+      [
+        new MetadataEntry("GPSLatitude", "52.37"),
+        new MetadataEntry("Title", "  Report  "),
+        new MetadataEntry("location", "Somewhere"),
+        new MetadataEntry("subject", " "),
+        new MetadataEntry("Page Size", "A4"),
+      ]);
+    DocumentIngestionService service = CreateService(new MockDocumentSplitter(), metadataExtractor: extractor.Object);
+
+    using (MemoryStream stream = new(new byte[16]))
+    {
+      await service.IngestDocumentAsync(stream, "report.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken);
+    }
+
+    List<SourceFileMetadata> rows = await Db.SourceFileMetadata.OrderBy(m => m.Ordinal).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([(0, "title", "Report"), (1, "page_size", "A4")], rows.Select(m => (m.Ordinal, m.Key, m.Value)));
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_ExtractorGetsTheWholeFileAndItsFacts()
+  {
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 metadata source");
+    byte[]? seen = null;
+    Mock<IFileMetadataExtractor> extractor = new();
+    extractor
+      .Setup(e => e.ExtractAsync(It.IsAny<Stream>(), "facts.pdf", ContentTypes.Pdf, It.IsAny<CancellationToken>()))
+      .Callback((Stream stream, string _, string _, CancellationToken _) =>
+      {
+        using (MemoryStream copy = new())
+        {
+          stream.CopyTo(copy);
+          seen = copy.ToArray();
+        }
+      })
+      .ReturnsAsync([]);
+    DocumentIngestionService service = CreateService(new MockDocumentSplitter(), metadataExtractor: extractor.Object);
+
+    using (MemoryStream stream = new(content))
+    {
+      await service.IngestDocumentAsync(stream, "facts.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken);
+    }
+
+    Assert.Equal(content, seen);
+    Assert.Equal(0, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_SameFileTwice_ExtractsOnceAndStoresNoDuplicateMetadata()
+  {
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 same metadata");
+    Mock<IFileMetadataExtractor> extractor = new();
+    extractor
+      .Setup(e => e.ExtractAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync([new MetadataEntry("title", "first")]);
+    DocumentIngestionService service = CreateService(new MockDocumentSplitter(), metadataExtractor: extractor.Object);
+
+    foreach (string name in new[] { "a.pdf", "b.pdf" })
+    {
+      using (MemoryStream stream = new(content))
+      {
+        await service.IngestDocumentAsync(stream, name, ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken);
+      }
+    }
+
+    // The call itself is the behavior: a reused file is never read for metadata again.
+    extractor.Verify(e => e.ExtractAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    SourceFileMetadata row = await Db.SourceFileMetadata.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal("first", row.Value);
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_ExtractorThrows_UploadSucceedsWithoutMetadata()
+  {
+    Mock<IFileMetadataExtractor> extractor = new();
+    extractor
+      .Setup(e => e.ExtractAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new InvalidDataException("corrupt metadata"));
+    DocumentIngestionService service = CreateService(new MockDocumentSplitter(), metadataExtractor: extractor.Object);
+
+    Identity rootId;
+    using (MemoryStream stream = new(new byte[16]))
+    {
+      rootId = await service.IngestDocumentAsync(stream, "broken.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken);
+    }
+
+    Assert.True(await Db.Sheets.AnyAsync(s => s.Id == rootId, TestContext.Current.CancellationToken));
+    Assert.Equal(1, await Db.SourceFiles.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(0, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(MockDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_ExtractionCancelled_RollsBackAndStoresNothing()
+  {
+    Mock<IFileMetadataExtractor> extractor = new();
+    extractor
+      .Setup(e => e.ExtractAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new OperationCanceledException());
+    DocumentIngestionService service = CreateService(new MockDocumentSplitter(), metadataExtractor: extractor.Object);
+
+    using (MemoryStream stream = new(new byte[16]))
+    {
+      await Assert.ThrowsAsync<OperationCanceledException>(() => service.IngestDocumentAsync(stream, "cancelled.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken));
+    }
+
+    Db.ChangeTracker.Clear();
+    Assert.Equal(0, await Db.SourceFiles.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(0, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task IngestDocumentAsync_NewBundle_WritesCallerTokensToTheRootOnly()
   {
     Identity rootId = await IngestAsync("test.pdf", null, ["user_alice", "role_admin", "user_alice"]);
@@ -436,7 +575,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
       _ => Task.FromResult<Stream>(new MemoryStream([3])),
       text);
 
-  private DocumentIngestionService CreateService(IDocumentSplitter splitter, IStorageService? storage = null)
+  private DocumentIngestionService CreateService(IDocumentSplitter splitter, IStorageService? storage = null, IFileMetadataExtractor? metadataExtractor = null)
   {
     AclRepository aclRepository = new(Db);
     return new DocumentIngestionService(
@@ -447,6 +586,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
       new OutboxRepository(Db),
       aclRepository,
       splitter,
+      metadataExtractor ?? new MockFileMetadataExtractor(),
       _numbers,
       _time,
       NullLogger<DocumentIngestionService>.Instance);

@@ -40,4 +40,28 @@ public sealed class SourceFileRepository : ISourceFileRepository
     await _context.PageTexts.AddRangeAsync(pageTexts, ct);
     await _context.SaveChangesAsync(ct);
   }
+
+  public async Task AddMetadataAsync(IEnumerable<SourceFileMetadata> metadata, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(metadata);
+    await _context.SourceFileMetadata.AddRangeAsync(metadata, ct);
+    await _context.SaveChangesAsync(ct);
+  }
+
+  public async Task<IReadOnlyList<SourceFileMetadata>> GetMetadataAsync(Identity sourceFileId, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sourceFileId);
+
+    // Metadata is stored on the original; a conversion reads its original's rows.
+    Identity? convertedFromId = await _context.SourceFiles
+      .Where(f => f.Id == sourceFileId)
+      .Select(f => f.ConvertedFromId)
+      .SingleOrDefaultAsync(ct);
+    Identity ownerId = convertedFromId ?? sourceFileId;
+
+    return await _context.SourceFileMetadata
+      .Where(m => m.SourceFileId == ownerId)
+      .OrderBy(m => m.Ordinal)
+      .ToListAsync(ct);
+  }
 }

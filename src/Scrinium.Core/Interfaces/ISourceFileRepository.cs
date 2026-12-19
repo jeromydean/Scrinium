@@ -17,4 +17,13 @@ public interface ISourceFileRepository
 
   /// <summary>Adds the text of some pages. Saves immediately.</summary>
   Task AddPageTextsAsync(IEnumerable<PageText> pageTexts, CancellationToken ct = default);
+
+  /// <summary>Adds metadata pairs of source files. Saves immediately.</summary>
+  Task AddMetadataAsync(IEnumerable<SourceFileMetadata> metadata, CancellationToken ct = default);
+
+  /// <summary>
+  /// Returns a source file's metadata pairs ordered by <see cref="SourceFileMetadata.Ordinal"/>.
+  /// For a conversion these are the original's pairs. Empty for an unknown file.
+  /// </summary>
+  Task<IReadOnlyList<SourceFileMetadata>> GetMetadataAsync(Identity sourceFileId, CancellationToken ct = default);
 }

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 
@@ -9,6 +10,7 @@ public class ScriniumDbContext : DbContext
   public DbSet<Sheet> Sheets => Set<Sheet>();
   public DbSet<SourceFile> SourceFiles => Set<SourceFile>();
   public DbSet<PageText> PageTexts => Set<PageText>();
+  public DbSet<SourceFileMetadata> SourceFileMetadata => Set<SourceFileMetadata>();
   public DbSet<Tag> Tags => Set<Tag>();
   public DbSet<User> Users => Set<User>();
   public DbSet<Acl> Acls => Set<Acl>();
@@ -50,6 +52,16 @@ public class ScriniumDbContext : DbContext
       entity.HasKey(e => new { e.SourceFileId, e.SourceIndex });
       entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.Text).IsRequired();
+      entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.SourceFileId).OnDelete(DeleteBehavior.Cascade);
+    });
+
+    modelBuilder.Entity<SourceFileMetadata>(entity =>
+    {
+      // Key/value rows; a key may repeat, so the position is part of the key.
+      entity.HasKey(e => new { e.SourceFileId, e.Ordinal });
+      entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.Key).IsRequired().HasMaxLength(MetadataKey.MaxLength);
+      entity.Property(e => e.Value).IsRequired().HasMaxLength(FileMetadataPolicy.MaxValueLength);
       entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.SourceFileId).OnDelete(DeleteBehavior.Cascade);
     });
 

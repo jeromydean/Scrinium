@@ -19,6 +19,14 @@ The uploaded file is stored **once**, unchanged, as a **source file**. Pages are
 - **Identical uploads** (same `ContentHash`, original uploads only) are stored once: the existing source file and its renditions are reused.
 - **Lifetime:** a source file's blob may only be deleted once no sheet points at it (enforced by a foreign key; delete flow is ISSUE-3).
 
+### 3.1 File metadata
+A new source file's embedded metadata (title, author, dates, producing application, and any other key/value pairs the format holds) is extracted once and stored in the upload's transaction.
+- **Storage:** `SourceFileMetadata` rows (`SourceFileId`, `Ordinal`, `Key`, `Value`), keyed by (`SourceFileId`, `Ordinal`) so a key may repeat; deleted with the source file. Metadata belongs to the source file and never changes. A re-upload of the same content reuses the stored file and its metadata (no extraction). For a PDF conversion the rows are stored on the **original**; `ISourceFileRepository.GetMetadataAsync` follows `ConvertedFromId`.
+- **Extractor:** `IFileMetadataExtractor` (separate from the splitter). `MockFileMetadataExtractor` returns synthetic pairs (`title` = file name without extension, `author`, two `keyword`s, `created` = `2026-01-01T00:00:00Z`, `creator_app`, `synthetic=true`) until the real extractor (ING-1). If the extractor fails (other than cancellation), a warning is logged and the file is stored without metadata; the upload still succeeds.
+- **Well-known keys** (`FileMetadataKeys`): `title`, `author`, `subject`, `keyword` (repeatable), `created`, `modified`, `creator_app`. Dates are ISO 8601 UTC strings (`yyyy-MM-ddTHH:mm:ssZ`). Any other key is free (e.g. `producer`, `tiff.software`).
+- **Key rules** (`MetadataKey`): lowercase; whitespace becomes `_`; only `a-z`, `0-9`, `_`, `.`, `-` are kept; leading characters that aren't a letter or digit are removed; cut to 64 characters. A key that normalizes to nothing is dropped. `=` can never be in a key.
+- **Policy** (`FileMetadataPolicy.Apply`, always run on the extractor's output): applies the key rules; **drops location data** (any dot-separated part of the key starting with `gps`, or equal to `location`, `latitude`, `longitude` or `altitude`); trims values and drops empty ones; cuts values to 1,000 characters; keeps at most 200 pairs per file in their original order (the rest are dropped with a warning).
+
 ## 4. Pages, Sheets and Bundles
 - **One sheet per page:** every page or frame of a source file becomes one row in the flat `Sheets` table, holding `SourceFileId` and `SourceIndex` (the 0-based page or frame index in that file).
 - **Root sheet:** `ParentSheetId` is `NULL` and `SequenceNumber` is `0`. A root sheet starts a **bundle**.

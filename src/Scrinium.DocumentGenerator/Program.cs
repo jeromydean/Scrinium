@@ -49,6 +49,7 @@ internal static class Program
     services.AddScoped<IDocumentNumberAllocator, PostgresDocumentNumberAllocator>();
     services.AddSingleton(TimeProvider.System);
     services.AddScoped<IDocumentSplitter, MockDocumentSplitter>();
+    services.AddScoped<IFileMetadataExtractor, MockFileMetadataExtractor>();
     services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
 
     services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>

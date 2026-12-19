@@ -26,6 +26,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
   private readonly IOutboxRepository _outboxRepository;
   private readonly IAclRepository _aclRepository;
   private readonly IDocumentSplitter _splitter;
+  private readonly IFileMetadataExtractor _metadataExtractor;
   private readonly IDocumentNumberAllocator _documentNumberAllocator;
   private readonly TimeProvider _timeProvider;
   private readonly ILogger<DocumentIngestionService> _logger;
@@ -38,6 +39,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       IOutboxRepository outboxRepository,
       IAclRepository aclRepository,
       IDocumentSplitter splitter,
+      IFileMetadataExtractor metadataExtractor,
       IDocumentNumberAllocator documentNumberAllocator,
       TimeProvider timeProvider,
       ILogger<DocumentIngestionService> logger)
@@ -49,6 +51,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     ArgumentNullException.ThrowIfNull(outboxRepository);
     ArgumentNullException.ThrowIfNull(aclRepository);
     ArgumentNullException.ThrowIfNull(splitter);
+    ArgumentNullException.ThrowIfNull(metadataExtractor);
     ArgumentNullException.ThrowIfNull(documentNumberAllocator);
     ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(logger);
@@ -60,6 +63,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     _outboxRepository = outboxRepository;
     _aclRepository = aclRepository;
     _splitter = splitter;
+    _metadataExtractor = metadataExtractor;
     _documentNumberAllocator = documentNumberAllocator;
     _timeProvider = timeProvider;
     _logger = logger;
@@ -89,7 +93,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       throw new ArgumentException("File size exceeds the limit of 50MB.", nameof(fileStream));
     }
 
-    // The file is read three times (hash, upload, split), so it must be seekable.
+    // The file is read several times (hash, upload, split, metadata), so it must be seekable.
     Stream content = fileStream.CanSeek ? fileStream : await BufferAsync(fileStream, ct);
     try
     {
@@ -203,6 +207,8 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       await _sourceFileRepository.AddPageTextsAsync(pageTexts, ct);
     }
 
+    await StoreMetadataAsync(content, sourceFile, ct);
+
     for (int sourceIndex = 0; sourceIndex < pages.Count; sourceIndex++)
     {
       PageRenditions page = pages[sourceIndex];
@@ -213,6 +219,36 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     }
 
     return sourceFile;
+  }
+
+  private async Task StoreMetadataAsync(Stream content, SourceFile sourceFile, CancellationToken ct)
+  {
+    IReadOnlyList<MetadataEntry> extracted;
+    try
+    {
+      content.Position = 0;
+      extracted = await _metadataExtractor.ExtractAsync(content, sourceFile.FileName, sourceFile.ContentType, ct);
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+      // Metadata is optional: a file whose metadata can't be read is still stored.
+      LogMetadataExtractionFailed(_logger, ex, sourceFile.Id.Value);
+      return;
+    }
+
+    // Always applied here, so no extractor can store location data or invalid keys.
+    IReadOnlyList<MetadataEntry> entries = FileMetadataPolicy.Apply(extracted, out int droppedOverLimit);
+    if (droppedOverLimit > 0)
+    {
+      LogMetadataPairsDropped(_logger, droppedOverLimit, sourceFile.Id.Value, FileMetadataPolicy.MaxPairs);
+    }
+
+    if (entries.Count > 0)
+    {
+      await _sourceFileRepository.AddMetadataAsync(
+        entries.Select((entry, ordinal) => SourceFileMetadata.Create(sourceFile.Id, ordinal, entry.Key, entry.Value)),
+        ct);
+    }
   }
 
   private async Task<Sheet> CreateRootAsync(Identity sourceFileId, IReadOnlyList<string> callerTokens, Upload upload, CancellationToken ct)
@@ -276,6 +312,12 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
 
   /// <summary>The upload facts every new sheet of one upload shares.</summary>
   private sealed record Upload(DateTimeOffset At, string By);
+
+  [LoggerMessage(Level = LogLevel.Warning, Message = "Could not extract the metadata of source file {SourceFileId}; it is stored without metadata")]
+  private static partial void LogMetadataExtractionFailed(ILogger logger, Exception exception, Guid sourceFileId);
+
+  [LoggerMessage(Level = LogLevel.Warning, Message = "Dropped {DroppedCount} metadata pairs of source file {SourceFileId} over the limit of {MaxPairs}")]
+  private static partial void LogMetadataPairsDropped(ILogger logger, int droppedCount, Guid sourceFileId, int maxPairs);
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "Could not delete orphaned blob {BlobKey} after a failed ingestion")]
   private static partial void LogBlobCleanupFailed(ILogger logger, Exception exception, string blobKey);
