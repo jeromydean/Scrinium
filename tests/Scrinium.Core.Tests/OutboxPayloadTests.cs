@@ -8,7 +8,7 @@ public class OutboxPayloadTests
   [Fact]
   public void ForEntity_RoundTrip_ReturnsSameId()
   {
-    Identity id = Identity.New();
+    Identity id = Identity.FromGuid(Guid.NewGuid());
 
     string payload = OutboxPayload.ForEntity(id);
 

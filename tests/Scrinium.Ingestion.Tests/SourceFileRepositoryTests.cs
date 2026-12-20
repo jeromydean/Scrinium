@@ -23,7 +23,7 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetByIdAsync_AddedFile_ReturnsIt()
   {
-    SourceFile file = SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
     await _repository.AddAsync(file, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
@@ -38,13 +38,13 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetByIdAsync_Unknown_ReturnsNull()
   {
-    Assert.Null(await _repository.GetByIdAsync(Identity.New(), TestContext.Current.CancellationToken));
+    Assert.Null(await _repository.GetByIdAsync(Identity.FromGuid(Guid.NewGuid()), TestContext.Current.CancellationToken));
   }
 
   [Fact]
   public async Task FindOriginalByContentHashAsync_MatchingOriginal_ReturnsIt()
   {
-    SourceFile file = SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
     await _repository.AddAsync(file, TestContext.Current.CancellationToken);
 
     SourceFile? found = await _repository.FindOriginalByContentHashAsync(HashA, TestContext.Current.CancellationToken);
@@ -55,9 +55,9 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task FindOriginalByContentHashAsync_OnlyAConversionMatches_ReturnsNull()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
     await _repository.AddAsync(original, TestContext.Current.CancellationToken);
-    await _repository.AddAsync(SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, HashB, 3), TestContext.Current.CancellationToken);
+    await _repository.AddAsync(SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB, 3), TestContext.Current.CancellationToken);
 
     Assert.Null(await _repository.FindOriginalByContentHashAsync(HashB, TestContext.Current.CancellationToken));
   }
@@ -65,8 +65,8 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task AddAsync_Conversion_PersistsLinkToOriginal()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
-    SourceFile conversion = SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, HashB, 3);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB, 3);
     await _repository.AddAsync(original, TestContext.Current.CancellationToken);
     await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
@@ -79,7 +79,7 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetMetadataAsync_AddedPairs_ReturnsThemOrderedByOrdinal()
   {
-    SourceFile file = SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
     await _repository.AddAsync(file, TestContext.Current.CancellationToken);
     await _repository.AddMetadataAsync(
       [
@@ -101,8 +101,8 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetMetadataAsync_Conversion_ReturnsTheOriginalsPairs()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
-    SourceFile conversion = SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, HashB, 3);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB, 3);
     await _repository.AddAsync(original, TestContext.Current.CancellationToken);
     await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);
     await _repository.AddMetadataAsync([SourceFileMetadata.Create(original.Id, 0, "author", "Synthetic Author")], TestContext.Current.CancellationToken);
@@ -118,7 +118,7 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetMetadataAsync_FileWithoutMetadata_ReturnsEmpty()
   {
-    SourceFile file = SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
     await _repository.AddAsync(file, TestContext.Current.CancellationToken);
 
     Assert.Empty(await _repository.GetMetadataAsync(file.Id, TestContext.Current.CancellationToken));
@@ -127,13 +127,13 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetMetadataAsync_UnknownFile_ReturnsEmpty()
   {
-    Assert.Empty(await _repository.GetMetadataAsync(Identity.New(), TestContext.Current.CancellationToken));
+    Assert.Empty(await _repository.GetMetadataAsync(Identity.FromGuid(Guid.NewGuid()), TestContext.Current.CancellationToken));
   }
 
   [Fact]
   public async Task DeleteSourceFile_WithMetadata_DeletesItsPairs()
   {
-    SourceFile file = SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
     await _repository.AddAsync(file, TestContext.Current.CancellationToken);
     await _repository.AddMetadataAsync([SourceFileMetadata.Create(file.Id, 0, "title", "a")], TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
@@ -147,13 +147,13 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetByIdsAsync_KnownUnknownAndRepeatedIds_ReturnsEachKnownFileOnce()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
-    SourceFile conversion = SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, HashB, 3);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB, 3);
     await _repository.AddAsync(original, TestContext.Current.CancellationToken);
     await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
-    IReadOnlyList<SourceFile> loaded = await _repository.GetByIdsAsync([conversion.Id, Identity.New(), original.Id, conversion.Id], TestContext.Current.CancellationToken);
+    IReadOnlyList<SourceFile> loaded = await _repository.GetByIdsAsync([conversion.Id, Identity.FromGuid(Guid.NewGuid()), original.Id, conversion.Id], TestContext.Current.CancellationToken);
 
     Assert.Equal([original.Id, conversion.Id], loaded.Select(f => f.Id).OrderBy(id => id == original.Id ? 0 : 1));
     Assert.Equal(original.Id, loaded.Single(f => f.Id == conversion.Id).ConvertedFromId);
@@ -162,7 +162,7 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetByIdsAsync_NoIds_ReturnsEmpty()
   {
-    await _repository.AddAsync(SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2), TestContext.Current.CancellationToken);
+    await _repository.AddAsync(SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2), TestContext.Current.CancellationToken);
 
     Assert.Empty(await _repository.GetByIdsAsync([], TestContext.Current.CancellationToken));
   }
@@ -170,15 +170,15 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetByIdsAsync_OnlyUnknownIds_ReturnsEmpty()
   {
-    Assert.Empty(await _repository.GetByIdsAsync([Identity.New()], TestContext.Current.CancellationToken));
+    Assert.Empty(await _repository.GetByIdsAsync([Identity.FromGuid(Guid.NewGuid())], TestContext.Current.CancellationToken));
   }
 
   [Fact]
   public async Task GetMetadataForFilesAsync_SeveralFiles_GroupsThePairsByFileInOrdinalOrder()
   {
-    SourceFile first = SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
-    SourceFile second = SourceFile.CreateOriginal(Identity.New(), "blob-2", "b.pdf", ContentTypes.Pdf, 10, HashB, 2);
-    SourceFile bare = SourceFile.CreateOriginal(Identity.New(), "blob-3", "c.pdf", ContentTypes.Pdf, 10, new string('c', SourceFile.ContentHashLength), 2);
+    SourceFile first = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
+    SourceFile second = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-2", "b.pdf", ContentTypes.Pdf, 10, HashB, 2);
+    SourceFile bare = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-3", "c.pdf", ContentTypes.Pdf, 10, new string('c', SourceFile.ContentHashLength), 2);
     await _repository.AddAsync(first, TestContext.Current.CancellationToken);
     await _repository.AddAsync(second, TestContext.Current.CancellationToken);
     await _repository.AddAsync(bare, TestContext.Current.CancellationToken);
@@ -204,8 +204,8 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetMetadataForFilesAsync_Conversion_DoesNotFollowItToTheOriginal()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
-    SourceFile conversion = SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, HashB, 3);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB, 3);
     await _repository.AddAsync(original, TestContext.Current.CancellationToken);
     await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);
     await _repository.AddMetadataAsync([SourceFileMetadata.Create(original.Id, 0, "author", "Synthetic Author")], TestContext.Current.CancellationToken);
@@ -222,7 +222,7 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetMetadataForFilesAsync_UnknownIds_ReturnsEmpty()
   {
-    Assert.Empty(await _repository.GetMetadataForFilesAsync([Identity.New()], TestContext.Current.CancellationToken));
+    Assert.Empty(await _repository.GetMetadataForFilesAsync([Identity.FromGuid(Guid.NewGuid())], TestContext.Current.CancellationToken));
   }
 
   public void Dispose() => _database.Dispose();

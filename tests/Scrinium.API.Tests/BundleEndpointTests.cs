@@ -78,7 +78,7 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   [Fact]
   public async Task GetSheets_UnknownId_Returns404WithSameDetailAsNoAccess()
   {
-    HttpResponseMessage response = await GetAsync(SheetsPath(Identity.New()), DevUserJwt());
+    HttpResponseMessage response = await GetAsync(SheetsPath(Identity.FromGuid(Guid.NewGuid())), DevUserJwt());
 
     await AssertProblemAsync(response, HttpStatusCode.NotFound, BundleEndpoints.BundleNotFoundDetail);
   }
@@ -189,7 +189,7 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   [Fact]
   public async Task GetRendition_UnknownSheet_Returns404()
   {
-    HttpResponseMessage response = await GetAsync(RenditionPath(Identity.New(), "page"), DevUserJwt());
+    HttpResponseMessage response = await GetAsync(RenditionPath(Identity.FromGuid(Guid.NewGuid()), "page"), DevUserJwt());
 
     await AssertProblemAsync(response, HttpStatusCode.NotFound, BundleEndpoints.SheetNotFoundDetail);
   }
@@ -259,13 +259,13 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   // Seeds a source file, a root sheet with one ACL row, and children at sequence numbers (and pages) 1..childCount.
   private async Task<SeededBundle> SeedBundleAsync(string name, string aclToken, int childCount)
   {
-    Identity sourceFileId = Identity.New();
+    Identity sourceFileId = Identity.FromGuid(Guid.NewGuid());
     string contentHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
     SourceFile sourceFile = SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, name, ContentTypes.Pdf, 100, contentHash, childCount + 1);
     long documentNumber = await _factory.DocumentNumbers.NextAsync(TestContext.Current.CancellationToken);
-    Sheet root = Sheet.CreateRoot(Identity.New(), documentNumber, sourceFileId, 0, UploadedAt, TestTokens.DevUserSubject);
+    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), documentNumber, sourceFileId, 0, UploadedAt, TestTokens.DevUserSubject);
     List<Sheet> children = Enumerable.Range(1, childCount)
-      .Select(i => Sheet.CreateChild(Identity.New(), root, i, sourceFileId, i, UploadedAt, TestTokens.DevUserSubject))
+      .Select(i => Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, i, sourceFileId, i, UploadedAt, TestTokens.DevUserSubject))
       .ToList();
 
     using (ScriniumDbContext db = _factory.CreateDbContext())
@@ -279,7 +279,7 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
         db.Sheets.Add(child);
       }
 
-      db.Acls.Add(new Acl(Identity.New(), root.Id, aclToken));
+      db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), root.Id, aclToken));
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 

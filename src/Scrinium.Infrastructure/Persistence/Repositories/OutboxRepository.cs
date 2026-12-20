@@ -30,13 +30,16 @@ public sealed class OutboxRepository : IOutboxRepository
     """;
 
   private readonly ScriniumDbContext _dbContext;
+  private readonly IIdGenerator _idGenerator;
   private readonly TimeProvider _timeProvider;
 
-  public OutboxRepository(ScriniumDbContext dbContext, TimeProvider timeProvider)
+  public OutboxRepository(ScriniumDbContext dbContext, IIdGenerator idGenerator, TimeProvider timeProvider)
   {
     ArgumentNullException.ThrowIfNull(dbContext);
+    ArgumentNullException.ThrowIfNull(idGenerator);
     ArgumentNullException.ThrowIfNull(timeProvider);
     _dbContext = dbContext;
+    _idGenerator = idGenerator;
     _timeProvider = timeProvider;
   }
 
@@ -55,8 +58,9 @@ public sealed class OutboxRepository : IOutboxRepository
 
     foreach (Identity[] batch in sheetIds.Chunk(batchSize))
     {
+      DateTime createdAt = _timeProvider.GetUtcNow().UtcDateTime;
       List<OutboxMessage> messages = batch
-        .Select(id => new OutboxMessage(Identity.New(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(id)))
+        .Select(id => new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(id), createdAt))
         .ToList();
       await _dbContext.OutboxMessages.AddRangeAsync(messages, ct);
       await _dbContext.SaveChangesAsync(ct);

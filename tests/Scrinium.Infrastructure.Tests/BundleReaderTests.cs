@@ -15,7 +15,7 @@ public class BundleReaderTests
 
   private readonly Mock<ISheetRepository> _sheets = new();
   private readonly Mock<IStorageService> _storage = new();
-  private readonly Identity _sourceFileId = Identity.New();
+  private readonly Identity _sourceFileId = Identity.FromGuid(Guid.NewGuid());
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
   private const string Uploader = "alice";
   private long _lastNumber = 10422;
@@ -24,8 +24,8 @@ public class BundleReaderTests
   public async Task GetSheetsAsync_RootWithChildren_ReturnsRootThenChildrenInOrderWithDocumentNumber()
   {
     Sheet root = SetupRoot(RootAcl);
-    Sheet first = Sheet.CreateChild(Identity.New(), root, 1, _sourceFileId, 1, UploadedAt, Uploader);
-    Sheet second = Sheet.CreateChild(Identity.New(), root, 2, _sourceFileId, 2, UploadedAt, Uploader);
+    Sheet first = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, 1, _sourceFileId, 1, UploadedAt, Uploader);
+    Sheet second = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, 2, _sourceFileId, 2, UploadedAt, Uploader);
     _sheets.Setup(s => s.GetChildrenAsync(root.Id, It.IsAny<CancellationToken>())).ReturnsAsync([first, second]);
 
     BundleSheetsResult result = await CreateReader().GetSheetsAsync(root.Id, CallerTokens, TestContext.Current.CancellationToken);
@@ -53,7 +53,7 @@ public class BundleReaderTests
   [Fact]
   public async Task GetSheetsAsync_UnknownId_ReturnsNotFound()
   {
-    BundleSheetsResult result = await CreateReader().GetSheetsAsync(Identity.New(), CallerTokens, TestContext.Current.CancellationToken);
+    BundleSheetsResult result = await CreateReader().GetSheetsAsync(Identity.FromGuid(Guid.NewGuid()), CallerTokens, TestContext.Current.CancellationToken);
 
     Assert.IsType<BundleSheetsResult.NotFound>(result);
   }
@@ -95,7 +95,7 @@ public class BundleReaderTests
   public async Task GetSheetsAsync_NullTokens_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clause.
-    await Assert.ThrowsAsync<ArgumentNullException>(() => CreateReader().GetSheetsAsync(Identity.New(), null!, TestContext.Current.CancellationToken));
+    await Assert.ThrowsAsync<ArgumentNullException>(() => CreateReader().GetSheetsAsync(Identity.FromGuid(Guid.NewGuid()), null!, TestContext.Current.CancellationToken));
   }
 
   [Theory]
@@ -154,7 +154,7 @@ public class BundleReaderTests
   [Fact]
   public async Task OpenRenditionAsync_UnknownSheet_ReturnsNotFoundWithoutCallingStorage()
   {
-    RenditionResult result = await CreateReader().OpenRenditionAsync(Identity.New(), RenditionKind.Page, CallerTokens, TestContext.Current.CancellationToken);
+    RenditionResult result = await CreateReader().OpenRenditionAsync(Identity.FromGuid(Guid.NewGuid()), RenditionKind.Page, CallerTokens, TestContext.Current.CancellationToken);
 
     Assert.IsType<RenditionResult.NotFound>(result);
     _storage.Verify(s => s.OpenBlobAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -172,7 +172,7 @@ public class BundleReaderTests
 
   private Sheet SetupRoot(string[] aclTokens)
   {
-    Sheet root = Sheet.CreateRoot(Identity.New(), ++_lastNumber, _sourceFileId, 0, UploadedAt, Uploader);
+    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), ++_lastNumber, _sourceFileId, 0, UploadedAt, Uploader);
     root.SetAllowedAccessTokens(aclTokens);
     _sheets.Setup(s => s.GetByIdAsync(root.Id, It.IsAny<CancellationToken>())).ReturnsAsync(root);
     return root;
@@ -180,7 +180,7 @@ public class BundleReaderTests
 
   private Sheet SetupChild(Sheet root, int sequenceNumber, int sourceIndex = 1)
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), root, sequenceNumber, _sourceFileId, sourceIndex, UploadedAt, Uploader);
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, sequenceNumber, _sourceFileId, sourceIndex, UploadedAt, Uploader);
     _sheets.Setup(s => s.GetByIdAsync(child.Id, It.IsAny<CancellationToken>())).ReturnsAsync(child);
     return child;
   }

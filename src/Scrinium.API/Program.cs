@@ -4,6 +4,7 @@ using Scrinium.API.Authentication;
 using Scrinium.API.Endpoints;
 using Scrinium.Core.Interfaces;
 using Scrinium.Infrastructure.Http;
+using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Search.Solr;
@@ -64,6 +65,7 @@ namespace Scrinium.API
       builder.Services.AddScoped<IFileMetadataExtractor, MockFileMetadataExtractor>();
 
       builder.Services.AddSingleton(TimeProvider.System);
+      builder.Services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
       builder.Services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
       builder.Services.AddScoped<ISheetHierarchyService, SheetHierarchyService>();
 

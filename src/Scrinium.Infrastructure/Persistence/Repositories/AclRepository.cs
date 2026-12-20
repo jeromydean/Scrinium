@@ -8,11 +8,14 @@ namespace Scrinium.Infrastructure.Persistence.Repositories;
 public sealed class AclRepository : IAclRepository
 {
   private readonly ScriniumDbContext _context;
+  private readonly IIdGenerator _idGenerator;
 
-  public AclRepository(ScriniumDbContext context)
+  public AclRepository(ScriniumDbContext context, IIdGenerator idGenerator)
   {
     ArgumentNullException.ThrowIfNull(context);
+    ArgumentNullException.ThrowIfNull(idGenerator);
     _context = context;
+    _idGenerator = idGenerator;
   }
 
   public async Task<IEnumerable<string>> GetTokensForResourceAsync(Identity resourceId, CancellationToken ct = default)
@@ -30,7 +33,7 @@ public sealed class AclRepository : IAclRepository
 
     foreach (string token in tokens.Distinct(StringComparer.Ordinal))
     {
-      await _context.Acls.AddAsync(new Acl(Identity.New(), resourceId, token), ct);
+      await _context.Acls.AddAsync(new Acl(_idGenerator.NewId(), resourceId, token), ct);
     }
 
     await _context.SaveChangesAsync(ct);

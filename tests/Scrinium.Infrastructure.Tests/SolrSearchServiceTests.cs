@@ -241,10 +241,10 @@ public class SolrSearchServiceTests
   {
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
-    Sheet root = Sheet.CreateRoot(Identity.New(), 10423, Identity.New(), 0, UploadedAt, "alice");
+    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 10423, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
     root.SetAllowedAccessTokens(["user_1"]);
     SourceFile file = SourceFile.CreateOriginal(root.SourceFileId, "blob", "Invoice.pdf", "application/pdf", 1234, new string('a', 64), 1);
-    Sheet child = Sheet.CreateChild(Identity.New(), root, 1, file.Id, 1, UploadedAt, "alice");
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, 1, file.Id, 1, UploadedAt, "alice");
 
     await service.UpdateSheetsAsync(
       [new SheetIndexEntry(root, 10423, file, [new("author", "Doe")]), new SheetIndexEntry(child, 10423, file, [])],
@@ -273,8 +273,8 @@ public class SolrSearchServiceTests
   {
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
-    Identity first = Identity.New();
-    Identity second = Identity.New();
+    Identity first = Identity.FromGuid(Guid.NewGuid());
+    Identity second = Identity.FromGuid(Guid.NewGuid());
 
     await service.UpdateSheetsAsync([], [first, second], TestContext.Current.CancellationToken);
 
@@ -289,10 +289,10 @@ public class SolrSearchServiceTests
   {
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
-    Sheet root = Sheet.CreateRoot(Identity.New(), 1, Identity.New(), 0, UploadedAt, "alice");
+    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
     SourceFile file = SourceFile.CreateOriginal(root.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
 
-    await service.UpdateSheetsAsync([new SheetIndexEntry(root, 1, file, [])], [Identity.New()], TestContext.Current.CancellationToken);
+    await service.UpdateSheetsAsync([new SheetIndexEntry(root, 1, file, [])], [Identity.FromGuid(Guid.NewGuid())], TestContext.Current.CancellationToken);
 
     Assert.Equal(2, handler.Requests.Count);
     Assert.All(handler.Requests, r => Assert.Equal("http://solr.test/solr/scrinium/update?commitWithin=1000", r.Uri.ToString()));
@@ -318,7 +318,7 @@ public class SolrSearchServiceTests
   public async Task UpdateSheetsAsync_SheetInBothLists_ThrowsArgumentExceptionWithoutARequest()
   {
     RecordingHttpMessageHandler handler = new();
-    Sheet root = Sheet.CreateRoot(Identity.New(), 1, Identity.New(), 0, UploadedAt, "alice");
+    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
     SourceFile file = SourceFile.CreateOriginal(root.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
 
     await Assert.ThrowsAsync<ArgumentException>(
@@ -331,7 +331,7 @@ public class SolrSearchServiceTests
   {
     SolrSearchService service = CreateService(new RecordingHttpMessageHandler("{}", HttpStatusCode.BadRequest));
 
-    await Assert.ThrowsAsync<HttpRequestException>(() => service.UpdateSheetsAsync([], [Identity.New()], TestContext.Current.CancellationToken));
+    await Assert.ThrowsAsync<HttpRequestException>(() => service.UpdateSheetsAsync([], [Identity.FromGuid(Guid.NewGuid())], TestContext.Current.CancellationToken));
   }
 
   private static SheetSearchRequest Request(string query) => new(query, 0, 20, SheetSearchFilters.None);

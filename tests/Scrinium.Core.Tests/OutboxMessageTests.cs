@@ -13,12 +13,14 @@ public class OutboxMessageTests
     ["LogOnly"] = [],
   });
 
+  private static readonly DateTime CreatedAt = new(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc);
+
   [Fact]
   public void Constructor_TypeWithTwoConsumers_CreatesOnePendingDeliveryPerConsumer()
   {
-    Identity id = Identity.New();
+    Identity id = Identity.FromGuid(Guid.NewGuid());
 
-    OutboxMessage message = new(id, "Fanned", "{}", TestSubscriptions);
+    OutboxMessage message = new(id, "Fanned", "{}", CreatedAt, TestSubscriptions);
 
     Assert.Equal(["indexer", "audit"], message.Deliveries.Select(d => d.Consumer));
     Assert.All(message.Deliveries, d =>
@@ -35,7 +37,7 @@ public class OutboxMessageTests
   [Fact]
   public void Constructor_TypeWithNoConsumers_CreatesNoDeliveries()
   {
-    OutboxMessage message = new(Identity.New(), "LogOnly", "{}", TestSubscriptions);
+    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), "LogOnly", "{}", CreatedAt, TestSubscriptions);
 
     Assert.Empty(message.Deliveries);
   }
@@ -43,7 +45,7 @@ public class OutboxMessageTests
   [Fact]
   public void Constructor_UnknownType_ThrowsArgumentException()
   {
-    Assert.Throws<ArgumentException>(() => new OutboxMessage(Identity.New(), "Typo", "{}", TestSubscriptions));
+    Assert.Throws<ArgumentException>(() => new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), "Typo", "{}", CreatedAt, TestSubscriptions));
   }
 
   [Theory]
@@ -51,7 +53,7 @@ public class OutboxMessageTests
   [InlineData(OutboxMessageTypes.SheetRemoved)]
   public void Constructor_DefaultSubscriptions_SendsSheetEventsToSearchIndexer(string type)
   {
-    OutboxMessage message = new(Identity.New(), type, "{}");
+    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), type, "{}", CreatedAt);
 
     OutboxDelivery delivery = Assert.Single(message.Deliveries);
     Assert.Equal(OutboxSubscriptions.SearchIndexer, delivery.Consumer);
@@ -60,6 +62,37 @@ public class OutboxMessageTests
   [Fact]
   public void Constructor_DefaultSubscriptionsUnknownType_ThrowsArgumentException()
   {
-    Assert.Throws<ArgumentException>(() => new OutboxMessage(Identity.New(), "Unknown", "{}"));
+    Assert.Throws<ArgumentException>(() => new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), "Unknown", "{}", CreatedAt));
+  }
+
+  [Fact]
+  public void Constructor_UtcCreatedAt_StoresIt()
+  {
+    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), "Fanned", "{}", CreatedAt, TestSubscriptions);
+
+    Assert.Equal(CreatedAt, message.CreatedAt);
+    Assert.Equal(DateTimeKind.Utc, message.CreatedAt.Kind);
+  }
+
+  [Fact]
+  public void Constructor_UtcCreatedAt_GivesEachDeliveryTheSameTime()
+  {
+    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), "Fanned", "{}", CreatedAt, TestSubscriptions);
+
+    Assert.Equal(2, message.Deliveries.Count);
+    Assert.All(message.Deliveries, d => Assert.Equal(CreatedAt, d.CreatedAt));
+  }
+
+  [Theory]
+  [InlineData(DateTimeKind.Local)]
+  [InlineData(DateTimeKind.Unspecified)]
+  public void Constructor_CreatedAtNotUtc_ThrowsArgumentException(DateTimeKind kind)
+  {
+    DateTime createdAt = DateTime.SpecifyKind(CreatedAt, kind);
+
+    ArgumentException exception = Assert.Throws<ArgumentException>(
+      () => new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, "{}", createdAt));
+
+    Assert.Equal("createdAt", exception.ParamName);
   }
 }

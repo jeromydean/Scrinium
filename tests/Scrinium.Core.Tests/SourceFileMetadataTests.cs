@@ -9,7 +9,7 @@ public class SourceFileMetadataTests
   [Fact]
   public void Create_ValidInputs_SetsAllProperties()
   {
-    Identity sourceFileId = Identity.New();
+    Identity sourceFileId = Identity.FromGuid(Guid.NewGuid());
 
     SourceFileMetadata metadata = SourceFileMetadata.Create(sourceFileId, 2, "keyword", "scrinium");
 
@@ -24,7 +24,7 @@ public class SourceFileMetadataTests
   {
     string value = new('v', FileMetadataPolicy.MaxValueLength);
 
-    SourceFileMetadata metadata = SourceFileMetadata.Create(Identity.New(), 0, "subject", value);
+    SourceFileMetadata metadata = SourceFileMetadata.Create(Identity.FromGuid(Guid.NewGuid()), 0, "subject", value);
 
     Assert.Equal(0, metadata.Ordinal);
     Assert.Equal(value, metadata.Value);
@@ -39,19 +39,19 @@ public class SourceFileMetadataTests
   [Fact]
   public void Create_NullKey_ThrowsArgumentNullException()
   {
-    Assert.Throws<ArgumentNullException>(() => SourceFileMetadata.Create(Identity.New(), 0, null!, "x"));
+    Assert.Throws<ArgumentNullException>(() => SourceFileMetadata.Create(Identity.FromGuid(Guid.NewGuid()), 0, null!, "x"));
   }
 
   [Fact]
   public void Create_NullValue_ThrowsArgumentNullException()
   {
-    Assert.Throws<ArgumentNullException>(() => SourceFileMetadata.Create(Identity.New(), 0, "title", null!));
+    Assert.Throws<ArgumentNullException>(() => SourceFileMetadata.Create(Identity.FromGuid(Guid.NewGuid()), 0, "title", null!));
   }
 
   [Fact]
   public void Create_NegativeOrdinal_ThrowsArgumentOutOfRangeException()
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => SourceFileMetadata.Create(Identity.New(), -1, "title", "x"));
+    Assert.Throws<ArgumentOutOfRangeException>(() => SourceFileMetadata.Create(Identity.FromGuid(Guid.NewGuid()), -1, "title", "x"));
   }
 
   [Theory]
@@ -62,7 +62,7 @@ public class SourceFileMetadataTests
   [InlineData("")]
   public void Create_KeyNotNormalized_ThrowsArgumentException(string key)
   {
-    ArgumentException ex = Assert.Throws<ArgumentException>(() => SourceFileMetadata.Create(Identity.New(), 0, key, "x"));
+    ArgumentException ex = Assert.Throws<ArgumentException>(() => SourceFileMetadata.Create(Identity.FromGuid(Guid.NewGuid()), 0, key, "x"));
 
     Assert.Equal("key", ex.ParamName);
   }
@@ -72,7 +72,7 @@ public class SourceFileMetadataTests
   {
     string value = new('v', FileMetadataPolicy.MaxValueLength + 1);
 
-    ArgumentException ex = Assert.Throws<ArgumentException>(() => SourceFileMetadata.Create(Identity.New(), 0, "subject", value));
+    ArgumentException ex = Assert.Throws<ArgumentException>(() => SourceFileMetadata.Create(Identity.FromGuid(Guid.NewGuid()), 0, "subject", value));
 
     Assert.Equal("value", ex.ParamName);
   }

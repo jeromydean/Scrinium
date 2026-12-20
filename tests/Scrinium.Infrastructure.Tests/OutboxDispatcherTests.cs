@@ -161,7 +161,7 @@ public class OutboxDispatcherTests
       null!, [], Options.Create(new OutboxOptions()), WorkerId, NullLogger<OutboxDispatcher>.Instance));
   }
 
-  private static OutboxMessage NewMessage() => new(Identity.New(), OutboxMessageTypes.SheetIndexed, "{}");
+  private static OutboxMessage NewMessage() => new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, "{}", new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc));
 
   private void SetupClaim(params OutboxMessage[] messages)
   {

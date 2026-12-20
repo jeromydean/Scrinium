@@ -11,7 +11,7 @@ public class SourceFileTests
   [Fact]
   public void CreateOriginal_ValidInputs_IsNotAConversion()
   {
-    Identity id = Identity.New();
+    Identity id = Identity.FromGuid(Guid.NewGuid());
 
     SourceFile file = SourceFile.CreateOriginal(id, "blob-1", "scan.tiff", ContentTypes.Tiff, 2048, Hash, 3);
 
@@ -29,7 +29,7 @@ public class SourceFileTests
   [Fact]
   public void CreateOriginal_NoFixedPages_AllowsNullPageCount()
   {
-    SourceFile file = SourceFile.CreateOriginal(Identity.New(), "blob-1", "report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 10, Hash, null);
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 10, Hash, null);
 
     Assert.Null(file.PageCount);
   }
@@ -39,7 +39,7 @@ public class SourceFileTests
   {
     string fileName = new('a', SourceFile.MaxFileNameLength + 10);
 
-    SourceFile file = SourceFile.CreateOriginal(Identity.New(), "blob-1", fileName, ContentTypes.Pdf, 10, Hash, 1);
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", fileName, ContentTypes.Pdf, 10, Hash, 1);
 
     Assert.Equal(SourceFile.MaxFileNameLength, file.FileName.Length);
   }
@@ -51,7 +51,7 @@ public class SourceFileTests
   [InlineData("gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg")]
   public void CreateOriginal_InvalidHash_ThrowsArgumentException(string hash)
   {
-    Assert.Throws<ArgumentException>(() => SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.pdf", ContentTypes.Pdf, 10, hash, 1));
+    Assert.Throws<ArgumentException>(() => SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.pdf", ContentTypes.Pdf, 10, hash, 1));
   }
 
   [Theory]
@@ -60,27 +60,27 @@ public class SourceFileTests
   [InlineData("blob-1", "a.pdf", "")]
   public void CreateOriginal_BlankText_ThrowsArgumentException(string blobKey, string fileName, string contentType)
   {
-    Assert.Throws<ArgumentException>(() => SourceFile.CreateOriginal(Identity.New(), blobKey, fileName, contentType, 10, Hash, 1));
+    Assert.Throws<ArgumentException>(() => SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), blobKey, fileName, contentType, 10, Hash, 1));
   }
 
   [Fact]
   public void CreateOriginal_NegativeSize_ThrowsArgumentOutOfRangeException()
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.pdf", ContentTypes.Pdf, -1, Hash, 1));
+    Assert.Throws<ArgumentOutOfRangeException>(() => SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.pdf", ContentTypes.Pdf, -1, Hash, 1));
   }
 
   [Fact]
   public void CreateOriginal_ZeroPages_ThrowsArgumentOutOfRangeException()
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.pdf", ContentTypes.Pdf, 10, Hash, 0));
+    Assert.Throws<ArgumentOutOfRangeException>(() => SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.pdf", ContentTypes.Pdf, 10, Hash, 0));
   }
 
   [Fact]
   public void CreateConversion_FromOriginal_IsPdfThatPointsAtOriginal()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "report.docx", "application/octet-stream", 10, Hash, null);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "report.docx", "application/octet-stream", 10, Hash, null);
 
-    SourceFile conversion = SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, Hash, 4);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, Hash, 4);
 
     Assert.True(conversion.IsConversion);
     Assert.Equal(original.Id, conversion.ConvertedFromId);
@@ -92,16 +92,16 @@ public class SourceFileTests
   [Fact]
   public void CreateConversion_FromConversion_ThrowsArgumentException()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "report.docx", "application/octet-stream", 10, Hash, null);
-    SourceFile conversion = SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, Hash, 4);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "report.docx", "application/octet-stream", 10, Hash, null);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, Hash, 4);
 
-    Assert.Throws<ArgumentException>(() => SourceFile.CreateConversion(Identity.New(), conversion, "blob-3", 20, Hash, 4));
+    Assert.Throws<ArgumentException>(() => SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), conversion, "blob-3", 20, Hash, 4));
   }
 
   [Fact]
   public void CreateConversion_NullOriginal_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clause.
-    Assert.Throws<ArgumentNullException>(() => SourceFile.CreateConversion(Identity.New(), null!, "blob-2", 20, Hash, 4));
+    Assert.Throws<ArgumentNullException>(() => SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), null!, "blob-2", 20, Hash, 4));
   }
 }

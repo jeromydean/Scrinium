@@ -21,11 +21,12 @@ public sealed class OutboxRepositoryTests : IDisposable
 
   private readonly SqliteTestDatabase _database = new();
   private readonly FakeTimeProvider _time = new(Now);
+  private readonly SequentialIdGenerator _ids = new();
   private readonly OutboxRepository _repository;
 
   public OutboxRepositoryTests()
   {
-    _repository = new OutboxRepository(_database.Context, _time);
+    _repository = new OutboxRepository(_database.Context, _ids, _time);
   }
 
   [Fact]
@@ -211,6 +212,20 @@ public sealed class OutboxRepositoryTests : IDisposable
   }
 
   [Fact]
+  public async Task AddSheetIndexMessagesForAllSheetsAsync_SheetsAcrossSeveralBatches_TakesIdsFromTheGeneratorAndTimeFromTheClock()
+  {
+    AddSheets(3);
+
+    await _repository.AddSheetIndexMessagesForAllSheetsAsync(2, TestContext.Current.CancellationToken);
+
+    List<OutboxMessage> messages = await _database.Context.OutboxMessages.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(
+      [SequentialIdGenerator.Expected(1), SequentialIdGenerator.Expected(2), SequentialIdGenerator.Expected(3)],
+      messages.Select(m => m.Id).OrderBy(id => id.Value));
+    Assert.All(messages, m => Assert.Equal(Now.UtcDateTime, m.CreatedAt));
+  }
+
+  [Fact]
   public async Task AddSheetIndexMessagesForAllSheetsAsync_NoSheets_QueuesNothing()
   {
     int queued = await _repository.AddSheetIndexMessagesForAllSheetsAsync(1000, TestContext.Current.CancellationToken);
@@ -233,7 +248,7 @@ public sealed class OutboxRepositoryTests : IDisposable
 
   private async Task<OutboxMessage> AddAsync()
   {
-    OutboxMessage message = new(Identity.New(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.New()));
+    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), Now.UtcDateTime);
     await _repository.AddAsync(message, TestContext.Current.CancellationToken);
     return message;
   }
@@ -252,14 +267,14 @@ public sealed class OutboxRepositoryTests : IDisposable
 
   private List<Identity> AddSheets(int count)
   {
-    SourceFile sourceFile = SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), count);
+    SourceFile sourceFile = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), count);
     _database.Context.SourceFiles.Add(sourceFile);
     DateTimeOffset uploadedAt = new(2026, 12, 20, 9, 0, 0, TimeSpan.Zero);
-    Sheet root = Sheet.CreateRoot(Identity.New(), 1, sourceFile.Id, 0, uploadedAt, "alice");
+    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, sourceFile.Id, 0, uploadedAt, "alice");
     _database.Context.Sheets.Add(root);
     for (int i = 1; i < count; i++)
     {
-      _database.Context.Sheets.Add(Sheet.CreateChild(Identity.New(), root, i, sourceFile.Id, i, uploadedAt, "alice"));
+      _database.Context.Sheets.Add(Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, i, sourceFile.Id, i, uploadedAt, "alice"));
     }
 
     _database.Context.SaveChanges();

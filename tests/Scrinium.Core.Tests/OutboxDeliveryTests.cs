@@ -35,7 +35,7 @@ public class OutboxDeliveryTests
   [InlineData(" ")]
   public void Constructor_BlankConsumer_ThrowsArgumentException(string consumer)
   {
-    Assert.Throws<ArgumentException>(() => new OutboxDelivery(Identity.New(), consumer, CreatedAt));
+    Assert.Throws<ArgumentException>(() => new OutboxDelivery(Identity.FromGuid(Guid.NewGuid()), consumer, CreatedAt));
   }
 
   [Fact]
@@ -43,6 +43,6 @@ public class OutboxDeliveryTests
   {
     string consumer = new('c', OutboxDelivery.MaxConsumerLength + 1);
 
-    Assert.Throws<ArgumentException>(() => new OutboxDelivery(Identity.New(), consumer, CreatedAt));
+    Assert.Throws<ArgumentException>(() => new OutboxDelivery(Identity.FromGuid(Guid.NewGuid()), consumer, CreatedAt));
   }
 }

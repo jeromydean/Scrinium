@@ -215,7 +215,7 @@ public class WorkerTests
 
   private static OutboxMessage[] NewMessages(int count) =>
     Enumerable.Range(0, count)
-      .Select(_ => new OutboxMessage(Identity.New(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.New())))
+      .Select(_ => new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc)))
       .ToArray();
 
   private async Task RunUntilAsync(Func<Task> condition)

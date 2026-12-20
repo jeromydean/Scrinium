@@ -1,6 +1,6 @@
 # ISSUE-5: Ids and time behind boundaries (UUIDv7, `TimeProvider`)
 
-**PLAN item:** Roadmap §1 "Architecture foundations", ISSUE-5 (decision D17). **Status:** draft, waiting for the user's review.
+**PLAN item:** Roadmap §1 "Architecture foundations", ISSUE-5 (decision D17). **Status:** implemented 2026-12-20. The user's "implement ISSUE-5" was taken as approval; both open questions were answered with the recommendation (remove `Identity.New()`; one time per upload).
 
 **Goal:** Production code makes no id and reads no clock on its own. New ids come from an `IIdGenerator` that makes UUIDv7 ids (`Guid.CreateVersion7()`), so PostgreSQL's primary-key indexes fill in order instead of fragmenting at scale (D17). Every timestamp a model stores comes from `TimeProvider`, so tests can fix both.
 

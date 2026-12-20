@@ -8,7 +8,7 @@ public class PageTextTests
   [Fact]
   public void Create_ValidInputs_SetsPageAndText()
   {
-    Identity sourceFileId = Identity.New();
+    Identity sourceFileId = Identity.FromGuid(Guid.NewGuid());
 
     PageText pageText = PageText.Create(sourceFileId, 3, "Invoice total 42");
 
@@ -20,7 +20,7 @@ public class PageTextTests
   [Fact]
   public void Create_EmptyTextOnFirstPage_IsAllowed()
   {
-    PageText pageText = PageText.Create(Identity.New(), 0, string.Empty);
+    PageText pageText = PageText.Create(Identity.FromGuid(Guid.NewGuid()), 0, string.Empty);
 
     Assert.Equal(0, pageText.SourceIndex);
     Assert.Equal(string.Empty, pageText.Text);
@@ -35,12 +35,12 @@ public class PageTextTests
   [Fact]
   public void Create_NullText_ThrowsArgumentNullException()
   {
-    Assert.Throws<ArgumentNullException>(() => PageText.Create(Identity.New(), 0, null!)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => PageText.Create(Identity.FromGuid(Guid.NewGuid()), 0, null!)); // null! tests the guard.
   }
 
   [Fact]
   public void Create_NegativeSourceIndex_ThrowsArgumentOutOfRangeException()
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => PageText.Create(Identity.New(), -1, "text"));
+    Assert.Throws<ArgumentOutOfRangeException>(() => PageText.Create(Identity.FromGuid(Guid.NewGuid()), -1, "text"));
   }
 }

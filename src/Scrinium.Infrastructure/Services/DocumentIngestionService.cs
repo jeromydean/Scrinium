@@ -28,6 +28,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
   private readonly IDocumentSplitter _splitter;
   private readonly IFileMetadataExtractor _metadataExtractor;
   private readonly IDocumentNumberAllocator _documentNumberAllocator;
+  private readonly IIdGenerator _idGenerator;
   private readonly TimeProvider _timeProvider;
   private readonly ILogger<DocumentIngestionService> _logger;
 
@@ -41,6 +42,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       IDocumentSplitter splitter,
       IFileMetadataExtractor metadataExtractor,
       IDocumentNumberAllocator documentNumberAllocator,
+      IIdGenerator idGenerator,
       TimeProvider timeProvider,
       ILogger<DocumentIngestionService> logger)
   {
@@ -53,6 +55,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     ArgumentNullException.ThrowIfNull(splitter);
     ArgumentNullException.ThrowIfNull(metadataExtractor);
     ArgumentNullException.ThrowIfNull(documentNumberAllocator);
+    ArgumentNullException.ThrowIfNull(idGenerator);
     ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(logger);
 
@@ -65,6 +68,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     _splitter = splitter;
     _metadataExtractor = metadataExtractor;
     _documentNumberAllocator = documentNumberAllocator;
+    _idGenerator = idGenerator;
     _timeProvider = timeProvider;
     _logger = logger;
   }
@@ -139,9 +143,9 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
 
         for (int sourceIndex = firstChildIndex; sourceIndex < pageCount; sourceIndex++)
         {
-          Sheet child = Sheet.CreateChild(Identity.New(), root, sequenceNumber++, sourceFile.Id, sourceIndex, upload.At, upload.By);
+          Sheet child = Sheet.CreateChild(_idGenerator.NewId(), root, sequenceNumber++, sourceFile.Id, sourceIndex, upload.At, upload.By);
           await _sheetRepository.AddAsync(child, ct);
-          await AddIndexMessageAsync(child.Id, ct);
+          await AddIndexMessageAsync(child.Id, upload, ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -194,7 +198,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       throw new InvalidOperationException($"No pages were found in {fileName}.");
     }
 
-    SourceFile sourceFile = SourceFile.CreateOriginal(Identity.New(), blobKey, fileName, contentType, content.Length, contentHash, pages.Count);
+    SourceFile sourceFile = SourceFile.CreateOriginal(_idGenerator.NewId(), blobKey, fileName, contentType, content.Length, contentHash, pages.Count);
     await _sourceFileRepository.AddAsync(sourceFile, ct);
 
     // A page whose text was not extracted (null) gets no row; an empty text means "no text on the page".
@@ -254,21 +258,22 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
   private async Task<Sheet> CreateRootAsync(Identity sourceFileId, IReadOnlyList<string> callerTokens, Upload upload, CancellationToken ct)
   {
     long documentNumber = await _documentNumberAllocator.NextAsync(ct);
-    Sheet root = Sheet.CreateRoot(Identity.New(), documentNumber, sourceFileId, sourceIndex: 0, upload.At, upload.By);
+    Sheet root = Sheet.CreateRoot(_idGenerator.NewId(), documentNumber, sourceFileId, sourceIndex: 0, upload.At, upload.By);
     root.SetAllowedAccessTokens(callerTokens);
 
     await _sheetRepository.AddAsync(root, ct);
 
     // Only the root gets ACL rows: the whole bundle is visible to these tokens, or none of it.
     await _aclRepository.AddAsync(root.Id, callerTokens, ct);
-    await AddIndexMessageAsync(root.Id, ct);
+    await AddIndexMessageAsync(root.Id, upload, ct);
     return root;
   }
 
-  private async Task AddIndexMessageAsync(Identity sheetId, CancellationToken ct)
+  private async Task AddIndexMessageAsync(Identity sheetId, Upload upload, CancellationToken ct)
   {
+    // The event carries the upload's own instant, like the sheets it describes.
     await _outboxRepository.AddAsync(
-      new OutboxMessage(Identity.New(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(sheetId)), ct);
+      new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(sheetId), upload.At.UtcDateTime), ct);
   }
 
   private async Task PutAsync(

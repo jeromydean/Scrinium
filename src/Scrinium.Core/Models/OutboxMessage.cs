@@ -21,26 +21,33 @@ public class OutboxMessage
 
   protected OutboxMessage() { }
 
-  /// <summary>Creates an event with a delivery for each consumer in <see cref="OutboxSubscriptions.Default"/>.</summary>
-  /// <exception cref="ArgumentException"><paramref name="type"/> has no subscription entry.</exception>
-  public OutboxMessage(Identity id, string type, string payload)
-    : this(id, type, payload, OutboxSubscriptions.Default)
+  /// <summary>Creates an event with a delivery for each consumer in <see cref="OutboxSubscriptions.Default"/>, created at the UTC time <paramref name="createdAt"/>.</summary>
+  /// <exception cref="ArgumentException"><paramref name="type"/> has no subscription entry, or
+  /// <paramref name="createdAt"/> is not UTC.</exception>
+  public OutboxMessage(Identity id, string type, string payload, DateTime createdAt)
+    : this(id, type, payload, createdAt, OutboxSubscriptions.Default)
   {
   }
 
-  /// <summary>Creates an event with a delivery for each consumer in <paramref name="subscriptions"/>.</summary>
-  /// <exception cref="ArgumentException"><paramref name="type"/> has no subscription entry.</exception>
-  public OutboxMessage(Identity id, string type, string payload, OutboxSubscriptions subscriptions)
+  /// <summary>Creates an event with a delivery for each consumer in <paramref name="subscriptions"/>, created at the UTC time <paramref name="createdAt"/>.</summary>
+  /// <exception cref="ArgumentException"><paramref name="type"/> has no subscription entry, or
+  /// <paramref name="createdAt"/> is not UTC.</exception>
+  public OutboxMessage(Identity id, string type, string payload, DateTime createdAt, OutboxSubscriptions subscriptions)
   {
     ArgumentNullException.ThrowIfNull(id);
     ArgumentNullException.ThrowIfNull(type);
     ArgumentNullException.ThrowIfNull(payload);
     ArgumentNullException.ThrowIfNull(subscriptions);
+    if (createdAt.Kind != DateTimeKind.Utc)
+    {
+      // Npgsql rejects a non-UTC value for timestamptz only at save, far from the cause.
+      throw new ArgumentException("The creation time must be UTC.", nameof(createdAt));
+    }
 
     Id = id;
     Type = type;
     Payload = payload;
-    CreatedAt = DateTime.UtcNow;
+    CreatedAt = createdAt;
 
     foreach (string consumer in subscriptions.ConsumersOf(type))
     {

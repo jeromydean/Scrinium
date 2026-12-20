@@ -26,6 +26,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   private readonly Mock<IStorageService> _storage = new();
   private readonly CountingDocumentNumberAllocator _numbers = new(first: 10423);
   private readonly FakeTimeProvider _time = new(Now);
+  private readonly SequentialIdGenerator _ids = new();
   private readonly DocumentIngestionService _ingestionService;
   private int _blobCounter;
   private int _fileCounter;
@@ -73,6 +74,35 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     Assert.Equal(10423, sheets.Single(s => s.Id == rootId).DocumentNumber);
     Assert.All(sheets.Where(s => s.IsChild), s => Assert.Null(s.DocumentNumber));
     Assert.Equal(1, _numbers.Allocated);
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_NewBundle_TakesEveryIdFromTheGeneratorInCreationOrder()
+  {
+    Identity rootId = await IngestAsync("test.pdf", null, CallerTokens);
+
+    // Source file, root, the root's ACL row, its index event, then the child and its index event.
+    Assert.Equal(SequentialIdGenerator.Expected(1), (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id);
+    Assert.Equal(SequentialIdGenerator.Expected(2), rootId);
+    Assert.Equal(SequentialIdGenerator.Expected(3), (await Db.Acls.SingleAsync(TestContext.Current.CancellationToken)).Id);
+    Sheet child = await Db.Sheets.SingleAsync(s => s.ParentSheetId != null, TestContext.Current.CancellationToken);
+    Assert.Equal(SequentialIdGenerator.Expected(5), child.Id);
+    Dictionary<Identity, Identity> messageIdBySheet = await IndexMessageIdsBySheetAsync();
+    Assert.Equal(SequentialIdGenerator.Expected(4), messageIdBySheet[rootId]);
+    Assert.Equal(SequentialIdGenerator.Expected(6), messageIdBySheet[child.Id]);
+    Assert.Equal(6, _ids.Count);
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_NewBundle_EveryIndexEventIsCreatedAtTheUploadTime()
+  {
+    await IngestAsync("test.pdf", null, CallerTokens);
+
+    List<OutboxMessage> messages = await Db.OutboxMessages.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(MockDocumentSplitter.PageCount, messages.Count);
+    Assert.All(messages, m => Assert.Equal(Now.UtcDateTime, m.CreatedAt));
+    List<OutboxDelivery> deliveries = await Db.OutboxDeliveries.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+    Assert.All(deliveries, d => Assert.Equal(Now.UtcDateTime, d.CreatedAt));
   }
 
   [Fact]
@@ -471,7 +501,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   [Fact]
   public async Task IngestDocumentAsync_UnknownBundle_ThrowsKeyNotFoundException()
   {
-    await Assert.ThrowsAsync<KeyNotFoundException>(() => IngestAsync("test.pdf", Identity.New(), CallerTokens));
+    await Assert.ThrowsAsync<KeyNotFoundException>(() => IngestAsync("test.pdf", Identity.FromGuid(Guid.NewGuid()), CallerTokens));
 
     Db.ChangeTracker.Clear();
     Assert.Equal(0, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
@@ -567,6 +597,14 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     }
   }
 
+  private async Task<Dictionary<Identity, Identity>> IndexMessageIdsBySheetAsync()
+  {
+    List<OutboxMessage> messages = await Db.OutboxMessages.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+    return messages.ToDictionary(
+      EntityIdOf,
+      m => m.Id);
+  }
+
   private static PageRenditions CreatePage(string? text) =>
     new(
       ".png",
@@ -577,18 +615,24 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
   private DocumentIngestionService CreateService(IDocumentSplitter splitter, IStorageService? storage = null, IFileMetadataExtractor? metadataExtractor = null)
   {
-    AclRepository aclRepository = new(Db);
+    AclRepository aclRepository = new(Db, _ids);
     return new DocumentIngestionService(
       Db,
       storage ?? _storage.Object,
       new SheetRepository(Db, aclRepository),
       new SourceFileRepository(Db),
-      new OutboxRepository(Db, _time),
+      new OutboxRepository(Db, _ids, _time),
       aclRepository,
       splitter,
       metadataExtractor ?? new MockFileMetadataExtractor(),
       _numbers,
+      _ids,
       _time,
       NullLogger<DocumentIngestionService>.Instance);
   }
+
+  private static Identity EntityIdOf(OutboxMessage message) =>
+    OutboxPayload.TryReadEntityId(message.Payload, out Identity? id) && id is not null
+      ? id
+      : throw new InvalidOperationException("The outbox payload names no entity.");
 }

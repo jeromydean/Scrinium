@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Scrinium.Core.Interfaces;
 using Scrinium.Infrastructure.Http;
+using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Outbox;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
@@ -112,6 +113,7 @@ namespace Scrinium.Worker
 
       // 4. Outbox consumers
       builder.Services.AddSingleton(TimeProvider.System);
+      builder.Services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
       builder.Services.Configure<OutboxOptions>(builder.Configuration.GetSection(OutboxOptions.SectionName));
       builder.Services.AddSingleton(OutboxWorkerId.Create(Environment.MachineName, Guid.NewGuid()));
       builder.Services.AddScoped<IOutboxConsumer, SearchIndexConsumer>();

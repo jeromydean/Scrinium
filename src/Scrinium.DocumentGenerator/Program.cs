@@ -5,6 +5,7 @@ using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Http;
+using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Search.Solr;
@@ -48,6 +49,7 @@ internal static class Program
     services.AddScoped<IOutboxRepository, OutboxRepository>();
     services.AddScoped<IDocumentNumberAllocator, PostgresDocumentNumberAllocator>();
     services.AddSingleton(TimeProvider.System);
+    services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
     services.AddScoped<IDocumentSplitter, MockDocumentSplitter>();
     services.AddScoped<IFileMetadataExtractor, MockFileMetadataExtractor>();
     services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();

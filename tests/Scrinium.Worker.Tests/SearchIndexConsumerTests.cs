@@ -12,6 +12,7 @@ namespace Scrinium.Worker.Tests;
 public class SearchIndexConsumerTests
 {
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
+  private static readonly DateTime CreatedAt = UploadedAt.UtcDateTime;
   private static readonly string Hash = new('a', 64);
 
   private readonly Dictionary<Identity, Sheet> _sheetRows = new();
@@ -48,9 +49,9 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_MixedBatch_SendsOneUpdateWithExistingSheetsAsUpsertsAndMissingOnesAsDeletes()
   {
     SourceFile file = AddOriginal("a.pdf");
-    Sheet root = AddSheet(Sheet.CreateRoot(Identity.New(), 5, file.Id, 0, UploadedAt, "alice"));
-    Identity gone = Identity.New();
-    Identity removed = Identity.New();
+    Sheet root = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 5, file.Id, 0, UploadedAt, "alice"));
+    Identity gone = Identity.FromGuid(Guid.NewGuid());
+    Identity removed = Identity.FromGuid(Guid.NewGuid());
     OutboxMessage indexRoot = Indexed(root.Id);
     OutboxMessage indexGone = Indexed(gone);
     OutboxMessage remove = Removed(removed);
@@ -67,7 +68,7 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_RemovedMessageForASheetThatStillExists_IndexesIt()
   {
     SourceFile file = AddOriginal("a.pdf");
-    Sheet root = AddSheet(Sheet.CreateRoot(Identity.New(), 5, file.Id, 0, UploadedAt, "alice"));
+    Sheet root = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 5, file.Id, 0, UploadedAt, "alice"));
 
     await HandleAsync(Removed(root.Id));
 
@@ -80,7 +81,7 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_Root_IndexesItWithItsOwnNumberFileAndMetadata()
   {
     SourceFile file = AddOriginal("Invoice.pdf");
-    Sheet root = AddSheet(Sheet.CreateRoot(Identity.New(), 10423, file.Id, 0, UploadedAt, "alice"));
+    Sheet root = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 10423, file.Id, 0, UploadedAt, "alice"));
     _metadataRows[file.Id] = [SourceFileMetadata.Create(file.Id, 0, "author", "Doe"), SourceFileMetadata.Create(file.Id, 1, "keyword", "tax")];
 
     await HandleAsync(Indexed(root.Id));
@@ -96,8 +97,8 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_ChildAndItsRootInOneBatch_TakesTheNumberFromTheRootWithoutAnotherLoad()
   {
     SourceFile file = AddOriginal("a.pdf");
-    Sheet root = AddSheet(Sheet.CreateRoot(Identity.New(), 77, file.Id, 0, UploadedAt, "alice"));
-    Sheet child = AddSheet(Sheet.CreateChild(Identity.New(), root, 1, file.Id, 1, UploadedAt, "alice"));
+    Sheet root = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 77, file.Id, 0, UploadedAt, "alice"));
+    Sheet child = AddSheet(Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, 1, file.Id, 1, UploadedAt, "alice"));
 
     await HandleAsync(Indexed(child.Id), Indexed(root.Id));
 
@@ -110,8 +111,8 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_ChildWithoutItsRoot_LoadsTheRootForTheDocumentNumber()
   {
     SourceFile file = AddOriginal("a.pdf");
-    Sheet root = AddSheet(Sheet.CreateRoot(Identity.New(), 77, file.Id, 0, UploadedAt, "alice"));
-    Sheet child = AddSheet(Sheet.CreateChild(Identity.New(), root, 1, file.Id, 1, UploadedAt, "alice"));
+    Sheet root = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 77, file.Id, 0, UploadedAt, "alice"));
+    Sheet child = AddSheet(Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, 1, file.Id, 1, UploadedAt, "alice"));
 
     await HandleAsync(Indexed(child.Id));
 
@@ -125,8 +126,8 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_ChildWhoseRootIsGone_IndexesWithoutANumber()
   {
     SourceFile file = AddOriginal("a.pdf");
-    Sheet root = Sheet.CreateRoot(Identity.New(), 77, file.Id, 0, UploadedAt, "alice");
-    Sheet child = AddSheet(Sheet.CreateChild(Identity.New(), root, 1, file.Id, 1, UploadedAt, "alice"));
+    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 77, file.Id, 0, UploadedAt, "alice");
+    Sheet child = AddSheet(Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, 1, file.Id, 1, UploadedAt, "alice"));
 
     await HandleAsync(Indexed(child.Id));
 
@@ -137,9 +138,9 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_SheetOnAConversion_FollowsConvertedFromIdToTheOriginalAndItsMetadata()
   {
     SourceFile original = AddOriginal("Report.docx");
-    SourceFile conversion = AddFile(SourceFile.CreateConversion(Identity.New(), original, "blob2", 900, new string('b', 64), 2));
+    SourceFile conversion = AddFile(SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob2", 900, new string('b', 64), 2));
     _metadataRows[original.Id] = [SourceFileMetadata.Create(original.Id, 0, "title", "Q1")];
-    Sheet root = AddSheet(Sheet.CreateRoot(Identity.New(), 1, conversion.Id, 0, UploadedAt, "alice"));
+    Sheet root = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, conversion.Id, 0, UploadedAt, "alice"));
 
     await HandleAsync(Indexed(root.Id));
 
@@ -152,7 +153,7 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_FileWithoutMetadata_IndexesWithNoPairs()
   {
     SourceFile file = AddOriginal("a.pdf");
-    Sheet root = AddSheet(Sheet.CreateRoot(Identity.New(), 1, file.Id, 0, UploadedAt, "alice"));
+    Sheet root = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, file.Id, 0, UploadedAt, "alice"));
 
     await HandleAsync(Indexed(root.Id));
 
@@ -163,7 +164,7 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_SameSheetTwice_IndexesItOnceAndBothMessagesSucceed()
   {
     SourceFile file = AddOriginal("a.pdf");
-    Sheet root = AddSheet(Sheet.CreateRoot(Identity.New(), 1, file.Id, 0, UploadedAt, "alice"));
+    Sheet root = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, file.Id, 0, UploadedAt, "alice"));
     OutboxMessage first = Indexed(root.Id);
     OutboxMessage second = Indexed(root.Id);
 
@@ -177,9 +178,9 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_MissingSourceFile_FailsOnlyThatMessage()
   {
     SourceFile file = AddOriginal("a.pdf");
-    Sheet good = AddSheet(Sheet.CreateRoot(Identity.New(), 1, file.Id, 0, UploadedAt, "alice"));
-    Identity missingFileId = Identity.New();
-    Sheet bad = AddSheet(Sheet.CreateRoot(Identity.New(), 2, missingFileId, 0, UploadedAt, "alice"));
+    Sheet good = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, file.Id, 0, UploadedAt, "alice"));
+    Identity missingFileId = Identity.FromGuid(Guid.NewGuid());
+    Sheet bad = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 2, missingFileId, 0, UploadedAt, "alice"));
     OutboxMessage badMessage = Indexed(bad.Id);
     OutboxMessage goodMessage = Indexed(good.Id);
 
@@ -194,11 +195,11 @@ public class SearchIndexConsumerTests
   [Fact]
   public async Task HandleBatchAsync_MissingOriginalOfAConversion_FailsOnlyThatMessage()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob", "Report.docx", "application/msword", 10, Hash, null);
-    SourceFile conversion = AddFile(SourceFile.CreateConversion(Identity.New(), original, "blob2", 900, new string('b', 64), 2));
-    Sheet bad = AddSheet(Sheet.CreateRoot(Identity.New(), 1, conversion.Id, 0, UploadedAt, "alice"));
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "Report.docx", "application/msword", 10, Hash, null);
+    SourceFile conversion = AddFile(SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob2", 900, new string('b', 64), 2));
+    Sheet bad = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, conversion.Id, 0, UploadedAt, "alice"));
     OutboxMessage badMessage = Indexed(bad.Id);
-    OutboxMessage removal = Removed(Identity.New());
+    OutboxMessage removal = Removed(Identity.FromGuid(Guid.NewGuid()));
 
     IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(badMessage, removal);
 
@@ -211,7 +212,7 @@ public class SearchIndexConsumerTests
   [Fact]
   public async Task HandleBatchAsync_OnlySheetHasAMissingFile_SendsNoUpdate()
   {
-    Sheet bad = AddSheet(Sheet.CreateRoot(Identity.New(), 1, Identity.New(), 0, UploadedAt, "alice"));
+    Sheet bad = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice"));
 
     IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(Indexed(bad.Id));
 
@@ -225,8 +226,8 @@ public class SearchIndexConsumerTests
   [InlineData("not json")]
   public async Task HandleBatchAsync_InvalidPayload_FailsOnlyThatMessage(string payload)
   {
-    OutboxMessage invalid = new(Identity.New(), OutboxMessageTypes.SheetIndexed, payload);
-    OutboxMessage removal = Removed(Identity.New());
+    OutboxMessage invalid = new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, payload, CreatedAt);
+    OutboxMessage removal = Removed(Identity.FromGuid(Guid.NewGuid()));
 
     IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(invalid, removal);
 
@@ -237,9 +238,9 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_SolrRejectsTheBatch_RetriesEachSheetAndFailsOnlyTheRejectedOnesMessages()
   {
     SourceFile file = AddOriginal("a.pdf");
-    Sheet good = AddSheet(Sheet.CreateRoot(Identity.New(), 1, file.Id, 0, UploadedAt, "alice"));
-    Sheet bad = AddSheet(Sheet.CreateRoot(Identity.New(), 2, file.Id, 1, UploadedAt, "alice"));
-    Identity removed = Identity.New();
+    Sheet good = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, file.Id, 0, UploadedAt, "alice"));
+    Sheet bad = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 2, file.Id, 1, UploadedAt, "alice"));
+    Identity removed = Identity.FromGuid(Guid.NewGuid());
     _search.Setup(s => s.UpdateSheetsAsync(
         It.Is<IReadOnlyList<SheetIndexEntry>>(u => u.Any(e => e.Sheet.Id == bad.Id)),
         It.IsAny<IReadOnlyList<Identity>>(),
@@ -269,7 +270,7 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_SolrRejectsASingleSheet_FailsItWithoutARetry()
   {
     SourceFile file = AddOriginal("a.pdf");
-    Sheet root = AddSheet(Sheet.CreateRoot(Identity.New(), 1, file.Id, 0, UploadedAt, "alice"));
+    Sheet root = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, file.Id, 0, UploadedAt, "alice"));
     _search.Setup(s => s.UpdateSheetsAsync(It.IsAny<IReadOnlyList<SheetIndexEntry>>(), It.IsAny<IReadOnlyList<Identity>>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new HttpRequestException("Solr is down."));
     OutboxMessage message = Indexed(root.Id);
@@ -284,7 +285,7 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_UnknownType_FailsThatMessage()
   {
     OutboxSubscriptions subscriptions = new(new Dictionary<string, IReadOnlyList<string>> { ["SomethingElse"] = [OutboxSubscriptions.SearchIndexer] });
-    OutboxMessage other = new(Identity.New(), "SomethingElse", OutboxPayload.ForEntity(Identity.New()), subscriptions);
+    OutboxMessage other = new(Identity.FromGuid(Guid.NewGuid()), "SomethingElse", OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), CreatedAt, subscriptions);
 
     IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(other);
 
@@ -308,14 +309,14 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_Cancelled_Propagates()
   {
     SourceFile file = AddOriginal("a.pdf");
-    Sheet root = AddSheet(Sheet.CreateRoot(Identity.New(), 1, file.Id, 0, UploadedAt, "alice"));
+    Sheet root = AddSheet(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, file.Id, 0, UploadedAt, "alice"));
     using (CancellationTokenSource cts = new())
     {
       _search.Setup(s => s.UpdateSheetsAsync(It.IsAny<IReadOnlyList<SheetIndexEntry>>(), It.IsAny<IReadOnlyList<Identity>>(), It.IsAny<CancellationToken>()))
         .Callback(cts.Cancel)
         .ThrowsAsync(new OperationCanceledException());
 
-      await Assert.ThrowsAsync<OperationCanceledException>(() => _consumer.HandleBatchAsync([Indexed(root.Id), Removed(Identity.New())], cts.Token));
+      await Assert.ThrowsAsync<OperationCanceledException>(() => _consumer.HandleBatchAsync([Indexed(root.Id), Removed(Identity.FromGuid(Guid.NewGuid()))], cts.Token));
     }
   }
 
@@ -324,9 +325,9 @@ public class SearchIndexConsumerTests
 
   private SheetIndexEntry SingleUpsert() => Assert.Single(Assert.Single(_updates).Upserts);
 
-  private static OutboxMessage Indexed(Identity sheetId) => new(Identity.New(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(sheetId));
+  private static OutboxMessage Indexed(Identity sheetId) => new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(sheetId), CreatedAt);
 
-  private static OutboxMessage Removed(Identity sheetId) => new(Identity.New(), OutboxMessageTypes.SheetRemoved, OutboxPayload.ForEntity(sheetId));
+  private static OutboxMessage Removed(Identity sheetId) => new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetRemoved, OutboxPayload.ForEntity(sheetId), CreatedAt);
 
   private static List<T> Pick<T>(Dictionary<Identity, T> rows, IReadOnlyCollection<Identity> ids) =>
     ids.Distinct().Where(rows.ContainsKey).Select(id => rows[id]).ToList();
@@ -344,5 +345,5 @@ public class SearchIndexConsumerTests
   }
 
   private SourceFile AddOriginal(string fileName) =>
-    AddFile(SourceFile.CreateOriginal(Identity.New(), "blob", fileName, "application/pdf", 1234, Hash, 2));
+    AddFile(SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", fileName, "application/pdf", 1234, Hash, 2));
 }

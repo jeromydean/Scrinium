@@ -20,25 +20,33 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
   private readonly IAclRepository _aclRepository;
   private readonly IOutboxRepository _outboxRepository;
   private readonly IDocumentNumberAllocator _documentNumberAllocator;
+  private readonly IIdGenerator _idGenerator;
+  private readonly TimeProvider _timeProvider;
 
   public SheetHierarchyService(
     ScriniumDbContext dbContext,
     ISheetRepository sheetRepository,
     IAclRepository aclRepository,
     IOutboxRepository outboxRepository,
-    IDocumentNumberAllocator documentNumberAllocator)
+    IDocumentNumberAllocator documentNumberAllocator,
+    IIdGenerator idGenerator,
+    TimeProvider timeProvider)
   {
     ArgumentNullException.ThrowIfNull(dbContext);
     ArgumentNullException.ThrowIfNull(sheetRepository);
     ArgumentNullException.ThrowIfNull(aclRepository);
     ArgumentNullException.ThrowIfNull(outboxRepository);
     ArgumentNullException.ThrowIfNull(documentNumberAllocator);
+    ArgumentNullException.ThrowIfNull(idGenerator);
+    ArgumentNullException.ThrowIfNull(timeProvider);
 
     _dbContext = dbContext;
     _sheetRepository = sheetRepository;
     _aclRepository = aclRepository;
     _outboxRepository = outboxRepository;
     _documentNumberAllocator = documentNumberAllocator;
+    _idGenerator = idGenerator;
+    _timeProvider = timeProvider;
   }
 
   public async Task PromoteAsync(Identity sheetId, IEnumerable<string> tokens, CancellationToken ct = default)
@@ -148,6 +156,6 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
   private async Task AddIndexMessageAsync(Identity sheetId, CancellationToken ct)
   {
     await _outboxRepository.AddAsync(
-      new OutboxMessage(Identity.New(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(sheetId)), ct);
+      new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(sheetId), _timeProvider.GetUtcNow().UtcDateTime), ct);
   }
 }

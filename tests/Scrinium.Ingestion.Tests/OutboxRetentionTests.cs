@@ -60,7 +60,7 @@ public sealed class OutboxRetentionTests : IDisposable
     {
       [OutboxMessageTypes.SheetIndexed] = [OutboxSubscriptions.SearchIndexer, "audit"],
     });
-    OutboxMessage message = new(Identity.New(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.New()), subscriptions);
+    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), Old, subscriptions);
     await SaveAsync(message, Old);
     await _database.Context.OutboxDeliveries
       .Where(d => d.MessageId == message.Id && d.Consumer == OutboxSubscriptions.SearchIndexer)
@@ -98,7 +98,7 @@ public sealed class OutboxRetentionTests : IDisposable
   {
     int count = OutboxRetention.ChunkSize + 5;
     List<OutboxMessage> messages = Enumerable.Range(0, count)
-      .Select(_ => new OutboxMessage(Identity.New(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.New())))
+      .Select(_ => new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), Old))
       .ToList();
     _database.Context.OutboxMessages.AddRange(messages);
     await _database.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -126,7 +126,7 @@ public sealed class OutboxRetentionTests : IDisposable
 
   private async Task<Identity> AddAsync(DateTime createdAt, DeliveryState state)
   {
-    OutboxMessage message = new(Identity.New(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.New()));
+    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), createdAt);
     await SaveAsync(message, createdAt);
 
     IQueryable<OutboxDelivery> deliveries = _database.Context.OutboxDeliveries.Where(d => d.MessageId == message.Id);

@@ -12,7 +12,7 @@ public class SolrSheetDocumentTests
   [Fact]
   public void From_Root_HasOwnFieldsNumberTokensUploadFactsAndFileFields()
   {
-    Sheet root = Sheet.CreateRoot(Identity.New(), 10423, Identity.New(), 0, UploadedAt, "alice");
+    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 10423, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
     root.SetAllowedAccessTokens(["user_1", "role_x"]);
     SourceFile file = SourceFile.CreateOriginal(root.SourceFileId, "blob", "Invoice_2024-03.pdf", "application/pdf", 1234, Hash, 3);
 
@@ -40,9 +40,9 @@ public class SolrSheetDocumentTests
   [Fact]
   public void From_Child_HasTheBundleNumberAndNoTokens()
   {
-    Identity fileId = Identity.New();
-    Sheet root = Sheet.CreateRoot(Identity.New(), 10423, fileId, 0, UploadedAt, "alice");
-    Sheet child = Sheet.CreateChild(Identity.New(), root, 2, fileId, 2, UploadedAt, "bob");
+    Identity fileId = Identity.FromGuid(Guid.NewGuid());
+    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 10423, fileId, 0, UploadedAt, "alice");
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, 2, fileId, 2, UploadedAt, "bob");
     SourceFile file = SourceFile.CreateOriginal(fileId, "blob", "a.pdf", "application/pdf", 10, Hash, 3);
 
     Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(child, 10423, file, []));
@@ -67,9 +67,9 @@ public class SolrSheetDocumentTests
   [Fact]
   public void From_ConversionsOriginal_UsesTheOriginalsNameContentTypeSizeAndMetadata()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob1", "Report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 5000, Hash, null);
-    SourceFile conversion = SourceFile.CreateConversion(Identity.New(), original, "blob2", 9000, new string('b', 64), 2);
-    Sheet root = Sheet.CreateRoot(Identity.New(), 1, conversion.Id, 0, UploadedAt, "alice");
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob1", "Report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 5000, Hash, null);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob2", 9000, new string('b', 64), 2);
+    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, conversion.Id, 0, UploadedAt, "alice");
 
     Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(root, 1, original, [new("author", "Doe")]));
 
@@ -187,7 +187,7 @@ public class SolrSheetDocumentTests
     Assert.Throws<ArgumentNullException>(() => SolrSheetDocument.From(null!)); // null! tests the guard.
   }
 
-  private static Sheet CreateRoot() => Sheet.CreateRoot(Identity.New(), 1, Identity.New(), 0, UploadedAt, "alice");
+  private static Sheet CreateRoot() => Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
 
   private static SheetIndexEntry Entry(Sheet sheet, IReadOnlyList<MetadataEntry> metadata) =>
     new(sheet, 1, SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, Hash, 1), metadata);

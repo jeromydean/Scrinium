@@ -15,9 +15,12 @@ public sealed class SheetHierarchyServiceTests : IDisposable
 {
   private static readonly string[] AliceTokens = ["user_alice"];
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+  private static readonly DateTimeOffset PromotedAt = new(2026, 12, 2, 9, 30, 0, TimeSpan.Zero);
   private const string Uploader = "bob";
 
   private readonly SqliteTestDatabase _database = new();
+  private readonly SequentialIdGenerator _ids = new();
+  private readonly FakeTimeProvider _time = new(PromotedAt);
   private readonly AclRepository _aclRepository;
   private readonly SheetRepository _sheetRepository;
   private readonly SheetHierarchyService _service;
@@ -29,10 +32,10 @@ public sealed class SheetHierarchyServiceTests : IDisposable
 
   public SheetHierarchyServiceTests()
   {
-    _aclRepository = new AclRepository(Db);
+    _aclRepository = new AclRepository(Db, _ids);
     _sheetRepository = new SheetRepository(Db, _aclRepository);
-    _service = new SheetHierarchyService(Db, _sheetRepository, _aclRepository, new OutboxRepository(Db, new FakeTimeProvider(UploadedAt)), _numbers);
-    _sourceFile = SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), 10);
+    _service = new SheetHierarchyService(Db, _sheetRepository, _aclRepository, new OutboxRepository(Db, _ids, _time), _numbers, _ids, _time);
+    _sourceFile = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), 10);
     Db.SourceFiles.Add(_sourceFile);
     Db.SaveChanges();
   }
@@ -52,6 +55,27 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     Assert.Equal(0, promoted.SequenceNumber);
     Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetTokensForResourceAsync(promoted.Id, TestContext.Current.CancellationToken)).Order());
     Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetTokensForResourceAsync(root.Id, TestContext.Current.CancellationToken)).Order());
+  }
+
+  [Fact]
+  public async Task PromoteAsync_MiddleChild_IndexEventsTakeTheGeneratorsIdsAndTheCurrentTime()
+  {
+    (_, List<Sheet> children) = await AddBundleAsync(3, "user_alice");
+    long before = _ids.Count;
+
+    await _service.PromoteAsync(children[0].Id, AliceTokens, TestContext.Current.CancellationToken);
+
+    // The promoted sheet's ACL row takes the first id; its event and the two moved siblings' follow.
+    Db.ChangeTracker.Clear();
+    Assert.Equal(SequentialIdGenerator.Expected(before + 1), (await Db.Acls.SingleAsync(a => a.ResourceId == children[0].Id, TestContext.Current.CancellationToken)).Id);
+    List<OutboxMessage> messages = await Db.OutboxMessages.ToListAsync(TestContext.Current.CancellationToken);
+    Dictionary<Identity, Identity> messageIdBySheet = messages.ToDictionary(
+      EntityIdOf,
+      m => m.Id);
+    Assert.Equal(SequentialIdGenerator.Expected(before + 2), messageIdBySheet[children[0].Id]);
+    Assert.Equal(SequentialIdGenerator.Expected(before + 3), messageIdBySheet[children[1].Id]);
+    Assert.Equal(SequentialIdGenerator.Expected(before + 4), messageIdBySheet[children[2].Id]);
+    Assert.All(messages, m => Assert.Equal(PromotedAt.UtcDateTime, m.CreatedAt));
   }
 
   [Fact]
@@ -145,7 +169,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   [Fact]
   public async Task PromoteAsync_UnknownSheet_ThrowsKeyNotFoundException()
   {
-    await Assert.ThrowsAsync<KeyNotFoundException>(() => _service.PromoteAsync(Identity.New(), AliceTokens, TestContext.Current.CancellationToken));
+    await Assert.ThrowsAsync<KeyNotFoundException>(() => _service.PromoteAsync(Identity.FromGuid(Guid.NewGuid()), AliceTokens, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -220,21 +244,21 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   {
     (Sheet lone, _) = await AddBundleAsync(0, "user_alice");
 
-    await Assert.ThrowsAsync<KeyNotFoundException>(() => _service.DemoteAsync(lone.Id, Identity.New(), AliceTokens, TestContext.Current.CancellationToken));
+    await Assert.ThrowsAsync<KeyNotFoundException>(() => _service.DemoteAsync(lone.Id, Identity.FromGuid(Guid.NewGuid()), AliceTokens, TestContext.Current.CancellationToken));
   }
 
   public void Dispose() => _database.Dispose();
 
   private async Task<(Sheet Root, List<Sheet> Children)> AddBundleAsync(int childCount, params string[] tokens)
   {
-    Sheet root = Sheet.CreateRoot(Identity.New(), ++_lastSetupNumber, _sourceFile.Id, 0, UploadedAt, Uploader);
+    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), ++_lastSetupNumber, _sourceFile.Id, 0, UploadedAt, Uploader);
     await _sheetRepository.AddAsync(root);
     await _aclRepository.AddAsync(root.Id, tokens);
 
     List<Sheet> children = [];
     for (int i = 1; i <= childCount; i++)
     {
-      Sheet child = Sheet.CreateChild(Identity.New(), root, i, _sourceFile.Id, i, UploadedAt, Uploader);
+      Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, i, _sourceFile.Id, i, UploadedAt, Uploader);
       await _sheetRepository.AddAsync(child);
       children.Add(child);
     }
@@ -251,4 +275,9 @@ public sealed class SheetHierarchyServiceTests : IDisposable
       .OfType<Identity>()
       .ToList();
   }
+
+  private static Identity EntityIdOf(OutboxMessage message) =>
+    OutboxPayload.TryReadEntityId(message.Payload, out Identity? id) && id is not null
+      ? id
+      : throw new InvalidOperationException("The outbox payload names no entity.");
 }

@@ -5,14 +5,14 @@ namespace Scrinium.Core.Tests;
 
 public class SheetTests
 {
-  private static readonly Identity SourceFileId = Identity.New();
+  private static readonly Identity SourceFileId = Identity.FromGuid(Guid.NewGuid());
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 30, 0, TimeSpan.Zero);
   private const string Uploader = "alice";
 
   [Fact]
   public void CreateRoot_ValidInputs_CreatesRootAtPositionZero()
   {
-    Identity id = Identity.New();
+    Identity id = Identity.FromGuid(Guid.NewGuid());
 
     Sheet root = Sheet.CreateRoot(id, 10423, SourceFileId, 0, UploadedAt, Uploader);
 
@@ -35,7 +35,7 @@ public class SheetTests
   [InlineData(-1)]
   public void CreateRoot_DocumentNumberBelowOne_ThrowsArgumentOutOfRangeException(long documentNumber)
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => Sheet.CreateRoot(Identity.New(), documentNumber, SourceFileId, 0, UploadedAt, Uploader));
+    Assert.Throws<ArgumentOutOfRangeException>(() => Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), documentNumber, SourceFileId, 0, UploadedAt, Uploader));
   }
 
   [Theory]
@@ -45,7 +45,7 @@ public class SheetTests
   public void CreateRoot_BlankUploadedBy_ThrowsArgumentException(string? uploadedBy)
   {
     // null! deliberately violates the contract to test the guard clause.
-    Assert.Throws<ArgumentException>(() => Sheet.CreateRoot(Identity.New(), 1, SourceFileId, 0, UploadedAt, uploadedBy!));
+    Assert.Throws<ArgumentException>(() => Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, SourceFileId, 0, UploadedAt, uploadedBy!));
   }
 
   [Fact]
@@ -53,7 +53,7 @@ public class SheetTests
   {
     string uploadedBy = new('a', Sheet.MaxUploadedByLength);
 
-    Sheet root = Sheet.CreateRoot(Identity.New(), 1, SourceFileId, 0, UploadedAt, uploadedBy);
+    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, SourceFileId, 0, UploadedAt, uploadedBy);
 
     Assert.Equal(uploadedBy, root.UploadedBy);
   }
@@ -63,13 +63,13 @@ public class SheetTests
   {
     string uploadedBy = new('a', Sheet.MaxUploadedByLength + 1);
 
-    Assert.Throws<ArgumentException>(() => Sheet.CreateRoot(Identity.New(), 1, SourceFileId, 0, UploadedAt, uploadedBy));
+    Assert.Throws<ArgumentException>(() => Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, SourceFileId, 0, UploadedAt, uploadedBy));
   }
 
   [Fact]
   public void CreateRoot_NegativeSourceIndex_ThrowsArgumentOutOfRangeException()
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => Sheet.CreateRoot(Identity.New(), 1, SourceFileId, -1, UploadedAt, Uploader));
+    Assert.Throws<ArgumentOutOfRangeException>(() => Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, SourceFileId, -1, UploadedAt, Uploader));
   }
 
   [Fact]
@@ -77,14 +77,14 @@ public class SheetTests
   {
     // null! deliberately violates the contract to test the guard clauses.
     Assert.Throws<ArgumentNullException>(() => Sheet.CreateRoot(null!, 1, SourceFileId, 0, UploadedAt, Uploader));
-    Assert.Throws<ArgumentNullException>(() => Sheet.CreateRoot(Identity.New(), 1, null!, 0, UploadedAt, Uploader));
+    Assert.Throws<ArgumentNullException>(() => Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, null!, 0, UploadedAt, Uploader));
   }
 
   [Fact]
   public void CreateChild_ValidInputs_PointsAtRoot()
   {
     Sheet root = CreateRoot();
-    Identity id = Identity.New();
+    Identity id = Identity.FromGuid(Guid.NewGuid());
 
     Sheet child = Sheet.CreateChild(id, root, 1, SourceFileId, 1, UploadedAt, Uploader);
 
@@ -105,7 +105,7 @@ public class SheetTests
   [InlineData(" ")]
   public void CreateChild_BlankUploadedBy_ThrowsArgumentException(string uploadedBy)
   {
-    Assert.Throws<ArgumentException>(() => Sheet.CreateChild(Identity.New(), CreateRoot(), 1, SourceFileId, 1, UploadedAt, uploadedBy));
+    Assert.Throws<ArgumentException>(() => Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 1, SourceFileId, 1, UploadedAt, uploadedBy));
   }
 
   [Fact]
@@ -113,15 +113,15 @@ public class SheetTests
   {
     string uploadedBy = new('a', Sheet.MaxUploadedByLength + 1);
 
-    Assert.Throws<ArgumentException>(() => Sheet.CreateChild(Identity.New(), CreateRoot(), 1, SourceFileId, 1, UploadedAt, uploadedBy));
+    Assert.Throws<ArgumentException>(() => Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 1, SourceFileId, 1, UploadedAt, uploadedBy));
   }
 
   [Fact]
   public void CreateChild_ParentIsChild_ThrowsArgumentException()
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), CreateRoot(), 1, SourceFileId, 1, UploadedAt, Uploader);
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 1, SourceFileId, 1, UploadedAt, Uploader);
 
-    Assert.Throws<ArgumentException>(() => Sheet.CreateChild(Identity.New(), child, 2, SourceFileId, 2, UploadedAt, Uploader));
+    Assert.Throws<ArgumentException>(() => Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), child, 2, SourceFileId, 2, UploadedAt, Uploader));
   }
 
   [Theory]
@@ -129,26 +129,26 @@ public class SheetTests
   [InlineData(-1)]
   public void CreateChild_SequenceNumberBelowOne_ThrowsArgumentOutOfRangeException(int sequenceNumber)
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => Sheet.CreateChild(Identity.New(), CreateRoot(), sequenceNumber, SourceFileId, 1, UploadedAt, Uploader));
+    Assert.Throws<ArgumentOutOfRangeException>(() => Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), sequenceNumber, SourceFileId, 1, UploadedAt, Uploader));
   }
 
   [Fact]
   public void CreateChild_NegativeSourceIndex_ThrowsArgumentOutOfRangeException()
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => Sheet.CreateChild(Identity.New(), CreateRoot(), 1, SourceFileId, -1, UploadedAt, Uploader));
+    Assert.Throws<ArgumentOutOfRangeException>(() => Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 1, SourceFileId, -1, UploadedAt, Uploader));
   }
 
   [Fact]
   public void CreateChild_NullRoot_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clause.
-    Assert.Throws<ArgumentNullException>(() => Sheet.CreateChild(Identity.New(), null!, 1, SourceFileId, 1, UploadedAt, Uploader));
+    Assert.Throws<ArgumentNullException>(() => Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), null!, 1, SourceFileId, 1, UploadedAt, Uploader));
   }
 
   [Fact]
   public void Promote_Child_BecomesRootAtPositionZero()
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), CreateRoot(), 3, SourceFileId, 3, UploadedAt, Uploader);
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 3, SourceFileId, 3, UploadedAt, Uploader);
 
     child.Promote(77);
 
@@ -161,7 +161,7 @@ public class SheetTests
   [Fact]
   public void Promote_SetsDocumentNumber()
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), CreateRoot(), 1, SourceFileId, 1, UploadedAt, Uploader);
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 1, SourceFileId, 1, UploadedAt, Uploader);
 
     child.Promote(77);
 
@@ -179,7 +179,7 @@ public class SheetTests
   [InlineData(-1)]
   public void Promote_DocumentNumberBelowOne_ThrowsArgumentOutOfRangeException(long documentNumber)
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), CreateRoot(), 1, SourceFileId, 1, UploadedAt, Uploader);
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 1, SourceFileId, 1, UploadedAt, Uploader);
 
     Assert.Throws<ArgumentOutOfRangeException>(() => child.Promote(documentNumber));
   }
@@ -212,7 +212,7 @@ public class SheetTests
   [Fact]
   public void Demote_Child_ThrowsInvalidOperationException()
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), CreateRoot(), 1, SourceFileId, 1, UploadedAt, Uploader);
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 1, SourceFileId, 1, UploadedAt, Uploader);
 
     Assert.Throws<InvalidOperationException>(() => child.Demote(CreateRoot(), 1));
   }
@@ -228,7 +228,7 @@ public class SheetTests
   [Fact]
   public void Demote_NewParentIsChild_ThrowsArgumentException()
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), CreateRoot(), 1, SourceFileId, 1, UploadedAt, Uploader);
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 1, SourceFileId, 1, UploadedAt, Uploader);
 
     Assert.Throws<ArgumentException>(() => CreateRoot().Demote(child, 1));
   }
@@ -244,7 +244,7 @@ public class SheetTests
   [Fact]
   public void PromoteThenDemote_Always_KeepsSourceFileAndIndex()
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), CreateRoot(), 2, SourceFileId, 5, UploadedAt, Uploader);
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 2, SourceFileId, 5, UploadedAt, Uploader);
 
     child.Promote(9);
     child.Demote(CreateRoot(), 7);
@@ -256,7 +256,7 @@ public class SheetTests
   [Fact]
   public void PromoteDemoteAndMove_Always_KeepUploadFacts()
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), CreateRoot(), 2, SourceFileId, 5, UploadedAt, Uploader);
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 2, SourceFileId, 5, UploadedAt, Uploader);
 
     child.Promote(9);
     Assert.Equal((UploadedAt, Uploader), (child.UploadedAt, child.UploadedBy));
@@ -271,7 +271,7 @@ public class SheetTests
   [Fact]
   public void MoveTo_Child_ChangesSequenceNumber()
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), CreateRoot(), 3, SourceFileId, 3, UploadedAt, Uploader);
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 3, SourceFileId, 3, UploadedAt, Uploader);
 
     child.MoveTo(2);
 
@@ -287,7 +287,7 @@ public class SheetTests
   [Fact]
   public void MoveTo_BelowOne_ThrowsArgumentOutOfRangeException()
   {
-    Sheet child = Sheet.CreateChild(Identity.New(), CreateRoot(), 1, SourceFileId, 1, UploadedAt, Uploader);
+    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), CreateRoot(), 1, SourceFileId, 1, UploadedAt, Uploader);
 
     Assert.Throws<ArgumentOutOfRangeException>(() => child.MoveTo(0));
   }
@@ -333,5 +333,5 @@ public class SheetTests
     Assert.Null(CreateRoot().PageText);
   }
 
-  private static Sheet CreateRoot() => Sheet.CreateRoot(Identity.New(), 1, SourceFileId, 0, UploadedAt, Uploader);
+  private static Sheet CreateRoot() => Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, SourceFileId, 0, UploadedAt, Uploader);
 }

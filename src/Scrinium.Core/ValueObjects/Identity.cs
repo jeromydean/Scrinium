@@ -5,7 +5,6 @@ namespace Scrinium.Core.ValueObjects;
 
 public record Identity(Guid Value) : IParsable<Identity>
 {
-  public static Identity New() => new(Guid.NewGuid());
   public static Identity FromGuid(Guid id) => new(id);
 
   public override string ToString() => Value.ToString();
