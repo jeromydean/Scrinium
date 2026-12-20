@@ -10,7 +10,7 @@ namespace Scrinium.Core.Outbox;
 /// </summary>
 public sealed class OutboxSubscriptions
 {
-  /// <summary>The consumer that keeps the search index in step with the sheets.</summary>
+  /// <summary>The consumer that keeps the search index in step with the sheets and bundles.</summary>
   public const string SearchIndexer = "search-indexer";
 
   /// <summary>The subscriptions the application runs with.</summary>
@@ -18,6 +18,7 @@ public sealed class OutboxSubscriptions
   {
     [OutboxMessageTypes.SheetIndexed] = [SearchIndexer],
     [OutboxMessageTypes.SheetRemoved] = [SearchIndexer],
+    [OutboxMessageTypes.BundleIndexed] = [SearchIndexer],
   });
 
   private readonly FrozenDictionary<string, IReadOnlyList<string>> _consumersByType;

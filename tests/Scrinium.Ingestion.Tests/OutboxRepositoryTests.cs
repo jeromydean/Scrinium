@@ -183,28 +183,26 @@ public sealed class OutboxRepositoryTests : IDisposable
   }
 
   [Fact]
-  public async Task AddSheetIndexMessagesForAllSheetsAsync_SheetsAcrossSeveralBatches_QueuesOneSheetIndexedMessagePerSheet()
+  public async Task AddIndexMessagesForAllAsync_AcrossSeveralBatches_QueuesOneEventPerBundleAndPerSheet()
   {
-    List<Identity> sheetIds = AddSheets(5);
+    (Identity bundleId, List<Identity> sheetIds) = AddBundleWithSheets(4);
 
-    int queued = await _repository.AddSheetIndexMessagesForAllSheetsAsync(2, TestContext.Current.CancellationToken);
+    int queued = await _repository.AddIndexMessagesForAllAsync(2, TestContext.Current.CancellationToken);
 
     Assert.Equal(5, queued);
     List<OutboxMessage> messages = _database.Context.OutboxMessages.ToList();
-    Assert.All(messages, m => Assert.Equal(OutboxMessageTypes.SheetIndexed, m.Type));
-    List<Identity> queuedIds = messages
-      .Select(m => OutboxPayload.TryReadEntityId(m.Payload, out Identity? id) ? id : null)
-      .OfType<Identity>()
-      .ToList();
-    Assert.Equal(sheetIds.OrderBy(id => id.Value), queuedIds.OrderBy(id => id.Value));
+    OutboxMessage bundleEvent = Assert.Single(messages, m => m.Type == OutboxMessageTypes.BundleIndexed);
+    Assert.Equal(OutboxPayload.ForEntity(bundleId), bundleEvent.Payload);
+    List<string> sheetPayloads = messages.Where(m => m.Type == OutboxMessageTypes.SheetIndexed).Select(m => m.Payload).ToList();
+    Assert.Equal(sheetIds.Select(id => OutboxPayload.ForSheet(id, bundleId)).Order(), sheetPayloads.Order());
   }
 
   [Fact]
-  public async Task AddSheetIndexMessagesForAllSheetsAsync_SheetsAcrossSeveralBatches_SavesASearchIndexerDeliveryPerMessage()
+  public async Task AddIndexMessagesForAllAsync_AcrossSeveralBatches_SavesASearchIndexerDeliveryPerMessage()
   {
-    AddSheets(5);
+    AddBundleWithSheets(4);
 
-    await _repository.AddSheetIndexMessagesForAllSheetsAsync(2, TestContext.Current.CancellationToken);
+    await _repository.AddIndexMessagesForAllAsync(2, TestContext.Current.CancellationToken);
 
     List<OutboxDelivery> deliveries = await _database.Context.OutboxDeliveries.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal(5, deliveries.Count);
@@ -213,11 +211,11 @@ public sealed class OutboxRepositoryTests : IDisposable
   }
 
   [Fact]
-  public async Task AddSheetIndexMessagesForAllSheetsAsync_SheetsAcrossSeveralBatches_TakesIdsFromTheGeneratorAndTimeFromTheClock()
+  public async Task AddIndexMessagesForAllAsync_AcrossSeveralBatches_TakesIdsFromTheGeneratorAndTimeFromTheClock()
   {
-    AddSheets(3);
+    AddBundleWithSheets(2);
 
-    await _repository.AddSheetIndexMessagesForAllSheetsAsync(2, TestContext.Current.CancellationToken);
+    await _repository.AddIndexMessagesForAllAsync(2, TestContext.Current.CancellationToken);
 
     List<OutboxMessage> messages = await _database.Context.OutboxMessages.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal(
@@ -227,9 +225,9 @@ public sealed class OutboxRepositoryTests : IDisposable
   }
 
   [Fact]
-  public async Task AddSheetIndexMessagesForAllSheetsAsync_NoSheets_QueuesNothing()
+  public async Task AddIndexMessagesForAllAsync_NothingStored_QueuesNothing()
   {
-    int queued = await _repository.AddSheetIndexMessagesForAllSheetsAsync(1000, TestContext.Current.CancellationToken);
+    int queued = await _repository.AddIndexMessagesForAllAsync(1000, TestContext.Current.CancellationToken);
 
     Assert.Equal(0, queued);
     Assert.Empty(_database.Context.OutboxMessages);
@@ -239,10 +237,10 @@ public sealed class OutboxRepositoryTests : IDisposable
   [Theory]
   [InlineData(0)]
   [InlineData(-1)]
-  public async Task AddSheetIndexMessagesForAllSheetsAsync_BatchSizeNotPositive_ThrowsArgumentOutOfRangeException(int batchSize)
+  public async Task AddIndexMessagesForAllAsync_BatchSizeNotPositive_ThrowsArgumentOutOfRangeException(int batchSize)
   {
     await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-      () => _repository.AddSheetIndexMessagesForAllSheetsAsync(batchSize, TestContext.Current.CancellationToken));
+      () => _repository.AddIndexMessagesForAllAsync(batchSize, TestContext.Current.CancellationToken));
   }
 
   public void Dispose() => _database.Dispose();
@@ -266,19 +264,21 @@ public sealed class OutboxRepositoryTests : IDisposable
   private Task<OutboxDelivery> GetDeliveryAsync(Identity messageId) =>
     _database.Context.OutboxDeliveries.AsNoTracking().SingleAsync(d => d.MessageId == messageId, TestContext.Current.CancellationToken);
 
-  private List<Identity> AddSheets(int count)
+  private (Identity BundleId, List<Identity> SheetIds) AddBundleWithSheets(int count)
   {
     SourceFile sourceFile = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), count);
     _database.Context.SourceFiles.Add(sourceFile);
     DateTimeOffset uploadedAt = new(2026, 12, 20, 9, 0, 0, TimeSpan.Zero);
-    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, sourceFile.Id, 0, uploadedAt, "alice");
-    _database.Context.Sheets.Add(root);
-    for (int i = 1; i < count; i++)
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, uploadedAt, "alice");
+    _database.Context.Bundles.Add(bundle);
+    long position = SheetPositions.First;
+    for (int i = 0; i < count; i++)
     {
-      _database.Context.Sheets.Add(Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, i, sourceFile.Id, i, uploadedAt, "alice"));
+      _database.Context.Sheets.Add(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, sourceFile.Id, i, uploadedAt, "alice"));
+      position = SheetPositions.After(position);
     }
 
     _database.Context.SaveChanges();
-    return _database.Context.Sheets.Select(s => s.Id).ToList();
+    return (bundle.Id, _database.Context.Sheets.Select(s => s.Id).ToList());
   }
 }

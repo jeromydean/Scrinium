@@ -36,6 +36,7 @@ namespace Scrinium.API
         options.UseNpgsql(connectionString));
 
       // 2. Repositories
+      builder.Services.AddScoped<IBundleRepository, BundleRepository>();
       builder.Services.AddScoped<ISheetRepository, SheetRepository>();
       builder.Services.AddScoped<ISourceFileRepository, SourceFileRepository>();
       builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();

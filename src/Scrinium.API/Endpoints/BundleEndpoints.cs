@@ -19,9 +19,6 @@ public static class BundleEndpoints
   /// <summary>The 404 detail when a bundle doesn't exist or the caller may not see it.</summary>
   public const string BundleNotFoundDetail = "The bundle was not found.";
 
-  /// <summary>The 404 detail when the id names a sheet inside a bundle the caller may see.</summary>
-  public const string NotABundleDetail = "The id names a sheet inside a bundle, not a bundle. Use the bundle's (root sheet's) id.";
-
   /// <summary>The 404 detail when a sheet doesn't exist or the caller may not see it.</summary>
   public const string SheetNotFoundDetail = "The sheet was not found.";
 
@@ -54,7 +51,6 @@ public static class BundleEndpoints
     return result switch
     {
       BundleSheetsResult.Found found => Results.Ok(ToResponse(found.Bundle)),
-      BundleSheetsResult.NotABundle => Results.Problem(NotABundleDetail, statusCode: StatusCodes.Status404NotFound),
       _ => Results.Problem(BundleNotFoundDetail, statusCode: StatusCodes.Status404NotFound),
     };
   }
@@ -94,8 +90,9 @@ public static class BundleEndpoints
 
   private static BundleSheetsResponse ToResponse(BundleSheets bundle)
   {
+    // The sheets come in position order; page numbers are dense, whatever gaps the positions have.
     List<BundleSheetResponse> sheets = bundle.Sheets
-      .Select(s => new BundleSheetResponse(s.Id.Value, s.SequenceNumber))
+      .Select((s, index) => new BundleSheetResponse(s.Id.Value, index + 1))
       .ToList();
     return new BundleSheetsResponse(bundle.BundleId.Value, bundle.DocumentNumber, sheets);
   }

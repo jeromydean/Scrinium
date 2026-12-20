@@ -7,7 +7,7 @@ namespace Scrinium.Client.Tests;
 
 public class SearchViewModelTests
 {
-  private static readonly Guid RootId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+  private static readonly Guid BundleId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
   // Only its local time zone is read: UTC unless a test sets another.
   private static readonly FakeTimeProvider Time = new();
@@ -226,9 +226,9 @@ public class SearchViewModelTests
     Task firstRun = viewModel.SearchCommand.ExecuteAsync(null);
     viewModel.Query = "new";
     Task secondRun = viewModel.SearchCommand.ExecuteAsync(null);
-    second.SetResult(new SearchPage(1, 0, 50, [new SearchHit(Guid.NewGuid(), RootId, 0, 2)]));
+    second.SetResult(new SearchPage(1, 0, 50, [new SearchHit(Guid.NewGuid(), BundleId, 1, 2)]));
     await secondRun;
-    first.SetResult(new SearchPage(9, 0, 50, [new SearchHit(Guid.NewGuid(), RootId, 0, 1)]));
+    first.SetResult(new SearchPage(9, 0, 50, [new SearchHit(Guid.NewGuid(), BundleId, 1, 1)]));
     await firstRun;
 
     SearchResultItem item = Assert.Single(viewModel.Results);
@@ -341,14 +341,14 @@ public class SearchViewModelTests
     Guid sheetId = Guid.NewGuid();
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SearchPage(2, 0, 50, [new SearchHit(sheetId, RootId, 0, null), new SearchHit(Guid.NewGuid(), RootId, 4, 10423)]));
+      .ReturnsAsync(new SearchPage(2, 0, 50, [new SearchHit(sheetId, BundleId, 1, null), new SearchHit(Guid.NewGuid(), BundleId, 5, 10423)]));
     SearchViewModel viewModel = new(apiClient.Object, Time);
 
     await viewModel.SearchCommand.ExecuteAsync(null);
 
     Assert.Collection(
       viewModel.Results,
-      r => Assert.Equal(("Document ?", "Page 1", sheetId, RootId), (r.Title, r.Detail, r.SheetId, r.RootId)),
+      r => Assert.Equal(("Document ?", "Page 1", sheetId, BundleId), (r.Title, r.Detail, r.SheetId, r.BundleId)),
       r => Assert.Equal(("Document 10423", "Page 5"), (r.Title, r.Detail)));
   }
 
@@ -460,7 +460,7 @@ public class SearchViewModelTests
     FakeTimeProvider time = new();
     time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("Test+2", TimeSpan.FromHours(2), "Test+2", "Test+2"));
     Mock<IScriniumApiClient> apiClient = new();
-    SearchHit hit = new(Guid.NewGuid(), RootId, 0, 5, UploadedAt: new DateTimeOffset(2026, 12, 1, 23, 30, 0, TimeSpan.Zero));
+    SearchHit hit = new(Guid.NewGuid(), BundleId, 1, 5, UploadedAt: new DateTimeOffset(2026, 12, 1, 23, 30, 0, TimeSpan.Zero));
     AnswerAnySearch(apiClient, new SearchPage(1, 0, 50, [hit]));
     SearchViewModel viewModel = new(apiClient.Object, time);
 
@@ -647,6 +647,6 @@ public class SearchViewModelTests
 
   private static SearchPage Page(long total, int offset, int count) =>
     new(total, offset, SearchViewModel.PageSize, Enumerable.Range(offset, count)
-      .Select(i => new SearchHit(Guid.NewGuid(), RootId, 0, (long)i))
+      .Select(i => new SearchHit(Guid.NewGuid(), BundleId, 1, (long)i))
       .ToList());
 }

@@ -62,7 +62,7 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
     while (true)
     {
       SearchPage page = await apiClient.SearchAsync(runId, SearchFilters.None, 0, 1, ct);
-      if (page.Hits.Any(h => h.RootId == bundleId))
+      if (page.Hits.Any(h => h.BundleId == bundleId))
       {
         return new LiveUpload(bundleId, bundle.DocumentNumber, runId, fileName, bundle.Sheets.Count);
       }

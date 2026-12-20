@@ -11,8 +11,8 @@ public class ScriniumApiClientTests
 
   private const string BundleJson = """
     {"bundleId":"55555555-5555-5555-5555-555555555555","documentNumber":10423,"sheets":[
-      {"sheetId":"55555555-5555-5555-5555-555555555555","sequenceNumber":0},
-      {"sheetId":"66666666-6666-6666-6666-666666666666","sequenceNumber":1}]}
+      {"sheetId":"55555555-5555-5555-5555-555555555555","pageNumber":1},
+      {"sheetId":"66666666-6666-6666-6666-666666666666","pageNumber":2}]}
     """;
 
   private static readonly Uri Api = new("http://api.test/");
@@ -106,8 +106,8 @@ public class ScriniumApiClientTests
   {
     const string body = """
       {"total":2,"offset":0,"limit":50,"hits":[
-        {"sheetId":"11111111-1111-1111-1111-111111111111","rootId":"22222222-2222-2222-2222-222222222222","sequenceNumber":0,"documentNumber":10423},
-        {"sheetId":"33333333-3333-3333-3333-333333333333","rootId":"22222222-2222-2222-2222-222222222222","sequenceNumber":1,"documentNumber":null}
+        {"sheetId":"11111111-1111-1111-1111-111111111111","bundleId":"22222222-2222-2222-2222-222222222222","pageNumber":1,"documentNumber":10423},
+        {"sheetId":"33333333-3333-3333-3333-333333333333","bundleId":"22222222-2222-2222-2222-222222222222","pageNumber":2,"documentNumber":null}
       ]}
       """;
 
@@ -118,8 +118,8 @@ public class ScriniumApiClientTests
     Assert.Equal(50, page.Limit);
     Assert.Collection(
       page.Hits,
-      h => Assert.Equal(new SearchHit(Guid.Parse("11111111-1111-1111-1111-111111111111"), Guid.Parse("22222222-2222-2222-2222-222222222222"), 0, 10423), h),
-      h => Assert.Equal(new SearchHit(Guid.Parse("33333333-3333-3333-3333-333333333333"), Guid.Parse("22222222-2222-2222-2222-222222222222"), 1, null), h));
+      h => Assert.Equal(new SearchHit(Guid.Parse("11111111-1111-1111-1111-111111111111"), Guid.Parse("22222222-2222-2222-2222-222222222222"), 1, 10423), h),
+      h => Assert.Equal(new SearchHit(Guid.Parse("33333333-3333-3333-3333-333333333333"), Guid.Parse("22222222-2222-2222-2222-222222222222"), 2, null), h));
   }
 
   [Fact]
@@ -161,7 +161,7 @@ public class ScriniumApiClientTests
   {
     const string body = """
       {"total":1,"offset":0,"limit":50,"hits":[
-        {"sheetId":"11111111-1111-1111-1111-111111111111","rootId":"22222222-2222-2222-2222-222222222222","sequenceNumber":2,"documentNumber":10423,
+        {"sheetId":"11111111-1111-1111-1111-111111111111","bundleId":"22222222-2222-2222-2222-222222222222","pageNumber":3,"documentNumber":10423,
          "fileName":"Invoice_2024-03.pdf","contentType":"application/pdf","uploadedAt":"2026-12-19T10:00:00+00:00",
          "snippet":[{"text":"the ","match":false},{"text":"invoice","match":true}]}
       ]}
@@ -182,7 +182,7 @@ public class ScriniumApiClientTests
   {
     const string body = """
       {"total":1,"offset":0,"limit":50,"hits":[
-        {"sheetId":"11111111-1111-1111-1111-111111111111","rootId":"11111111-1111-1111-1111-111111111111","sequenceNumber":0,"documentNumber":1,
+        {"sheetId":"11111111-1111-1111-1111-111111111111","bundleId":"11111111-1111-1111-1111-111111111111","pageNumber":1,"documentNumber":1,
          "fileName":"a.pdf","contentType":"application/pdf","uploadedAt":null,"snippet":null}
       ]}
       """;
@@ -403,8 +403,8 @@ public class ScriniumApiClientTests
     Assert.Equal(10423, bundle.DocumentNumber);
     Assert.Collection(
       bundle.Sheets,
-      sheet => Assert.Equal(new BundleSheet(BundleGuid, 0), sheet),
-      sheet => Assert.Equal(new BundleSheet(Guid.Parse("66666666-6666-6666-6666-666666666666"), 1), sheet));
+      sheet => Assert.Equal(new BundleSheet(BundleGuid, 1), sheet),
+      sheet => Assert.Equal(new BundleSheet(Guid.Parse("66666666-6666-6666-6666-666666666666"), 2), sheet));
   }
 
   [Theory]

@@ -17,7 +17,7 @@ public class SearchIndexRebuilderTests
     _schema.Setup(s => s.ResetAsync(It.IsAny<CancellationToken>()))
       .Callback(() => calls.Add("reset"))
       .Returns(Task.CompletedTask);
-    _outbox.Setup(o => o.AddSheetIndexMessagesForAllSheetsAsync(SearchIndexRebuilder.BatchSize, It.IsAny<CancellationToken>()))
+    _outbox.Setup(o => o.AddIndexMessagesForAllAsync(SearchIndexRebuilder.BatchSize, It.IsAny<CancellationToken>()))
       .Callback(() => calls.Add("queue"))
       .ReturnsAsync(42);
 
@@ -34,7 +34,7 @@ public class SearchIndexRebuilderTests
 
     await Assert.ThrowsAsync<HttpRequestException>(() => CreateRebuilder().RebuildAsync(TestContext.Current.CancellationToken));
 
-    _outbox.Verify(o => o.AddSheetIndexMessagesForAllSheetsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    _outbox.Verify(o => o.AddIndexMessagesForAllAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]

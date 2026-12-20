@@ -79,11 +79,6 @@ public static class DocumentEndpoints
       {
         return Results.Problem("No access to the requested bundle.", statusCode: StatusCodes.Status403Forbidden);
       }
-      catch (ArgumentException ex) when (ex.ParamName == "bundleId")
-      {
-        // The id names a child sheet; only a bundle's root sheet can be appended to.
-        return Results.BadRequest(ex.Message);
-      }
     }
   }
 }

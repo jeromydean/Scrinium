@@ -3,9 +3,9 @@ using System.Text.Json.Nodes;
 namespace Scrinium.Infrastructure.Search.Solr;
 
 /// <summary>
-/// The explicit fields of a sheet document. Without them schemaless Solr guesses types from the first
-/// value, e.g. tokenized text for <c>root_id</c>, which the <c>{!join from=id to=root_id}</c> access
-/// filter can never match against the <c>string</c> <c>id</c>.
+/// The explicit fields of sheet and bundle documents. Without them schemaless Solr guesses types from
+/// the first value, e.g. tokenized text for <c>bundle_id</c>, which the
+/// <c>{!join from=bundle_id to=bundle_id}</c> access filter could never match exactly.
 /// </summary>
 public static class SolrSchema
 {
@@ -37,9 +37,10 @@ public static class SolrSchema
   public static IReadOnlyList<SolrFieldDefinition> RequiredFields { get; } =
   [
     new(SolrQuery.DocTypeField, "string"),
-    new(SolrQuery.RootIdField, "string"),
-    new(SolrQuery.IsRootField, "boolean"),
-    new(SolrQuery.SequenceNumberField, "pint"),
+    new(SolrQuery.BundleIdField, "string"),
+    new(SolrQuery.SheetIdField, "string"),
+    new(SolrQuery.PositionField, "plong"),
+    new(SolrQuery.CreatedAtField, "pdate"),
     new(SolrQuery.SourceFileIdField, "string"),
     new(SolrQuery.SourceIndexField, "pint"),
     new(SolrQuery.DocNumberField, "plong"),
@@ -67,9 +68,10 @@ public static class SolrSchema
 
   /// <summary>
   /// Fields the code no longer writes. The normal start leaves them; the index rebuild deletes them.
-  /// <c>name</c> was replaced by <c>doc_number</c> (DOC-2).
+  /// <c>name</c> was replaced by <c>doc_number</c> (DOC-2); <c>root_id</c>, <c>is_root</c> and
+  /// <c>sequence_number</c> by <c>bundle_id</c>, the bundle document and <c>position</c> (ARCH-2).
   /// </summary>
-  public static IReadOnlyList<string> RetiredFields { get; } = ["name"];
+  public static IReadOnlyList<string> RetiredFields { get; } = ["name", "root_id", "is_root", "sequence_number"];
 
   /// <summary>The schema the code requires now.</summary>
   public static SolrSchemaModel Current { get; } = new(RequiredFieldTypes, RequiredFields, RetiredFields);

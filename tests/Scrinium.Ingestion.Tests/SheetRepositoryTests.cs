@@ -10,8 +10,8 @@ namespace Scrinium.Ingestion.Tests;
 public sealed class SheetRepositoryTests : IDisposable
 {
   private readonly SqliteTestDatabase _database = new();
-  private readonly AclRepository _aclRepository;
   private readonly SheetRepository _repository;
+  private readonly BundleRepository _bundleRepository;
   private readonly SourceFile _sourceFile;
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 10, 15, 30, TimeSpan.Zero);
   private const string Uploader = "alice";
@@ -19,82 +19,39 @@ public sealed class SheetRepositoryTests : IDisposable
 
   public SheetRepositoryTests()
   {
-    _aclRepository = new AclRepository(_database.Context, new SequentialIdGenerator());
-    _repository = new SheetRepository(_database.Context, _aclRepository);
+    _repository = new SheetRepository(_database.Context);
+    _bundleRepository = new BundleRepository(_database.Context);
     _sourceFile = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), 5);
     _database.Context.SourceFiles.Add(_sourceFile);
     _database.Context.SaveChanges();
   }
 
   [Fact]
-  public async Task GetByIdAsync_Root_ReturnsSheetWithItsAclTokens()
+  public async Task GetByIdAsync_Sheet_RoundTripsBundlePositionAndUploadFacts()
   {
-    Sheet root = await AddRootAsync();
-    await _aclRepository.AddAsync(root.Id, ["user_alice", "role_admin"], TestContext.Current.CancellationToken);
+    Bundle bundle = await AddBundleAsync();
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 3072, _sourceFile.Id, 2, UploadedAt, "bob");
+    await _repository.AddAsync(sheet, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
-    Sheet? loaded = await _repository.GetByIdAsync(root.Id, TestContext.Current.CancellationToken);
+    Sheet? loaded = await _repository.GetByIdAsync(sheet.Id, TestContext.Current.CancellationToken);
 
     Assert.NotNull(loaded);
-    Assert.True(loaded.IsRoot);
-    Assert.Equal(root.DocumentNumber, loaded.DocumentNumber);
-    Assert.Equal(_sourceFile.Id, loaded.SourceFileId);
-    Assert.Equal(["role_admin", "user_alice"], loaded.AllowedAccessTokens.Order());
-  }
-
-  [Fact]
-  public async Task GetByIdAsync_Sheets_RoundTripDocumentNumberAndUploadFacts()
-  {
-    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 10423, _sourceFile.Id, 0, UploadedAt, Uploader);
-    await _repository.AddAsync(root, TestContext.Current.CancellationToken);
-    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, 1, _sourceFile.Id, 1, UploadedAt.AddMinutes(5), "bob");
-    await _repository.AddAsync(child, TestContext.Current.CancellationToken);
-    _database.Context.ChangeTracker.Clear();
-
-    Sheet? loadedRoot = await _repository.GetByIdAsync(root.Id, TestContext.Current.CancellationToken);
-    Sheet? loadedChild = await _repository.GetByIdAsync(child.Id, TestContext.Current.CancellationToken);
-
-    Assert.NotNull(loadedRoot);
-    Assert.NotNull(loadedChild);
-    Assert.Equal((10423L, UploadedAt, Uploader), (loadedRoot.DocumentNumber, loadedRoot.UploadedAt, loadedRoot.UploadedBy));
-    Assert.Equal(((long?)null, UploadedAt.AddMinutes(5), "bob"), (loadedChild.DocumentNumber, loadedChild.UploadedAt, loadedChild.UploadedBy));
-  }
-
-  [Fact]
-  public async Task AddAsync_DuplicateDocumentNumber_IsRejectedByUniqueIndex()
-  {
-    await _repository.AddAsync(Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 7, _sourceFile.Id, 0, UploadedAt, Uploader), TestContext.Current.CancellationToken);
-    Sheet duplicate = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 7, _sourceFile.Id, 1, UploadedAt, Uploader);
-
-    await Assert.ThrowsAsync<DbUpdateException>(() => _repository.AddAsync(duplicate, TestContext.Current.CancellationToken));
-  }
-
-  [Fact]
-  public async Task GetByIdAsync_Child_ReturnsSheetWithoutTokens()
-  {
-    Sheet root = await AddRootAsync();
-    await _aclRepository.AddAsync(root.Id, ["user_alice"], TestContext.Current.CancellationToken);
-    Sheet child = await AddChildAsync(root, 1);
-    _database.Context.ChangeTracker.Clear();
-
-    Sheet? loaded = await _repository.GetByIdAsync(child.Id, TestContext.Current.CancellationToken);
-
-    Assert.NotNull(loaded);
-    Assert.Equal(root.Id, loaded.ParentSheetId);
-    Assert.Empty(loaded.AllowedAccessTokens);
+    Assert.Equal((bundle.Id, 3072L, _sourceFile.Id, 2), (loaded.BundleId, loaded.Position, loaded.SourceFileId, loaded.SourceIndex));
+    Assert.Equal((UploadedAt, "bob"), (loaded.UploadedAt, loaded.UploadedBy));
   }
 
   [Theory]
-  [InlineData("Root page text")]
+  [InlineData("Page text")]
   [InlineData("")]
   public async Task GetByIdAsync_PageHasText_SetsPageText(string text)
   {
-    Sheet root = await AddRootAsync();
+    Sheet sheet = await AddSheetAsync(await AddBundleAsync(), 1024, sourceIndex: 0);
     await AddPageTextAsync(0, text);
     await AddPageTextAsync(1, "Another page");
     _database.Context.ChangeTracker.Clear();
 
-    Sheet? loaded = await _repository.GetByIdAsync(root.Id, TestContext.Current.CancellationToken);
+    Sheet? loaded = await _repository.GetByIdAsync(sheet.Id, TestContext.Current.CancellationToken);
 
     Assert.NotNull(loaded);
     Assert.Equal(text, loaded.PageText);
@@ -103,29 +60,14 @@ public sealed class SheetRepositoryTests : IDisposable
   [Fact]
   public async Task GetByIdAsync_PageWithoutTextRow_LeavesPageTextNull()
   {
-    Sheet root = await AddRootAsync();
+    Sheet sheet = await AddSheetAsync(await AddBundleAsync(), 1024, sourceIndex: 0);
     await AddPageTextAsync(1, "Another page");
     _database.Context.ChangeTracker.Clear();
 
-    Sheet? loaded = await _repository.GetByIdAsync(root.Id, TestContext.Current.CancellationToken);
+    Sheet? loaded = await _repository.GetByIdAsync(sheet.Id, TestContext.Current.CancellationToken);
 
     Assert.NotNull(loaded);
     Assert.Null(loaded.PageText);
-  }
-
-  [Fact]
-  public async Task GetChildrenAsync_SomePagesHaveText_SetsEachChildsPageText()
-  {
-    Sheet root = await AddRootAsync();
-    Sheet first = await AddChildAsync(root, 1);
-    Sheet second = await AddChildAsync(root, 2);
-    await AddPageTextAsync(1, "Page one");
-    _database.Context.ChangeTracker.Clear();
-
-    IReadOnlyList<Sheet> children = await _repository.GetChildrenAsync(root.Id, TestContext.Current.CancellationToken);
-
-    Assert.Equal([first.Id, second.Id], children.Select(c => c.Id));
-    Assert.Equal(["Page one", null], children.Select(c => c.PageText));
   }
 
   [Fact]
@@ -135,92 +77,105 @@ public sealed class SheetRepositoryTests : IDisposable
   }
 
   [Fact]
-  public async Task GetChildrenAsync_ChildrenAddedOutOfOrder_ReturnsThemBySequenceNumber()
+  public async Task GetByBundleAsync_SheetsAddedOutOfOrder_ReturnsThemByPosition()
   {
-    Sheet root = await AddRootAsync();
-    Sheet second = await AddChildAsync(root, 2);
-    Sheet first = await AddChildAsync(root, 1);
-    await AddChildAsync(await AddRootAsync(), 1);
+    Bundle bundle = await AddBundleAsync();
+    Sheet third = await AddSheetAsync(bundle, 9000);
+    Sheet first = await AddSheetAsync(bundle, 1024);
+    Sheet second = await AddSheetAsync(bundle, 1500);
+    await AddSheetAsync(await AddBundleAsync(), 1);
 
-    IReadOnlyList<Sheet> children = await _repository.GetChildrenAsync(root.Id, TestContext.Current.CancellationToken);
+    IReadOnlyList<Sheet> sheets = await _repository.GetByBundleAsync(bundle.Id, TestContext.Current.CancellationToken);
 
-    Assert.Equal([first.Id, second.Id], children.Select(c => c.Id));
+    Assert.Equal([first.Id, second.Id, third.Id], sheets.Select(s => s.Id));
   }
 
   [Fact]
-  public async Task GetChildrenAsync_RootWithoutChildren_ReturnsEmpty()
+  public async Task GetByBundleAsync_SomePagesHaveText_SetsEachSheetsPageText()
   {
-    Sheet root = await AddRootAsync();
-
-    Assert.Empty(await _repository.GetChildrenAsync(root.Id, TestContext.Current.CancellationToken));
-  }
-
-  [Fact]
-  public async Task HasChildrenAsync_WithAndWithoutChildren_ReportsCorrectly()
-  {
-    Sheet parent = await AddRootAsync();
-    Sheet lonely = await AddRootAsync();
-    await AddChildAsync(parent, 1);
-
-    Assert.True(await _repository.HasChildrenAsync(parent.Id, TestContext.Current.CancellationToken));
-    Assert.False(await _repository.HasChildrenAsync(lonely.Id, TestContext.Current.CancellationToken));
-  }
-
-  [Fact]
-  public async Task GetNextSequenceNumberAsync_NoChildren_ReturnsOne()
-  {
-    Sheet root = await AddRootAsync();
-
-    Assert.Equal(1, await _repository.GetNextSequenceNumberAsync(root.Id, TestContext.Current.CancellationToken));
-  }
-
-  [Fact]
-  public async Task GetNextSequenceNumberAsync_WithChildren_ReturnsOneAfterTheLast()
-  {
-    Sheet root = await AddRootAsync();
-    await AddChildAsync(root, 1);
-    await AddChildAsync(root, 4);
-
-    Assert.Equal(5, await _repository.GetNextSequenceNumberAsync(root.Id, TestContext.Current.CancellationToken));
-  }
-
-  [Fact]
-  public async Task UpdateAsync_PromotedChild_PersistsAsRoot()
-  {
-    Sheet root = await AddRootAsync();
-    Sheet child = await AddChildAsync(root, 1);
-
-    child.Promote(900);
-    await _repository.UpdateAsync(child, TestContext.Current.CancellationToken);
+    Bundle bundle = await AddBundleAsync();
+    await AddSheetAsync(bundle, 1024, sourceIndex: 1);
+    await AddSheetAsync(bundle, 2048, sourceIndex: 2);
+    await AddPageTextAsync(1, "Page one");
     _database.Context.ChangeTracker.Clear();
 
-    Sheet stored = await _database.Context.Sheets.SingleAsync(s => s.Id == child.Id, TestContext.Current.CancellationToken);
-    Assert.Null(stored.ParentSheetId);
-    Assert.Equal(0, stored.SequenceNumber);
-    Assert.Equal(900, stored.DocumentNumber);
+    IReadOnlyList<Sheet> sheets = await _repository.GetByBundleAsync(bundle.Id, TestContext.Current.CancellationToken);
+
+    Assert.Equal(["Page one", null], sheets.Select(s => s.PageText));
   }
 
   [Fact]
-  public async Task UpdateAsync_DemotedRoot_PersistsAsChild()
+  public async Task GetByBundleAsync_EmptyBundle_ReturnsEmpty()
   {
-    Sheet newRoot = await AddRootAsync();
-    Sheet sheet = await AddRootAsync();
+    Bundle bundle = await AddBundleAsync();
 
-    sheet.Demote(newRoot, 3);
+    Assert.Empty(await _repository.GetByBundleAsync(bundle.Id, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task CountInBundleAsync_CountsOnlyThatBundlesSheets()
+  {
+    Bundle bundle = await AddBundleAsync();
+    Bundle other = await AddBundleAsync();
+    Bundle empty = await AddBundleAsync();
+    await AddSheetAsync(bundle, 1024);
+    await AddSheetAsync(bundle, 2048);
+    await AddSheetAsync(other, 1024);
+
+    Assert.Equal(2, await _repository.CountInBundleAsync(bundle.Id, TestContext.Current.CancellationToken));
+    Assert.Equal(0, await _repository.CountInBundleAsync(empty.Id, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetPageNumbersAsync_SparsePositionsInTwoBundles_RanksWithinEachBundle()
+  {
+    Bundle bundle = await AddBundleAsync();
+    Bundle other = await AddBundleAsync();
+    Sheet first = await AddSheetAsync(bundle, 1024);
+    Sheet second = await AddSheetAsync(bundle, 5000);
+    Sheet third = await AddSheetAsync(bundle, 90000);
+    Sheet otherFirst = await AddSheetAsync(other, 3000);
+    Sheet otherSecond = await AddSheetAsync(other, 4000);
+
+    IReadOnlyDictionary<Identity, int> pages = await _repository.GetPageNumbersAsync(
+      [third.Id, first.Id, otherSecond.Id, otherFirst.Id], TestContext.Current.CancellationToken);
+
+    Assert.Equal(4, pages.Count);
+    Assert.Equal(1, pages[first.Id]);
+    Assert.Equal(3, pages[third.Id]);
+    Assert.Equal(1, pages[otherFirst.Id]);
+    Assert.Equal(2, pages[otherSecond.Id]);
+    Assert.False(pages.ContainsKey(second.Id));
+  }
+
+  [Fact]
+  public async Task GetPageNumbersAsync_UnknownAndNoIds_LeavesThemOut()
+  {
+    await AddSheetAsync(await AddBundleAsync(), 1024);
+
+    Assert.Empty(await _repository.GetPageNumbersAsync([Identity.FromGuid(Guid.NewGuid())], TestContext.Current.CancellationToken));
+    Assert.Empty(await _repository.GetPageNumbersAsync([], TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task UpdateAsync_MovedSheet_PersistsNewBundleAndPosition()
+  {
+    Bundle source = await AddBundleAsync();
+    Bundle target = await AddBundleAsync();
+    Sheet sheet = await AddSheetAsync(source, 1024);
+
+    sheet.MoveTo(target.Id, 7168);
     await _repository.UpdateAsync(sheet, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
     Sheet stored = await _database.Context.Sheets.SingleAsync(s => s.Id == sheet.Id, TestContext.Current.CancellationToken);
-    Assert.Equal(newRoot.Id, stored.ParentSheetId);
-    Assert.Equal(3, stored.SequenceNumber);
-    Assert.Null(stored.DocumentNumber);
+    Assert.Equal((target.Id, 7168L), (stored.BundleId, stored.Position));
   }
 
   [Fact]
-  public async Task AddAsync_ChildOfUnknownRoot_IsRejectedByForeignKey()
+  public async Task AddAsync_SheetOfUnknownBundle_IsRejectedByForeignKey()
   {
-    Sheet unsavedRoot = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 999, _sourceFile.Id, 0, UploadedAt, Uploader);
-    Sheet orphan = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), unsavedRoot, 1, _sourceFile.Id, 1, UploadedAt, Uploader);
+    Sheet orphan = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, _sourceFile.Id, 0, UploadedAt, Uploader);
 
     await Assert.ThrowsAsync<DbUpdateException>(() => _repository.AddAsync(orphan, TestContext.Current.CancellationToken));
   }
@@ -228,109 +183,81 @@ public sealed class SheetRepositoryTests : IDisposable
   [Fact]
   public async Task AddAsync_DuplicatePositionInBundle_IsRejectedByUniqueIndex()
   {
-    Sheet root = await AddRootAsync();
-    await AddChildAsync(root, 1);
+    Bundle bundle = await AddBundleAsync();
+    await AddSheetAsync(bundle, 1024);
 
-    await Assert.ThrowsAsync<DbUpdateException>(() => AddChildAsync(root, 1));
+    await Assert.ThrowsAsync<DbUpdateException>(() => AddSheetAsync(bundle, 1024));
   }
 
   [Fact]
   public async Task AddAsync_SamePositionInDifferentBundles_IsAllowed()
   {
-    Sheet first = await AddRootAsync();
-    Sheet second = await AddRootAsync();
+    Bundle first = await AddBundleAsync();
+    Bundle second = await AddBundleAsync();
 
-    await AddChildAsync(first, 1);
-    await AddChildAsync(second, 1);
+    await AddSheetAsync(first, 1024);
+    await AddSheetAsync(second, 1024);
 
-    Assert.Single(await _repository.GetChildrenAsync(first.Id, TestContext.Current.CancellationToken));
-    Assert.Single(await _repository.GetChildrenAsync(second.Id, TestContext.Current.CancellationToken));
+    Assert.Single(await _repository.GetByBundleAsync(first.Id, TestContext.Current.CancellationToken));
+    Assert.Single(await _repository.GetByBundleAsync(second.Id, TestContext.Current.CancellationToken));
   }
 
   [Fact]
-  public async Task RemoveAllAsync_Resource_RemovesOnlyItsAclRows()
+  public async Task GetByIdsAsync_Sheets_ReturnsEachWithItsPageText()
   {
-    Identity resource = Identity.FromGuid(Guid.NewGuid());
-    Identity other = Identity.FromGuid(Guid.NewGuid());
-    await _aclRepository.AddAsync(resource, ["user_alice", "role_admin"], TestContext.Current.CancellationToken);
-    await _aclRepository.AddAsync(other, ["user_bob"], TestContext.Current.CancellationToken);
-
-    await _aclRepository.RemoveAllAsync(resource, TestContext.Current.CancellationToken);
-
-    Assert.Empty(await _aclRepository.GetTokensForResourceAsync(resource, TestContext.Current.CancellationToken));
-    Assert.Equal(["user_bob"], await _aclRepository.GetTokensForResourceAsync(other, TestContext.Current.CancellationToken));
-  }
-
-  [Fact]
-  public async Task GetByIdsAsync_RootsAndChildren_ReturnsEachWithItsTokensAndPageText()
-  {
-    Sheet root = await AddRootAsync();
-    await _aclRepository.AddAsync(root.Id, ["user_alice", "role_admin"], TestContext.Current.CancellationToken);
-    Sheet otherRoot = await AddRootAsync();
-    await _aclRepository.AddAsync(otherRoot.Id, ["user_bob"], TestContext.Current.CancellationToken);
-    Sheet child = await AddChildAsync(root, 1);
-    await AddPageTextAsync(0, "Root text");
-    await AddPageTextAsync(1, "Child text");
+    Bundle bundle = await AddBundleAsync();
+    Sheet first = await AddSheetAsync(bundle, 1024, sourceIndex: 0);
+    Sheet second = await AddSheetAsync(bundle, 2048, sourceIndex: 1);
+    await AddPageTextAsync(0, "First text");
+    await AddPageTextAsync(1, "Second text");
     _database.Context.ChangeTracker.Clear();
 
-    IReadOnlyList<Sheet> loaded = await _repository.GetByIdsAsync([root.Id, child.Id, otherRoot.Id], TestContext.Current.CancellationToken);
+    IReadOnlyList<Sheet> loaded = await _repository.GetByIdsAsync([first.Id, second.Id], TestContext.Current.CancellationToken);
 
     Dictionary<Identity, Sheet> byId = loaded.ToDictionary(s => s.Id);
-    Assert.Equal(3, byId.Count);
-    Assert.Equal(["role_admin", "user_alice"], byId[root.Id].AllowedAccessTokens.Order());
-    Assert.Equal(["user_bob"], byId[otherRoot.Id].AllowedAccessTokens);
-    Assert.Empty(byId[child.Id].AllowedAccessTokens);
-    Assert.Equal(root.Id, byId[child.Id].ParentSheetId);
-    Assert.Equal("Root text", byId[root.Id].PageText);
-    Assert.Equal("Child text", byId[child.Id].PageText);
+    Assert.Equal("First text", byId[first.Id].PageText);
+    Assert.Equal("Second text", byId[second.Id].PageText);
+    Assert.Equal(bundle.Id, byId[second.Id].BundleId);
   }
 
   [Fact]
   public async Task GetByIdsAsync_UnknownAndRepeatedIds_ReturnsEachKnownSheetOnce()
   {
-    Sheet root = await AddRootAsync();
+    Sheet sheet = await AddSheetAsync(await AddBundleAsync(), 1024);
     _database.Context.ChangeTracker.Clear();
 
-    IReadOnlyList<Sheet> loaded = await _repository.GetByIdsAsync([root.Id, Identity.FromGuid(Guid.NewGuid()), root.Id], TestContext.Current.CancellationToken);
+    IReadOnlyList<Sheet> loaded = await _repository.GetByIdsAsync([sheet.Id, Identity.FromGuid(Guid.NewGuid()), sheet.Id], TestContext.Current.CancellationToken);
 
-    Assert.Equal(root.Id, Assert.Single(loaded).Id);
-  }
-
-  [Fact]
-  public async Task GetByIdsAsync_OnlyUnknownIds_ReturnsEmpty()
-  {
-    await AddRootAsync();
-
-    Assert.Empty(await _repository.GetByIdsAsync([Identity.FromGuid(Guid.NewGuid())], TestContext.Current.CancellationToken));
+    Assert.Equal(sheet.Id, Assert.Single(loaded).Id);
   }
 
   [Fact]
   public async Task GetByIdsAsync_NoIds_ReturnsEmpty()
   {
-    await AddRootAsync();
+    await AddSheetAsync(await AddBundleAsync(), 1024);
 
     Assert.Empty(await _repository.GetByIdsAsync([], TestContext.Current.CancellationToken));
   }
 
   public void Dispose() => _database.Dispose();
 
-  private async Task<Sheet> AddRootAsync()
+  private async Task<Bundle> AddBundleAsync()
   {
-    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), ++_lastNumber, _sourceFile.Id, 0, UploadedAt, Uploader);
-    await _repository.AddAsync(root);
-    return root;
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), ++_lastNumber, UploadedAt, Uploader);
+    await _bundleRepository.AddAsync(bundle);
+    return bundle;
+  }
+
+  private async Task<Sheet> AddSheetAsync(Bundle bundle, long position, int sourceIndex = 0)
+  {
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, _sourceFile.Id, sourceIndex, UploadedAt, Uploader);
+    await _repository.AddAsync(sheet);
+    return sheet;
   }
 
   private async Task AddPageTextAsync(int sourceIndex, string text)
   {
     _database.Context.PageTexts.Add(PageText.Create(_sourceFile.Id, sourceIndex, text));
     await _database.Context.SaveChangesAsync();
-  }
-
-  private async Task<Sheet> AddChildAsync(Sheet root, int sequenceNumber)
-  {
-    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, sequenceNumber, _sourceFile.Id, sequenceNumber, UploadedAt, Uploader);
-    await _repository.AddAsync(child);
-    return child;
   }
 }

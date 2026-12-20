@@ -44,6 +44,33 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.ToTable("Acls");
                 });
 
+            modelBuilder.Entity("Scrinium.Core.Models.Bundle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<long>("DocumentNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentNumber")
+                        .IsUnique();
+
+                    b.ToTable("Bundles");
+                });
+
             modelBuilder.Entity("Scrinium.Core.Models.OutboxDelivery", b =>
                 {
                     b.Property<Guid>("MessageId")
@@ -125,14 +152,11 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<long?>("DocumentNumber")
-                        .HasColumnType("bigint");
-
-                    b.Property<Guid?>("ParentSheetId")
+                    b.Property<Guid>("BundleId")
                         .HasColumnType("uuid");
 
-                    b.Property<int>("SequenceNumber")
-                        .HasColumnType("integer");
+                    b.Property<long>("Position")
+                        .HasColumnType("bigint");
 
                     b.Property<Guid>("SourceFileId")
                         .HasColumnType("uuid");
@@ -140,21 +164,19 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<int>("SourceIndex")
                         .HasColumnType("integer");
 
-                    b.Property<DateTimeOffset?>("UploadedAt")
+                    b.Property<DateTimeOffset>("UploadedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("UploadedBy")
+                        .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DocumentNumber")
-                        .IsUnique();
-
                     b.HasIndex("SourceFileId");
 
-                    b.HasIndex("ParentSheetId", "SequenceNumber")
+                    b.HasIndex("BundleId", "Position")
                         .IsUnique();
 
                     b.ToTable("Sheets");
@@ -263,6 +285,15 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("Scrinium.Core.Models.Acl", b =>
+                {
+                    b.HasOne("Scrinium.Core.Models.Bundle", null)
+                        .WithMany()
+                        .HasForeignKey("ResourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Scrinium.Core.Models.OutboxDelivery", b =>
                 {
                     b.HasOne("Scrinium.Core.Models.OutboxMessage", null)
@@ -283,10 +314,11 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Scrinium.Core.Models.Sheet", b =>
                 {
-                    b.HasOne("Scrinium.Core.Models.Sheet", null)
+                    b.HasOne("Scrinium.Core.Models.Bundle", null)
                         .WithMany()
-                        .HasForeignKey("ParentSheetId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .HasForeignKey("BundleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.HasOne("Scrinium.Core.Models.SourceFile", null)
                         .WithMany()

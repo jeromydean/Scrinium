@@ -2,8 +2,8 @@ namespace Scrinium.Client.Api;
 
 /// <summary>One bundle found by a search, shown by its best-matching sheet.</summary>
 /// <param name="SheetId">The matching sheet's id.</param>
-/// <param name="RootId">The id of the bundle's root sheet.</param>
-/// <param name="SequenceNumber">The sheet's position in its bundle (0 for the root).</param>
+/// <param name="BundleId">The bundle's id.</param>
+/// <param name="PageNumber">The sheet's 1-based page number in its bundle, or <c>null</c> when the server doesn't know it.</param>
 /// <param name="DocumentNumber">The bundle's document number, or <c>null</c> when the server doesn't know it.</param>
 /// <param name="FileName">The name of the file the sheet's page comes from, or <c>null</c>.</param>
 /// <param name="ContentType">The content type of the original file, or <c>null</c>.</param>
@@ -11,8 +11,8 @@ namespace Scrinium.Client.Api;
 /// <param name="Snippet">The page text around the match in parts, or <c>null</c> when the page text didn't match.</param>
 public sealed record SearchHit(
   Guid SheetId,
-  Guid RootId,
-  int SequenceNumber,
+  Guid BundleId,
+  int? PageNumber,
   long? DocumentNumber,
   string? FileName = null,
   string? ContentType = null,

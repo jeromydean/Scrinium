@@ -98,16 +98,16 @@ public class MainWindowViewModelTests
   [Fact]
   public async Task OpenResultCommand_SignedIn_OpensTheResultsBundleAtItsSheet()
   {
-    Guid rootId = Guid.NewGuid();
+    Guid bundleId = Guid.NewGuid();
     Guid childId = Guid.NewGuid();
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.GetBundleSheetsAsync(rootId, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(rootId, 10423, [new BundleSheet(rootId, 0), new BundleSheet(childId, 1)]));
+    apiClient.Setup(c => c.GetBundleSheetsAsync(bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(bundleId, 10423, [new BundleSheet(bundleId, 1), new BundleSheet(childId, 2)]));
     apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
     MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
     await viewModel.SignInCommand.ExecuteAsync(null);
 
-    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 2", childId, rootId));
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 2", childId, bundleId));
 
     Assert.True(viewModel.Viewer.IsOpen);
     Assert.Equal("Document 10423", viewModel.Viewer.Title);
@@ -130,14 +130,14 @@ public class MainWindowViewModelTests
   [Fact]
   public async Task SignOutCommand_ViewerOpen_ClosesTheViewer()
   {
-    Guid rootId = Guid.NewGuid();
+    Guid bundleId = Guid.NewGuid();
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.GetBundleSheetsAsync(rootId, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(rootId, 10423, [new BundleSheet(rootId, 0)]));
+    apiClient.Setup(c => c.GetBundleSheetsAsync(bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(bundleId, 10423, [new BundleSheet(bundleId, 1)]));
     apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
     MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
     await viewModel.SignInCommand.ExecuteAsync(null);
-    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", rootId, rootId));
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
 
     await viewModel.SignOutCommand.ExecuteAsync(null);
 
@@ -481,7 +481,7 @@ public class MainWindowViewModelTests
   private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, AuthenticationService authentication)
   {
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SearchPage(1, 0, SearchViewModel.PageSize, [new SearchHit(Guid.NewGuid(), Guid.NewGuid(), 0, 7)]));
+      .ReturnsAsync(new SearchPage(1, 0, SearchViewModel.PageSize, [new SearchHit(Guid.NewGuid(), Guid.NewGuid(), 1, 7)]));
     return new(
       apiClient.Object,
       authentication,

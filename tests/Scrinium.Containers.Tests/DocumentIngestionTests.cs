@@ -42,43 +42,76 @@ public sealed class DocumentIngestionTests
   }
 
   [ContainerFact]
-  public async Task IngestDocumentAsync_NewBundle_StoresSheetsSourceFileAclAndOutboxWithTheSequencesNumber()
+  public async Task IngestDocumentAsync_NewBundle_StoresBundleSheetsSourceFileAclAndOutboxWithTheSequencesNumber()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
 
-    Identity rootId;
-    await using (ScriniumDbContext context = database.CreateContext())
-    using (MemoryStream file = new(Encoding.UTF8.GetBytes("%PDF-1.4 Synthetic Document " + Guid.NewGuid())))
-    {
-      rootId = await CreateService(context).IngestDocumentAsync(file, "Synthetic Document 1.pdf", ContentTypes.Pdf, null, Tokens, "test-uploader", ct);
-    }
+    Identity bundleId = await IngestAsync(database, null, "Synthetic Document 1.pdf", ct);
 
     await using (ScriniumDbContext context = database.CreateContext())
     {
-      Sheet root = await context.Sheets.AsNoTracking().SingleAsync(s => s.Id == rootId, ct);
-      List<Sheet> children = await context.Sheets.AsNoTracking().Where(s => s.ParentSheetId == rootId).OrderBy(s => s.SequenceNumber).ToListAsync(ct);
-      Assert.Equal(MockDocumentSplitter.PageCount, children.Count + 1);
-      Assert.Equal(Enumerable.Range(1, MockDocumentSplitter.PageCount - 1), children.Select(c => c.SequenceNumber));
-      Assert.Equal(await PostgresScalar.QueryAsync(database, LastNumberSql, ct), root.DocumentNumber);
+      Bundle bundle = await context.Bundles.AsNoTracking().SingleAsync(b => b.Id == bundleId, ct);
+      Assert.Equal(await PostgresScalar.QueryAsync(database, LastNumberSql, ct), bundle.DocumentNumber);
+      Assert.Equal(("test-uploader", Now), (bundle.CreatedBy, bundle.CreatedAt));
 
-      SourceFile source = await context.SourceFiles.AsNoTracking().SingleAsync(f => f.Id == root.SourceFileId, ct);
+      List<Sheet> sheets = await context.Sheets.AsNoTracking().Where(s => s.BundleId == bundleId).OrderBy(s => s.Position).ToListAsync(ct);
+      Assert.Equal(MockDocumentSplitter.PageCount, sheets.Count);
+      Assert.Equal(Enumerable.Range(1, MockDocumentSplitter.PageCount).Select(i => i * SheetPositions.Step), sheets.Select(s => s.Position));
+      Assert.Equal(Enumerable.Range(0, MockDocumentSplitter.PageCount), sheets.Select(s => s.SourceIndex));
+
+      SourceFile source = await context.SourceFiles.AsNoTracking().SingleAsync(f => f.Id == sheets[0].SourceFileId, ct);
       Assert.Equal("Synthetic Document 1.pdf", source.FileName);
       Assert.Equal(MockDocumentSplitter.PageCount, source.PageCount);
 
-      List<string> aclTokens = await context.Acls.AsNoTracking().Where(a => a.ResourceId == rootId).Select(a => a.PrincipalToken).ToListAsync(ct);
+      List<string> aclTokens = await context.Acls.AsNoTracking().Where(a => a.ResourceId == bundleId).Select(a => a.PrincipalToken).ToListAsync(ct);
       Assert.Equal(Tokens.Order(), aclTokens.Order());
 
-      List<Identity> sheetIds = [rootId, .. children.Select(c => c.Id)];
+      List<Identity> sheetIds = sheets.Select(s => s.Id).ToList();
       List<OutboxMessage> messages = await context.OutboxMessages.AsNoTracking().Include(m => m.Deliveries).ToListAsync(ct);
-      List<OutboxMessage> mine = messages.Where(m => OutboxPayload.TryReadEntityId(m.Payload, out Identity? id) && id is not null && sheetIds.Contains(id)).ToList();
-      Assert.Equal(sheetIds.Count, mine.Count);
-      Assert.All(mine, m =>
+      List<OutboxMessage> sheetMessages = messages
+        .Where(m => OutboxPayload.TryReadSheet(m.Payload, out SheetDocumentKey? key) && key is not null && sheetIds.Contains(key.SheetId))
+        .ToList();
+      Assert.Equal(sheetIds.Count, sheetMessages.Count);
+      Assert.All(sheetMessages, m => Assert.Equal(OutboxMessageTypes.SheetIndexed, m.Type));
+      // The class's other tests add bundles to the same database; this bundle has exactly one event.
+      OutboxMessage bundleMessage = Assert.Single(
+        messages,
+        m => m.Type == OutboxMessageTypes.BundleIndexed && OutboxPayload.TryReadEntityId(m.Payload, out Identity? id) && id == bundleId);
+      Assert.All([.. sheetMessages, bundleMessage], m =>
       {
-        Assert.Equal(OutboxMessageTypes.SheetIndexed, m.Type);
         Assert.Equal(Now.UtcDateTime, m.CreatedAt);
         Assert.Equal(OutboxSubscriptions.SearchIndexer, Assert.Single(m.Deliveries).Consumer);
       });
+    }
+  }
+
+  [ContainerFact]
+  public async Task IngestDocumentAsync_ConcurrentAppendsToOneBundle_AllSucceedWithDistinctPositions()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
+    Identity bundleId = await IngestAsync(database, null, "Synthetic Document 1.pdf", ct);
+    const int Appends = 4;
+
+    // Each append uses its own connection; without the bundle row lock two of them would read the same
+    // next position and one would fail on the unique (BundleId, Position) index.
+    await Task.WhenAll(Enumerable.Range(0, Appends).Select(i => IngestAsync(database, bundleId, $"Synthetic Append {i}.pdf", ct)));
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      List<long> positions = await context.Sheets.AsNoTracking().Where(s => s.BundleId == bundleId).OrderBy(s => s.Position).Select(s => s.Position).ToListAsync(ct);
+      int expected = MockDocumentSplitter.PageCount * (Appends + 1);
+      Assert.Equal(Enumerable.Range(1, expected).Select(i => i * SheetPositions.Step), positions);
+    }
+  }
+
+  private async Task<Identity> IngestAsync(PostgresTestDatabase database, Identity? bundleId, string fileName, CancellationToken ct)
+  {
+    await using (ScriniumDbContext context = database.CreateContext())
+    using (MemoryStream file = new(Encoding.UTF8.GetBytes("%PDF-1.4 " + fileName + " " + Guid.NewGuid())))
+    {
+      return await CreateService(context).IngestDocumentAsync(file, fileName, ContentTypes.Pdf, bundleId, Tokens, "test-uploader", ct);
     }
   }
 
@@ -89,7 +122,8 @@ public sealed class DocumentIngestionTests
     return new DocumentIngestionService(
       context,
       _storage.Object,
-      new SheetRepository(context, aclRepository),
+      new BundleRepository(context),
+      new SheetRepository(context),
       new SourceFileRepository(context),
       new OutboxRepository(context, ids, _time),
       aclRepository,

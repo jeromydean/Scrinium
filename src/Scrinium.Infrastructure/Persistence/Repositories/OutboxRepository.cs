@@ -49,18 +49,24 @@ public sealed class OutboxRepository : IOutboxRepository
     await _dbContext.SaveChangesAsync(ct);
   }
 
-  public async Task<int> AddSheetIndexMessagesForAllSheetsAsync(int batchSize, CancellationToken ct = default)
+  public async Task<int> AddIndexMessagesForAllAsync(int batchSize, CancellationToken ct = default)
   {
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
 
     // Ids only: a million sheets is a few dozen MB, far less than loading the sheets.
-    List<Identity> sheetIds = await _dbContext.Sheets.AsNoTracking().Select(s => s.Id).ToListAsync(ct);
+    List<Identity> bundleIds = await _dbContext.Bundles.AsNoTracking().Select(b => b.Id).ToListAsync(ct);
+    List<SheetInBundle> sheets = await _dbContext.Sheets.AsNoTracking().Select(s => new SheetInBundle(s.Id, s.BundleId)).ToListAsync(ct);
 
-    foreach (Identity[] batch in sheetIds.Chunk(batchSize))
+    // Bundles first, so a fresh index has the documents the sheets join to as early as possible.
+    IEnumerable<(string Type, string Payload)> events = bundleIds
+      .Select(id => (OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(id)))
+      .Concat(sheets.Select(s => (OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(s.SheetId, s.BundleId))));
+
+    foreach ((string Type, string Payload)[] batch in events.Chunk(batchSize))
     {
       DateTime createdAt = _timeProvider.GetUtcNow().UtcDateTime;
       List<OutboxMessage> messages = batch
-        .Select(id => new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(id), createdAt))
+        .Select(e => new OutboxMessage(_idGenerator.NewId(), e.Type, e.Payload, createdAt))
         .ToList();
       await _dbContext.OutboxMessages.AddRangeAsync(messages, ct);
       await _dbContext.SaveChangesAsync(ct);
@@ -77,7 +83,7 @@ public sealed class OutboxRepository : IOutboxRepository
       }
     }
 
-    return sheetIds.Count;
+    return bundleIds.Count + sheets.Count;
   }
 
   public async Task<IReadOnlyList<OutboxMessage>> ClaimAsync(string consumer, string worker, int batchSize, int maxAttempts, TimeSpan lease, CancellationToken ct = default)
@@ -164,4 +170,6 @@ public sealed class OutboxRepository : IOutboxRepository
 
     return updated == 0 ? null : attempts + 1;
   }
+
+  private sealed record SheetInBundle(Identity SheetId, Identity BundleId);
 }

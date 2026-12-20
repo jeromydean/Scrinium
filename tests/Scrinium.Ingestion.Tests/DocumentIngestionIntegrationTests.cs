@@ -43,54 +43,43 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   private ScriniumDbContext Db => _database.Context;
 
   [Fact]
-  public async Task IngestDocumentAsync_NewBundle_FirstPageIsRootAndTheRestAreChildren()
+  public async Task IngestDocumentAsync_NewBundle_EveryPageBecomesASheetAtSparsePositions()
   {
-    Identity rootId = await IngestAsync("test.pdf", null, CallerTokens);
+    Identity bundleId = await IngestAsync("test.pdf", null, CallerTokens);
 
-    List<Sheet> sheets = await Db.Sheets.OrderBy(s => s.SequenceNumber).ToListAsync(TestContext.Current.CancellationToken);
-    Assert.Collection(
-      sheets,
-      root =>
-      {
-        Assert.Equal(rootId, root.Id);
-        Assert.Null(root.ParentSheetId);
-        Assert.Equal(0, root.SequenceNumber);
-        Assert.Equal(0, root.SourceIndex);
-      },
-      child =>
-      {
-        Assert.Equal(rootId, child.ParentSheetId);
-        Assert.Equal(1, child.SequenceNumber);
-        Assert.Equal(1, child.SourceIndex);
-      });
+    List<Sheet> sheets = await Db.Sheets.OrderBy(s => s.Position).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([SheetPositions.First, SheetPositions.First + SheetPositions.Step], sheets.Select(s => s.Position));
+    Assert.Equal([0, 1], sheets.Select(s => s.SourceIndex));
+    Assert.All(sheets, s => Assert.Equal(bundleId, s.BundleId));
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_NewBundle_RootGetsTheAllocatorsNextNumberAndChildrenNone()
+  public async Task IngestDocumentAsync_NewBundle_GetsTheAllocatorsNextNumberTheUploaderAndTheUploadTime()
   {
-    Identity rootId = await IngestAsync("test.pdf", null, CallerTokens);
+    Identity bundleId = await IngestAsync("test.pdf", null, CallerTokens);
 
-    List<Sheet> sheets = await Db.Sheets.ToListAsync(TestContext.Current.CancellationToken);
-    Assert.Equal(10423, sheets.Single(s => s.Id == rootId).DocumentNumber);
-    Assert.All(sheets.Where(s => s.IsChild), s => Assert.Null(s.DocumentNumber));
+    Bundle bundle = await Db.Bundles.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(bundleId, bundle.Id);
+    Assert.Equal((10423L, Uploader, Now, Now), (bundle.DocumentNumber, bundle.CreatedBy, bundle.CreatedAt, bundle.UpdatedAt));
     Assert.Equal(1, _numbers.Allocated);
   }
 
   [Fact]
   public async Task IngestDocumentAsync_NewBundle_TakesEveryIdFromTheGeneratorInCreationOrder()
   {
-    Identity rootId = await IngestAsync("test.pdf", null, CallerTokens);
+    Identity bundleId = await IngestAsync("test.pdf", null, CallerTokens);
 
-    // Source file, root, the root's ACL row, its index event, then the child and its index event.
+    // Source file, bundle, its ACL row, its index event, then each sheet and its index event.
     Assert.Equal(SequentialIdGenerator.Expected(1), (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id);
-    Assert.Equal(SequentialIdGenerator.Expected(2), rootId);
+    Assert.Equal(SequentialIdGenerator.Expected(2), bundleId);
     Assert.Equal(SequentialIdGenerator.Expected(3), (await Db.Acls.SingleAsync(TestContext.Current.CancellationToken)).Id);
-    Sheet child = await Db.Sheets.SingleAsync(s => s.ParentSheetId != null, TestContext.Current.CancellationToken);
-    Assert.Equal(SequentialIdGenerator.Expected(5), child.Id);
-    Dictionary<Identity, Identity> messageIdBySheet = await IndexMessageIdsBySheetAsync();
-    Assert.Equal(SequentialIdGenerator.Expected(4), messageIdBySheet[rootId]);
-    Assert.Equal(SequentialIdGenerator.Expected(6), messageIdBySheet[child.Id]);
-    Assert.Equal(6, _ids.Count);
+    List<Sheet> sheets = await Db.Sheets.OrderBy(s => s.Position).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([SequentialIdGenerator.Expected(5), SequentialIdGenerator.Expected(7)], sheets.Select(s => s.Id));
+    Dictionary<Identity, Identity> messageIdByEntity = await IndexMessageIdsBySheetAsync();
+    Assert.Equal(SequentialIdGenerator.Expected(4), messageIdByEntity[bundleId]);
+    Assert.Equal(SequentialIdGenerator.Expected(6), messageIdByEntity[sheets[0].Id]);
+    Assert.Equal(SequentialIdGenerator.Expected(8), messageIdByEntity[sheets[1].Id]);
+    Assert.Equal(8, _ids.Count);
   }
 
   [Fact]
@@ -99,36 +88,48 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     await IngestAsync("test.pdf", null, CallerTokens);
 
     List<OutboxMessage> messages = await Db.OutboxMessages.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
-    Assert.Equal(MockDocumentSplitter.PageCount, messages.Count);
+    Assert.Equal(MockDocumentSplitter.PageCount + 1, messages.Count);
     Assert.All(messages, m => Assert.Equal(Now.UtcDateTime, m.CreatedAt));
     List<OutboxDelivery> deliveries = await Db.OutboxDeliveries.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
     Assert.All(deliveries, d => Assert.Equal(Now.UtcDateTime, d.CreatedAt));
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_TwoUploads_GetDifferentNumbers()
+  public async Task IngestDocumentAsync_TwoUploads_GetDifferentBundlesAndNumbers()
   {
     Identity first = await IngestAsync("a.pdf", null, CallerTokens);
     Identity second = await IngestAsync("b.pdf", null, CallerTokens);
 
-    Sheet firstRoot = await Db.Sheets.SingleAsync(s => s.Id == first, TestContext.Current.CancellationToken);
-    Sheet secondRoot = await Db.Sheets.SingleAsync(s => s.Id == second, TestContext.Current.CancellationToken);
-    Assert.Equal(10423, firstRoot.DocumentNumber);
-    Assert.Equal(10424, secondRoot.DocumentNumber);
+    Assert.NotEqual(first, second);
+    Assert.Equal(10423, (await Db.Bundles.SingleAsync(b => b.Id == first, TestContext.Current.CancellationToken)).DocumentNumber);
+    Assert.Equal(10424, (await Db.Bundles.SingleAsync(b => b.Id == second, TestContext.Current.CancellationToken)).DocumentNumber);
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_ExistingBundle_KeepsItsNumberAndAllocatesNone()
+  public async Task IngestDocumentAsync_ExistingBundle_KeepsItsNumberAllocatesNoneAndRecordsTheChange()
   {
-    Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
+    Identity bundleId = await IngestAsync("first.pdf", null, CallerTokens);
+    _time.Advance(TimeSpan.FromHours(1));
 
-    await IngestAsync("second.pdf", rootId, CallerTokens);
+    await IngestAsync("second.pdf", bundleId, CallerTokens);
 
     Db.ChangeTracker.Clear();
-    Sheet root = await Db.Sheets.SingleAsync(s => s.Id == rootId, TestContext.Current.CancellationToken);
-    Assert.Equal(10423, root.DocumentNumber);
+    Bundle bundle = await Db.Bundles.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((10423L, Now, Now.AddHours(1)), (bundle.DocumentNumber, bundle.CreatedAt, bundle.UpdatedAt));
     Assert.Equal(1, _numbers.Allocated);
-    Assert.Single(await Db.Sheets.Where(s => s.DocumentNumber != null).ToListAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_ExistingBundle_WritesSheetEventsButNoBundleEvent()
+  {
+    Identity bundleId = await IngestAsync("first.pdf", null, CallerTokens);
+    int before = await Db.OutboxMessages.CountAsync(TestContext.Current.CancellationToken);
+
+    await IngestAsync("second.pdf", bundleId, CallerTokens);
+
+    List<string> types = await Db.OutboxMessages.Select(m => m.Type).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(MockDocumentSplitter.PageCount, types.Count - before);
+    Assert.Single(types, t => t == OutboxMessageTypes.BundleIndexed);
   }
 
   [Fact]
@@ -144,10 +145,10 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   [Fact]
   public async Task IngestDocumentAsync_ExistingBundle_AppendedSheetsGetTheirOwnUploadFacts()
   {
-    Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
+    Identity bundleId = await IngestAsync("first.pdf", null, CallerTokens);
     _time.Advance(TimeSpan.FromHours(2));
 
-    await IngestAsync("second.pdf", rootId, CallerTokens, uploadedBy: "bob");
+    await IngestAsync("second.pdf", bundleId, CallerTokens, uploadedBy: "bob");
 
     Db.ChangeTracker.Clear();
     List<Sheet> sheets = await Db.Sheets.ToListAsync(TestContext.Current.CancellationToken);
@@ -366,13 +367,13 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
       .ThrowsAsync(new InvalidDataException("corrupt metadata"));
     DocumentIngestionService service = CreateService(new MockDocumentSplitter(), metadataExtractor: extractor.Object);
 
-    Identity rootId;
+    Identity bundleId;
     using (MemoryStream stream = new(new byte[16]))
     {
-      rootId = await service.IngestDocumentAsync(stream, "broken.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken);
+      bundleId = await service.IngestDocumentAsync(stream, "broken.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken);
     }
 
-    Assert.True(await Db.Sheets.AnyAsync(s => s.Id == rootId, TestContext.Current.CancellationToken));
+    Assert.True(await Db.Sheets.AnyAsync(s => s.BundleId == bundleId, TestContext.Current.CancellationToken));
     Assert.Equal(1, await Db.SourceFiles.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(0, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(MockDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
@@ -398,27 +399,26 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_NewBundle_WritesCallerTokensToTheRootOnly()
+  public async Task IngestDocumentAsync_NewBundle_WritesCallerTokensToTheBundle()
   {
-    Identity rootId = await IngestAsync("test.pdf", null, ["user_alice", "role_admin", "user_alice"]);
+    Identity bundleId = await IngestAsync("test.pdf", null, ["user_alice", "role_admin", "user_alice"]);
 
     List<Acl> acls = await Db.Acls.ToListAsync(TestContext.Current.CancellationToken);
-    Assert.All(acls, a => Assert.Equal(rootId, a.ResourceId));
+    Assert.All(acls, a => Assert.Equal(bundleId, a.ResourceId));
     Assert.Equal(["role_admin", "user_alice"], acls.Select(a => a.PrincipalToken).Order());
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_NewBundle_WritesOneIndexMessagePerSheet()
+  public async Task IngestDocumentAsync_NewBundle_WritesOneEventPerSheetAndOneForTheBundle()
   {
-    await IngestAsync("test.pdf", null, CallerTokens);
+    Identity bundleId = await IngestAsync("test.pdf", null, CallerTokens);
 
     List<OutboxMessage> messages = await Db.OutboxMessages.ToListAsync(TestContext.Current.CancellationToken);
     List<Identity> sheetIds = await Db.Sheets.Select(s => s.Id).ToListAsync(TestContext.Current.CancellationToken);
-    Assert.All(messages, m => Assert.Equal(OutboxMessageTypes.SheetIndexed, m.Type));
-    List<Identity?> payloadIds = messages
-      .Select(m => OutboxPayload.TryReadEntityId(m.Payload, out Identity? id) ? id : null)
-      .ToList();
-    Assert.Equal(sheetIds.OrderBy(i => i.Value), payloadIds.OrderBy(i => i?.Value));
+    OutboxMessage bundleEvent = Assert.Single(messages, m => m.Type == OutboxMessageTypes.BundleIndexed);
+    Assert.Equal(OutboxPayload.ForEntity(bundleId), bundleEvent.Payload);
+    List<string> sheetPayloads = messages.Where(m => m.Type == OutboxMessageTypes.SheetIndexed).Select(m => m.Payload).ToList();
+    Assert.Equal(sheetIds.Select(id => OutboxPayload.ForSheet(id, bundleId)).Order(), sheetPayloads.Order());
   }
 
   [Fact]
@@ -427,32 +427,34 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     await IngestAsync("evil\"name\\\".pdf", null, CallerTokens);
 
     List<OutboxMessage> messages = await Db.OutboxMessages.ToListAsync(TestContext.Current.CancellationToken);
-    Assert.All(messages, m => Assert.True(OutboxPayload.TryReadEntityId(m.Payload, out _)));
+    Assert.All(messages, m => Assert.True(m.Type == OutboxMessageTypes.BundleIndexed
+      ? OutboxPayload.TryReadEntityId(m.Payload, out _)
+      : OutboxPayload.TryReadSheet(m.Payload, out _)));
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_ExistingBundleWithAccess_AppendsEveryPageAsChildren()
+  public async Task IngestDocumentAsync_ExistingBundleWithAccess_AppendsEveryPageAfterTheLastSheet()
   {
-    Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
+    Identity bundleId = await IngestAsync("first.pdf", null, CallerTokens);
 
-    Identity result = await IngestAsync("second.pdf", rootId, ["role_other", "user_alice"]);
+    Identity result = await IngestAsync("second.pdf", bundleId, ["role_other", "user_alice"]);
 
-    Assert.Equal(rootId, result);
+    Assert.Equal(bundleId, result);
     Identity secondFileId = (await Db.SourceFiles.SingleAsync(f => f.FileName == "second.pdf", TestContext.Current.CancellationToken)).Id;
-    List<Sheet> appended = await Db.Sheets.Where(s => s.SourceFileId == secondFileId).OrderBy(s => s.SequenceNumber).ToListAsync(TestContext.Current.CancellationToken);
-    Assert.Equal([2, 3], appended.Select(s => s.SequenceNumber));
+    List<Sheet> appended = await Db.Sheets.Where(s => s.SourceFileId == secondFileId).OrderBy(s => s.Position).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([3 * SheetPositions.Step, 4 * SheetPositions.Step], appended.Select(s => s.Position));
     Assert.Equal([0, 1], appended.Select(s => s.SourceIndex));
-    Assert.All(appended, s => Assert.Equal(rootId, s.ParentSheetId));
-    Assert.Single(await Db.Sheets.Where(s => s.ParentSheetId == null).ToListAsync(TestContext.Current.CancellationToken));
+    Assert.All(appended, s => Assert.Equal(bundleId, s.BundleId));
+    Assert.Single(await Db.Bundles.ToListAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
   public async Task IngestDocumentAsync_ExistingBundle_AddsNoAclRows()
   {
-    Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
+    Identity bundleId = await IngestAsync("first.pdf", null, CallerTokens);
     int aclCount = await Db.Acls.CountAsync(TestContext.Current.CancellationToken);
 
-    await IngestAsync("second.pdf", rootId, CallerTokens);
+    await IngestAsync("second.pdf", bundleId, CallerTokens);
 
     Assert.Equal(aclCount, await Db.Acls.CountAsync(TestContext.Current.CancellationToken));
   }
@@ -462,10 +464,10 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 same content");
 
-    Identity firstRoot = await IngestAsync("a.pdf", null, CallerTokens, content);
-    Identity secondRoot = await IngestAsync("b.pdf", null, ["user_bob"], content);
+    Identity firstBundle = await IngestAsync("a.pdf", null, CallerTokens, content);
+    Identity secondBundle = await IngestAsync("b.pdf", null, ["user_bob"], content);
 
-    Assert.NotEqual(firstRoot, secondRoot);
+    Assert.NotEqual(firstBundle, secondBundle);
     SourceFile file = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
     Assert.Equal(4, await Db.Sheets.CountAsync(s => s.SourceFileId == file.Id, TestContext.Current.CancellationToken));
     _storage.Verify(s => s.UploadBlobAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -489,9 +491,9 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   [Fact]
   public async Task IngestDocumentAsync_ExistingBundleWithoutAccess_ThrowsAndAddsNothing()
   {
-    Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
+    Identity bundleId = await IngestAsync("first.pdf", null, CallerTokens);
 
-    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => IngestAsync("second.pdf", rootId, ["user_mallory"]));
+    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => IngestAsync("second.pdf", bundleId, ["user_mallory"]));
 
     Db.ChangeTracker.Clear();
     Assert.Equal(2, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
@@ -508,14 +510,12 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_BundleIdIsAChildSheet_ThrowsArgumentException()
+  public async Task IngestDocumentAsync_BundleIdIsASheetId_ThrowsKeyNotFoundException()
   {
-    Identity rootId = await IngestAsync("first.pdf", null, CallerTokens);
-    Identity childId = (await Db.Sheets.SingleAsync(s => s.ParentSheetId == rootId, TestContext.Current.CancellationToken)).Id;
+    Identity bundleId = await IngestAsync("first.pdf", null, CallerTokens);
+    Identity sheetId = (await Db.Sheets.FirstAsync(s => s.BundleId == bundleId, TestContext.Current.CancellationToken)).Id;
 
-    ArgumentException ex = await Assert.ThrowsAsync<ArgumentException>(() => IngestAsync("second.pdf", childId, CallerTokens));
-
-    Assert.Equal("bundleId", ex.ParamName);
+    await Assert.ThrowsAsync<KeyNotFoundException>(() => IngestAsync("second.pdf", sheetId, CallerTokens));
   }
 
   [Theory]
@@ -619,7 +619,8 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     return new DocumentIngestionService(
       Db,
       storage ?? _storage.Object,
-      new SheetRepository(Db, aclRepository),
+      new BundleRepository(Db),
+      new SheetRepository(Db),
       new SourceFileRepository(Db),
       new OutboxRepository(Db, _ids, _time),
       aclRepository,

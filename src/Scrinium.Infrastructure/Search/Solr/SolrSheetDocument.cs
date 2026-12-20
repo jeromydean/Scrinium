@@ -5,9 +5,11 @@ using Scrinium.Core.Models;
 namespace Scrinium.Infrastructure.Search.Solr;
 
 /// <summary>
-/// Maps one sheet's <see cref="SheetIndexEntry"/> to its Solr document: the sheet's own fields, its
-/// bundle's document number, its upload facts, and its original file's name, type, size and metadata.
-/// Fields without a value are left out.
+/// Maps one sheet's <see cref="SheetIndexEntry"/> to its Solr document, filed under its bundle
+/// (<see cref="SolrDocumentIds.ForSheet(Core.ValueObjects.Identity, Core.ValueObjects.Identity)"/>): the
+/// sheet's own fields, its bundle's id and document number, its upload facts, and its original file's
+/// name, type, size and metadata. It carries no tokens: access comes from the bundle document. Fields
+/// without a value are left out.
 /// </summary>
 public static class SolrSheetDocument
 {
@@ -33,40 +35,23 @@ public static class SolrSheetDocument
     SourceFile file = entry.OriginalFile;
     Dictionary<string, object> document = new()
     {
-      { SolrQuery.IdField, sheet.Id.Value.ToString() },
+      { SolrQuery.IdField, SolrDocumentIds.ForSheet(sheet.BundleId, sheet.Id) },
       { SolrQuery.DocTypeField, SheetDocType },
-      { SolrQuery.RootIdField, sheet.RootId.Value.ToString() },
-      { SolrQuery.IsRootField, sheet.IsRoot },
-      { SolrQuery.SequenceNumberField, sheet.SequenceNumber },
+      { SolrQuery.SheetIdField, sheet.Id.Value.ToString() },
+      { SolrQuery.BundleIdField, sheet.BundleId.Value.ToString() },
+      { SolrQuery.PositionField, sheet.Position },
+
+      // Every sheet carries its bundle's number, so a search by number needs no join. A bundle keeps
+      // its number for life, and a sheet that moves is re-indexed anyway.
+      { SolrQuery.DocNumberField, entry.DocumentNumber },
+      { SolrQuery.UploadedAtField, FormatDate(sheet.UploadedAt) },
+      { SolrQuery.UploadedByField, sheet.UploadedBy },
       { SolrQuery.SourceFileIdField, sheet.SourceFileId.Value.ToString() },
       { SolrQuery.SourceIndexField, sheet.SourceIndex },
       { SolrQuery.FileNameField, file.FileName },
       { SolrQuery.ContentTypeField, file.ContentType },
       { SolrQuery.FileSizeField, file.SizeBytes },
     };
-
-    // Every sheet carries the number: a sheet changes bundle only by promote, demote or append, and
-    // each of those re-indexes it.
-    if (entry.DocumentNumber is long documentNumber)
-    {
-      document.Add(SolrQuery.DocNumberField, documentNumber);
-    }
-
-    if (sheet.IsRoot)
-    {
-      // Only roots carry tokens; children are filtered through their root (the root join).
-      document.Add(SolrQuery.AccessTokensField, sheet.AllowedAccessTokens.ToArray());
-    }
-
-    if (sheet.UploadedAt is DateTimeOffset uploadedAt)
-    {
-      document.Add(SolrQuery.UploadedAtField, FormatDate(uploadedAt));
-    }
-
-    if (sheet.UploadedBy is not null)
-    {
-      document.Add(SolrQuery.UploadedByField, sheet.UploadedBy);
-    }
 
     if (sheet.PageText is not null)
     {
@@ -143,6 +128,7 @@ public static class SolrSheetDocument
     }
   }
 
-  private static string FormatDate(DateTimeOffset value) =>
+  /// <summary>Formats a time as Solr's <c>pdate</c> fields take it: ISO 8601 in UTC, to the millisecond.</summary>
+  public static string FormatDate(DateTimeOffset value) =>
     value.ToUniversalTime().ToString(SolrDateFormat, CultureInfo.InvariantCulture);
 }

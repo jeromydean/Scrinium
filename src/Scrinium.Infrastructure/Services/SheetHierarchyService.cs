@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore.Storage;
 using Scrinium.Core.Constants;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
@@ -10,12 +11,14 @@ using Scrinium.Infrastructure.Persistence;
 namespace Scrinium.Infrastructure.Services;
 
 /// <summary>
-/// Promotes and demotes sheets. Each operation updates sheets, ACL rows and outbox messages in one
-/// database transaction, and re-indexes only the sheets whose position or bundle changed.
+/// Promotes sheets into new bundles and moves sheets between bundles. Each operation changes one sheet
+/// row, plus the bundles it creates or deletes, their ACL rows and outbox messages, in one database
+/// transaction. It locks every bundle it touches, in ascending id order, before reading positions.
 /// </summary>
 public sealed class SheetHierarchyService : ISheetHierarchyService
 {
   private readonly ScriniumDbContext _dbContext;
+  private readonly IBundleRepository _bundleRepository;
   private readonly ISheetRepository _sheetRepository;
   private readonly IAclRepository _aclRepository;
   private readonly IOutboxRepository _outboxRepository;
@@ -23,8 +26,11 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
   private readonly IIdGenerator _idGenerator;
   private readonly TimeProvider _timeProvider;
 
+  /// <summary>Creates the service.</summary>
+  /// <exception cref="ArgumentNullException">A dependency is null.</exception>
   public SheetHierarchyService(
     ScriniumDbContext dbContext,
+    IBundleRepository bundleRepository,
     ISheetRepository sheetRepository,
     IAclRepository aclRepository,
     IOutboxRepository outboxRepository,
@@ -33,6 +39,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
     TimeProvider timeProvider)
   {
     ArgumentNullException.ThrowIfNull(dbContext);
+    ArgumentNullException.ThrowIfNull(bundleRepository);
     ArgumentNullException.ThrowIfNull(sheetRepository);
     ArgumentNullException.ThrowIfNull(aclRepository);
     ArgumentNullException.ThrowIfNull(outboxRepository);
@@ -41,6 +48,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
     ArgumentNullException.ThrowIfNull(timeProvider);
 
     _dbContext = dbContext;
+    _bundleRepository = bundleRepository;
     _sheetRepository = sheetRepository;
     _aclRepository = aclRepository;
     _outboxRepository = outboxRepository;
@@ -49,113 +57,137 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
     _timeProvider = timeProvider;
   }
 
-  public async Task PromoteAsync(Identity sheetId, IEnumerable<string> tokens, CancellationToken ct = default)
+  /// <inheritdoc />
+  public async Task<Identity> PromoteAsync(Identity sheetId, IEnumerable<string> tokens, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sheetId);
     ArgumentNullException.ThrowIfNull(tokens);
 
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
     {
-      Sheet sheet = await GetRequiredAsync(sheetId, ct);
-      if (sheet.ParentSheetId is not Identity oldRootId)
+      Sheet sheet = await GetRequiredSheetAsync(sheetId, ct);
+      Identity oldBundleId = sheet.BundleId;
+
+      // Lock first, so the sheet count below can't change before the move commits.
+      await _bundleRepository.LockAsync(oldBundleId, ct);
+      await EnsureStillInAsync(sheet, oldBundleId, ct);
+      Bundle oldBundle = await GetRequiredBundleAsync(oldBundleId, ct);
+      EnsureAccess(oldBundle, tokens);
+
+      if (await _sheetRepository.CountInBundleAsync(oldBundleId, ct) <= 1)
       {
-        throw new InvalidOperationException($"Sheet {sheetId} is already a root.");
+        throw new InvalidOperationException($"Sheet {sheetId} is the only sheet of its bundle.");
       }
 
-      Sheet oldRoot = await GetRequiredAsync(oldRootId, ct);
-      EnsureAccess(oldRoot, tokens);
+      DateTimeOffset now = _timeProvider.GetUtcNow();
+      Bundle newBundle = Bundle.Create(_idGenerator.NewId(), await _documentNumberAllocator.NextAsync(ct), now, sheet.UploadedBy);
+      newBundle.SetAllowedAccessTokens(oldBundle.AllowedAccessTokens);
+      await _bundleRepository.AddAsync(newBundle, ct);
 
-      int oldPosition = sheet.SequenceNumber;
-      // The promoted sheet starts a new bundle, so it gets a new number.
-      sheet.Promote(await _documentNumberAllocator.NextAsync(ct));
-      sheet.SetAllowedAccessTokens(oldRoot.AllowedAccessTokens);
+      // Copy the old bundle's ACL, so the promotion changes nobody's access.
+      await _aclRepository.AddAsync(newBundle.Id, oldBundle.AllowedAccessTokens, ct);
+
+      sheet.MoveTo(newBundle.Id, SheetPositions.First);
       await _sheetRepository.UpdateAsync(sheet, ct);
 
-      // Copy the old root's ACL, so the promotion changes nobody's access.
-      await _aclRepository.AddAsync(sheet.Id, oldRoot.AllowedAccessTokens, ct);
-      await AddIndexMessageAsync(sheet.Id, ct);
+      oldBundle.Touch(now);
+      await _bundleRepository.UpdateAsync(oldBundle, ct);
 
-      // Close the gap the promoted sheet left in its old bundle. The unique index on
-      // (ParentSheetId, SequenceNumber) is checked per row, so shift one sheet per save, lowest
-      // first: each sheet moves into the slot that was just freed and never meets a duplicate.
-      IReadOnlyList<Sheet> siblings = await _sheetRepository.GetChildrenAsync(oldRoot.Id, ct);
-      foreach (Sheet sibling in siblings.OrderBy(s => s.SequenceNumber))
-      {
-        if (sibling.SequenceNumber > oldPosition)
-        {
-          sibling.MoveTo(sibling.SequenceNumber - 1);
-          await _sheetRepository.UpdateAsync(sibling, ct);
-          await AddIndexMessageAsync(sibling.Id, ct);
-        }
-      }
+      await AddMessageAsync(OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(newBundle.Id), now, ct);
+      await AddMessageAsync(OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(sheet.Id, oldBundleId), now, ct);
 
       await transaction.CommitAsync(ct);
+      return newBundle.Id;
     }
   }
 
-  public async Task DemoteAsync(Identity sheetId, Identity newRootId, IEnumerable<string> tokens, CancellationToken ct = default)
+  /// <inheritdoc />
+  public async Task MoveToBundleAsync(Identity sheetId, Identity targetBundleId, IEnumerable<string> tokens, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sheetId);
-    ArgumentNullException.ThrowIfNull(newRootId);
+    ArgumentNullException.ThrowIfNull(targetBundleId);
     ArgumentNullException.ThrowIfNull(tokens);
-
-    if (sheetId == newRootId)
-    {
-      throw new ArgumentException("A sheet cannot be demoted under itself.", nameof(newRootId));
-    }
 
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
     {
-      Sheet sheet = await GetRequiredAsync(sheetId, ct);
-      if (!sheet.IsRoot)
+      Sheet sheet = await GetRequiredSheetAsync(sheetId, ct);
+      Identity sourceBundleId = sheet.BundleId;
+      if (sourceBundleId == targetBundleId)
       {
-        throw new InvalidOperationException($"Sheet {sheetId} is not a root.");
+        throw new ArgumentException($"Sheet {sheetId} is already in bundle {targetBundleId}.", nameof(targetBundleId));
       }
 
-      Sheet newRoot = await GetRequiredAsync(newRootId, ct);
-      if (!newRoot.IsRoot)
+      // Both bundles, lowest id first: two opposite moves then wait for each other instead of deadlocking.
+      foreach (Identity id in new[] { sourceBundleId, targetBundleId }.OrderBy(id => id.Value))
       {
-        throw new ArgumentException($"Sheet {newRootId} is not a root.", nameof(newRootId));
+        await _bundleRepository.LockAsync(id, ct);
       }
 
-      // Demoting moves the sheet from one ACL to another, so the caller needs access to both.
-      EnsureAccess(sheet, tokens);
-      EnsureAccess(newRoot, tokens);
+      await EnsureStillInAsync(sheet, sourceBundleId, ct);
 
-      if (await _sheetRepository.HasChildrenAsync(sheet.Id, ct))
-      {
-        throw new InvalidOperationException($"Sheet {sheetId} has children; move or promote them first.");
-      }
+      Bundle source = await GetRequiredBundleAsync(sourceBundleId, ct);
+      Bundle target = await GetRequiredBundleAsync(targetBundleId, ct);
 
-      int position = await _sheetRepository.GetNextSequenceNumberAsync(newRoot.Id, ct);
-      sheet.Demote(newRoot, position);
+      // Moving changes which ACL decides the sheet's access, so the caller needs access to both.
+      EnsureAccess(source, tokens);
+      EnsureAccess(target, tokens);
+
+      DateTimeOffset now = _timeProvider.GetUtcNow();
+      sheet.MoveTo(target.Id, await _bundleRepository.GetNextPositionAsync(target.Id, ct));
       await _sheetRepository.UpdateAsync(sheet, ct);
 
-      // Children have no ACL rows: from now on the new root decides access.
-      await _aclRepository.RemoveAllAsync(sheet.Id, ct);
-      await AddIndexMessageAsync(sheet.Id, ct);
+      target.Touch(now);
+      await _bundleRepository.UpdateAsync(target, ct);
 
+      if (await _sheetRepository.CountInBundleAsync(source.Id, ct) == 0)
+      {
+        // An empty bundle is gone: its ACL rows go with it, and its number is never handed out again.
+        await _bundleRepository.DeleteAsync(source, ct);
+        await AddMessageAsync(OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(source.Id), now, ct);
+      }
+      else
+      {
+        source.Touch(now);
+        await _bundleRepository.UpdateAsync(source, ct);
+      }
+
+      await AddMessageAsync(OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(sheet.Id, sourceBundleId), now, ct);
       await transaction.CommitAsync(ct);
     }
   }
 
-  private async Task<Sheet> GetRequiredAsync(Identity id, CancellationToken ct)
+  private async Task<Sheet> GetRequiredSheetAsync(Identity id, CancellationToken ct)
   {
     return await _sheetRepository.GetByIdAsync(id, ct)
       ?? throw new KeyNotFoundException($"Sheet {id} does not exist.");
   }
 
-  private static void EnsureAccess(Sheet root, IEnumerable<string> tokens)
+  // The sheet was read before the lock; another move of the same sheet may have committed in between.
+  private async Task EnsureStillInAsync(Sheet sheet, Identity bundleId, CancellationToken ct)
   {
-    if (!AccessTokens.Grants(root.AllowedAccessTokens, tokens))
+    await _dbContext.Entry(sheet).ReloadAsync(ct);
+    if (sheet.BundleId != bundleId)
     {
-      throw new UnauthorizedAccessException($"No access to bundle {root.Id}.");
+      throw new InvalidOperationException($"Sheet {sheet.Id} was moved by someone else at the same time; try again.");
     }
   }
 
-  private async Task AddIndexMessageAsync(Identity sheetId, CancellationToken ct)
+  private async Task<Bundle> GetRequiredBundleAsync(Identity id, CancellationToken ct)
   {
-    await _outboxRepository.AddAsync(
-      new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(sheetId), _timeProvider.GetUtcNow().UtcDateTime), ct);
+    return await _bundleRepository.GetByIdAsync(id, ct)
+      ?? throw new KeyNotFoundException($"Bundle {id} does not exist.");
+  }
+
+  private static void EnsureAccess(Bundle bundle, IEnumerable<string> tokens)
+  {
+    if (!AccessTokens.Grants(bundle.AllowedAccessTokens, tokens))
+    {
+      throw new UnauthorizedAccessException($"No access to bundle {bundle.Id}.");
+    }
+  }
+
+  private async Task AddMessageAsync(string type, string payload, DateTimeOffset at, CancellationToken ct)
+  {
+    await _outboxRepository.AddAsync(new OutboxMessage(_idGenerator.NewId(), type, payload, at.UtcDateTime), ct);
   }
 }

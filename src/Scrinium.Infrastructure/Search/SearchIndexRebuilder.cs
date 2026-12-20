@@ -6,7 +6,7 @@ namespace Scrinium.Infrastructure.Search;
 /// <summary>
 /// Rebuilds the search index from PostgreSQL: empties the index and brings its schema up to date, then
 /// queues every sheet for indexing through the outbox. Run it with the normal Worker stopped; starting
-/// the Worker afterwards indexes the queued sheets.
+/// the Worker afterwards indexes the queued bundles and sheets.
 /// </summary>
 public sealed partial class SearchIndexRebuilder
 {
@@ -27,15 +27,15 @@ public sealed partial class SearchIndexRebuilder
     _logger = logger;
   }
 
-  /// <summary>Empties and resets the index, then queues every sheet. Nothing is queued when the reset fails.</summary>
+  /// <summary>Empties and resets the index, then queues every bundle and sheet. Nothing is queued when the reset fails.</summary>
   /// <param name="ct">Cancels the rebuild.</param>
-  /// <returns>The number of sheets queued.</returns>
+  /// <returns>The number of bundles and sheets queued.</returns>
   public async Task<int> RebuildAsync(CancellationToken ct = default)
   {
     LogResetting(_logger);
     await _schema.ResetAsync(ct);
 
-    int queued = await _outbox.AddSheetIndexMessagesForAllSheetsAsync(BatchSize, ct);
+    int queued = await _outbox.AddIndexMessagesForAllAsync(BatchSize, ct);
     LogQueued(_logger, queued);
     return queued;
   }
@@ -43,6 +43,6 @@ public sealed partial class SearchIndexRebuilder
   [LoggerMessage(Level = LogLevel.Information, Message = "Emptying the search index and resetting its schema.")]
   private static partial void LogResetting(ILogger logger);
 
-  [LoggerMessage(Level = LogLevel.Information, Message = "Queued {Count} sheets for indexing.")]
+  [LoggerMessage(Level = LogLevel.Information, Message = "Queued {Count} bundles and sheets for indexing.")]
   private static partial void LogQueued(ILogger logger, int count);
 }

@@ -70,11 +70,12 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
     using (ScriniumDbContext db = _factory.CreateDbContext())
     {
       List<Sheet> sheets = await db.Sheets
-        .Where(s => s.Id == bundleId || s.ParentSheetId == bundleId)
+        .Where(s => s.BundleId == bundleId)
         .ToListAsync(TestContext.Current.CancellationToken);
       Assert.NotEmpty(sheets);
       Assert.All(sheets, s => Assert.Equal(TestTokens.DevUserSubject, s.UploadedBy));
-      Assert.NotNull(sheets.Single(s => s.Id == bundleId).DocumentNumber);
+      Bundle bundle = await db.Bundles.SingleAsync(b => b.Id == bundleId, TestContext.Current.CancellationToken);
+      Assert.Equal(TestTokens.DevUserSubject, bundle.CreatedBy);
     }
   }
 

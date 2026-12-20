@@ -6,18 +6,21 @@ using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Infrastructure.Services;
 
-/// <summary>Reads bundles and renditions, deciding access from the root sheet's ACL.</summary>
+/// <summary>Reads bundles and renditions, deciding access from the bundle's ACL.</summary>
 public sealed class BundleReader : IBundleReader
 {
+  private readonly IBundleRepository _bundles;
   private readonly ISheetRepository _sheets;
   private readonly IStorageService _storage;
 
   /// <summary>Creates the reader.</summary>
   /// <exception cref="ArgumentNullException">A dependency is null.</exception>
-  public BundleReader(ISheetRepository sheets, IStorageService storage)
+  public BundleReader(IBundleRepository bundles, ISheetRepository sheets, IStorageService storage)
   {
+    ArgumentNullException.ThrowIfNull(bundles);
     ArgumentNullException.ThrowIfNull(sheets);
     ArgumentNullException.ThrowIfNull(storage);
+    _bundles = bundles;
     _sheets = sheets;
     _storage = storage;
   }
@@ -28,29 +31,14 @@ public sealed class BundleReader : IBundleReader
     ArgumentNullException.ThrowIfNull(bundleId);
     ArgumentNullException.ThrowIfNull(callerTokens);
 
-    Sheet? sheet = await _sheets.GetByIdAsync(bundleId, ct);
-    if (sheet is null)
+    Bundle? bundle = await LoadVisibleBundleAsync(bundleId, callerTokens, ct);
+    if (bundle is null)
     {
       return new BundleSheetsResult.NotFound();
     }
 
-    Sheet? root = await LoadVisibleRootAsync(sheet, callerTokens, ct);
-    if (root is null)
-    {
-      return new BundleSheetsResult.NotFound();
-    }
-
-    if (sheet.IsChild)
-    {
-      // Only a caller who may see the bundle learns that the id is a child's.
-      return new BundleSheetsResult.NotABundle();
-    }
-
-    IReadOnlyList<Sheet> children = await _sheets.GetChildrenAsync(root.Id, ct);
-    List<Sheet> ordered = [root, .. children];
-
-    // A root always has a number (Sheet.CreateRoot and Promote require one; the migration numbered older roots).
-    return new BundleSheetsResult.Found(new BundleSheets(root.Id, root.DocumentNumber ?? 0, ordered));
+    IReadOnlyList<Sheet> sheets = await _sheets.GetByBundleAsync(bundle.Id, ct);
+    return new BundleSheetsResult.Found(new BundleSheets(bundle.Id, bundle.DocumentNumber, sheets));
   }
 
   /// <inheritdoc />
@@ -60,7 +48,7 @@ public sealed class BundleReader : IBundleReader
     ArgumentNullException.ThrowIfNull(callerTokens);
 
     Sheet? sheet = await _sheets.GetByIdAsync(sheetId, ct);
-    if (sheet is null || await LoadVisibleRootAsync(sheet, callerTokens, ct) is null)
+    if (sheet is null || await LoadVisibleBundleAsync(sheet.BundleId, callerTokens, ct) is null)
     {
       return new RenditionResult.NotFound();
     }
@@ -70,15 +58,10 @@ public sealed class BundleReader : IBundleReader
     return blob is null ? new RenditionResult.RenditionMissing() : new RenditionResult.Found(blob);
   }
 
-  // Returns the sheet's root when its ACL grants one of the caller's tokens, otherwise null.
-  private async Task<Sheet?> LoadVisibleRootAsync(Sheet sheet, IReadOnlyList<string> callerTokens, CancellationToken ct)
+  // Returns the bundle when its ACL grants one of the caller's tokens, otherwise null.
+  private async Task<Bundle?> LoadVisibleBundleAsync(Identity bundleId, IReadOnlyList<string> callerTokens, CancellationToken ct)
   {
-    Sheet? root = sheet.IsRoot ? sheet : await _sheets.GetByIdAsync(sheet.RootId, ct);
-    if (root is null || !AccessTokens.Grants(root.AllowedAccessTokens, callerTokens))
-    {
-      return null;
-    }
-
-    return root;
+    Bundle? bundle = await _bundles.GetByIdAsync(bundleId, ct);
+    return bundle is null || !AccessTokens.Grants(bundle.AllowedAccessTokens, callerTokens) ? null : bundle;
   }
 }

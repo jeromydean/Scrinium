@@ -104,29 +104,29 @@ public class SolrQueryTests
   }
 
   [Fact]
-  public void BuildRootAccessFilter_Tokens_JoinsRootsWithTheTokensToEverySheetsRootId()
+  public void BuildBundleAccessFilter_Tokens_JoinsBundleDocumentsWithTheTokensOnBundleId()
   {
-    string? filter = SolrQuery.BuildRootAccessFilter(["user_1", "role_admin"]);
+    string? filter = SolrQuery.BuildBundleAccessFilter(["user_1", "role_admin"]);
 
-    Assert.Equal("{!join from=id to=root_id}allowed_access_tokens:(\"user_1\" OR \"role_admin\")", filter);
+    Assert.Equal("{!join from=bundle_id to=bundle_id}allowed_access_tokens:(\"user_1\" OR \"role_admin\")", filter);
   }
 
   [Fact]
-  public void BuildRootAccessFilter_InjectionAttempt_StaysInsideQuotedPhrase()
+  public void BuildBundleAccessFilter_InjectionAttempt_StaysInsideQuotedPhrase()
   {
-    string? filter = SolrQuery.BuildRootAccessFilter(["x\"} *:* {\""]);
+    string? filter = SolrQuery.BuildBundleAccessFilter(["x\"} *:* {\""]);
 
-    Assert.Equal("{!join from=id to=root_id}allowed_access_tokens:(\"x\\\"} *:* {\\\"\")", filter);
+    Assert.Equal("{!join from=bundle_id to=bundle_id}allowed_access_tokens:(\"x\\\"} *:* {\\\"\")", filter);
   }
 
   [Theory]
   [InlineData("")]
   [InlineData(" , ")]
-  public void BuildRootAccessFilter_NoUsableTokens_ReturnsNull(string commaSeparatedTokens)
+  public void BuildBundleAccessFilter_NoUsableTokens_ReturnsNull(string commaSeparatedTokens)
   {
     string[] tokens = commaSeparatedTokens.Length == 0 ? [] : commaSeparatedTokens.Split(',');
 
-    Assert.Null(SolrQuery.BuildRootAccessFilter(tokens));
+    Assert.Null(SolrQuery.BuildBundleAccessFilter(tokens));
   }
 
   [Fact]
@@ -161,25 +161,25 @@ public class SolrQueryTests
     Assert.Null(SolrQuery.BuildIdQuery(ids));
   }
   [Fact]
-  public void BuildRootJoinFilter_Values_JoinsRootsWithTheQuotedValuesToEverySheetsRootId()
+  public void BuildBundleJoinFilter_Values_JoinsBundleDocumentsWithTheQuotedValuesOnBundleId()
   {
-    string? filter = SolrQuery.BuildRootJoinFilter("tags", ["needs-review", "x\"} *:* {\"", "needs-review"]);
+    string? filter = SolrQuery.BuildBundleJoinFilter("tags", ["needs-review", "x\"} *:* {\"", "needs-review"]);
 
-    Assert.Equal("{!join from=id to=root_id}tags:(\"needs-review\" OR \"x\\\"} *:* {\\\"\")", filter);
+    Assert.Equal("{!join from=bundle_id to=bundle_id}tags:(\"needs-review\" OR \"x\\\"} *:* {\\\"\")", filter);
   }
 
   [Fact]
-  public void BuildRootJoinFilter_NoUsableValues_ReturnsNull()
+  public void BuildBundleJoinFilter_NoUsableValues_ReturnsNull()
   {
-    Assert.Null(SolrQuery.BuildRootJoinFilter("tags", [" ", ""]));
+    Assert.Null(SolrQuery.BuildBundleJoinFilter("tags", [" ", ""]));
   }
 
   [Fact]
-  public void BuildRootAccessFilter_Tokens_EqualsTheGenericJoinOverTheTokenField()
+  public void BuildBundleAccessFilter_Tokens_EqualsTheGenericJoinOverTheTokenField()
   {
     string[] tokens = ["user_1", "role_admin"];
 
-    Assert.Equal(SolrQuery.BuildRootJoinFilter("allowed_access_tokens", tokens), SolrQuery.BuildRootAccessFilter(tokens));
+    Assert.Equal(SolrQuery.BuildBundleJoinFilter("allowed_access_tokens", tokens), SolrQuery.BuildBundleAccessFilter(tokens));
   }
 
   [Fact]

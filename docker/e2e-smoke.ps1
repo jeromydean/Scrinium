@@ -56,15 +56,15 @@ function ConvertTo-SolrPhrase([string] $value) {
   return '"' + $value.Replace('\', '\\').Replace('"', '\"') + '"'
 }
 
-# Sheets of one bundle that the given tokens may see, using the same root join as SolrQuery.
+# Sheets of one bundle that the given tokens may see, using the same bundle join as SolrQuery.
 function Find-BundleSheets([string] $bundleId, [string[]] $tokens) {
-  $accessFilter = '{!join from=id to=root_id}allowed_access_tokens:(' + (($tokens | ForEach-Object { ConvertTo-SolrPhrase $_ }) -join ' OR ') + ')'
+  $accessFilter = '{!join from=bundle_id to=bundle_id}allowed_access_tokens:(' + (($tokens | ForEach-Object { ConvertTo-SolrPhrase $_ }) -join ' OR ') + ')'
   $query = @(
     'wt=json'
     'rows=100'
     'q=' + [Uri]::EscapeDataString('*:*')
     'fq=' + [Uri]::EscapeDataString('doc_type:sheet')
-    'fq=' + [Uri]::EscapeDataString('root_id:' + (ConvertTo-SolrPhrase $bundleId))
+    'fq=' + [Uri]::EscapeDataString('bundle_id:' + (ConvertTo-SolrPhrase $bundleId))
     'fq=' + [Uri]::EscapeDataString($accessFilter)
   ) -join '&'
   try {
@@ -120,7 +120,8 @@ if ($statusCode -ne '200') {
 # BundleId is an Identity record, serialized as { "value": "<guid>" }; accept a plain string too.
 $bundle = ($body | ConvertFrom-Json).bundleId
 $bundleId = [string]$(if ($bundle -is [string]) { $bundle } else { $bundle.value })
-$sheetCount = [int](Invoke-Psql "SELECT count(*) FROM ""Sheets"" WHERE ""Id"" = '$bundleId' OR ""ParentSheetId"" = '$bundleId';")
+$sheetCount = [int](Invoke-Psql "SELECT count(*) FROM ""Sheets"" WHERE ""BundleId"" = '$bundleId';")
+$firstSheetId = Invoke-Psql "SELECT ""Id"" FROM ""Sheets"" WHERE ""BundleId"" = '$bundleId' ORDER BY ""Position"" LIMIT 1;"
 Write-Host "Bundle $bundleId has $sheetCount sheet(s) in PostgreSQL." -ForegroundColor Cyan
 Write-Check ($sheetCount -gt 0) 'The bundle has sheets in PostgreSQL'
 
@@ -130,7 +131,7 @@ $documentNumber = $bundleSheets.documentNumber
 Write-Host "Bundle $bundleId is document $documentNumber." -ForegroundColor Cyan
 Write-Check ($documentNumber -is [long] -or $documentNumber -is [int]) "GET /api/bundles/{id}/sheets returns a documentNumber (got '$documentNumber')"
 Write-Check ($null -eq $bundleSheets.PSObject.Properties['name']) 'The bundle sheet list has no name'
-$withUploadFacts = [int](Invoke-Psql "SELECT count(*) FROM ""Sheets"" WHERE (""Id"" = '$bundleId' OR ""ParentSheetId"" = '$bundleId') AND ""UploadedAt"" IS NOT NULL AND ""UploadedBy"" = '$($claims.sub)';")
+$withUploadFacts = [int](Invoke-Psql "SELECT count(*) FROM ""Sheets"" WHERE ""BundleId"" = '$bundleId' AND ""UploadedAt"" IS NOT NULL AND ""UploadedBy"" = '$($claims.sub)';")
 Write-Check ($withUploadFacts -eq $sheetCount) "Every sheet has UploadedAt and the token's subject as UploadedBy (got $withUploadFacts of $sheetCount)"
 
 # 3. Wait for the Worker to drain the outbox and index every sheet.
@@ -174,7 +175,7 @@ function Get-SearchStatus([string[]] $parameters) {
 }
 
 function Test-FindsBundle($result) {
-  return @($result.hits | Where-Object { "$($_.rootId)" -eq $bundleId }).Count -eq 1
+  return @($result.hits | Where-Object { "$($_.bundleId)" -eq $bundleId }).Count -eq 1
 }
 
 function Format-Query([string] $value) { return 'q=' + [Uri]::EscapeDataString($value) }
@@ -185,8 +186,8 @@ $search = Invoke-Search @(Format-Query $runId)
 $runHits = @($search.hits)
 Write-Check ($search.total -eq 1 -and $runHits.Count -eq 1) "GET /api/search?q=<run id> returns one hit for the $sheetCount-sheet bundle (got total $($search.total), $($runHits.Count) hit(s))"
 $hit = $runHits | Select-Object -First 1
-Write-Check ("$($hit.sheetId)" -eq $bundleId -and $hit.sequenceNumber -eq 0) "The hit is the bundle's root sheet (lowest page on a tie) (got $($hit.sheetId), page $($hit.sequenceNumber))"
-Write-Check ("$($hit.rootId)" -eq $bundleId -and $hit.documentNumber -eq $documentNumber) "The hit carries the bundle's documentNumber $documentNumber (got $($hit.documentNumber))"
+Write-Check ("$($hit.sheetId)" -eq $firstSheetId -and $hit.pageNumber -eq 1) "The hit is the bundle's first sheet (lowest page on a tie) (got $($hit.sheetId), page $($hit.pageNumber))"
+Write-Check ("$($hit.bundleId)" -eq $bundleId -and $hit.documentNumber -eq $documentNumber) "The hit carries the bundle's documentNumber $documentNumber (got $($hit.documentNumber))"
 Write-Check ($hit.fileName -eq $fileName -and $hit.contentType -eq 'application/pdf' -and $null -ne $hit.uploadedAt) "The hit carries fileName, contentType and uploadedAt (got '$($hit.fileName)', '$($hit.contentType)', '$($hit.uploadedAt)')"
 $matched = @($hit.snippet | Where-Object { $_.match } | ForEach-Object { $_.text })
 Write-Check ($matched.Count -ge 1 -and @($matched | Where-Object { $_ -ne $runId }).Count -eq 0) "The snippet's matched part is the run id (got '$($matched -join "', '")')"
@@ -229,20 +230,28 @@ Write-Check ($status -eq 400) "createdFrom=2026-13-01 returns 400 (got $status)"
 $status = Get-SearchStatus @((Format-Param 'uploadedFrom' '2026-12-02'), (Format-Param 'uploadedTo' '2026-12-01'))
 Write-Check ($status -eq 400) "uploadedFrom after uploadedTo returns 400 (got $status)"
 
-# A blank query lists one hit per visible bundle, the root for this one; page through them (100 at a time).
+# A blank query lists one hit per visible bundle, the first sheet for this one; page through them (100 at a time).
 $bundleHits = [System.Collections.Generic.List[object]]::new()
 $offset = 0
 do {
   $page = Invoke-RestMethod -Uri "$ApiUrl/api/search?limit=100&offset=$offset" -Headers $authHeaders
-  foreach ($blankHit in @($page.hits)) { if ("$($blankHit.rootId)" -eq $bundleId) { $bundleHits.Add($blankHit) } }
+  foreach ($blankHit in @($page.hits)) { if ("$($blankHit.bundleId)" -eq $bundleId) { $bundleHits.Add($blankHit) } }
   $offset += 100
 } while ($offset -lt $page.total -and $offset -le 10000)
-$rootOnly = @($bundleHits | Where-Object { "$($_.sheetId)" -eq $bundleId -and $_.documentNumber -eq $documentNumber })
-Write-Check ($bundleHits.Count -eq 1 -and $rootOnly.Count -eq 1) "A blank search returns the bundle once, as its root sheet (got $($bundleHits.Count) hit(s))"
+$firstOnly = @($bundleHits | Where-Object { "$($_.sheetId)" -eq $firstSheetId -and $_.documentNumber -eq $documentNumber })
+Write-Check ($bundleHits.Count -eq 1 -and $firstOnly.Count -eq 1) "A blank search returns the bundle once, as its first sheet (got $($bundleHits.Count) hit(s))"
 
 # Every Solr document of the bundle carries the bundle's number and the file name (SEARCH-2 copies them onto every sheet).
 $numbered = @($visible | Where-Object { @($_.doc_number)[0] -eq $documentNumber -and "$(@($_.file_name)[0])" -eq $fileName })
 Write-Check ($numbered.Count -eq $visible.Count) "Every Solr document of the bundle has doc_number and file_name (got $($numbered.Count) of $($visible.Count))"
+
+# ARCH-2: the bundle's own Solr document holds the ACL; the sheet documents hold none.
+$bundleDocQuery = 'wt=json&q=' + [Uri]::EscapeDataString('id:' + (ConvertTo-SolrPhrase "$bundleId!bundle"))
+$bundleDocs = @((Invoke-RestMethod -Uri "$SolrCoreUrl/select?$bundleDocQuery").response.docs)
+$bundleDoc = $bundleDocs | Select-Object -First 1
+Write-Check ($bundleDocs.Count -eq 1 -and "$(@($bundleDoc.doc_type)[0])" -eq 'bundle' -and @($bundleDoc.allowed_access_tokens).Count -gt 0) "Solr has the bundle document $bundleId!bundle with its access tokens (got $($bundleDocs.Count))"
+$withTokens = @($visible | Where-Object { $null -ne $_.PSObject.Properties['allowed_access_tokens'] })
+Write-Check ($withTokens.Count -eq 0) "No sheet document of the bundle carries access tokens (got $($withTokens.Count))"
 
 $failed = [int](Invoke-Psql 'SELECT count(*) FROM "OutboxDeliveries" WHERE "ProcessedAt" IS NULL AND "LastError" IS NOT NULL;')
 if ($failed -gt 0) {

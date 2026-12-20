@@ -7,6 +7,7 @@ namespace Scrinium.Infrastructure.Persistence;
 
 public class ScriniumDbContext : DbContext
 {
+  public DbSet<Bundle> Bundles => Set<Bundle>();
   public DbSet<Sheet> Sheets => Set<Sheet>();
   public DbSet<SourceFile> SourceFiles => Set<SourceFile>();
   public DbSet<PageText> PageTexts => Set<PageText>();
@@ -21,7 +22,7 @@ public class ScriniumDbContext : DbContext
   {
   }
 
-  /// <summary>The PostgreSQL sequence document numbers come from (see <see cref="Sheet.DocumentNumber"/>).</summary>
+  /// <summary>The PostgreSQL sequence document numbers come from (see <see cref="Bundle.DocumentNumber"/>).</summary>
   public const string DocumentNumberSequence = "DocumentNumbers";
 
   // Same SQL on PostgreSQL and SQLite.
@@ -71,33 +72,39 @@ public class ScriniumDbContext : DbContext
       entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.SourceFileId).OnDelete(DeleteBehavior.Cascade);
     });
 
-    modelBuilder.Entity<Sheet>(entity =>
+    modelBuilder.Entity<Bundle>(entity =>
     {
       entity.HasKey(e => e.Id);
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
-      entity.Property(e => e.ParentSheetId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
-      entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
-      entity.Property(e => e.UploadedBy).HasMaxLength(Sheet.MaxUploadedByLength);
+      entity.Property(e => e.CreatedBy).IsRequired().HasMaxLength(Bundle.MaxCreatedByLength);
 
       // Tokens are loaded from the Acls table by the repository, not stored on the row.
       entity.Ignore(e => e.AllowedAccessTokens);
 
+      // A document number belongs to one bundle only, and is never reused.
+      entity.HasIndex(e => e.DocumentNumber).IsUnique();
+    });
+
+    modelBuilder.Entity<Sheet>(entity =>
+    {
+      entity.HasKey(e => e.Id);
+      entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.BundleId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.UploadedBy).IsRequired().HasMaxLength(Sheet.MaxUploadedByLength);
+
       // The page's text is loaded from the PageTexts table by the repository.
       entity.Ignore(e => e.PageText);
 
-      // A child points at its root; a root cannot be deleted while it has children.
-      entity.HasOne<Sheet>().WithMany().HasForeignKey(e => e.ParentSheetId).OnDelete(DeleteBehavior.Restrict);
+      // A bundle cannot be deleted while it has sheets.
+      entity.HasOne<Bundle>().WithMany().HasForeignKey(e => e.BundleId).OnDelete(DeleteBehavior.Restrict);
 
       // A source file cannot be deleted while any sheet shows one of its pages.
       entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.SourceFileId).OnDelete(DeleteBehavior.Restrict);
 
-      // No two children of one root share a position. Roots (ParentSheetId NULL) don't collide:
-      // NULLs are distinct in unique indexes on PostgreSQL and SQLite.
-      entity.HasIndex(e => new { e.ParentSheetId, e.SequenceNumber }).IsUnique();
+      // No two sheets of one bundle share a position; also the index for ordering a bundle's sheets.
+      entity.HasIndex(e => new { e.BundleId, e.Position }).IsUnique();
       entity.HasIndex(e => e.SourceFileId);
-
-      // A document number belongs to one bundle only. Children (NULL) don't collide.
-      entity.HasIndex(e => e.DocumentNumber).IsUnique();
     });
 
     modelBuilder.Entity<Tag>(entity =>
@@ -123,6 +130,9 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.ResourceId).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.PrincipalToken).IsRequired().HasMaxLength(255);
       entity.HasIndex(e => e.ResourceId);
+
+      // ACL rows belong to a bundle and go with it.
+      entity.HasOne<Bundle>().WithMany().HasForeignKey(e => e.ResourceId).OnDelete(DeleteBehavior.Cascade);
     });
 
     modelBuilder.Entity<OutboxMessage>(entity =>

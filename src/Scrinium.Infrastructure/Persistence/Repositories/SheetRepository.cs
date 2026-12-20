@@ -5,19 +5,20 @@ using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Infrastructure.Persistence.Repositories;
 
+/// <summary>Reads and writes sheets; a sheet's page text comes from the page it shows.</summary>
 public sealed class SheetRepository : ISheetRepository
 {
   private readonly ScriniumDbContext _context;
-  private readonly IAclRepository _aclRepository;
 
-  public SheetRepository(ScriniumDbContext context, IAclRepository aclRepository)
+  /// <summary>Creates the repository.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="context"/> is null.</exception>
+  public SheetRepository(ScriniumDbContext context)
   {
     ArgumentNullException.ThrowIfNull(context);
-    ArgumentNullException.ThrowIfNull(aclRepository);
     _context = context;
-    _aclRepository = aclRepository;
   }
 
+  /// <inheritdoc />
   public async Task<Sheet?> GetByIdAsync(Identity id, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(id);
@@ -26,12 +27,6 @@ public sealed class SheetRepository : ISheetRepository
     if (sheet is null)
     {
       return null;
-    }
-
-    if (sheet.IsRoot)
-    {
-      // Only roots have ACL rows; a child's access is decided by its root.
-      sheet.SetAllowedAccessTokens(await _aclRepository.GetTokensForResourceAsync(id, ct));
     }
 
     // The text belongs to the page the sheet shows, not to the sheet.
@@ -44,6 +39,7 @@ public sealed class SheetRepository : ISheetRepository
     return sheet;
   }
 
+  /// <inheritdoc />
   public async Task<IReadOnlyList<Sheet>> GetByIdsAsync(IReadOnlyCollection<Identity> ids, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(ids);
@@ -54,80 +50,44 @@ public sealed class SheetRepository : ISheetRepository
     }
 
     List<Identity> idList = ids.Distinct().ToList();
-    List<SheetWithText> rows = await _context.Sheets
+    return await LoadWithTextAsync(_context.Sheets.AsNoTracking().Where(s => idList.Contains(s.Id)), ct);
+  }
+
+  /// <inheritdoc />
+  public async Task<IReadOnlyList<Sheet>> GetByBundleAsync(Identity bundleId, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(bundleId);
+    return await LoadWithTextAsync(_context.Sheets.Where(s => s.BundleId == bundleId).OrderBy(s => s.Position), ct);
+  }
+
+  /// <inheritdoc />
+  public async Task<int> CountInBundleAsync(Identity bundleId, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(bundleId);
+    return await _context.Sheets.CountAsync(s => s.BundleId == bundleId, ct);
+  }
+
+  /// <inheritdoc />
+  public async Task<IReadOnlyDictionary<Identity, int>> GetPageNumbersAsync(IReadOnlyCollection<Identity> sheetIds, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sheetIds);
+
+    if (sheetIds.Count == 0)
+    {
+      return new Dictionary<Identity, int>();
+    }
+
+    // One query: each sheet's rank is the number of sheets of its bundle at or before its position.
+    List<Identity> idList = sheetIds.Distinct().ToList();
+    List<PageNumber> rows = await _context.Sheets
       .AsNoTracking()
       .Where(s => idList.Contains(s.Id))
-      .Select(s => new SheetWithText(
-        s,
-        _context.PageTexts
-          .Where(t => t.SourceFileId == s.SourceFileId && t.SourceIndex == s.SourceIndex)
-          .Select(t => t.Text)
-          .FirstOrDefault()))
+      .Select(s => new PageNumber(s.Id, _context.Sheets.Count(o => o.BundleId == s.BundleId && o.Position <= s.Position)))
       .ToListAsync(ct);
-
-    // Only roots have ACL rows; one query for all of them.
-    List<Identity> rootIds = rows.Where(r => r.Sheet.IsRoot).Select(r => r.Sheet.Id).ToList();
-    Dictionary<Identity, List<string>> tokensByRoot = rootIds.Count == 0
-      ? new()
-      : (await _context.Acls
-          .AsNoTracking()
-          .Where(a => rootIds.Contains(a.ResourceId))
-          .Select(a => new AclToken(a.ResourceId, a.PrincipalToken))
-          .ToListAsync(ct))
-        .GroupBy(a => a.ResourceId)
-        .ToDictionary(g => g.Key, g => g.Select(a => a.Token).ToList());
-
-    foreach (SheetWithText row in rows)
-    {
-      row.Sheet.SetPageText(row.Text);
-      if (tokensByRoot.TryGetValue(row.Sheet.Id, out List<string>? tokens))
-      {
-        row.Sheet.SetAllowedAccessTokens(tokens);
-      }
-    }
-
-    return rows.Select(r => r.Sheet).ToList();
+    return rows.ToDictionary(r => r.SheetId, r => r.Number);
   }
 
-  public async Task<IReadOnlyList<Sheet>> GetChildrenAsync(Identity rootId, CancellationToken ct = default)
-  {
-    ArgumentNullException.ThrowIfNull(rootId);
-
-    List<SheetWithText> rows = await _context.Sheets
-      .Where(s => s.ParentSheetId == rootId)
-      .OrderBy(s => s.SequenceNumber)
-      .Select(s => new SheetWithText(
-        s,
-        _context.PageTexts
-          .Where(t => t.SourceFileId == s.SourceFileId && t.SourceIndex == s.SourceIndex)
-          .Select(t => t.Text)
-          .FirstOrDefault()))
-      .ToListAsync(ct);
-
-    foreach (SheetWithText row in rows)
-    {
-      row.Sheet.SetPageText(row.Text);
-    }
-
-    return rows.Select(r => r.Sheet).ToList();
-  }
-
-  public async Task<bool> HasChildrenAsync(Identity rootId, CancellationToken ct = default)
-  {
-    ArgumentNullException.ThrowIfNull(rootId);
-    return await _context.Sheets.AnyAsync(s => s.ParentSheetId == rootId, ct);
-  }
-
-  public async Task<int> GetNextSequenceNumberAsync(Identity rootId, CancellationToken ct = default)
-  {
-    ArgumentNullException.ThrowIfNull(rootId);
-
-    int? max = await _context.Sheets
-      .Where(s => s.ParentSheetId == rootId)
-      .MaxAsync(s => (int?)s.SequenceNumber, ct);
-    return (max ?? 0) + 1;
-  }
-
+  /// <inheritdoc />
   public async Task AddAsync(Sheet sheet, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sheet);
@@ -135,6 +95,7 @@ public sealed class SheetRepository : ISheetRepository
     await _context.SaveChangesAsync(ct);
   }
 
+  /// <inheritdoc />
   public async Task UpdateAsync(Sheet sheet, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sheet);
@@ -142,7 +103,26 @@ public sealed class SheetRepository : ISheetRepository
     await _context.SaveChangesAsync(ct);
   }
 
+  private async Task<IReadOnlyList<Sheet>> LoadWithTextAsync(IQueryable<Sheet> sheets, CancellationToken ct)
+  {
+    List<SheetWithText> rows = await sheets
+      .Select(s => new SheetWithText(
+        s,
+        _context.PageTexts
+          .Where(t => t.SourceFileId == s.SourceFileId && t.SourceIndex == s.SourceIndex)
+          .Select(t => t.Text)
+          .FirstOrDefault()))
+      .ToListAsync(ct);
+
+    foreach (SheetWithText row in rows)
+    {
+      row.Sheet.SetPageText(row.Text);
+    }
+
+    return rows.Select(r => r.Sheet).ToList();
+  }
+
   private sealed record SheetWithText(Sheet Sheet, string? Text);
 
-  private sealed record AclToken(Identity ResourceId, string Token);
+  private sealed record PageNumber(Identity SheetId, int Number);
 }

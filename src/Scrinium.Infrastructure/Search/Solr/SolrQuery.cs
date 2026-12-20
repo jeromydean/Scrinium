@@ -11,14 +11,11 @@ public static class SolrQuery
   /// <summary>The Solr unique key field.</summary>
   public const string IdField = "id";
 
-  /// <summary>The Solr field holding a bundle's document number (on every sheet of the bundle).</summary>
+  /// <summary>The Solr field holding a bundle's document number (on the bundle document and every sheet of the bundle).</summary>
   public const string DocNumberField = "doc_number";
 
   /// <summary>The Solr field holding the text of a sheet's page (every sheet whose text is known), as <c>text_en</c>.</summary>
   public const string PageTextField = "page_text";
-
-  /// <summary>The Solr field holding whether a sheet is a root.</summary>
-  public const string IsRootField = "is_root";
 
   /// <summary>The Solr field holding a sheet's source file id.</summary>
   public const string SourceFileIdField = "source_file_id";
@@ -71,19 +68,25 @@ public static class SolrQuery
   /// <summary>The Solr field holding every file metadata value as words (multi-valued).</summary>
   public const string FileMetaTextField = "file_meta_text";
 
-  /// <summary>The Solr field holding a sheet's position in its bundle.</summary>
-  public const string SequenceNumberField = "sequence_number";
+  /// <summary>The Solr field holding a sheet's sparse position in its bundle.</summary>
+  public const string PositionField = "position";
+
+  /// <summary>The Solr field holding a sheet's id (the <c>id</c> field is <c>bundleId!sheetId</c>).</summary>
+  public const string SheetIdField = "sheet_id";
+
+  /// <summary>The Solr field holding when a bundle was created (bundle documents only).</summary>
+  public const string CreatedAtField = "created_at";
 
   /// <summary>The Solr field holding the document kind.</summary>
   public const string DocTypeField = "doc_type";
 
-  /// <summary>The Solr field holding the security tokens (set on root sheets only).</summary>
+  /// <summary>The Solr field holding the security tokens (set on bundle documents only).</summary>
   public const string AccessTokensField = "allowed_access_tokens";
 
-  /// <summary>The Solr field holding the id of a sheet's root sheet (a root's own id for a root).</summary>
-  public const string RootIdField = "root_id";
+  /// <summary>The Solr field holding the bundle id, on the bundle document and on each of its sheets.</summary>
+  public const string BundleIdField = "bundle_id";
 
-  private const string RootJoinPrefix = "{!join from=id to=" + RootIdField + "}";
+  private const string BundleJoinPrefix = "{!join from=" + BundleIdField + " to=" + BundleIdField + "}";
 
   // Solr date math: "the end of that day" is the start of the day plus one day, excluded.
   private const string DateFormat = "yyyy-MM-dd'T00:00:00Z'";
@@ -169,23 +172,24 @@ public static class SolrQuery
   public static string? BuildAccessFilter(IEnumerable<string>? tokens) => BuildAnyOfFilter(AccessTokensField, tokens ?? []);
 
   /// <summary>
-  /// Builds the security filter that keeps sheets whose root sheet grants one of the tokens: it finds
-  /// the roots matching <see cref="BuildAccessFilter"/> and joins their <c>id</c> to every sheet's
-  /// <see cref="RootIdField"/>. Returns <c>null</c> when there are no usable tokens.
+  /// Builds the security filter that keeps the documents of bundles that grant one of the tokens: it
+  /// finds the bundle documents matching <see cref="BuildAccessFilter"/> (only they carry tokens) and
+  /// joins their <see cref="BundleIdField"/> to every document's. Returns <c>null</c> when there are no
+  /// usable tokens.
   /// </summary>
-  public static string? BuildRootAccessFilter(IEnumerable<string>? tokens) => BuildRootJoinFilter(AccessTokensField, tokens ?? []);
+  public static string? BuildBundleAccessFilter(IEnumerable<string>? tokens) => BuildBundleJoinFilter(AccessTokensField, tokens ?? []);
 
   /// <summary>
-  /// Builds a filter keeping the sheets whose root sheet's <paramref name="field"/> has any of
-  /// <paramref name="values"/> (quoted): <c>{!join from=id to=root_id}field:("a" OR "b")</c>. For
-  /// fields set on root documents only. Returns <c>null</c> when there are no usable values.
+  /// Builds a filter keeping the documents whose bundle document's <paramref name="field"/> has any of
+  /// <paramref name="values"/> (quoted): <c>{!join from=bundle_id to=bundle_id}field:("a" OR "b")</c>.
+  /// For fields set on bundle documents only. Returns <c>null</c> when there are no usable values.
   /// </summary>
   /// <exception cref="ArgumentException"><paramref name="field"/> is blank.</exception>
   /// <exception cref="ArgumentNullException"><paramref name="values"/> is null.</exception>
-  public static string? BuildRootJoinFilter(string field, IEnumerable<string> values)
+  public static string? BuildBundleJoinFilter(string field, IEnumerable<string> values)
   {
     string? filter = BuildAnyOfFilter(field, values);
-    return filter is null ? null : RootJoinPrefix + filter;
+    return filter is null ? null : BundleJoinPrefix + filter;
   }
 
   /// <summary>

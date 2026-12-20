@@ -57,7 +57,7 @@ namespace Scrinium.Worker
         try
         {
           int queued = await rebuilder.RebuildAsync();
-          Console.WriteLine($"Rebuild queued {queued} sheets. Start the Worker to index them.");
+          Console.WriteLine($"Rebuild queued {queued} bundles and sheets. Start the Worker to index them.");
           return 0;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or DbException or DbUpdateException or OperationCanceledException)
@@ -92,6 +92,7 @@ namespace Scrinium.Worker
 
       // 2. Repositories
       builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
+      builder.Services.AddScoped<IBundleRepository, BundleRepository>();
       builder.Services.AddScoped<ISheetRepository, SheetRepository>();
       builder.Services.AddScoped<IAclRepository, AclRepository>();
       builder.Services.AddScoped<ISourceFileRepository, SourceFileRepository>();
@@ -116,6 +117,8 @@ namespace Scrinium.Worker
       builder.Services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
       builder.Services.Configure<OutboxOptions>(builder.Configuration.GetSection(OutboxOptions.SectionName));
       builder.Services.AddSingleton(OutboxWorkerId.Create(Environment.MachineName, Guid.NewGuid()));
+      // Several Workers may run: index writes are serialized per sheet and bundle in PostgreSQL (ARCH-2c).
+      builder.Services.AddScoped<IIndexWriteLock, PostgresIndexWriteLock>();
       builder.Services.AddScoped<IOutboxConsumer, SearchIndexConsumer>();
       builder.Services.AddScoped<OutboxDispatcher>();
       builder.Services.AddScoped<IOutboxRetention, OutboxRetention>();

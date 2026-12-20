@@ -51,7 +51,8 @@ public class OutboxMessageTests
   [Theory]
   [InlineData(OutboxMessageTypes.SheetIndexed)]
   [InlineData(OutboxMessageTypes.SheetRemoved)]
-  public void Constructor_DefaultSubscriptions_SendsSheetEventsToSearchIndexer(string type)
+  [InlineData(OutboxMessageTypes.BundleIndexed)]
+  public void Constructor_DefaultSubscriptions_SendsIndexEventsToSearchIndexer(string type)
   {
     OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), type, "{}", CreatedAt);
 

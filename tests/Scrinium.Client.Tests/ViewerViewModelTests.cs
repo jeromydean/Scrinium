@@ -234,7 +234,7 @@ public sealed class ViewerViewModelTests : IDisposable
 
     Task openingOld = _viewer.OpenAsync(oldBundle, oldBundle);
     await _viewer.OpenAsync(_bundleId, sheets[0]);
-    oldAnswer.SetResult(new BundleSheets(oldBundle, 1, [new BundleSheet(oldBundle, 0)]));
+    oldAnswer.SetResult(new BundleSheets(oldBundle, 1, [new BundleSheet(oldBundle, 1)]));
     await openingOld;
 
     Assert.Equal("Document 2", _viewer.Title);
@@ -448,7 +448,7 @@ public sealed class ViewerViewModelTests : IDisposable
   {
     Guid oldBundle = Guid.NewGuid();
     _apiClient.Setup(c => c.GetBundleSheetsAsync(oldBundle, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(oldBundle, 1, [new BundleSheet(oldBundle, 0)]));
+      .ReturnsAsync(new BundleSheets(oldBundle, 1, [new BundleSheet(oldBundle, 1)]));
     List<Guid> sheets = SetupBundle(2, 2);
     TaskCompletionSource<byte[]> lateThumbnail = new();
     _apiClient.Setup(c => c.GetThumbnailAsync(oldBundle, It.IsAny<CancellationToken>())).Returns(lateThumbnail.Task);
@@ -489,7 +489,7 @@ public sealed class ViewerViewModelTests : IDisposable
   {
     List<Guid> sheets = [_bundleId, .. Enumerable.Range(1, count - 1).Select(_ => Guid.NewGuid())];
     _apiClient.Setup(c => c.GetBundleSheetsAsync(_bundleId, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(_bundleId, documentNumber, sheets.Select((id, i) => new BundleSheet(id, i)).ToList()));
+      .ReturnsAsync(new BundleSheets(_bundleId, documentNumber, sheets.Select((id, i) => new BundleSheet(id, i + 1)).ToList()));
     _apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((Guid id, CancellationToken _) => PdfOf(id));
     _apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))

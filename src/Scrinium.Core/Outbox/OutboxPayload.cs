@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Outbox;
@@ -49,5 +50,50 @@ public static class OutboxPayload
     }
   }
 
+  /// <summary>
+  /// Creates a sheet event payload, <c>{"id":"...","bundleId":"..."}</c>. <paramref name="bundleId"/> is
+  /// the bundle whose index document may hold the sheet now: for a new sheet its own bundle, for a move
+  /// the bundle it left, for a removal the bundle it was in. The indexer deletes that document when the
+  /// sheet is no longer there.
+  /// </summary>
+  /// <exception cref="ArgumentNullException">An id is null.</exception>
+  public static string ForSheet(Identity sheetId, Identity bundleId)
+  {
+    ArgumentNullException.ThrowIfNull(sheetId);
+    ArgumentNullException.ThrowIfNull(bundleId);
+    return JsonSerializer.Serialize(new SheetPayload(sheetId.Value, bundleId.Value), SerializerOptions);
+  }
+
+  /// <summary>Reads a payload created by <see cref="ForSheet"/>.</summary>
+  /// <param name="payload">The JSON payload.</param>
+  /// <param name="key">The sheet and the bundle its document may be filed under, or <c>null</c> when the payload is invalid.</param>
+  /// <returns><c>true</c> when the payload held a non-empty sheet id and bundle id.</returns>
+  public static bool TryReadSheet(string? payload, out SheetDocumentKey? key)
+  {
+    key = null;
+    if (string.IsNullOrWhiteSpace(payload))
+    {
+      return false;
+    }
+
+    try
+    {
+      SheetPayload? parsed = JsonSerializer.Deserialize<SheetPayload>(payload, SerializerOptions);
+      if (parsed is null || parsed.Id == Guid.Empty || parsed.BundleId == Guid.Empty)
+      {
+        return false;
+      }
+
+      key = new SheetDocumentKey(new Identity(parsed.BundleId), new Identity(parsed.Id));
+      return true;
+    }
+    catch (JsonException)
+    {
+      return false;
+    }
+  }
+
   private sealed record EntityPayload(Guid Id);
+
+  private sealed record SheetPayload(Guid Id, Guid BundleId);
 }

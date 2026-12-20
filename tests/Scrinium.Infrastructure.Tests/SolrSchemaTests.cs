@@ -24,18 +24,37 @@ public class SolrSchemaTests
   [Fact]
   public void GetFieldsToAdd_SomeFieldsPresent_ReturnsOnlyMissingFields()
   {
-    List<SolrFieldDefinition> existing = SolrSchema.RequiredFields.Where(f => f.Name != "root_id").ToList();
+    List<SolrFieldDefinition> existing = SolrSchema.RequiredFields.Where(f => f.Name != "bundle_id").ToList();
 
     SolrFieldDefinition missing = Assert.Single(SolrSchema.GetFieldsToAdd(existing));
 
-    Assert.Equal(new SolrFieldDefinition("root_id", "string"), missing);
+    Assert.Equal(new SolrFieldDefinition("bundle_id", "string"), missing);
   }
 
   [Fact]
   public void RequiredFields_JoinAndTokenFields_AreUntokenizedStrings()
   {
-    Assert.Contains(new SolrFieldDefinition("root_id", "string"), SolrSchema.RequiredFields);
+    Assert.Contains(new SolrFieldDefinition("bundle_id", "string"), SolrSchema.RequiredFields);
     Assert.Contains(new SolrFieldDefinition("allowed_access_tokens", "string", MultiValued: true), SolrSchema.RequiredFields);
+  }
+
+  [Theory]
+  [InlineData("root_id")]
+  [InlineData("is_root")]
+  [InlineData("sequence_number")]
+  public void RetiredFields_RootModelFields_AreRetiredAndNoLongerRequired(string field)
+  {
+    // ARCH-2 replaced them with bundle_id, the bundle document and position; the rebuild deletes them.
+    Assert.Contains(field, SolrSchema.RetiredFields);
+    Assert.DoesNotContain(SolrSchema.RequiredFields, f => f.Name == field);
+  }
+
+  [Fact]
+  public void RequiredFields_BundleModelFields_HaveTheirTypes()
+  {
+    Assert.Contains(new SolrFieldDefinition("sheet_id", "string"), SolrSchema.RequiredFields);
+    Assert.Contains(new SolrFieldDefinition("position", "plong"), SolrSchema.RequiredFields);
+    Assert.Contains(new SolrFieldDefinition("created_at", "pdate"), SolrSchema.RequiredFields);
   }
 
   [Fact]
@@ -123,8 +142,8 @@ public class SolrSchemaTests
 
   [Theory]
   [InlineData("page_text", "text_general", true)]
-  [InlineData("root_id", "text_general", false)]
-  [InlineData("is_root", "booleans", false)]
+  [InlineData("bundle_id", "text_general", false)]
+  [InlineData("position", "pint", false)]
   [InlineData("allowed_access_tokens", "string", false)]
   public void GetFieldsToAdd_FieldWithOtherDefinition_ThrowsInvalidOperationException(string name, string type, bool multiValued)
   {
@@ -149,8 +168,8 @@ public class SolrSchemaTests
   [Fact]
   public void GetFieldsToAdd_Conflict_MessageNamesTheRebuildCommand()
   {
-    List<SolrFieldDefinition> existing = SolrSchema.RequiredFields.Where(f => f.Name != "root_id").ToList();
-    existing.Add(new SolrFieldDefinition("root_id", "text_general"));
+    List<SolrFieldDefinition> existing = SolrSchema.RequiredFields.Where(f => f.Name != "bundle_id").ToList();
+    existing.Add(new SolrFieldDefinition("bundle_id", "text_general"));
 
     InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => SolrSchema.GetFieldsToAdd(existing));
 
@@ -185,7 +204,7 @@ public class SolrSchemaTests
   }
 
   [Theory]
-  [InlineData("root_id", "text_general", false)]
+  [InlineData("bundle_id", "text_general", false)]
   [InlineData("allowed_access_tokens", "string", false)]
   [InlineData("page_text", "text_general", true)]
   [InlineData("page_text", "text_general", false)]
@@ -224,12 +243,12 @@ public class SolrSchemaTests
   {
     List<SolrFieldDefinition> existing = [.. SolrSchema.RequiredFields, new SolrFieldDefinition("name", "text_general")];
     SolrCopyFieldDefinition nameCopy = new("name", "name_str");
-    SolrCopyFieldDefinition rootCopy = new("root_id", "root_id_str");
+    SolrCopyFieldDefinition bundleCopy = new("bundle_id", "bundle_id_str");
     SolrCopyFieldDefinition otherCopy = new("title", "title_str");
 
-    SolrSchemaPlan plan = SolrSchema.PlanRebuild(existing, [], [nameCopy, rootCopy, otherCopy]);
+    SolrSchemaPlan plan = SolrSchema.PlanRebuild(existing, [], [nameCopy, bundleCopy, otherCopy]);
 
-    Assert.Equal([nameCopy, rootCopy], plan.DeleteCopyFields);
+    Assert.Equal([nameCopy, bundleCopy], plan.DeleteCopyFields);
   }
 
   [Fact]
@@ -237,7 +256,7 @@ public class SolrSchemaTests
   {
     SolrSchemaModel model = new(
       [],
-      [new SolrFieldDefinition("id", "plong"), new SolrFieldDefinition("root_id", "string")],
+      [new SolrFieldDefinition("id", "plong"), new SolrFieldDefinition("bundle_id", "string")],
       ["_text_", "_version_"]);
     List<SolrFieldDefinition> existing =
     [
@@ -250,7 +269,7 @@ public class SolrSchemaTests
 
     SolrSchemaPlan plan = model.PlanRebuild(existing, [], [new SolrCopyFieldDefinition("_text_", "x")]);
 
-    Assert.Equal([new SolrFieldDefinition("root_id", "string")], plan.AddFields);
+    Assert.Equal([new SolrFieldDefinition("bundle_id", "string")], plan.AddFields);
     Assert.Empty(plan.ReplaceFields);
     Assert.Empty(plan.DeleteFields);
     Assert.Empty(plan.DeleteCopyFields);

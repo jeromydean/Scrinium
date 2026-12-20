@@ -15,7 +15,7 @@ public sealed partial class SearchResultItem : ObservableObject
   /// <param name="title">The bundle's title, e.g. "Document 10423" (see <see cref="DocumentTitle"/>).</param>
   /// <param name="detail">The facts line, e.g. "Page 1 · Invoice.pdf · Uploaded 1 Dec 2026".</param>
   /// <param name="sheetId">The matching sheet's id.</param>
-  /// <param name="rootId">The bundle's root sheet id.</param>
+  /// <param name="bundleId">The bundle's id.</param>
   /// <param name="accessibleName">The screen reader label; <c>null</c> for "title, detail".</param>
   /// <param name="snippet">The snippet's parts, whitespace already collapsed; <c>null</c> for none.</param>
   /// <param name="contentType">The source file's content type, e.g. "application/pdf"; <c>null</c> when unknown.</param>
@@ -23,7 +23,7 @@ public sealed partial class SearchResultItem : ObservableObject
     string title,
     string detail,
     Guid sheetId,
-    Guid rootId,
+    Guid bundleId,
     string? accessibleName = null,
     IReadOnlyList<SnippetPart>? snippet = null,
     string? contentType = null)
@@ -33,7 +33,7 @@ public sealed partial class SearchResultItem : ObservableObject
     Title = title;
     Detail = detail;
     SheetId = sheetId;
-    RootId = rootId;
+    BundleId = bundleId;
     AccessibleName = accessibleName ?? string.Format(CultureInfo.InvariantCulture, "{0}, {1}", title, detail);
     Snippet = snippet ?? [];
     ContentType = contentType;
@@ -48,8 +48,8 @@ public sealed partial class SearchResultItem : ObservableObject
   /// <summary>The matching sheet's id (opened by the viewer, and the thumbnail shown).</summary>
   public Guid SheetId { get; }
 
-  /// <summary>The bundle's root sheet id.</summary>
-  public Guid RootId { get; }
+  /// <summary>The bundle's id (opened by the viewer).</summary>
+  public Guid BundleId { get; }
 
   /// <summary>The screen reader label, e.g. "Document 10423, page 3, Invoice.pdf, uploaded 1 December 2026".</summary>
   public string AccessibleName { get; }
@@ -83,7 +83,7 @@ public sealed partial class SearchResultItem : ObservableObject
       DocumentTitle.For(hit.DocumentNumber),
       DescribeDetail(hit, zone),
       hit.SheetId,
-      hit.RootId,
+      hit.BundleId,
       DescribeAccessibleName(hit, zone),
       CollapseSnippet(hit.Snippet),
       hit.ContentType);
@@ -91,14 +91,19 @@ public sealed partial class SearchResultItem : ObservableObject
 
   /// <summary>
   /// Returns the facts line: "Page &lt;n&gt; · &lt;file name&gt; · Uploaded &lt;d MMM yyyy&gt;". A missing
-  /// file name or upload time drops that part.
+  /// page number, file name or upload time drops that part.
   /// </summary>
   public static string DescribeDetail(SearchHit hit, TimeZoneInfo zone)
   {
     ArgumentNullException.ThrowIfNull(hit);
     ArgumentNullException.ThrowIfNull(zone);
 
-    List<string> parts = [string.Format(CultureInfo.InvariantCulture, "Page {0}", hit.SequenceNumber + 1)];
+    List<string> parts = [];
+    if (hit.PageNumber is int page)
+    {
+      parts.Add(string.Format(CultureInfo.InvariantCulture, "Page {0}", page));
+    }
+
     if (!string.IsNullOrWhiteSpace(hit.FileName))
     {
       parts.Add(hit.FileName);
@@ -114,18 +119,19 @@ public sealed partial class SearchResultItem : ObservableObject
 
   /// <summary>
   /// Returns the screen reader label: "Document &lt;n&gt;, page &lt;n&gt;, &lt;file name&gt;, uploaded
-  /// &lt;d MMMM yyyy&gt;". A missing file name or upload time drops that part.
+  /// &lt;d MMMM yyyy&gt;". A missing page number, file name or upload time drops that part.
   /// </summary>
   public static string DescribeAccessibleName(SearchHit hit, TimeZoneInfo zone)
   {
     ArgumentNullException.ThrowIfNull(hit);
     ArgumentNullException.ThrowIfNull(zone);
 
-    List<string> parts =
-    [
-      DocumentTitle.For(hit.DocumentNumber),
-      string.Format(CultureInfo.InvariantCulture, "page {0}", hit.SequenceNumber + 1),
-    ];
+    List<string> parts = [DocumentTitle.For(hit.DocumentNumber)];
+    if (hit.PageNumber is int page)
+    {
+      parts.Add(string.Format(CultureInfo.InvariantCulture, "page {0}", page));
+    }
+
     if (!string.IsNullOrWhiteSpace(hit.FileName))
     {
       parts.Add(hit.FileName);

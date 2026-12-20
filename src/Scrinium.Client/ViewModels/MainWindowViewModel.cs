@@ -202,7 +202,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary>Opens a search result's bundle in the viewer, at the result's sheet.</summary>
   [RelayCommand(AllowConcurrentExecutions = true)]
   private Task OpenResultAsync(SearchResultItem? item) =>
-    item is null || !IsSignedIn ? Task.CompletedTask : Viewer.OpenAsync(item.RootId, item.SheetId);
+    item is null || !IsSignedIn ? Task.CompletedTask : Viewer.OpenAsync(item.BundleId, item.SheetId);
 
   // The upload list stays: it is a record of this session's uploads.
   [RelayCommand]

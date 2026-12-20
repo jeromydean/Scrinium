@@ -9,8 +9,8 @@ namespace Scrinium.Infrastructure.Tests;
 public class SolrSearchServiceTests
 {
   private const string EmptyResponse = """{"response":{"numFound":0,"docs":[]}}""";
-  private const string AccessFilter = "{!join from=id to=root_id}allowed_access_tokens:(\"user_1\")";
-  private const string CollapseFilter = "{!collapse tag=bundle field=root_id sort='score desc,sequence_number asc'}";
+  private const string AccessFilter = "{!join from=bundle_id to=bundle_id}allowed_access_tokens:(\"user_1\")";
+  private const string CollapseFilter = "{!collapse tag=bundle field=bundle_id sort='score desc,position asc'}";
 
   private static readonly Uri SolrCore = new("http://solr.test/solr/scrinium/");
   private static readonly string[] Tokens = ["user_1"];
@@ -20,10 +20,11 @@ public class SolrSearchServiceTests
   public async Task SearchSheetsAsync_SolrResponse_ReadsNumberFileNameContentTypeUploadTimeAndSnippet()
   {
     Guid id = Guid.NewGuid();
+    Guid bundle = Guid.NewGuid();
     RecordingHttpMessageHandler handler = new($$$$"""
-      {"response":{"numFound":7,"docs":[{"id":"{{{{id}}}}","root_id":["{{{{id}}}}"],"sequence_number":[0],"doc_number":[10423],
+      {"response":{"numFound":7,"docs":[{"id":"{{{{bundle}}}}!{{{{id}}}}","sheet_id":["{{{{id}}}}"],"bundle_id":["{{{{bundle}}}}"],"position":[2048],"doc_number":[10423],
         "file_name":"Invoice_2024-03.pdf","content_type":"application/pdf","uploaded_at":"2026-12-19T10:00:00Z"}]},
-       "highlighting":{"{{{{id}}}}":{"page_text":["the \uE000invoice\uE001 total"]}}}
+       "highlighting":{"{{{{bundle}}}}!{{{{id}}}}":{"page_text":["the \uE000invoice\uE001 total"]}}}
       """);
     SolrSearchService service = CreateService(handler);
 
@@ -32,8 +33,8 @@ public class SolrSearchServiceTests
     Assert.Equal(7, result.Total);
     SheetSearchHit hit = Assert.Single(result.Hits);
     Assert.Equal(new Identity(id), hit.SheetId);
-    Assert.Equal(new Identity(id), hit.RootId);
-    Assert.Equal(0, hit.SequenceNumber);
+    Assert.Equal(new Identity(bundle), hit.BundleId);
+    Assert.Equal(2048, hit.Position);
     Assert.Equal(10423, hit.DocumentNumber);
     Assert.Equal("Invoice_2024-03.pdf", hit.FileName);
     Assert.Equal("application/pdf", hit.ContentType);
@@ -46,8 +47,9 @@ public class SolrSearchServiceTests
   public async Task SearchSheetsAsync_MatchOutsidePageText_HasNoSnippet()
   {
     Guid id = Guid.NewGuid();
+    Guid bundle = Guid.NewGuid();
     RecordingHttpMessageHandler handler = new($$$$"""
-      {"response":{"numFound":1,"docs":[{"id":"{{{{id}}}}","root_id":"{{{{id}}}}","sequence_number":0}]},"highlighting":{"{{{{id}}}}":{"page_text":[]}}}
+      {"response":{"numFound":1,"docs":[{"id":"{{{{bundle}}}}!{{{{id}}}}","sheet_id":"{{{{id}}}}","bundle_id":"{{{{bundle}}}}","position":1024}]},"highlighting":{"{{{{bundle}}}}!{{{{id}}}}":{"page_text":[]}}}
       """);
     SolrSearchService service = CreateService(handler);
 
@@ -60,16 +62,18 @@ public class SolrSearchServiceTests
   }
 
   [Fact]
-  public async Task SearchSheetsAsync_ChildHit_ReadsItsOwnNumberWithoutASecondRequest()
+  public async Task SearchSheetsAsync_LaterPageHit_ReadsItsOwnNumberWithoutASecondRequest()
   {
-    Guid root = Guid.NewGuid();
-    RecordingHttpMessageHandler handler = new($$$"""{"response":{"numFound":1,"docs":[{"id":"{{{Guid.NewGuid()}}}","root_id":"{{{root}}}","sequence_number":2,"doc_number":77}]}}""");
+    Guid bundle = Guid.NewGuid();
+    Guid sheet = Guid.NewGuid();
+    RecordingHttpMessageHandler handler = new($$$"""{"response":{"numFound":1,"docs":[{"id":"{{{bundle}}}!{{{sheet}}}","sheet_id":"{{{sheet}}}","bundle_id":"{{{bundle}}}","position":3072,"doc_number":77}]}}""");
     SolrSearchService service = CreateService(handler);
 
     SheetSearchResult result = await service.SearchSheetsAsync(Request(string.Empty), Tokens, TestContext.Current.CancellationToken);
 
     SheetSearchHit hit = Assert.Single(result.Hits);
-    Assert.Equal(new Identity(root), hit.RootId);
+    Assert.Equal(new Identity(sheet), hit.SheetId);
+    Assert.Equal(new Identity(bundle), hit.BundleId);
     Assert.Equal(77, hit.DocumentNumber);
     Assert.Single(handler.Requests);
   }
@@ -91,7 +95,7 @@ public class SolrSearchServiceTests
     Assert.Contains(expected, Query(uri), StringComparison.Ordinal);
     Assert.DoesNotContain("doc_number:", Query(uri), StringComparison.Ordinal);
     Assert.Contains("fq=doc_type:sheet&", Query(uri), StringComparison.Ordinal);
-    Assert.Contains("fq={!join from=id to=root_id}allowed_access_tokens:(\"user_1\" OR \"role_admin\")&", Query(uri), StringComparison.Ordinal);
+    Assert.Contains("fq={!join from=bundle_id to=bundle_id}allowed_access_tokens:(\"user_1\" OR \"role_admin\")&", Query(uri), StringComparison.Ordinal);
   }
 
   [Theory]
@@ -119,8 +123,8 @@ public class SolrSearchServiceTests
     Assert.Contains("&fq=" + CollapseFilter + "&", query, StringComparison.Ordinal);
     Assert.Contains("&start=40&", query, StringComparison.Ordinal);
     Assert.Contains("&rows=10&", query, StringComparison.Ordinal);
-    Assert.Contains("&sort=score desc,root_id asc&", query, StringComparison.Ordinal);
-    Assert.Contains("&fl=id,root_id,sequence_number,doc_number,file_name,content_type,uploaded_at", query, StringComparison.Ordinal);
+    Assert.Contains("&sort=score desc,bundle_id asc&", query, StringComparison.Ordinal);
+    Assert.Contains("&fl=id,sheet_id,bundle_id,position,doc_number,file_name,content_type,uploaded_at", query, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -237,18 +241,18 @@ public class SolrSearchServiceTests
   }
 
   [Fact]
-  public async Task UpdateSheetsAsync_UpsertsOnly_PostsOneArrayOfDocumentsWithCommitWithin()
+  public async Task UpdateAsync_UpsertsOnly_PostsOneArrayWithBundlesFirstAndCommitWithin()
   {
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
-    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 10423, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
-    root.SetAllowedAccessTokens(["user_1"]);
-    SourceFile file = SourceFile.CreateOriginal(root.SourceFileId, "blob", "Invoice.pdf", "application/pdf", 1234, new string('a', 64), 1);
-    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, 1, file.Id, 1, UploadedAt, "alice");
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 10423, UploadedAt, "alice");
+    bundle.SetAllowedAccessTokens(["user_1"]);
+    Sheet first = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
+    SourceFile file = SourceFile.CreateOriginal(first.SourceFileId, "blob", "Invoice.pdf", "application/pdf", 1234, new string('a', 64), 2);
+    Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 2048, file.Id, 1, UploadedAt, "alice");
 
-    await service.UpdateSheetsAsync(
-      [new SheetIndexEntry(root, 10423, file, [new("author", "Doe")]), new SheetIndexEntry(child, 10423, file, [])],
-      [],
+    await service.UpdateAsync(
+      new SearchIndexBatch([new SheetIndexEntry(first, 10423, file, [new("author", "Doe")]), new SheetIndexEntry(second, 10423, file, [])], [bundle], [], []),
       TestContext.Current.CancellationToken);
 
     (HttpMethod method, Uri uri, string? body) = Assert.Single(handler.Requests);
@@ -257,42 +261,48 @@ public class SolrSearchServiceTests
     Assert.DoesNotContain("commit=true", uri.Query, StringComparison.Ordinal);
     using (JsonDocument json = JsonDocument.Parse(body!)) // Body is always set for POST.
     {
-      Assert.Equal(2, json.RootElement.GetArrayLength());
-      JsonElement doc = json.RootElement[0];
-      Assert.Equal(root.Id.Value.ToString(), doc.GetProperty("id").GetString());
+      Assert.Equal(3, json.RootElement.GetArrayLength());
+      JsonElement bundleDoc = json.RootElement[0];
+      Assert.Equal(bundle.Id.Value + "!bundle", bundleDoc.GetProperty("id").GetString());
+      Assert.Equal("user_1", Assert.Single(bundleDoc.GetProperty("allowed_access_tokens").EnumerateArray()).GetString());
+      JsonElement doc = json.RootElement[1];
+      Assert.Equal(bundle.Id.Value + "!" + first.Id.Value, doc.GetProperty("id").GetString());
       Assert.Equal(10423, doc.GetProperty("doc_number").GetInt64());
-      Assert.Equal("Invoice.pdf", doc.GetProperty("file_name").GetString());
       Assert.Equal("Doe", doc.GetProperty("file_author").GetString());
-      Assert.Equal("user_1", Assert.Single(doc.GetProperty("allowed_access_tokens").EnumerateArray()).GetString());
-      Assert.Equal(child.Id.Value.ToString(), json.RootElement[1].GetProperty("id").GetString());
+      Assert.False(doc.TryGetProperty("allowed_access_tokens", out _));
+      Assert.Equal(second.Id.Value.ToString(), json.RootElement[2].GetProperty("sheet_id").GetString());
     }
   }
 
   [Fact]
-  public async Task UpdateSheetsAsync_DeletesOnly_PostsOneDeleteByIdsCommand()
+  public async Task UpdateAsync_DeletesOnly_PostsOneDeleteByIdsCommandWithBundleAndSheetIds()
   {
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
-    Identity first = Identity.FromGuid(Guid.NewGuid());
-    Identity second = Identity.FromGuid(Guid.NewGuid());
+    Identity bundle = Identity.FromGuid(Guid.NewGuid());
+    Identity oldBundle = Identity.FromGuid(Guid.NewGuid());
+    Identity sheet = Identity.FromGuid(Guid.NewGuid());
 
-    await service.UpdateSheetsAsync([], [first, second], TestContext.Current.CancellationToken);
+    await service.UpdateAsync(new SearchIndexBatch([], [], [new SheetDocumentKey(oldBundle, sheet)], [bundle]), TestContext.Current.CancellationToken);
 
     (HttpMethod _, Uri uri, string? body) = Assert.Single(handler.Requests);
     Assert.Equal("http://solr.test/solr/scrinium/update?commitWithin=1000", uri.ToString());
-    string expected = JsonSerializer.Serialize(new { delete = new[] { first.Value.ToString(), second.Value.ToString() } });
+    string expected = JsonSerializer.Serialize(new { delete = new[] { bundle.Value + "!bundle", oldBundle.Value + "!" + sheet.Value } });
     Assert.Equal(expected, body);
   }
 
   [Fact]
-  public async Task UpdateSheetsAsync_UpsertsAndDeletes_PostsTwoRequests()
+  public async Task UpdateAsync_UpsertsAndDeletes_PostsTwoRequests()
   {
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
-    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
-    SourceFile file = SourceFile.CreateOriginal(root.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
+    SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
 
-    await service.UpdateSheetsAsync([new SheetIndexEntry(root, 1, file, [])], [Identity.FromGuid(Guid.NewGuid())], TestContext.Current.CancellationToken);
+    // The sheet moved: its new document is written and the one under its old bundle deleted.
+    await service.UpdateAsync(
+      new SearchIndexBatch([new SheetIndexEntry(sheet, 1, file, [])], [], [new SheetDocumentKey(Identity.FromGuid(Guid.NewGuid()), sheet.Id)], []),
+      TestContext.Current.CancellationToken);
 
     Assert.Equal(2, handler.Requests.Count);
     Assert.All(handler.Requests, r => Assert.Equal("http://solr.test/solr/scrinium/update?commitWithin=1000", r.Uri.ToString()));
@@ -305,33 +315,42 @@ public class SolrSearchServiceTests
   }
 
   [Fact]
-  public async Task UpdateSheetsAsync_NothingToDo_SendsNoRequest()
+  public async Task UpdateAsync_EmptyBatch_SendsNoRequest()
   {
     RecordingHttpMessageHandler handler = new();
 
-    await CreateService(handler).UpdateSheetsAsync([], [], TestContext.Current.CancellationToken);
+    await CreateService(handler).UpdateAsync(SearchIndexBatch.Empty, TestContext.Current.CancellationToken);
 
     Assert.Empty(handler.Requests);
   }
 
   [Fact]
-  public async Task UpdateSheetsAsync_SheetInBothLists_ThrowsArgumentExceptionWithoutARequest()
+  public async Task UpdateAsync_DocumentIndexedAndDeleted_ThrowsArgumentExceptionWithoutARequest()
   {
     RecordingHttpMessageHandler handler = new();
-    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
-    SourceFile file = SourceFile.CreateOriginal(root.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
+    SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
+    SearchIndexBatch batch = new([new SheetIndexEntry(sheet, 1, file, [])], [], [new SheetDocumentKey(sheet.BundleId, sheet.Id)], []);
 
-    await Assert.ThrowsAsync<ArgumentException>(
-      () => CreateService(handler).UpdateSheetsAsync([new SheetIndexEntry(root, 1, file, [])], [root.Id], TestContext.Current.CancellationToken));
+    await Assert.ThrowsAsync<ArgumentException>(() => CreateService(handler).UpdateAsync(batch, TestContext.Current.CancellationToken));
     Assert.Empty(handler.Requests);
   }
 
   [Fact]
-  public async Task UpdateSheetsAsync_SolrError_ThrowsHttpRequestException()
+  public async Task UpdateAsync_BundleIndexedAndDeleted_ThrowsArgumentException()
+  {
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, UploadedAt, "alice");
+    SearchIndexBatch batch = new([], [bundle], [], [bundle.Id]);
+
+    await Assert.ThrowsAsync<ArgumentException>(() => CreateService(new RecordingHttpMessageHandler()).UpdateAsync(batch, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task UpdateAsync_SolrError_ThrowsHttpRequestException()
   {
     SolrSearchService service = CreateService(new RecordingHttpMessageHandler("{}", HttpStatusCode.BadRequest));
 
-    await Assert.ThrowsAsync<HttpRequestException>(() => service.UpdateSheetsAsync([], [Identity.FromGuid(Guid.NewGuid())], TestContext.Current.CancellationToken));
+    await Assert.ThrowsAsync<HttpRequestException>(() => service.UpdateAsync(new SearchIndexBatch([], [], [], [Identity.FromGuid(Guid.NewGuid())]), TestContext.Current.CancellationToken));
   }
 
   private static SheetSearchRequest Request(string query) => new(query, 0, 20, SheetSearchFilters.None);

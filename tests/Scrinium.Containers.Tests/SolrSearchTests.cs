@@ -6,7 +6,7 @@ using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Containers.Tests;
 
-// SolrSearchService on a real core: the join on root ACLs, the collapse to bundles and highlighting.
+// SolrSearchService on a real core: the join on bundle ACLs, the collapse to bundles and highlighting.
 // The tests share a core and run one after another; each uses its own token and its own word, so a
 // search sees only its own sheets.
 public sealed class SolrSearchTests
@@ -24,7 +24,7 @@ public sealed class SolrSearchTests
   }
 
   [ContainerFact]
-  public async Task UpdateSheetsAsync_RootAndChild_SearchFindsTheBundleByAChildsText()
+  public async Task UpdateAsync_BundleAndSheets_SearchFindsTheBundleByALaterSheetsText()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
@@ -32,13 +32,14 @@ public sealed class SolrSearchTests
       SolrSearchService service = new(client);
       TestBundle bundle = TestBundle.Create([_token], "First page of Synthetic Document 1", "Second page mentions " + _word);
 
-      await service.UpdateSheetsAsync(bundle.Entries, [], ct);
+      await service.UpdateAsync(bundle.Batch, ct);
 
       SheetSearchResult result = await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
       SheetSearchHit hit = Assert.Single(result.Hits);
-      Assert.Equal(bundle.Root.Id, hit.RootId);
-      Assert.Equal(bundle.Child.Id, hit.SheetId);
-      Assert.Equal(bundle.Root.DocumentNumber, hit.DocumentNumber);
+      Assert.Equal(bundle.Bundle.Id, hit.BundleId);
+      Assert.Equal(bundle.Second.Id, hit.SheetId);
+      Assert.Equal(bundle.Second.Position, hit.Position);
+      Assert.Equal(bundle.Bundle.DocumentNumber, hit.DocumentNumber);
     }
   }
 
@@ -52,34 +53,115 @@ public sealed class SolrSearchTests
       string otherToken = _token + "-other";
       TestBundle mine = TestBundle.Create([_token], "Page about " + _word, "More");
       TestBundle theirs = TestBundle.Create([otherToken], "Page about " + _word, "More");
-      await service.UpdateSheetsAsync([.. mine.Entries, .. theirs.Entries], [], ct);
+      await service.UpdateAsync(Merge(mine, theirs), ct);
       await SearchUntilAsync(service, _word, [_token, otherToken], r => r.Total == 2, ct);
 
       SheetSearchResult mineOnly = await service.SearchSheetsAsync(Request(_word), [_token], ct);
       SheetSearchResult none = await service.SearchSheetsAsync(Request(_word), [_token + "-nobody"], ct);
 
-      Assert.Equal(mine.Root.Id, Assert.Single(mineOnly.Hits).RootId);
+      Assert.Equal(mine.Bundle.Id, Assert.Single(mineOnly.Hits).BundleId);
       Assert.Equal(0, none.Total);
       Assert.Empty(none.Hits);
     }
   }
 
   [ContainerFact]
-  public async Task UpdateSheetsAsync_Delete_RemovesTheSheetFromResults()
+  public async Task UpdateAsync_AclChangedOnTheBundleDocumentOnly_SheetsFollowTheNewTokens()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
       SolrSearchService service = new(client);
-      TestBundle bundle = TestBundle.Create([_token], "Root page", "Child page with " + _word);
-      await service.UpdateSheetsAsync(bundle.Entries, [], ct);
+      string newToken = _token + "-new";
+      TestBundle bundle = TestBundle.Create([_token], "Page about " + _word, "More");
+      await service.UpdateAsync(bundle.Batch, ct);
       await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
 
-      await service.UpdateSheetsAsync([], [bundle.Child.Id], ct);
+      // Only the bundle document is rewritten; the sheet documents carry no tokens.
+      bundle.Bundle.SetAllowedAccessTokens([newToken]);
+      await service.UpdateAsync(new SearchIndexBatch([], [bundle.Bundle], [], []), ct);
+
+      await SearchUntilAsync(service, _word, [newToken], r => r.Total == 1, ct);
+      SheetSearchResult oldToken = await service.SearchSheetsAsync(Request(_word), [_token], ct);
+      Assert.Equal(0, oldToken.Total);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_SeveralSheetsOfABundleMatchEqually_ReturnsTheBundleOnceByItsFirstSheet()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      SolrSearchService service = new(client);
+      TestBundle bundle = TestBundle.Create([_token], "Page about " + _word, "Page about " + _word);
+      await service.UpdateAsync(bundle.Batch, ct);
+
+      SheetSearchResult result = await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
+
+      Assert.Equal(bundle.First.Id, Assert.Single(result.Hits).SheetId);
+    }
+  }
+
+  [ContainerFact]
+  public async Task UpdateAsync_SheetDelete_RemovesTheSheetFromResults()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      SolrSearchService service = new(client);
+      TestBundle bundle = TestBundle.Create([_token], "First page", "Second page with " + _word);
+      await service.UpdateAsync(bundle.Batch, ct);
+      await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
+
+      await service.UpdateAsync(new SearchIndexBatch([], [], [new SheetDocumentKey(bundle.Bundle.Id, bundle.Second.Id)], []), ct);
 
       await SearchUntilAsync(service, _word, [_token], r => r.Total == 0, ct);
-      SheetSearchResult rootStillThere = await service.SearchSheetsAsync(Request(string.Empty), [_token], ct);
-      Assert.Equal(bundle.Root.Id, Assert.Single(rootStillThere.Hits).SheetId);
+      // The bundle document itself is never a hit: only the first sheet is left.
+      SheetSearchResult firstStillThere = await service.SearchSheetsAsync(Request(string.Empty), [_token], ct);
+      Assert.Equal(bundle.First.Id, Assert.Single(firstStillThere.Hits).SheetId);
+    }
+  }
+
+  [ContainerFact]
+  public async Task UpdateAsync_BundleDelete_HidesItsSheets()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      SolrSearchService service = new(client);
+      TestBundle bundle = TestBundle.Create([_token], "Page about " + _word, "More");
+      await service.UpdateAsync(bundle.Batch, ct);
+      await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
+
+      await service.UpdateAsync(new SearchIndexBatch([], [], [], [bundle.Bundle.Id]), ct);
+
+      await SearchUntilAsync(service, _word, [_token], r => r.Total == 0, ct);
+    }
+  }
+
+  [ContainerFact]
+  public async Task UpdateAsync_SheetMovedToAnotherBundle_IsFoundOnceUnderItsNewBundle()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      SolrSearchService service = new(client);
+      TestBundle source = TestBundle.Create([_token], "First page", "Second page with " + _word);
+      TestBundle target = TestBundle.Create([_token], "Other first page", "Other second page");
+      await service.UpdateAsync(Merge(source, target), ct);
+      await SearchUntilAsync(service, _word, [_token], r => r.Total == 1 && r.Hits[0].BundleId == source.Bundle.Id, ct);
+
+      // What the consumer sends for a move: the sheet under its new bundle, and its old document deleted.
+      Identity oldBundleId = source.Second.BundleId;
+      source.Second.MoveTo(target.Bundle.Id, target.Second.Position + SheetPositions.Step);
+      SheetIndexEntry moved = new(source.Second, target.Bundle.DocumentNumber, source.File, []);
+      await service.UpdateAsync(new SearchIndexBatch([moved], [], [new SheetDocumentKey(oldBundleId, source.Second.Id)], []), ct);
+
+      SheetSearchResult result = await SearchUntilAsync(service, _word, [_token], r => r.Total == 1 && r.Hits[0].BundleId == target.Bundle.Id, ct);
+      SheetSearchHit hit = Assert.Single(result.Hits);
+      Assert.Equal(source.Second.Id, hit.SheetId);
+      Assert.Equal(target.Bundle.DocumentNumber, hit.DocumentNumber);
     }
   }
 
@@ -91,7 +173,7 @@ public sealed class SolrSearchTests
     {
       SolrSearchService service = new(client);
       TestBundle bundle = TestBundle.Create([_token], "The synthetic invoice says " + _word + " near the end.", "Other page");
-      await service.UpdateSheetsAsync(bundle.Entries, [], ct);
+      await service.UpdateAsync(bundle.Batch, ct);
 
       SheetSearchResult result = await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
 
@@ -110,7 +192,7 @@ public sealed class SolrSearchTests
     {
       SolrSearchService service = new(client);
       TestBundle bundle = TestBundle.Create([_token], "Page about " + _word, "More");
-      await service.UpdateSheetsAsync(bundle.Entries, [], ct);
+      await service.UpdateAsync(bundle.Batch, ct);
       await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
 
       await new SolrSchemaInitializer(client).ResetAsync(ct);
@@ -158,21 +240,26 @@ public sealed class SolrSearchTests
     }
   }
 
-  // A two-page bundle: a root holding the ACL and one child, both from one synthetic PDF.
-  private sealed record TestBundle(Sheet Root, Sheet Child, IReadOnlyList<SheetIndexEntry> Entries)
+  private static SearchIndexBatch Merge(TestBundle first, TestBundle second) =>
+    new([.. first.Batch.Sheets, .. second.Batch.Sheets], [first.Bundle, second.Bundle], [], []);
+
+  // A two-page bundle from one synthetic PDF: the bundle document holds the ACL, the sheets the text.
+  private sealed record TestBundle(Bundle Bundle, Sheet First, Sheet Second, SourceFile File, SearchIndexBatch Batch)
   {
-    public static TestBundle Create(string[] tokens, string rootText, string childText)
+    public static TestBundle Create(string[] tokens, string firstText, string secondText)
     {
       // Solr doesn't require unique numbers; random ones keep bundles apart in failure output.
       long number = Random.Shared.NextInt64(1, 10_000_000);
       SourceFile file = SourceFile.CreateOriginal(
         Identity.FromGuid(Guid.NewGuid()), "blob", "Synthetic Document " + number + ".pdf", ContentTypes.Pdf, 100, new string('a', SourceFile.ContentHashLength), 2);
-      Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), number, file.Id, 0, UploadedAt, "test-uploader");
-      root.SetAllowedAccessTokens(tokens);
-      root.SetPageText(rootText);
-      Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, 1, file.Id, 1, UploadedAt, "test-uploader");
-      child.SetPageText(childText);
-      return new TestBundle(root, child, [new SheetIndexEntry(root, number, file, []), new SheetIndexEntry(child, number, file, [])]);
+      Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, UploadedAt, "test-uploader");
+      bundle.SetAllowedAccessTokens(tokens);
+      Sheet first = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First, file.Id, 0, UploadedAt, "test-uploader");
+      first.SetPageText(firstText);
+      Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.After(SheetPositions.First), file.Id, 1, UploadedAt, "test-uploader");
+      second.SetPageText(secondText);
+      SearchIndexBatch batch = new([new SheetIndexEntry(first, number, file, []), new SheetIndexEntry(second, number, file, [])], [bundle], [], []);
+      return new TestBundle(bundle, first, second, file, batch);
     }
   }
 }

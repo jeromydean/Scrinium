@@ -316,7 +316,7 @@ public sealed class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     apiClient.Setup(c => c.SearchAsync("invoice", It.IsAny<SearchFilters>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SearchPage(3, 0, 50, [Hit(10423, 0), Hit(null, 0), Hit(10424, 2)]));
+      .ReturnsAsync(new SearchPage(3, 0, 50, [Hit(10423, 1), Hit(null, 1), Hit(10424, 3)]));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -348,7 +348,7 @@ public sealed class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     apiClient.Setup(c => c.SearchAsync("tax", It.IsAny<SearchFilters>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SearchPage(1, 0, 50, [Hit(88, 0)]));
+      .ReturnsAsync(new SearchPage(1, 0, 50, [Hit(88, 1)]));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -515,7 +515,7 @@ public sealed class MainWindowTests
   public async Task ResultsList_HitWithFacts_ShowsTheThumbnailFactsAndHighlightedSnippet()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    SearchHit hit = FactsHit(10423, 2, "Invoice.pdf", [new SnippetPart("Total due ", false), new SnippetPart("tax", true)]);
+    SearchHit hit = FactsHit(10423, 3, "Invoice.pdf", [new SnippetPart("Total due ", false), new SnippetPart("tax", true)]);
     AnswerSearchWith(apiClient, hit);
     apiClient.Setup(c => c.GetThumbnailAsync(hit.SheetId, It.IsAny<CancellationToken>())).ReturnsAsync(TestImages.Png(Colors.LightSteelBlue, 30, 42));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
@@ -545,7 +545,7 @@ public sealed class MainWindowTests
   public async Task ResultsList_HitWithoutSnippet_HidesTheSnippetLine()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    AnswerSearchWith(apiClient, FactsHit(7, 0, "Scan.png", null));
+    AnswerSearchWith(apiClient, FactsHit(7, 1, "Scan.png", null));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -565,7 +565,7 @@ public sealed class MainWindowTests
   public async Task ResultsList_Row_HasTheAccessibleName()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    AnswerSearchWith(apiClient, FactsHit(10423, 0, "Invoice.pdf", null));
+    AnswerSearchWith(apiClient, FactsHit(10423, 1, "Invoice.pdf", null));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -696,10 +696,10 @@ public sealed class MainWindowTests
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(4, 0, 50,
       [
-        FactsHit(10423, 0, "Invoice_2026-11.pdf", [new SnippetPart("The ", false), new SnippetPart("invoice", true), new SnippetPart(" total is due within 30 days of receipt.", false)]),
-        FactsHit(10424, 2, "Scan-0042.tif", [new SnippetPart("Please pay this ", false), new SnippetPart("invoice", true), new SnippetPart(" by the end of the month.", false)]),
-        FactsHit(9001, 0, "Photo.jpg", null),
-        Hit(null, 0),
+        FactsHit(10423, 1, "Invoice_2026-11.pdf", [new SnippetPart("The ", false), new SnippetPart("invoice", true), new SnippetPart(" total is due within 30 days of receipt.", false)]),
+        FactsHit(10424, 3, "Scan-0042.tif", [new SnippetPart("Please pay this ", false), new SnippetPart("invoice", true), new SnippetPart(" by the end of the month.", false)]),
+        FactsHit(9001, 1, "Photo.jpg", null),
+        Hit(null, 1),
       ]));
     byte[] thumbnail = TestImages.Png(Colors.LightSteelBlue, 30, 42);
     apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(thumbnail);
@@ -730,8 +730,8 @@ public sealed class MainWindowTests
   public async Task ResultsList_DoubleClick_OpensTheViewerAtThatSheet()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, Guid childId) = AnswerViewer(apiClient, 10423);
-    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, 10423), new SearchHit(childId, rootId, 1, 10423));
+    (Guid bundleId, Guid childId) = AnswerViewer(apiClient, 10423);
+    AnswerSearchWith(apiClient, new SearchHit(bundleId, bundleId, 1, 10423), new SearchHit(childId, bundleId, 2, 10423));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -758,8 +758,8 @@ public sealed class MainWindowTests
   public async Task ResultsList_EnterOnSelectedRow_OpensTheViewer()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, _) = AnswerViewer(apiClient, 10423);
-    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, 10423));
+    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
+    AnswerSearchWith(apiClient, new SearchHit(bundleId, bundleId, 1, 10423));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -783,11 +783,11 @@ public sealed class MainWindowTests
   public async Task ViewerButtons_Clicked_FlipPagesAndUpdateTheLabel()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, Guid childId) = AnswerViewer(apiClient, 10423);
+    (Guid bundleId, Guid childId) = AnswerViewer(apiClient, 10423);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, rootId);
+      await OpenViewerAsync(viewModel, bundleId);
       Assert.False(Find<Button>(window, "PreviousPageButton").IsEffectivelyEnabled);
 
       Click(window, Find<Button>(window, "NextPageButton"));
@@ -810,11 +810,11 @@ public sealed class MainWindowTests
   public async Task ViewerPanel_ArrowKeys_FlipPages()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, _) = AnswerViewer(apiClient, 10423);
+    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, rootId);
+      await OpenViewerAsync(viewModel, bundleId);
       Assert.True(Find<DockPanel>(window, "ViewerPanel").IsFocused);
 
       window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
@@ -835,13 +835,13 @@ public sealed class MainWindowTests
   public async Task ViewerPanel_Escape_ClosesTheViewerAndKeepsTheResults()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, _) = AnswerViewer(apiClient, 10423);
-    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, 10423));
+    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
+    AnswerSearchWith(apiClient, new SearchHit(bundleId, bundleId, 1, 10423));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      await OpenViewerAsync(viewModel, rootId);
+      await OpenViewerAsync(viewModel, bundleId);
 
       window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
       Dispatcher.UIThread.RunJobs();
@@ -862,13 +862,13 @@ public sealed class MainWindowTests
   public async Task BackToResultsButton_Clicked_ClosesTheViewerAndKeepsTheResults()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, _) = AnswerViewer(apiClient, 10423);
-    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, 10423));
+    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
+    AnswerSearchWith(apiClient, new SearchHit(bundleId, bundleId, 1, 10423));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      await OpenViewerAsync(viewModel, rootId);
+      await OpenViewerAsync(viewModel, bundleId);
 
       Click(window, Find<Button>(window, "BackToResultsButton"));
 
@@ -887,13 +887,13 @@ public sealed class MainWindowTests
   public async Task ViewerErrorText_PageMissing_ShowsTheSentence()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    (Guid rootId, _) = AnswerViewer(apiClient, 10423);
-    apiClient.Setup(c => c.GetPagePdfAsync(rootId, It.IsAny<CancellationToken>()))
+    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
+    apiClient.Setup(c => c.GetPagePdfAsync(bundleId, It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("This page isn't available.", System.Net.HttpStatusCode.NotFound));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, rootId);
+      await OpenViewerAsync(viewModel, bundleId);
 
       TextBlock error = Find<TextBlock>(window, "ViewerErrorText");
       Assert.True(error.IsVisible);
@@ -911,13 +911,13 @@ public sealed class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
-    (Guid rootId, _) = AnswerViewer(apiClient, 10423);
-    AnswerSearchWith(apiClient, new SearchHit(rootId, rootId, 0, 10423));
+    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
+    AnswerSearchWith(apiClient, new SearchHit(bundleId, bundleId, 1, 10423));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      await OpenViewerAsync(viewModel, rootId);
+      await OpenViewerAsync(viewModel, bundleId);
 
       // The page itself is drawn by the native web view; here its placeholder stands in.
       string path = ViewCapture.SavePng(window, "main-window-viewer");
@@ -1359,10 +1359,10 @@ public sealed class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
-    Guid rootId = AnswerBundleWithThumbnails(apiClient, 513, 3)[0];
+    Guid bundleId = AnswerBundleWithThumbnails(apiClient, 513, 3)[0];
     AnswerSearchWith(apiClient,
-      FactsHit(10423, 0, "Invoice_2026-11.pdf", [new SnippetPart("The ", false), new SnippetPart("invoice", true), new SnippetPart(" total is due within 30 days.", false)]) with { RootId = rootId, SheetId = rootId },
-      FactsHit(9001, 0, "Photo.jpg", null) with { ContentType = "image/jpeg" });
+      FactsHit(10423, 1, "Invoice_2026-11.pdf", [new SnippetPart("The ", false), new SnippetPart("invoice", true), new SnippetPart(" total is due within 30 days.", false)]) with { BundleId = bundleId, SheetId = bundleId },
+      FactsHit(9001, 1, "Photo.jpg", null) with { ContentType = "image/jpeg" });
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -1375,7 +1375,7 @@ public sealed class MainWindowTests
       await WaitForAsync(() => viewModel.Search.Results.Count == 2 && viewModel.Search.Results.All(r => r.Image is not null));
       string results = ViewCapture.SavePng(window, "main-window-dark-search-results");
 
-      await OpenViewerAsync(viewModel, rootId);
+      await OpenViewerAsync(viewModel, bundleId);
       await WaitForAsync(() => viewModel.Viewer.Thumbnails.All(t => t.Image is not null));
       string viewer = ViewCapture.SavePng(window, "main-window-dark-viewer");
 
@@ -1393,7 +1393,7 @@ public sealed class MainWindowTests
     List<Guid> sheets = [.. Enumerable.Range(0, count).Select(_ => Guid.NewGuid())];
     AnswerSearchWith(apiClient);
     apiClient.Setup(c => c.GetBundleSheetsAsync(sheets[0], It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(sheets[0], documentNumber, sheets.Select((id, i) => new BundleSheet(id, i)).ToList()));
+      .ReturnsAsync(new BundleSheets(sheets[0], documentNumber, sheets.Select((id, i) => new BundleSheet(id, i + 1)).ToList()));
     apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((Guid id, CancellationToken _) => PdfOf(id));
     byte[] blue = TestImages.Png(Colors.LightSteelBlue, 30, 42);
@@ -1414,19 +1414,19 @@ public sealed class MainWindowTests
   private static Border ThumbnailFrame(Window window, int index) =>
     ThumbnailButton(window, index).GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("thumbnailFrame"));
 
-  // A two-page bundle: the root (hit's RootId) and one child. Each page's PDF is its id's first bytes.
-  private static (Guid RootId, Guid ChildId) AnswerViewer(Mock<IScriniumApiClient> apiClient, long documentNumber)
+  // A two-page bundle: the root (hit's BundleId) and one child. Each page's PDF is its id's first bytes.
+  private static (Guid BundleId, Guid ChildId) AnswerViewer(Mock<IScriniumApiClient> apiClient, long documentNumber)
   {
-    Guid rootId = Guid.NewGuid();
+    Guid bundleId = Guid.NewGuid();
     Guid childId = Guid.NewGuid();
 
     // Signing in runs a search; Moq would answer an unset SearchAsync with null.
     AnswerSearchWith(apiClient);
-    apiClient.Setup(c => c.GetBundleSheetsAsync(rootId, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(rootId, documentNumber, [new BundleSheet(rootId, 0), new BundleSheet(childId, 1)]));
+    apiClient.Setup(c => c.GetBundleSheetsAsync(bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(bundleId, documentNumber, [new BundleSheet(bundleId, 1), new BundleSheet(childId, 2)]));
     apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((Guid id, CancellationToken _) => PdfOf(id));
-    return (rootId, childId);
+    return (bundleId, childId);
   }
 
   private static byte[] PdfOf(Guid sheetId) => sheetId.ToByteArray()[..4];
@@ -1437,14 +1437,14 @@ public sealed class MainWindowTests
       .ReturnsAsync(new SearchPage(hits.Length, 0, 50, hits));
   }
 
-  private static async Task OpenViewerAsync(MainWindowViewModel viewModel, Guid rootId)
+  private static async Task OpenViewerAsync(MainWindowViewModel viewModel, Guid bundleId)
   {
     if (!viewModel.IsSignedIn)
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
     }
 
-    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", rootId, rootId));
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
     await WaitForAsync(() => !viewModel.Viewer.IsLoading);
   }
 
@@ -1475,14 +1475,14 @@ public sealed class MainWindowTests
         total,
         offset,
         limit,
-        Enumerable.Range(offset, (int)Math.Max(0, Math.Min(count, total - offset))).Select(i => Hit(i + 1, 0)).ToList()));
+        Enumerable.Range(offset, (int)Math.Max(0, Math.Min(count, total - offset))).Select(i => Hit(i + 1, 1)).ToList()));
   }
 
-  private static SearchHit Hit(long? documentNumber, int sequenceNumber) => new(Guid.NewGuid(), Guid.NewGuid(), sequenceNumber, documentNumber);
+  private static SearchHit Hit(long? documentNumber, int pageNumber) => new(Guid.NewGuid(), Guid.NewGuid(), pageNumber, documentNumber);
 
   // Uploaded at noon UTC, so the day is 1 Dec 2026 in every time zone the tests run in.
-  private static SearchHit FactsHit(long documentNumber, int sequenceNumber, string fileName, IReadOnlyList<SnippetPart>? snippet) =>
-    new(Guid.NewGuid(), Guid.NewGuid(), sequenceNumber, documentNumber, fileName, "application/pdf", new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero), snippet);
+  private static SearchHit FactsHit(long documentNumber, int pageNumber, string fileName, IReadOnlyList<SnippetPart>? snippet) =>
+    new(Guid.NewGuid(), Guid.NewGuid(), pageNumber, documentNumber, fileName, "application/pdf", new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero), snippet);
 
   private static CheckBox FileTypeCheckBox(Window window, string label)
   {

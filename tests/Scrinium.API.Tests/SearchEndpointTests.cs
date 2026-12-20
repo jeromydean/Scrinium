@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Moq;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Persistence;
 
 namespace Scrinium.API.Tests;
 
@@ -94,17 +96,17 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
-  public async Task Search_Hits_ReturnsTotalNumberFileFactsSnippetPartsAndPlainGuidStrings()
+  public async Task Search_Hits_ReturnsTotalNumberPageFileFactsSnippetPartsAndPlainGuidStrings()
   {
-    Guid rootId = Guid.NewGuid();
-    Guid childId = Guid.NewGuid();
-    Guid otherRootId = Guid.NewGuid();
     DateTimeOffset uploadedAt = new(2026, 12, 19, 10, 0, 0, TimeSpan.Zero);
+    (Guid bundleId, Guid secondSheetId) = await SeedBundleWithTwoSheetsAsync(uploadedAt);
+    Guid unknownSheetId = Guid.NewGuid();
+    Guid unknownBundleId = Guid.NewGuid();
     SheetSearchResult result = new(42,
     [
-      new SheetSearchHit(Identity.FromGuid(childId), Identity.FromGuid(rootId), 2, 10423, "Invoice_2024-03.pdf", "application/pdf", uploadedAt,
+      new SheetSearchHit(Identity.FromGuid(secondSheetId), Identity.FromGuid(bundleId), 2048, 10423, "Invoice_2024-03.pdf", "application/pdf", uploadedAt,
         [new SearchSnippetPart("the ", false), new SearchSnippetPart("invoice", true)]),
-      new SheetSearchHit(Identity.FromGuid(otherRootId), Identity.FromGuid(otherRootId), 0, null),
+      new SheetSearchHit(Identity.FromGuid(unknownSheetId), Identity.FromGuid(unknownBundleId), 1024, null),
     ]);
     SetupSearch(result);
 
@@ -122,10 +124,13 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
         hit =>
         {
           Assert.Equal(JsonValueKind.String, hit.GetProperty("sheetId").ValueKind);
-          Assert.Equal(childId, hit.GetProperty("sheetId").GetGuid());
-          Assert.Equal(JsonValueKind.String, hit.GetProperty("rootId").ValueKind);
-          Assert.Equal(rootId, hit.GetProperty("rootId").GetGuid());
-          Assert.Equal(2, hit.GetProperty("sequenceNumber").GetInt32());
+          Assert.Equal(secondSheetId, hit.GetProperty("sheetId").GetGuid());
+          Assert.Equal(JsonValueKind.String, hit.GetProperty("bundleId").ValueKind);
+          Assert.Equal(bundleId, hit.GetProperty("bundleId").GetGuid());
+          Assert.Equal(2, hit.GetProperty("pageNumber").GetInt32());
+          Assert.False(hit.TryGetProperty("rootId", out _));
+          Assert.False(hit.TryGetProperty("sequenceNumber", out _));
+          Assert.False(hit.TryGetProperty("position", out _));
           Assert.Equal(10423, hit.GetProperty("documentNumber").GetInt64());
           Assert.Equal("Invoice_2024-03.pdf", hit.GetProperty("fileName").GetString());
           Assert.Equal("application/pdf", hit.GetProperty("contentType").GetString());
@@ -146,7 +151,9 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
         },
         hit =>
         {
-          Assert.Equal(otherRootId, hit.GetProperty("sheetId").GetGuid());
+          Assert.Equal(unknownSheetId, hit.GetProperty("sheetId").GetGuid());
+          Assert.Equal(unknownBundleId, hit.GetProperty("bundleId").GetGuid());
+          Assert.Equal(JsonValueKind.Null, hit.GetProperty("pageNumber").ValueKind);
           Assert.Equal(JsonValueKind.Null, hit.GetProperty("documentNumber").ValueKind);
           Assert.Equal(JsonValueKind.Null, hit.GetProperty("fileName").ValueKind);
           Assert.Equal(JsonValueKind.Null, hit.GetProperty("uploadedAt").ValueKind);
@@ -221,6 +228,26 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   private string DevUserToken() => TestTokens.Create(_factory.SigningKey, TestTokens.DevUserClaims());
+
+  // A bundle whose sheets sit at sparse positions 1024 and 2048: the second one is page 2.
+  private async Task<(Guid BundleId, Guid SecondSheetId)> SeedBundleWithTwoSheetsAsync(DateTimeOffset uploadedAt)
+  {
+    Identity sourceFileId = Identity.FromGuid(Guid.NewGuid());
+    string contentHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+    long documentNumber = await _factory.DocumentNumbers.NextAsync(TestContext.Current.CancellationToken);
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), documentNumber, uploadedAt, TestTokens.DevUserSubject);
+    Sheet first = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 1024, sourceFileId, 0, uploadedAt, TestTokens.DevUserSubject);
+    Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 2048, sourceFileId, 1, uploadedAt, TestTokens.DevUserSubject);
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      db.SourceFiles.Add(SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, "Invoice.pdf", ContentTypes.Pdf, 100, contentHash, 2));
+      db.Bundles.Add(bundle);
+      db.Sheets.AddRange(first, second);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    return (bundle.Id.Value, second.Id.Value);
+  }
 
   private SearchCall SetupSearch(SheetSearchResult result)
   {

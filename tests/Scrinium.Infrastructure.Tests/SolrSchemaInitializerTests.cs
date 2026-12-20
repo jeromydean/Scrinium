@@ -76,9 +76,9 @@ public class SolrSchemaInitializerTests
   [Fact]
   public async Task EnsureSchemaAsync_GuessedFieldWithoutMultiValued_ThrowsInvalidOperationException()
   {
-    // Schemaless mode adds e.g. root_id as text_general and omits multiValued.
+    // Schemaless mode adds e.g. bundle_id as text_general and omits multiValued.
     RecordingHttpMessageHandler handler = new();
-    handler.ResponseBodies.Enqueue("""{"fields":[{"name":"root_id","type":"text_general"}]}""");
+    handler.ResponseBodies.Enqueue("""{"fields":[{"name":"bundle_id","type":"text_general"}]}""");
     handler.ResponseBodies.Enqueue(MatchingFieldTypes);
     SolrSchemaInitializer initializer = CreateInitializer(handler);
 
@@ -111,7 +111,7 @@ public class SolrSchemaInitializerTests
   public async Task EnsureSchemaAsync_Conflict_MessageNamesTheRebuildCommand()
   {
     RecordingHttpMessageHandler handler = new();
-    handler.ResponseBodies.Enqueue("""{"fields":[{"name":"root_id","type":"text_general"}]}""");
+    handler.ResponseBodies.Enqueue("""{"fields":[{"name":"bundle_id","type":"text_general"}]}""");
     handler.ResponseBodies.Enqueue(MatchingFieldTypes);
     SolrSchemaInitializer initializer = CreateInitializer(handler);
 
@@ -154,7 +154,7 @@ public class SolrSchemaInitializerTests
       {"fields":[
         {"name":"id","type":"string"},
         {"name":"name","type":"text_general"},
-        {"name":"root_id","type":"text_general"}
+        {"name":"bundle_id","type":"text_general"}
       ]}
       """);
     handler.ResponseBodies.Enqueue(MatchingFieldTypes);
@@ -186,7 +186,7 @@ public class SolrSchemaInitializerTests
       JsonElement deleted = Assert.Single(root.GetProperty("delete-field").EnumerateArray());
       Assert.Equal("name", deleted.GetProperty("name").GetString());
       JsonElement replaced = Assert.Single(root.GetProperty("replace-field").EnumerateArray());
-      Assert.Equal(("root_id", "string"), (replaced.GetProperty("name").GetString(), replaced.GetProperty("type").GetString()));
+      Assert.Equal(("bundle_id", "string"), (replaced.GetProperty("name").GetString(), replaced.GetProperty("type").GetString()));
       Assert.Equal(SolrSchema.RequiredFields.Count - 1, root.GetProperty("add-field").GetArrayLength());
     }
   }

@@ -13,10 +13,11 @@ namespace Scrinium.Infrastructure.Search.Solr;
 /// (use <see cref="Http.BaseAddress.Create"/>).
 /// </summary>
 /// <remarks>
-/// One Solr document per sheet (<see cref="SolrSheetDocument"/>). Root sheets also hold their ACL
-/// tokens, and every sheet holds <c>root_id</c> (a root's is its own id), so a join from roots to
-/// <c>root_id</c> filters sheets by their root's ACL. The join and the collapse to one hit per bundle
-/// need a root and its children in the same core or shard.
+/// One Solr document per sheet (<see cref="SolrSheetDocument"/>) and one per bundle
+/// (<see cref="SolrBundleDocument"/>). Only bundle documents hold ACL tokens; every document holds
+/// <c>bundle_id</c>, so a join on <c>bundle_id</c> filters sheets by their bundle's ACL. The join and
+/// the collapse to one hit per bundle need a bundle's documents in the same core or shard, which the
+/// <c>bundleId!…</c> ids (<see cref="SolrDocumentIds"/>) give under SolrCloud's compositeId router.
 /// </remarks>
 public sealed class SolrSearchService : ISearchService
 {
@@ -46,18 +47,19 @@ public sealed class SolrSearchService : ISearchService
 
   private const string SheetDocTypeFilter = SolrQuery.DocTypeField + ":" + SheetDocType;
 
-  // One hit per bundle: its best-scoring matching sheet, the lowest page on a tie (so a blank query shows the root).
-  private const string CollapseFilter = "{!collapse tag=" + BundleTag + " field=" + SolrQuery.RootIdField
-    + " sort='score desc," + SolrQuery.SequenceNumberField + " asc'}";
+  // One hit per bundle: its best-scoring matching sheet, the lowest position on a tie (so a blank query shows page 1).
+  private const string CollapseFilter = "{!collapse tag=" + BundleTag + " field=" + SolrQuery.BundleIdField
+    + " sort='score desc," + SolrQuery.PositionField + " asc'}";
 
   // Ties (equal scores, e.g. a blank query) are broken by bundle, so pages never overlap.
-  private const string SearchSort = "score desc," + SolrQuery.RootIdField + " asc";
+  private const string SearchSort = "score desc," + SolrQuery.BundleIdField + " asc";
 
   private static readonly string SearchFieldList = string.Join(
     ",",
     SolrQuery.IdField,
-    SolrQuery.RootIdField,
-    SolrQuery.SequenceNumberField,
+    SolrQuery.SheetIdField,
+    SolrQuery.BundleIdField,
+    SolrQuery.PositionField,
     SolrQuery.DocNumberField,
     SolrQuery.FileNameField,
     SolrQuery.ContentTypeField,
@@ -90,7 +92,7 @@ public sealed class SolrSearchService : ISearchService
     ArgumentOutOfRangeException.ThrowIfNegative(request.Offset);
     ArgumentOutOfRangeException.ThrowIfLessThan(request.Limit, 1);
 
-    string? accessFilter = SolrQuery.BuildRootAccessFilter(tokens);
+    string? accessFilter = SolrQuery.BuildBundleAccessFilter(tokens);
     if (accessFilter is null)
     {
       // Fail closed: a caller without tokens can see nothing.
@@ -144,28 +146,36 @@ public sealed class SolrSearchService : ISearchService
     return filterQueries;
   }
 
-  public async Task UpdateSheetsAsync(IReadOnlyList<SheetIndexEntry> upserts, IReadOnlyList<Identity> deletes, CancellationToken ct = default)
+  public async Task UpdateAsync(SearchIndexBatch batch, CancellationToken ct = default)
   {
-    ArgumentNullException.ThrowIfNull(upserts);
-    ArgumentNullException.ThrowIfNull(deletes);
+    ArgumentNullException.ThrowIfNull(batch);
 
-    // The two requests may land in either order only because no sheet is in both.
-    HashSet<Identity> upserted = upserts.Select(e => e.Sheet.Id).ToHashSet();
+    List<Dictionary<string, object>> documents =
+    [
+      .. batch.Bundles.Select(SolrBundleDocument.From),
+      .. batch.Sheets.Select(SolrSheetDocument.From),
+    ];
+    List<string> deletes =
+    [
+      .. batch.BundleDeletes.Select(SolrDocumentIds.ForBundle),
+      .. batch.SheetDeletes.Select(SolrDocumentIds.ForSheet),
+    ];
+
+    // The two requests may land in either order only because no document is in both.
+    HashSet<string> upserted = documents.Select(d => (string)d[SolrQuery.IdField]).ToHashSet(StringComparer.Ordinal);
     if (deletes.Any(upserted.Contains))
     {
-      throw new ArgumentException("A sheet cannot be both indexed and removed in one update.", nameof(deletes));
+      throw new ArgumentException("A document cannot be both indexed and removed in one update.", nameof(batch));
     }
 
-    if (upserts.Count > 0)
+    if (documents.Count > 0)
     {
-      List<Dictionary<string, object>> documents = upserts.Select(SolrSheetDocument.From).ToList();
       await PostUpdateAsync(documents, ct);
     }
 
     if (deletes.Count > 0)
     {
-      List<string> ids = deletes.Select(id => id.Value.ToString()).ToList();
-      await PostUpdateAsync(new { delete = ids }, ct);
+      await PostUpdateAsync(new { delete = deletes.Distinct(StringComparer.Ordinal).ToList() }, ct);
     }
   }
 
@@ -213,20 +223,20 @@ public sealed class SolrSearchService : ISearchService
 
   private static SheetSearchHit ParseHit(JsonElement element, JsonElement? highlighting)
   {
+    // Highlighting is keyed by the unique key, bundleId!sheetId.
     string idText = ReadString(element, SolrQuery.IdField) ?? string.Empty;
-    Identity id = new(Guid.Parse(idText));
-    string? rootIdText = ReadString(element, SolrQuery.RootIdField);
-    Identity rootId = rootIdText is null ? id : new Identity(Guid.Parse(rootIdText));
-    int sequenceNumber = (int)(ReadInt64(element, SolrQuery.SequenceNumberField) ?? 0);
+    Identity sheetId = new(Guid.Parse(ReadString(element, SolrQuery.SheetIdField) ?? string.Empty));
+    Identity bundleId = new(Guid.Parse(ReadString(element, SolrQuery.BundleIdField) ?? string.Empty));
+    long position = ReadInt64(element, SolrQuery.PositionField) ?? 0;
     string? uploadedAtText = ReadString(element, SolrQuery.UploadedAtField);
     DateTimeOffset? uploadedAt = DateTimeOffset.TryParse(uploadedAtText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset parsed)
       ? parsed
       : null;
 
     return new SheetSearchHit(
-      id,
-      rootId,
-      sequenceNumber,
+      sheetId,
+      bundleId,
+      position,
       ReadInt64(element, SolrQuery.DocNumberField),
       ReadString(element, SolrQuery.FileNameField),
       ReadString(element, SolrQuery.ContentTypeField),

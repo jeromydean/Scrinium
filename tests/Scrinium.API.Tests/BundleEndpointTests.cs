@@ -25,9 +25,9 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   [Fact]
   public async Task GetSheets_NoToken_Returns401()
   {
-    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, childCount: 1);
+    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 2);
 
-    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.RootId), token: null);
+    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.BundleId), token: null);
 
     Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
   }
@@ -35,42 +35,42 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   [Fact]
   public async Task GetSheets_ValidTokenWithoutIdRoleOrDepartmentClaims_Returns403()
   {
-    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, childCount: 1);
+    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 2);
 
-    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.RootId), TokenWithoutAccessClaims());
+    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.BundleId), TokenWithoutAccessClaims());
 
     Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
   }
 
   [Fact]
-  public async Task GetSheets_DevUsersOwnBundle_Returns200WithRootThenChildrenAsPlainGuidStrings()
+  public async Task GetSheets_DevUsersOwnBundle_Returns200WithSheetsInPositionOrderAsPlainGuidStrings()
   {
-    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, childCount: 2);
+    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 3);
 
-    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.RootId), DevUserJwt());
+    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.BundleId), DevUserJwt());
 
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     using (JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
     {
       JsonElement root = body.RootElement;
       Assert.Equal(JsonValueKind.String, root.GetProperty("bundleId").ValueKind);
-      Assert.Equal(bundle.RootId.Value, root.GetProperty("bundleId").GetGuid());
+      Assert.Equal(bundle.BundleId.Value, root.GetProperty("bundleId").GetGuid());
       Assert.Equal(bundle.DocumentNumber, root.GetProperty("documentNumber").GetInt64());
       Assert.False(root.TryGetProperty("name", out _));
       Assert.Collection(
         root.GetProperty("sheets").EnumerateArray(),
-        sheet => AssertSheet(sheet, bundle.RootId, 0),
-        sheet => AssertSheet(sheet, bundle.ChildIds[0], 1),
-        sheet => AssertSheet(sheet, bundle.ChildIds[1], 2));
+        sheet => AssertSheet(sheet, bundle.SheetIds[0], 1),
+        sheet => AssertSheet(sheet, bundle.SheetIds[1], 2),
+        sheet => AssertSheet(sheet, bundle.SheetIds[2], 3));
     }
   }
 
   [Fact]
   public async Task GetSheets_AnotherUsersBundle_Returns404()
   {
-    SeededBundle bundle = await SeedBundleAsync("Secret.pdf", "user_someone-else", childCount: 1);
+    SeededBundle bundle = await SeedBundleAsync("Secret.pdf", "user_someone-else", sheetCount: 2);
 
-    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.RootId), DevUserJwt());
+    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.BundleId), DevUserJwt());
 
     await AssertProblemAsync(response, HttpStatusCode.NotFound, BundleEndpoints.BundleNotFoundDetail);
   }
@@ -84,21 +84,21 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
-  public async Task GetSheets_ChildIdOfOwnBundle_Returns404WithNotABundleDetail()
+  public async Task GetSheets_SheetIdOfOwnBundle_Returns404WithBundleNotFoundDetail()
   {
-    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, childCount: 1);
+    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 2);
 
-    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.ChildIds[0]), DevUserJwt());
+    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.SheetIds[1]), DevUserJwt());
 
-    await AssertProblemAsync(response, HttpStatusCode.NotFound, BundleEndpoints.NotABundleDetail);
+    await AssertProblemAsync(response, HttpStatusCode.NotFound, BundleEndpoints.BundleNotFoundDetail);
   }
 
   [Fact]
-  public async Task GetSheets_ChildIdOfAnotherUsersBundle_Returns404WithPlainDetail()
+  public async Task GetSheets_SheetIdOfAnotherUsersBundle_Returns404WithPlainDetail()
   {
-    SeededBundle bundle = await SeedBundleAsync("Secret.pdf", "user_someone-else", childCount: 1);
+    SeededBundle bundle = await SeedBundleAsync("Secret.pdf", "user_someone-else", sheetCount: 2);
 
-    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.ChildIds[0]), DevUserJwt());
+    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.SheetIds[1]), DevUserJwt());
 
     await AssertProblemAsync(response, HttpStatusCode.NotFound, BundleEndpoints.BundleNotFoundDetail);
   }
@@ -115,12 +115,12 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   [InlineData("page", RenditionKind.Page, "application/pdf")]
   [InlineData("preview", RenditionKind.Preview, "image/png")]
   [InlineData("Thumbnail", RenditionKind.Thumbnail, "image/jpeg")]
-  public async Task GetRendition_OwnRootSheet_Returns200WithStoredBytesContentTypeAndCacheControl(string kindText, RenditionKind kind, string contentType)
+  public async Task GetRendition_OwnFirstSheet_Returns200WithStoredBytesContentTypeAndCacheControl(string kindText, RenditionKind kind, string contentType)
   {
-    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, childCount: 0);
+    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 1);
     byte[] bytes = SetupBlob(RenditionKeys.For(bundle.SourceFileId, 0, kind), contentType);
 
-    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.RootId, kindText), DevUserJwt());
+    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.SheetIds[0], kindText), DevUserJwt());
 
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     Assert.Equal(contentType, response.Content.Headers.ContentType?.MediaType);
@@ -133,12 +133,12 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
-  public async Task GetRendition_ChildSheetOfOwnBundle_Returns200ThroughRootsAcl()
+  public async Task GetRendition_LaterSheetOfOwnBundle_Returns200ThroughTheBundlesAcl()
   {
-    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, childCount: 2);
+    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 3);
     byte[] bytes = SetupBlob(RenditionKeys.For(bundle.SourceFileId, 2, RenditionKind.Page), "application/pdf");
 
-    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.ChildIds[1], "page"), DevUserJwt());
+    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.SheetIds[2], "page"), DevUserJwt());
 
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     Assert.Equal(bytes, await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
@@ -147,9 +147,9 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   [Fact]
   public async Task GetRendition_UnknownKind_Returns400ListingAllowedNames()
   {
-    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, childCount: 0);
+    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 1);
 
-    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.RootId, "original"), DevUserJwt());
+    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.SheetIds[0], "original"), DevUserJwt());
 
     Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     string detail = await ReadDetailAsync(response);
@@ -161,9 +161,9 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   [Fact]
   public async Task GetRendition_ValidTokenWithoutIdRoleOrDepartmentClaims_Returns403()
   {
-    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, childCount: 0);
+    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 1);
 
-    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.RootId, "page"), TokenWithoutAccessClaims());
+    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.SheetIds[0], "page"), TokenWithoutAccessClaims());
 
     Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
   }
@@ -171,19 +171,19 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   [Fact]
   public async Task GetRendition_AnotherUsersSheet_Returns404WithoutOpeningBlob()
   {
-    SeededBundle bundle = await SeedBundleAsync("Secret.pdf", "user_someone-else", childCount: 1);
-    string rootKey = RenditionKeys.For(bundle.SourceFileId, 0, RenditionKind.Page);
-    string childKey = RenditionKeys.For(bundle.SourceFileId, 1, RenditionKind.Page);
-    SetupBlob(rootKey, "application/pdf");
-    SetupBlob(childKey, "application/pdf");
+    SeededBundle bundle = await SeedBundleAsync("Secret.pdf", "user_someone-else", sheetCount: 2);
+    string firstKey = RenditionKeys.For(bundle.SourceFileId, 0, RenditionKind.Page);
+    string laterKey = RenditionKeys.For(bundle.SourceFileId, 1, RenditionKind.Page);
+    SetupBlob(firstKey, "application/pdf");
+    SetupBlob(laterKey, "application/pdf");
 
-    HttpResponseMessage rootResponse = await GetAsync(RenditionPath(bundle.RootId, "page"), DevUserJwt());
-    HttpResponseMessage childResponse = await GetAsync(RenditionPath(bundle.ChildIds[0], "page"), DevUserJwt());
+    HttpResponseMessage firstResponse = await GetAsync(RenditionPath(bundle.SheetIds[0], "page"), DevUserJwt());
+    HttpResponseMessage laterResponse = await GetAsync(RenditionPath(bundle.SheetIds[1], "page"), DevUserJwt());
 
-    await AssertProblemAsync(rootResponse, HttpStatusCode.NotFound, BundleEndpoints.SheetNotFoundDetail);
-    await AssertProblemAsync(childResponse, HttpStatusCode.NotFound, BundleEndpoints.SheetNotFoundDetail);
-    _factory.Storage.Verify(s => s.OpenBlobAsync(rootKey, It.IsAny<CancellationToken>()), Times.Never);
-    _factory.Storage.Verify(s => s.OpenBlobAsync(childKey, It.IsAny<CancellationToken>()), Times.Never);
+    await AssertProblemAsync(firstResponse, HttpStatusCode.NotFound, BundleEndpoints.SheetNotFoundDetail);
+    await AssertProblemAsync(laterResponse, HttpStatusCode.NotFound, BundleEndpoints.SheetNotFoundDetail);
+    _factory.Storage.Verify(s => s.OpenBlobAsync(firstKey, It.IsAny<CancellationToken>()), Times.Never);
+    _factory.Storage.Verify(s => s.OpenBlobAsync(laterKey, It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]
@@ -197,21 +197,22 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   [Fact]
   public async Task GetRendition_BlobMissing_Returns404WithRenditionMissingDetail()
   {
-    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, childCount: 0);
+    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 1);
     _factory.Storage
       .Setup(s => s.OpenBlobAsync(RenditionKeys.For(bundle.SourceFileId, 0, RenditionKind.Preview), It.IsAny<CancellationToken>()))
       .ReturnsAsync((StoredBlob?)null);
 
-    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.RootId, "preview"), DevUserJwt());
+    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.SheetIds[0], "preview"), DevUserJwt());
 
     await AssertProblemAsync(response, HttpStatusCode.NotFound, BundleEndpoints.RenditionMissingDetail);
   }
 
-  private static void AssertSheet(JsonElement sheet, Identity expectedId, int expectedSequenceNumber)
+  private static void AssertSheet(JsonElement sheet, Identity expectedId, int expectedPageNumber)
   {
     Assert.Equal(JsonValueKind.String, sheet.GetProperty("sheetId").ValueKind);
     Assert.Equal(expectedId.Value, sheet.GetProperty("sheetId").GetGuid());
-    Assert.Equal(expectedSequenceNumber, sheet.GetProperty("sequenceNumber").GetInt32());
+    Assert.Equal(expectedPageNumber, sheet.GetProperty("pageNumber").GetInt32());
+    Assert.False(sheet.TryGetProperty("sequenceNumber", out _));
   }
 
   private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode expectedStatus, string expectedDetail)
@@ -256,34 +257,34 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
     return bytes;
   }
 
-  // Seeds a source file, a root sheet with one ACL row, and children at sequence numbers (and pages) 1..childCount.
-  private async Task<SeededBundle> SeedBundleAsync(string name, string aclToken, int childCount)
+  // Seeds a source file, a bundle with one ACL row, and sheetCount sheets at sparse positions; sheet i shows page i of the file.
+  private async Task<SeededBundle> SeedBundleAsync(string name, string aclToken, int sheetCount)
   {
     Identity sourceFileId = Identity.FromGuid(Guid.NewGuid());
     string contentHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
-    SourceFile sourceFile = SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, name, ContentTypes.Pdf, 100, contentHash, childCount + 1);
+    SourceFile sourceFile = SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, name, ContentTypes.Pdf, 100, contentHash, sheetCount);
     long documentNumber = await _factory.DocumentNumbers.NextAsync(TestContext.Current.CancellationToken);
-    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), documentNumber, sourceFileId, 0, UploadedAt, TestTokens.DevUserSubject);
-    List<Sheet> children = Enumerable.Range(1, childCount)
-      .Select(i => Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, i, sourceFileId, i, UploadedAt, TestTokens.DevUserSubject))
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), documentNumber, UploadedAt, TestTokens.DevUserSubject);
+    List<Sheet> sheets = Enumerable.Range(0, sheetCount)
+      .Select(i => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First + (i * SheetPositions.Step), sourceFileId, i, UploadedAt, TestTokens.DevUserSubject))
       .ToList();
 
     using (ScriniumDbContext db = _factory.CreateDbContext())
     {
       db.SourceFiles.Add(sourceFile);
-      db.Sheets.Add(root);
+      db.Bundles.Add(bundle);
 
-      // Added in reverse so the response order can only come from SequenceNumber.
-      foreach (Sheet child in Enumerable.Reverse(children))
+      // Added in reverse so the response order can only come from Position.
+      foreach (Sheet sheet in Enumerable.Reverse(sheets))
       {
-        db.Sheets.Add(child);
+        db.Sheets.Add(sheet);
       }
 
-      db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), root.Id, aclToken));
+      db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, aclToken));
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
-    return new SeededBundle(root.Id, documentNumber, sourceFileId, children.Select(c => c.Id).ToList());
+    return new SeededBundle(bundle.Id, documentNumber, sourceFileId, sheets.Select(c => c.Id).ToList());
   }
 
   private async Task<HttpResponseMessage> GetAsync(string path, string? token)
@@ -300,5 +301,5 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
     }
   }
 
-  private sealed record SeededBundle(Identity RootId, long DocumentNumber, Identity SourceFileId, IReadOnlyList<Identity> ChildIds);
+  private sealed record SeededBundle(Identity BundleId, long DocumentNumber, Identity SourceFileId, IReadOnlyList<Identity> SheetIds);
 }

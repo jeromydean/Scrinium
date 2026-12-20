@@ -2,6 +2,7 @@ using Microsoft.Extensions.Primitives;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Security;
+using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.API.Endpoints;
 
@@ -30,7 +31,7 @@ public static class SearchEndpoints
       .RequireAuthorization();
   }
 
-  private static async Task<IResult> SearchAsync(HttpContext context, ISearchService searchService)
+  private static async Task<IResult> SearchAsync(HttpContext context, ISearchService searchService, ISheetRepository sheetRepository)
   {
     IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
     if (tokens.Count == 0)
@@ -46,15 +47,19 @@ public static class SearchEndpoints
 
     SheetSearchResult result = await searchService.SearchSheetsAsync(request, tokens, context.RequestAborted);
 
-    List<SearchHitResponse> hits = result.Hits.Select(ToResponse).ToList();
+    // Positions are sparse, so the page numbers come from the database: one query for the whole page.
+    IReadOnlyDictionary<Identity, int> pageNumbers = result.Hits.Count == 0
+      ? new Dictionary<Identity, int>()
+      : await sheetRepository.GetPageNumbersAsync(result.Hits.Select(h => h.SheetId).ToList(), context.RequestAborted);
+    List<SearchHitResponse> hits = result.Hits.Select(h => ToResponse(h, pageNumbers)).ToList();
     return Results.Ok(new SearchResponse(result.Total, request.Offset, request.Limit, hits));
   }
 
-  private static SearchHitResponse ToResponse(SheetSearchHit hit) =>
+  private static SearchHitResponse ToResponse(SheetSearchHit hit, IReadOnlyDictionary<Identity, int> pageNumbers) =>
     new(
       hit.SheetId.Value,
-      hit.RootId.Value,
-      hit.SequenceNumber,
+      hit.BundleId.Value,
+      pageNumbers.TryGetValue(hit.SheetId, out int pageNumber) ? pageNumber : null,
       hit.DocumentNumber,
       hit.FileName,
       hit.ContentType,

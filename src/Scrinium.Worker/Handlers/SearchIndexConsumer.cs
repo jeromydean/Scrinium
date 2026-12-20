@@ -8,36 +8,54 @@ using Scrinium.Core.ValueObjects;
 namespace Scrinium.Worker.Handlers;
 
 /// <summary>
-/// Keeps the search index in step with the sheets. It works from state, not from the message type: it
-/// collects the sheet ids a batch names, loads what exists now, indexes the sheets that exist and removes
-/// the ones that don't, all in one index update.
+/// Keeps the search index in step with the sheets and bundles. It works from state, not from the message
+/// type: it collects the sheets and bundles a batch names, loads what exists now, indexes what exists and
+/// removes what doesn't, all in one index update.
 /// </summary>
 /// <remarks>
-/// A sheet is indexed with its own fields, its bundle's document number (from its root, for a child), and
-/// its original file's name, type, size and metadata (following a conversion to its original). A root
-/// sheet also carries its ACL tokens, which the search joins every sheet of the bundle to. A batch costs
-/// at most five reads (sheets, missing roots, files, missing originals, metadata), whatever its size.
+/// <para>
+/// A sheet is indexed under its current bundle with its own fields, its bundle's document number, and its
+/// original file's name, type, size and metadata (following a conversion to its original). A bundle is
+/// indexed with its ACL tokens, which the search joins every sheet of the bundle to. A sheet event names
+/// the bundle the sheet's document may be filed under; when the sheet has left that bundle (or is gone),
+/// that document is deleted.
+/// </para>
+/// <para>
+/// The batch's sheets and bundles are locked (<see cref="IIndexWriteLock"/>) from before their state is
+/// read until the index update returns, so two Workers can't write one entity's old state over its new
+/// state. A batch costs at most five reads (sheets, bundles, files, missing originals, metadata).
+/// </para>
 /// </remarks>
 public sealed partial class SearchIndexConsumer : IOutboxConsumer
 {
   private readonly ISheetRepository _sheetRepository;
+  private readonly IBundleRepository _bundleRepository;
   private readonly ISourceFileRepository _sourceFileRepository;
   private readonly ISearchService _searchService;
+  private readonly IIndexWriteLock _writeLock;
   private readonly ILogger<SearchIndexConsumer> _logger;
 
+  /// <summary>Creates the consumer.</summary>
+  /// <exception cref="ArgumentNullException">A dependency is null.</exception>
   public SearchIndexConsumer(
     ISheetRepository sheetRepository,
+    IBundleRepository bundleRepository,
     ISourceFileRepository sourceFileRepository,
     ISearchService searchService,
+    IIndexWriteLock writeLock,
     ILogger<SearchIndexConsumer> logger)
   {
     ArgumentNullException.ThrowIfNull(sheetRepository);
+    ArgumentNullException.ThrowIfNull(bundleRepository);
     ArgumentNullException.ThrowIfNull(sourceFileRepository);
     ArgumentNullException.ThrowIfNull(searchService);
+    ArgumentNullException.ThrowIfNull(writeLock);
     ArgumentNullException.ThrowIfNull(logger);
     _sheetRepository = sheetRepository;
+    _bundleRepository = bundleRepository;
     _sourceFileRepository = sourceFileRepository;
     _searchService = searchService;
+    _writeLock = writeLock;
     _logger = logger;
   }
 
@@ -47,101 +65,141 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
   /// <inheritdoc />
   /// <remarks>
   /// A message fails on its own when its payload is invalid, when its sheet's source file (or the original
-  /// it was converted from) is missing, or when the index rejects its sheet. If the index rejects the batch,
-  /// each sheet is sent again on its own, so one bad document doesn't fail the others.
+  /// it was converted from) is missing, or when the index rejects its sheet or bundle. If the index rejects
+  /// the batch, each sheet and bundle is sent again on its own, so one bad document doesn't fail the others.
   /// </remarks>
   public async Task<IReadOnlyList<DeliveryOutcome>> HandleBatchAsync(IReadOnlyList<OutboxMessage> messages, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(messages);
 
     Dictionary<Identity, string> messageErrors = new();
-    Dictionary<Identity, Identity> sheetOfMessage = new();
+    Dictionary<Identity, Identity> entityOfMessage = new();
+    List<SheetDocumentKey> sheetEvents = [];
+    HashSet<Identity> bundleIds = [];
     foreach (OutboxMessage message in messages)
     {
-      if (message.Type is not (OutboxMessageTypes.SheetIndexed or OutboxMessageTypes.SheetRemoved))
+      if (message.Type is OutboxMessageTypes.SheetIndexed or OutboxMessageTypes.SheetRemoved)
       {
-        messageErrors[message.Id] = $"The search indexer does not handle message type '{message.Type}'.";
+        if (OutboxPayload.TryReadSheet(message.Payload, out SheetDocumentKey? key) && key is not null)
+        {
+          entityOfMessage[message.Id] = key.SheetId;
+          sheetEvents.Add(key);
+        }
+        else
+        {
+          messageErrors[message.Id] = $"Invalid {message.Type} payload.";
+        }
       }
-      else if (!OutboxPayload.TryReadEntityId(message.Payload, out Identity? sheetId) || sheetId is null)
+      else if (message.Type is OutboxMessageTypes.BundleIndexed)
       {
-        messageErrors[message.Id] = $"Invalid {message.Type} payload.";
+        if (OutboxPayload.TryReadEntityId(message.Payload, out Identity? bundleId) && bundleId is not null)
+        {
+          entityOfMessage[message.Id] = bundleId;
+          bundleIds.Add(bundleId);
+        }
+        else
+        {
+          messageErrors[message.Id] = $"Invalid {message.Type} payload.";
+        }
       }
       else
       {
-        sheetOfMessage[message.Id] = sheetId;
+        messageErrors[message.Id] = $"The search indexer does not handle message type '{message.Type}'.";
       }
     }
 
-    // One error per sheet; a sheet without one succeeded.
-    Dictionary<Identity, string> sheetErrors = sheetOfMessage.Count == 0
+    // One error per sheet or bundle; one without an error succeeded.
+    Dictionary<Identity, string> entityErrors = entityOfMessage.Count == 0
       ? new()
-      : await IndexSheetsAsync(sheetOfMessage.Values.Distinct().ToList(), ct);
+      : await IndexAsync(sheetEvents, bundleIds, ct);
 
     List<DeliveryOutcome> outcomes = new(messages.Count);
     foreach (OutboxMessage message in messages)
     {
       string? error = messageErrors.GetValueOrDefault(message.Id)
-        ?? (sheetOfMessage.TryGetValue(message.Id, out Identity? sheetId) ? sheetErrors.GetValueOrDefault(sheetId) : null);
+        ?? (entityOfMessage.TryGetValue(message.Id, out Identity? entityId) ? entityErrors.GetValueOrDefault(entityId) : null);
       outcomes.Add(error is null ? DeliveryOutcome.Success(message.Id) : DeliveryOutcome.Failure(message.Id, error));
     }
 
     return outcomes;
   }
 
-  private async Task<Dictionary<Identity, string>> IndexSheetsAsync(IReadOnlyList<Identity> sheetIds, CancellationToken ct)
+  private async Task<Dictionary<Identity, string>> IndexAsync(List<SheetDocumentKey> sheetEvents, HashSet<Identity> bundleIds, CancellationToken ct)
   {
-    Dictionary<Identity, string> errors = new();
-    Dictionary<Identity, Sheet> sheets = (await _sheetRepository.GetByIdsAsync(sheetIds, ct)).ToDictionary(s => s.Id);
+    List<Identity> sheetIds = sheetEvents.Select(e => e.SheetId).Distinct().ToList();
+    List<Identity> lockKeys = [.. sheetIds, .. bundleIds];
 
-    // A child's document number is its root's; load the roots the batch didn't already bring.
-    Dictionary<Identity, Sheet> roots = sheets.Values.Where(s => s.IsRoot).ToDictionary(s => s.Id);
-    List<Identity> missingRootIds = sheets.Values.Where(s => s.IsChild && !roots.ContainsKey(s.RootId)).Select(s => s.RootId).Distinct().ToList();
-    if (missingRootIds.Count > 0)
+    // Hold the keys from before the state is read until the index has it.
+    await using (await _writeLock.AcquireAsync(lockKeys, ct))
     {
-      foreach (Sheet root in await _sheetRepository.GetByIdsAsync(missingRootIds, ct))
+      Dictionary<Identity, string> errors = new();
+      Dictionary<Identity, Sheet> sheets = (await _sheetRepository.GetByIdsAsync(sheetIds, ct)).ToDictionary(s => s.Id);
+
+      // A sheet's document number is its bundle's: load those bundles with the ones the batch names.
+      List<Identity> neededBundleIds = bundleIds.Concat(sheets.Values.Select(s => s.BundleId)).Distinct().ToList();
+      Dictionary<Identity, Bundle> bundles = neededBundleIds.Count == 0
+        ? new()
+        : (await _bundleRepository.GetByIdsAsync(neededBundleIds, ct)).ToDictionary(b => b.Id);
+
+      Dictionary<Identity, SourceFile> originals = await LoadOriginalsAsync(sheets.Values.ToList(), errors, ct);
+      IReadOnlyDictionary<Identity, IReadOnlyList<SourceFileMetadata>> metadata = originals.Count == 0
+        ? new Dictionary<Identity, IReadOnlyList<SourceFileMetadata>>()
+        : await _sourceFileRepository.GetMetadataForFilesAsync(originals.Values.Select(f => f.Id).Distinct().ToList(), ct);
+
+      List<IndexPart> parts = [];
+      foreach (Identity sheetId in sheetIds)
       {
-        roots[root.Id] = root;
+        sheets.TryGetValue(sheetId, out Sheet? sheet);
+
+        // Documents filed under a bundle the sheet is no longer in (it moved, or it is gone).
+        List<SheetDocumentKey> stale = sheetEvents
+          .Where(e => e.SheetId == sheetId && e.BundleId != sheet?.BundleId)
+          .Distinct()
+          .ToList();
+
+        SheetIndexEntry? entry = null;
+        if (sheet is not null && originals.TryGetValue(sheet.Id, out SourceFile? original))
+        {
+          if (bundles.TryGetValue(sheet.BundleId, out Bundle? bundle))
+          {
+            List<MetadataEntry> entries = metadata.TryGetValue(original.Id, out IReadOnlyList<SourceFileMetadata>? rows)
+              ? rows.Select(r => new MetadataEntry(r.Key, r.Value)).ToList()
+              : [];
+            entry = new SheetIndexEntry(sheet, bundle.DocumentNumber, original, entries);
+          }
+          else
+          {
+            errors[sheet.Id] = $"Bundle {sheet.BundleId.Value} of sheet {sheet.Id.Value} was not found.";
+          }
+        }
+
+        if (sheet is not null && entry is null)
+        {
+          // Its file, original or bundle is missing; the error says which. Its stale documents wait for the retry.
+          continue;
+        }
+
+        parts.Add(new IndexPart(sheetId, new SearchIndexBatch(entry is null ? [] : [entry], [], stale, [])));
       }
+
+      foreach (Identity bundleId in bundleIds)
+      {
+        // A bundle that exists is indexed; a deleted one leaves the index.
+        SearchIndexBatch batch = bundles.TryGetValue(bundleId, out Bundle? bundle)
+          ? new SearchIndexBatch([], [bundle], [], [])
+          : new SearchIndexBatch([], [], [], [bundleId]);
+        parts.Add(new IndexPart(bundleId, batch));
+      }
+
+      await UpdateAsync(parts, errors, ct);
+      int written = parts.Count(p => !errors.ContainsKey(p.EntityId));
+      LogBatchIndexed(_logger, written, errors.Count);
+      return errors;
     }
-
-    Dictionary<Identity, SourceFile> originals = await LoadOriginalsAsync(sheets.Values.ToList(), errors, ct);
-    IReadOnlyDictionary<Identity, IReadOnlyList<SourceFileMetadata>> metadata = originals.Count == 0
-      ? new Dictionary<Identity, IReadOnlyList<SourceFileMetadata>>()
-      : await _sourceFileRepository.GetMetadataForFilesAsync(originals.Values.Select(f => f.Id).Distinct().ToList(), ct);
-
-    List<SheetIndexEntry> upserts = [];
-    List<Identity> deletes = [];
-    foreach (Identity sheetId in sheetIds)
-    {
-      if (!sheets.TryGetValue(sheetId, out Sheet? sheet))
-      {
-        // Gone (removed, or deleted before it was indexed): take it out of the index.
-        deletes.Add(sheetId);
-        continue;
-      }
-
-      if (!originals.TryGetValue(sheet.Id, out SourceFile? original))
-      {
-        // Its file or original is missing; LoadOriginalsAsync recorded why.
-        continue;
-      }
-
-      long? documentNumber = sheet.IsRoot ? sheet.DocumentNumber : roots.GetValueOrDefault(sheet.RootId)?.DocumentNumber;
-      List<MetadataEntry> entries = metadata.TryGetValue(original.Id, out IReadOnlyList<SourceFileMetadata>? rows)
-        ? rows.Select(r => new MetadataEntry(r.Key, r.Value)).ToList()
-        : [];
-      upserts.Add(new SheetIndexEntry(sheet, documentNumber, original, entries));
-    }
-
-    await UpdateAsync(upserts, deletes, errors, ct);
-    int indexed = upserts.Count(e => !errors.ContainsKey(e.Sheet.Id));
-    int removed = deletes.Count(id => !errors.ContainsKey(id));
-    LogBatchIndexed(_logger, indexed, removed, errors.Count);
-    return errors;
   }
 
   // Maps each sheet id to its original file: its own source file, or the file a conversion was made from.
-  // A sheet whose file (or original) is missing gets an error instead, as the per-message handler threw.
+  // A sheet whose file (or original) is missing gets an error instead.
   private async Task<Dictionary<Identity, SourceFile>> LoadOriginalsAsync(List<Sheet> sheets, Dictionary<Identity, string> errors, CancellationToken ct)
   {
     Dictionary<Identity, SourceFile> originals = new();
@@ -189,59 +247,59 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
     return originals;
   }
 
-  // Sends the batch as one update. If the index rejects it, sends each sheet on its own and records only the
-  // sheets that still fail, so one document the index refuses doesn't push the others to their last attempt.
-  private async Task UpdateAsync(List<SheetIndexEntry> upserts, List<Identity> deletes, Dictionary<Identity, string> errors, CancellationToken ct)
+  // Sends every part as one update. If the index rejects it, sends each part on its own and records only
+  // the parts that still fail, so one document the index refuses doesn't push the others to their last attempt.
+  private async Task UpdateAsync(List<IndexPart> parts, Dictionary<Identity, string> errors, CancellationToken ct)
   {
-    if (upserts.Count == 0 && deletes.Count == 0)
+    List<IndexPart> writing = parts.Where(p => !p.Batch.IsEmpty).ToList();
+    if (writing.Count == 0)
     {
       return;
     }
 
     try
     {
-      await _searchService.UpdateSheetsAsync(upserts, deletes, ct);
+      await _searchService.UpdateAsync(Merge(writing), ct);
       return;
     }
     catch (Exception ex) when (!ct.IsCancellationRequested)
     {
-      if (upserts.Count + deletes.Count == 1)
+      if (writing.Count == 1)
       {
-        Identity only = upserts.Count == 1 ? upserts[0].Sheet.Id : deletes[0];
-        errors[only] = ex.Message;
+        errors[writing[0].EntityId] = ex.Message;
         return;
       }
 
-      LogBatchRejected(_logger, upserts.Count + deletes.Count, ex);
+      LogBatchRejected(_logger, writing.Count, ex);
     }
 
-    foreach (SheetIndexEntry entry in upserts)
+    foreach (IndexPart part in writing)
     {
-      await UpdateOneAsync(entry.Sheet.Id, [entry], [], errors, ct);
-    }
-
-    foreach (Identity id in deletes)
-    {
-      await UpdateOneAsync(id, [], [id], errors, ct);
+      try
+      {
+        await _searchService.UpdateAsync(part.Batch, ct);
+      }
+      catch (Exception ex) when (!ct.IsCancellationRequested)
+      {
+        // The dispatcher logs each failed message with its consumer and attempt.
+        errors[part.EntityId] = ex.Message;
+      }
     }
   }
 
-  private async Task UpdateOneAsync(Identity sheetId, IReadOnlyList<SheetIndexEntry> upserts, IReadOnlyList<Identity> deletes, Dictionary<Identity, string> errors, CancellationToken ct)
-  {
-    try
-    {
-      await _searchService.UpdateSheetsAsync(upserts, deletes, ct);
-    }
-    catch (Exception ex) when (!ct.IsCancellationRequested)
-    {
-      // The dispatcher logs each failed message with its consumer and attempt.
-      errors[sheetId] = ex.Message;
-    }
-  }
+  private static SearchIndexBatch Merge(List<IndexPart> parts) =>
+    new(
+      parts.SelectMany(p => p.Batch.Sheets).ToList(),
+      parts.SelectMany(p => p.Batch.Bundles).ToList(),
+      parts.SelectMany(p => p.Batch.SheetDeletes).ToList(),
+      parts.SelectMany(p => p.Batch.BundleDeletes).ToList());
 
-  [LoggerMessage(Level = LogLevel.Information, Message = "Indexed {Indexed} sheets and removed {Removed} from the index ({Failed} failed)")]
-  private static partial void LogBatchIndexed(ILogger logger, int indexed, int removed, int failed);
+  /// <summary>What one sheet or bundle of the batch writes to the index.</summary>
+  private sealed record IndexPart(Identity EntityId, SearchIndexBatch Batch);
 
-  [LoggerMessage(Level = LogLevel.Warning, Message = "The search index rejected a batch of {Count} sheets; sending them one at a time")]
+  [LoggerMessage(Level = LogLevel.Information, Message = "Indexed {Written} sheets and bundles ({Failed} failed)")]
+  private static partial void LogBatchIndexed(ILogger logger, int written, int failed);
+
+  [LoggerMessage(Level = LogLevel.Warning, Message = "The search index rejected a batch of {Count} sheets and bundles; sending them one at a time")]
   private static partial void LogBatchRejected(ILogger logger, int count, Exception exception);
 }

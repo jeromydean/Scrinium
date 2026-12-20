@@ -10,23 +10,22 @@ public class SolrSheetDocumentTests
   private static readonly string Hash = new('a', 64);
 
   [Fact]
-  public void From_Root_HasOwnFieldsNumberTokensUploadFactsAndFileFields()
+  public void From_Sheet_IsFiledUnderItsBundleWithOwnFieldsNumberUploadFactsAndFileFields()
   {
-    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 10423, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
-    root.SetAllowedAccessTokens(["user_1", "role_x"]);
-    SourceFile file = SourceFile.CreateOriginal(root.SourceFileId, "blob", "Invoice_2024-03.pdf", "application/pdf", 1234, Hash, 3);
+    Identity bundleId = Identity.FromGuid(Guid.NewGuid());
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundleId, 2048, Identity.FromGuid(Guid.NewGuid()), 1, UploadedAt, "alice");
+    SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "Invoice_2024-03.pdf", "application/pdf", 1234, Hash, 3);
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(root, 10423, file, []));
+    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(sheet, 10423, file, []));
 
-    Assert.Equal(root.Id.Value.ToString(), doc["id"]);
+    Assert.Equal(bundleId.Value + "!" + sheet.Id.Value, doc["id"]);
     Assert.Equal("sheet", doc["doc_type"]);
-    Assert.Equal(root.Id.Value.ToString(), doc["root_id"]);
-    Assert.Equal(true, doc["is_root"]);
-    Assert.Equal(0, doc["sequence_number"]);
-    Assert.Equal(root.SourceFileId.Value.ToString(), doc["source_file_id"]);
-    Assert.Equal(0, doc["source_index"]);
+    Assert.Equal(sheet.Id.Value.ToString(), doc["sheet_id"]);
+    Assert.Equal(bundleId.Value.ToString(), doc["bundle_id"]);
+    Assert.Equal(2048L, doc["position"]);
+    Assert.Equal(sheet.SourceFileId.Value.ToString(), doc["source_file_id"]);
+    Assert.Equal(1, doc["source_index"]);
     Assert.Equal(10423L, doc["doc_number"]);
-    Assert.Equal(["user_1", "role_x"], Assert.IsType<string[]>(doc["allowed_access_tokens"]));
     Assert.Equal("2026-12-19T09:00:00.000Z", doc["uploaded_at"]);
     Assert.Equal("alice", doc["uploaded_by"]);
     Assert.Equal("Invoice_2024-03.pdf", doc["file_name"]);
@@ -34,34 +33,19 @@ public class SolrSheetDocumentTests
     Assert.Equal("application/pdf", doc["content_type"]);
     Assert.Equal(1234L, doc["file_size"]);
     Assert.False(doc.ContainsKey("file_meta"));
-    Assert.False(doc.ContainsKey("name"));
   }
 
-  [Fact]
-  public void From_Child_HasTheBundleNumberAndNoTokens()
+  [Theory]
+  [InlineData("allowed_access_tokens")]
+  [InlineData("root_id")]
+  [InlineData("is_root")]
+  [InlineData("sequence_number")]
+  [InlineData("name")]
+  public void From_Sheet_CarriesNoTokensAndNoRetiredFields(string field)
   {
-    Identity fileId = Identity.FromGuid(Guid.NewGuid());
-    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 10423, fileId, 0, UploadedAt, "alice");
-    Sheet child = Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, 2, fileId, 2, UploadedAt, "bob");
-    SourceFile file = SourceFile.CreateOriginal(fileId, "blob", "a.pdf", "application/pdf", 10, Hash, 3);
+    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), []));
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(child, 10423, file, []));
-
-    Assert.Equal(root.Id.Value.ToString(), doc["root_id"]);
-    Assert.Equal(false, doc["is_root"]);
-    Assert.Equal(2, doc["sequence_number"]);
-    Assert.Equal(2, doc["source_index"]);
-    Assert.Equal(10423L, doc["doc_number"]);
-    Assert.Equal("bob", doc["uploaded_by"]);
-    Assert.False(doc.ContainsKey("allowed_access_tokens"));
-  }
-
-  [Fact]
-  public void From_UnknownDocumentNumber_LeavesItOut()
-  {
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateRoot(), []) with { DocumentNumber = null });
-
-    Assert.False(doc.ContainsKey("doc_number"));
+    Assert.False(doc.ContainsKey(field));
   }
 
   [Fact]
@@ -69,9 +53,9 @@ public class SolrSheetDocumentTests
   {
     SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob1", "Report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 5000, Hash, null);
     SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob2", 9000, new string('b', 64), 2);
-    Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, conversion.Id, 0, UploadedAt, "alice");
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, conversion.Id, 0, UploadedAt, "alice");
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(root, 1, original, [new("author", "Doe")]));
+    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(sheet, 1, original, [new("author", "Doe")]));
 
     Assert.Equal(conversion.Id.Value.ToString(), doc["source_file_id"]);
     Assert.Equal("Report.docx", doc["file_name"]);
@@ -96,7 +80,7 @@ public class SolrSheetDocumentTests
       new("dept", "a=b"),
     ];
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateRoot(), metadata));
+    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), metadata));
 
     Assert.Equal("Q1 report", doc["file_title"]);
     Assert.Equal("Doe", doc["file_author"]);
@@ -120,7 +104,7 @@ public class SolrSheetDocumentTests
   [InlineData("2026-01-01T00:00:00+02:00")]
   public void From_BadCreatedDate_LeavesFileCreatedOutButKeepsThePairInFileMeta(string value)
   {
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateRoot(), [new("created", value)]));
+    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), [new("created", value)]));
 
     Assert.False(doc.ContainsKey("file_created"));
     Assert.Equal(["created=" + value], Assert.IsType<string[]>(doc["file_meta"]));
@@ -129,7 +113,7 @@ public class SolrSheetDocumentTests
   [Fact]
   public void From_SeveralKeywords_AreMultiValued()
   {
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateRoot(), [new("keyword", "tax"), new("title", "t"), new("keyword", "2024")]));
+    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), [new("keyword", "tax"), new("title", "t"), new("keyword", "2024")]));
 
     Assert.Equal(["tax", "2024"], Assert.IsType<string[]>(doc["file_keywords"]));
   }
@@ -137,10 +121,10 @@ public class SolrSheetDocumentTests
   [Fact]
   public void From_PageTextWithHighlightMarkers_StripsThem()
   {
-    Sheet root = CreateRoot();
-    root.SetPageText("a\uE000b\uE001c");
+    Sheet sheet = CreateSheet();
+    sheet.SetPageText("a\uE000b\uE001c");
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(root, []));
+    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(sheet, []));
 
     Assert.Equal("abc", doc["page_text"]);
   }
@@ -150,10 +134,10 @@ public class SolrSheetDocumentTests
   [InlineData("")]
   public void From_KnownPageText_IsIndexed(string text)
   {
-    Sheet root = CreateRoot();
-    root.SetPageText(text);
+    Sheet sheet = CreateSheet();
+    sheet.SetPageText(text);
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(root, []));
+    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(sheet, []));
 
     Assert.Equal(text, doc["page_text"]);
   }
@@ -161,7 +145,7 @@ public class SolrSheetDocumentTests
   [Fact]
   public void From_SheetWithoutText_HasNoPageText()
   {
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateRoot(), []));
+    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), []));
 
     Assert.False(doc.ContainsKey("page_text"));
   }
@@ -173,10 +157,10 @@ public class SolrSheetDocumentTests
   [InlineData("trailing.", null)]
   public void From_FileName_SetsFileExtFromTheLastDot(string fileName, string? expected)
   {
-    Sheet root = CreateRoot();
-    SourceFile file = SourceFile.CreateOriginal(root.SourceFileId, "blob", fileName, "application/pdf", 1, Hash, 1);
+    Sheet sheet = CreateSheet();
+    SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", fileName, "application/pdf", 1, Hash, 1);
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(root, 1, file, []));
+    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(sheet, 1, file, []));
 
     Assert.Equal(expected, doc.TryGetValue("file_ext", out object? ext) ? ext : null);
   }
@@ -187,7 +171,7 @@ public class SolrSheetDocumentTests
     Assert.Throws<ArgumentNullException>(() => SolrSheetDocument.From(null!)); // null! tests the guard.
   }
 
-  private static Sheet CreateRoot() => Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), 1, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
+  private static Sheet CreateSheet() => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
 
   private static SheetIndexEntry Entry(Sheet sheet, IReadOnlyList<MetadataEntry> metadata) =>
     new(sheet, 1, SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, Hash, 1), metadata);

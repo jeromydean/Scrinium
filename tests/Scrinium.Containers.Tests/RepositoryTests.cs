@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Time.Testing;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
@@ -8,11 +9,12 @@ using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
+using Scrinium.Infrastructure.Services;
 
 namespace Scrinium.Containers.Tests;
 
 // Short PostgreSQL versions of the SQLite repository tests, to catch Npgsql translation differences
-// (Contains over converted ids, correlated subqueries, grouping).
+// (Contains over converted ids, correlated subqueries, grouping), and the row locks that only PostgreSQL takes.
 public sealed class RepositoryTests
 {
   private static readonly DateTimeOffset Now = new(2026, 12, 20, 9, 0, 0, TimeSpan.Zero);
@@ -26,29 +28,130 @@ public sealed class RepositoryTests
   }
 
   [ContainerFact]
-  public async Task SheetRepositoryGetByIdsAsync_RootsAndChildren_ReturnsEachWithItsTokensAndPageText()
+  public async Task SheetRepositoryGetByIdsAsync_SheetsOfTwoBundles_ReturnsEachOnceWithItsBundleAndPageText()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await DatabaseAsync(ct);
-    Bundle bundle = await AddBundleAsync(database, pages: 2, ["user_test-a", "role_test"], ct);
-    Bundle other = await AddBundleAsync(database, pages: 1, ["user_test-b"], ct);
+    Seeded seeded = await AddBundleAsync(database, pages: 2, ["user_test-a", "role_test"], ct);
+    Seeded other = await AddBundleAsync(database, pages: 1, ["user_test-b"], ct);
 
     await using (ScriniumDbContext context = database.CreateContext())
     {
-      SheetRepository repository = new(context, new AclRepository(context, new UuidV7IdGenerator(_time)));
-
-      IReadOnlyList<Sheet> loaded = await repository.GetByIdsAsync(
-        [bundle.Sheets[0].Id, bundle.Sheets[1].Id, other.Sheets[0].Id, bundle.Sheets[0].Id, Identity.FromGuid(Guid.NewGuid())],
+      IReadOnlyList<Sheet> loaded = await new SheetRepository(context).GetByIdsAsync(
+        [seeded.Sheets[0].Id, seeded.Sheets[1].Id, other.Sheets[0].Id, seeded.Sheets[0].Id, Identity.FromGuid(Guid.NewGuid())],
         ct);
 
       Dictionary<Identity, Sheet> byId = loaded.ToDictionary(s => s.Id);
       Assert.Equal(3, byId.Count);
-      Assert.Equal(["role_test", "user_test-a"], byId[bundle.Sheets[0].Id].AllowedAccessTokens.Order());
-      Assert.Equal(["user_test-b"], byId[other.Sheets[0].Id].AllowedAccessTokens);
-      Assert.Empty(byId[bundle.Sheets[1].Id].AllowedAccessTokens);
-      Assert.Equal(bundle.Sheets[0].Id, byId[bundle.Sheets[1].Id].ParentSheetId);
-      Assert.Equal("Synthetic page 0", byId[bundle.Sheets[0].Id].PageText);
-      Assert.Equal("Synthetic page 1", byId[bundle.Sheets[1].Id].PageText);
+      Assert.Equal(seeded.Bundle.Id, byId[seeded.Sheets[1].Id].BundleId);
+      Assert.Equal(other.Bundle.Id, byId[other.Sheets[0].Id].BundleId);
+      Assert.Equal("Synthetic page 0", byId[seeded.Sheets[0].Id].PageText);
+      Assert.Equal("Synthetic page 1", byId[seeded.Sheets[1].Id].PageText);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SheetRepositoryGetPageNumbersAsync_SparsePositions_CountsPagesWithinEachBundle()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+    Seeded seeded = await AddBundleAsync(database, pages: 3, ["user_test-a"], ct);
+    Seeded other = await AddBundleAsync(database, pages: 2, ["user_test-a"], ct);
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      IReadOnlyDictionary<Identity, int> pages = await new SheetRepository(context).GetPageNumbersAsync(
+        [seeded.Sheets[2].Id, seeded.Sheets[0].Id, other.Sheets[1].Id, Identity.FromGuid(Guid.NewGuid())],
+        ct);
+
+      Assert.Equal(3, pages.Count);
+      Assert.Equal(3, pages[seeded.Sheets[2].Id]);
+      Assert.Equal(1, pages[seeded.Sheets[0].Id]);
+      Assert.Equal(2, pages[other.Sheets[1].Id]);
+    }
+  }
+
+  [ContainerFact]
+  public async Task BundleRepositoryGetByIdsAsync_KnownUnknownAndRepeatedIds_ReturnsEachKnownBundleOnceWithItsTokens()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+    Seeded first = await AddBundleAsync(database, pages: 1, ["user_test-a", "role_test"], ct);
+    Seeded second = await AddBundleAsync(database, pages: 1, ["user_test-b"], ct);
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      IReadOnlyList<Bundle> loaded = await new BundleRepository(context).GetByIdsAsync(
+        [first.Bundle.Id, second.Bundle.Id, first.Bundle.Id, Identity.FromGuid(Guid.NewGuid())],
+        ct);
+
+      Dictionary<Identity, Bundle> byId = loaded.ToDictionary(b => b.Id);
+      Assert.Equal(2, byId.Count);
+      Assert.Equal(["role_test", "user_test-a"], byId[first.Bundle.Id].AllowedAccessTokens.Order());
+      Assert.Equal(["user_test-b"], byId[second.Bundle.Id].AllowedAccessTokens);
+      Assert.Equal(first.Bundle.DocumentNumber, byId[first.Bundle.Id].DocumentNumber);
+    }
+  }
+
+  [ContainerFact]
+  public async Task BundleRepositoryLockAsync_BundleLockedByAnotherTransaction_WaitsUntilItEnds()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+    Seeded seeded = await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
+
+    await using (ScriniumDbContext holder = database.CreateContext())
+    await using (ScriniumDbContext waiter = database.CreateContext())
+    {
+      await using (IDbContextTransaction held = await holder.Database.BeginTransactionAsync(ct))
+      await using (IDbContextTransaction waiting = await waiter.Database.BeginTransactionAsync(ct))
+      {
+        await new BundleRepository(holder).LockAsync(seeded.Bundle.Id, ct);
+
+        Task second = new BundleRepository(waiter).LockAsync(seeded.Bundle.Id, ct);
+        Task first = await Task.WhenAny(second, Task.Delay(TimeSpan.FromMilliseconds(500), ct));
+        Assert.NotSame(second, first);
+
+        await held.CommitAsync(ct);
+        await second.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        await waiting.CommitAsync(ct);
+      }
+    }
+  }
+
+  [ContainerFact]
+  public async Task BundleRepositoryLockAsync_UnknownBundle_ThrowsKeyNotFoundException()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    await using (IDbContextTransaction transaction = await context.Database.BeginTransactionAsync(ct))
+    {
+      await Assert.ThrowsAsync<KeyNotFoundException>(() => new BundleRepository(context).LockAsync(Identity.FromGuid(Guid.NewGuid()), ct));
+    }
+  }
+
+  [ContainerFact]
+  public async Task SheetHierarchyServiceMoveToBundleAsync_OppositeMovesAtOnce_BothSucceedWithoutADeadlock()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+    string[] tokens = ["user_test-a"];
+    Seeded left = await AddBundleAsync(database, pages: 2, tokens, ct);
+    Seeded right = await AddBundleAsync(database, pages: 2, tokens, ct);
+
+    // Both moves lock the same two bundles; the ascending-id lock order keeps them from deadlocking.
+    await Task.WhenAll(
+      MoveAsync(database, left.Sheets[0].Id, right.Bundle.Id, tokens, ct),
+      MoveAsync(database, right.Sheets[0].Id, left.Bundle.Id, tokens, ct)).WaitAsync(TimeSpan.FromSeconds(30), ct);
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      List<Sheet> leftSheets = await context.Sheets.AsNoTracking().Where(s => s.BundleId == left.Bundle.Id).ToListAsync(ct);
+      List<Sheet> rightSheets = await context.Sheets.AsNoTracking().Where(s => s.BundleId == right.Bundle.Id).ToListAsync(ct);
+      Assert.Equal(new[] { left.Sheets[1].Id.Value, right.Sheets[0].Id.Value }.Order(), leftSheets.Select(s => s.Id.Value).Order());
+      Assert.Equal(new[] { right.Sheets[1].Id.Value, left.Sheets[0].Id.Value }.Order(), rightSheets.Select(s => s.Id.Value).Order());
     }
   }
 
@@ -57,8 +160,8 @@ public sealed class RepositoryTests
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await DatabaseAsync(ct);
-    Bundle first = await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
-    Bundle second = await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
+    Seeded first = await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
+    Seeded second = await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
 
     await using (ScriniumDbContext context = database.CreateContext())
     {
@@ -76,9 +179,9 @@ public sealed class RepositoryTests
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await DatabaseAsync(ct);
-    Bundle first = await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
-    Bundle second = await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
-    Bundle without = await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
+    Seeded first = await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
+    Seeded second = await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
+    Seeded without = await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
     await using (ScriniumDbContext context = database.CreateContext())
     {
       SourceFileRepository repository = new(context);
@@ -106,41 +209,41 @@ public sealed class RepositoryTests
   }
 
   [ContainerFact]
-  public async Task OutboxRepositoryAddSheetIndexMessagesForAllSheetsAsync_SheetsAcrossBatches_QueuesOneMessageWithADeliveryPerSheet()
+  public async Task OutboxRepositoryAddIndexMessagesForAllAsync_BundlesAndSheetsAcrossBatches_QueuesOneMessageWithADeliveryEach()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await DatabaseAsync(ct);
-    Bundle bundle = await AddBundleAsync(database, pages: 5, ["user_test-a"], ct);
+    Seeded seeded = await AddBundleAsync(database, pages: 5, ["user_test-a"], ct);
 
     int queued;
-    int sheetCount;
+    int expected;
     await using (ScriniumDbContext context = database.CreateContext())
     {
-      sheetCount = await context.Sheets.CountAsync(ct);
-      queued = await new OutboxRepository(context, new UuidV7IdGenerator(_time), _time).AddSheetIndexMessagesForAllSheetsAsync(2, ct);
+      expected = await context.Sheets.CountAsync(ct) + await context.Bundles.CountAsync(ct);
+      queued = await new OutboxRepository(context, new UuidV7IdGenerator(_time), _time).AddIndexMessagesForAllAsync(2, ct);
     }
 
-    // The class's other tests add sheets to the same database; every sheet is queued.
-    Assert.Equal(sheetCount, queued);
+    // The class's other tests add bundles and sheets to the same database; every one is queued.
+    Assert.Equal(expected, queued);
     await using (ScriniumDbContext context = database.CreateContext())
     {
       List<OutboxMessage> messages = await context.OutboxMessages.AsNoTracking().Include(m => m.Deliveries).ToListAsync(ct);
-      Dictionary<Identity, OutboxMessage> bySheet = messages.ToDictionary(EntityIdOf);
-      Assert.All(bundle.Sheets, sheet =>
+      OutboxMessage bundleMessage = Assert.Single(messages, m => m.Type == OutboxMessageTypes.BundleIndexed && EntityIdOf(m) == seeded.Bundle.Id);
+      Assert.All(seeded.Sheets, sheet =>
       {
-        OutboxMessage message = bySheet[sheet.Id];
-        Assert.Equal(OutboxMessageTypes.SheetIndexed, message.Type);
+        OutboxMessage message = Assert.Single(messages, m => m.Type == OutboxMessageTypes.SheetIndexed && SheetKeyOf(m) == new SheetDocumentKey(seeded.Bundle.Id, sheet.Id));
         Assert.Equal(Now.UtcDateTime, message.CreatedAt);
         Assert.Equal(OutboxSubscriptions.SearchIndexer, Assert.Single(message.Deliveries).Consumer);
       });
+      Assert.Equal(OutboxSubscriptions.SearchIndexer, Assert.Single(bundleMessage.Deliveries).Consumer);
     }
   }
 
   private Task<PostgresTestDatabase> DatabaseAsync(CancellationToken ct) => _postgres.DatabaseForAsync(GetType(), ct);
 
-  // A source file with a root and children, each page with text, and ACL rows on the root. The
+  // A bundle with ACL rows and a source file whose pages are its sheets, each page with text. The
   // document number comes from the real sequence, so bundles of different tests never collide.
-  private async Task<Bundle> AddBundleAsync(PostgresTestDatabase database, int pages, string[] tokens, CancellationToken ct)
+  private async Task<Seeded> AddBundleAsync(PostgresTestDatabase database, int pages, string[] tokens, CancellationToken ct)
   {
     await using (ScriniumDbContext context = database.CreateContext())
     {
@@ -150,25 +253,47 @@ public sealed class RepositoryTests
       SourceFile file = SourceFile.CreateOriginal(
         Identity.FromGuid(Guid.NewGuid()), "blob-" + Guid.NewGuid().ToString("N"), "Synthetic Document " + number + ".pdf", ContentTypes.Pdf, 100, contentHash, pages);
       context.SourceFiles.Add(file);
-      Sheet root = Sheet.CreateRoot(Identity.FromGuid(Guid.NewGuid()), number, file.Id, 0, Now, "test-uploader");
-      List<Sheet> sheets = [root];
-      for (int i = 1; i < pages; i++)
-      {
-        sheets.Add(Sheet.CreateChild(Identity.FromGuid(Guid.NewGuid()), root, i, file.Id, i, Now, "test-uploader"));
-      }
-
+      Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, Now, "test-uploader");
+      context.Bundles.Add(bundle);
+      List<Sheet> sheets = Enumerable.Range(0, pages)
+        .Select(i => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First + (i * SheetPositions.Step), file.Id, i, Now, "test-uploader"))
+        .ToList();
       context.Sheets.AddRange(sheets);
       context.PageTexts.AddRange(Enumerable.Range(0, pages).Select(i => PageText.Create(file.Id, i, "Synthetic page " + i)));
       await context.SaveChangesAsync(ct);
-      await new AclRepository(context, new UuidV7IdGenerator(_time)).AddAsync(root.Id, tokens, ct);
-      return new Bundle(file, sheets);
+      await new AclRepository(context, new UuidV7IdGenerator(_time)).AddAsync(bundle.Id, tokens, ct);
+      return new Seeded(bundle, file, sheets);
     }
   }
+
+  private async Task MoveAsync(PostgresTestDatabase database, Identity sheetId, Identity targetBundleId, string[] tokens, CancellationToken ct)
+  {
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      UuidV7IdGenerator ids = new(_time);
+      AclRepository aclRepository = new(context, ids);
+      SheetHierarchyService service = new(
+        context,
+        new BundleRepository(context),
+        new SheetRepository(context),
+        aclRepository,
+        new OutboxRepository(context, ids, _time),
+        new PostgresDocumentNumberAllocator(context),
+        ids,
+        _time);
+      await service.MoveToBundleAsync(sheetId, targetBundleId, tokens, ct);
+    }
+  }
+
+  private static SheetDocumentKey SheetKeyOf(OutboxMessage message) =>
+    OutboxPayload.TryReadSheet(message.Payload, out SheetDocumentKey? key) && key is not null
+      ? key
+      : throw new InvalidOperationException("The outbox payload names no sheet.");
 
   private static Identity EntityIdOf(OutboxMessage message) =>
     OutboxPayload.TryReadEntityId(message.Payload, out Identity? id) && id is not null
       ? id
       : throw new InvalidOperationException("The outbox payload names no entity.");
 
-  private sealed record Bundle(SourceFile File, IReadOnlyList<Sheet> Sheets);
+  private sealed record Seeded(Bundle Bundle, SourceFile File, IReadOnlyList<Sheet> Sheets);
 }

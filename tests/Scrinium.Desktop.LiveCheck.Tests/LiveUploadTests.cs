@@ -27,7 +27,7 @@ public sealed class LiveUploadTests
       })
       .ReturnsAsync(_bundleId);
     _apiClient.Setup(c => c.GetBundleSheetsAsync(_bundleId, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new BundleSheets(_bundleId, 10423, [new BundleSheet(_bundleId, 0), new BundleSheet(Guid.NewGuid(), 1)]));
+      .ReturnsAsync(new BundleSheets(_bundleId, 10423, [new BundleSheet(_bundleId, 1), new BundleSheet(Guid.NewGuid(), 2)]));
     _start = _time.GetUtcNow();
   }
 
@@ -126,8 +126,8 @@ public sealed class LiveUploadTests
     _apiClient.Setup(c => c.SearchAsync(RunId, It.IsAny<SearchFilters>(), 0, 1, It.IsAny<CancellationToken>()))
       .ReturnsAsync(() =>
       {
-        Guid rootId = found[Math.Min(call++, found.Length - 1)] ? _bundleId : Guid.NewGuid();
-        return new SearchPage(1, 0, 1, [new SearchHit(rootId, rootId, 0, 1)]);
+        Guid bundleId = found[Math.Min(call++, found.Length - 1)] ? _bundleId : Guid.NewGuid();
+        return new SearchPage(1, 0, 1, [new SearchHit(bundleId, bundleId, 1, 1)]);
       });
   }
 }

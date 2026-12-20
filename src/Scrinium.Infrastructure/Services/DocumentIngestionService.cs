@@ -14,13 +14,15 @@ namespace Scrinium.Infrastructure.Services;
 
 /// <summary>
 /// Stores an uploaded file once as a source file, pre-renders its pages (thumbnail, preview and a
-/// single-page PDF viewing copy) and the text of each page, and records one sheet per
-/// page plus ACLs (on the root sheet only) and outbox messages in a single database transaction.
+/// single-page PDF viewing copy) and the text of each page, and records one sheet per page, the
+/// bundle with its ACL (for a new bundle), and outbox messages in a single database transaction.
+/// Appending to a bundle locks its row first, so two uploads into one bundle take turns.
 /// </summary>
 public sealed partial class DocumentIngestionService : IDocumentIngestionService
 {
   private readonly ScriniumDbContext _dbContext;
   private readonly IStorageService _storageService;
+  private readonly IBundleRepository _bundleRepository;
   private readonly ISheetRepository _sheetRepository;
   private readonly ISourceFileRepository _sourceFileRepository;
   private readonly IOutboxRepository _outboxRepository;
@@ -35,6 +37,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
   public DocumentIngestionService(
       ScriniumDbContext dbContext,
       IStorageService storageService,
+      IBundleRepository bundleRepository,
       ISheetRepository sheetRepository,
       ISourceFileRepository sourceFileRepository,
       IOutboxRepository outboxRepository,
@@ -48,6 +51,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
   {
     ArgumentNullException.ThrowIfNull(dbContext);
     ArgumentNullException.ThrowIfNull(storageService);
+    ArgumentNullException.ThrowIfNull(bundleRepository);
     ArgumentNullException.ThrowIfNull(sheetRepository);
     ArgumentNullException.ThrowIfNull(sourceFileRepository);
     ArgumentNullException.ThrowIfNull(outboxRepository);
@@ -61,6 +65,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
 
     _dbContext = dbContext;
     _storageService = storageService;
+    _bundleRepository = bundleRepository;
     _sheetRepository = sheetRepository;
     _sourceFileRepository = sourceFileRepository;
     _outboxRepository = outboxRepository;
@@ -132,24 +137,37 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     {
       try
       {
-        Sheet? existingRoot = bundleId is null ? null : await GetAccessibleRootAsync(bundleId, callerTokens, ct);
+        Bundle? existingBundle = bundleId is null ? null : await GetAccessibleBundleAsync(bundleId, callerTokens, ct);
         SourceFile sourceFile = await GetOrStoreSourceFileAsync(content, fileName, contentType, contentHash, uploadedBlobKeys, ct);
 
         // PageCount is always set here: GetOrStoreSourceFileAsync only returns files with pages.
         int pageCount = sourceFile.PageCount ?? 0;
-        Sheet root = existingRoot ?? await CreateRootAsync(sourceFile.Id, callerTokens, upload, ct);
-        int firstChildIndex = existingRoot is null ? 1 : 0;
-        int sequenceNumber = await _sheetRepository.GetNextSequenceNumberAsync(root.Id, ct);
-
-        for (int sourceIndex = firstChildIndex; sourceIndex < pageCount; sourceIndex++)
+        Bundle bundle = existingBundle ?? await CreateBundleAsync(callerTokens, upload, ct);
+        if (existingBundle is not null)
         {
-          Sheet child = Sheet.CreateChild(_idGenerator.NewId(), root, sequenceNumber++, sourceFile.Id, sourceIndex, upload.At, upload.By);
-          await _sheetRepository.AddAsync(child, ct);
-          await AddIndexMessageAsync(child.Id, upload, ct);
+          // Lock only now, not during the blob upload: another upload into this bundle waits here until
+          // this transaction ends, then reads a position after this upload's sheets.
+          await _bundleRepository.LockAsync(bundle.Id, ct);
+        }
+
+        long position = await _bundleRepository.GetNextPositionAsync(bundle.Id, ct);
+
+        for (int sourceIndex = 0; sourceIndex < pageCount; sourceIndex++)
+        {
+          Sheet sheet = Sheet.Create(_idGenerator.NewId(), bundle.Id, position, sourceFile.Id, sourceIndex, upload.At, upload.By);
+          await _sheetRepository.AddAsync(sheet, ct);
+          await AddMessageAsync(OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(sheet.Id, bundle.Id), upload, ct);
+          position = SheetPositions.After(position);
+        }
+
+        if (existingBundle is not null)
+        {
+          existingBundle.Touch(upload.At);
+          await _bundleRepository.UpdateAsync(existingBundle, ct);
         }
 
         await transaction.CommitAsync(ct);
-        return root.Id;
+        return bundle.Id;
       }
       catch (Exception)
       {
@@ -161,22 +179,17 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     }
   }
 
-  private async Task<Sheet> GetAccessibleRootAsync(Identity bundleId, IReadOnlyList<string> callerTokens, CancellationToken ct)
+  private async Task<Bundle> GetAccessibleBundleAsync(Identity bundleId, IReadOnlyList<string> callerTokens, CancellationToken ct)
   {
-    Sheet root = await _sheetRepository.GetByIdAsync(bundleId, ct)
+    Bundle bundle = await _bundleRepository.GetByIdAsync(bundleId, ct)
       ?? throw new KeyNotFoundException($"Bundle {bundleId} does not exist.");
 
-    if (!root.IsRoot)
-    {
-      throw new ArgumentException($"Sheet {bundleId} is not the root of a bundle.", nameof(bundleId));
-    }
-
-    if (!AccessTokens.Grants(root.AllowedAccessTokens, callerTokens))
+    if (!AccessTokens.Grants(bundle.AllowedAccessTokens, callerTokens))
     {
       throw new UnauthorizedAccessException($"No access to bundle {bundleId}.");
     }
 
-    return root;
+    return bundle;
   }
 
   private async Task<SourceFile> GetOrStoreSourceFileAsync(Stream content, string fileName, string contentType, string contentHash, List<string> uploadedBlobKeys, CancellationToken ct)
@@ -255,25 +268,23 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     }
   }
 
-  private async Task<Sheet> CreateRootAsync(Identity sourceFileId, IReadOnlyList<string> callerTokens, Upload upload, CancellationToken ct)
+  private async Task<Bundle> CreateBundleAsync(IReadOnlyList<string> callerTokens, Upload upload, CancellationToken ct)
   {
     long documentNumber = await _documentNumberAllocator.NextAsync(ct);
-    Sheet root = Sheet.CreateRoot(_idGenerator.NewId(), documentNumber, sourceFileId, sourceIndex: 0, upload.At, upload.By);
-    root.SetAllowedAccessTokens(callerTokens);
+    Bundle bundle = Bundle.Create(_idGenerator.NewId(), documentNumber, upload.At, upload.By);
+    bundle.SetAllowedAccessTokens(callerTokens);
+    await _bundleRepository.AddAsync(bundle, ct);
 
-    await _sheetRepository.AddAsync(root, ct);
-
-    // Only the root gets ACL rows: the whole bundle is visible to these tokens, or none of it.
-    await _aclRepository.AddAsync(root.Id, callerTokens, ct);
-    await AddIndexMessageAsync(root.Id, upload, ct);
-    return root;
+    // The bundle's ACL decides access to all of its sheets: these tokens see the whole bundle, or none of it.
+    await _aclRepository.AddAsync(bundle.Id, callerTokens, ct);
+    await AddMessageAsync(OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(bundle.Id), upload, ct);
+    return bundle;
   }
 
-  private async Task AddIndexMessageAsync(Identity sheetId, Upload upload, CancellationToken ct)
+  private async Task AddMessageAsync(string type, string payload, Upload upload, CancellationToken ct)
   {
     // The event carries the upload's own instant, like the sheets it describes.
-    await _outboxRepository.AddAsync(
-      new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(sheetId), upload.At.UtcDateTime), ct);
+    await _outboxRepository.AddAsync(new OutboxMessage(_idGenerator.NewId(), type, payload, upload.At.UtcDateTime), ct);
   }
 
   private async Task PutAsync(
