@@ -12,7 +12,7 @@ public sealed class OutboxRepository : IOutboxRepository
 {
   // PostgreSQL only: SQLite has no FOR UPDATE SKIP LOCKED. Locking the inner rows and skipping the
   // ones another Worker is claiming lets several Workers claim at once without handing out a delivery
-  // twice. Verified live until TEST-2 adds a container test.
+  // twice. Tested against PostgreSQL by OutboxClaimTests (tests/Scrinium.Containers.Tests).
   private const string ClaimSql = """
     UPDATE "OutboxDeliveries"
     SET "LockedUntil" = @until, "LockedBy" = @worker

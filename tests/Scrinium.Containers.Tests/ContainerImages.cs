@@ -1,0 +1,17 @@
+namespace Scrinium.Containers.Tests;
+
+/// <summary>
+/// The images the container tests run. They must equal the dev stack's in <c>docker-compose.yml</c>
+/// (<see cref="ContainerImagesTests"/> checks it): change both together.
+/// </summary>
+public static class ContainerImages
+{
+  /// <summary>The <c>postgres</c> service's image.</summary>
+  public const string Postgres = "postgres:19-alpine";
+
+  /// <summary>The <c>solr</c> service's image.</summary>
+  public const string Solr = "solr:10.1";
+
+  /// <summary>The <c>seaweedfs</c> service's image.</summary>
+  public const string SeaweedFs = "chrislusf/seaweedfs:4.58";
+}

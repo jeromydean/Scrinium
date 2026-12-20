@@ -31,6 +31,7 @@ Run from the repo root. These work in any shell.
 | Test (all) | `dotnet test --nologo -v q --tl:off --blame-hang-timeout 2m --blame-hang-dump-type none` |
 | Test (one) | `dotnet test tests/<Project>.Tests --nologo -v q --tl:off --blame-hang-timeout 2m --blame-hang-dump-type none --filter "FullyQualifiedName~TestName" -- RunConfiguration.TreatNoTestsAsError=true` |
 | Check format | `dotnet format --verify-no-changes` |
+| Test (containers) | `.\docker\container-tests.ps1` (Podman or Docker; the dev stack isn't needed). `-Filter <Class>` runs one class. Plain `dotnet test` reports these tests as skipped |
 | UI live check | `.\docker\ui-live-check.ps1` (needs the dev stack, API and Worker; see below). `-Only <check>` runs one check |
 | Fix format | `dotnet format` |
 | New class library | `dotnet new classlib -n <Name> -o src/<Name>`, `dotnet sln add src/<Name>`, then delete the template's empty `src/<Name>/Class1.cs` |
@@ -48,6 +49,8 @@ Do not run `dotnet watch` or long-running `dotnet run` servers unless asked.
 
 **Verify desktop UI changes yourself with the UI live check** (`src/Scrinium.Desktop.LiveCheck`, run by `docker/ui-live-check.ps1`). It uploads a fresh document through the running API, drives the real `MainWindow` headless against it with real clicks and keys, prints `PASS`/`FAIL` per check, writes screenshots, and exits 0 (all pass), 1 (a check failed or the stack isn't ready) or 2 (bad arguments). To run it: `.\docker\up.ps1`; then start the API (`dotnet run --project src/Scrinium.API --launch-profile http --no-build`) and the Worker (`dotnet run --project src/Scrinium.Worker --no-build`) as background tasks; run the script; look at the screenshots it lists; stop the API and Worker afterwards. For a UI change, add a check under `Checks/` and register it in `Program.Checks`. It is not a test project on purpose: `dotnet test` must not need the stack. It can't see the real Keycloak sign-in dialog or the page drawn by WebView2; those still need the user.
 
+**Container tests** (`tests/Scrinium.Containers.Tests`) check what only real PostgreSQL, Solr and SeaweedFS can: the outbox claim SQL, `NOTIFY`, the dead-letter view, migrations, Npgsql query translation, the Solr schema, search and highlighting, and blob storage. They start their own containers and run only when `SCRINIUM_CONTAINER_TESTS=1`, so a plain `dotnet test` shows them as **skipped**; that "Skipped" count is expected, not a failure. Run them with `.\docker\container-tests.ps1`, which sets everything up for Podman and stops the run after a time limit (details in `docker/README.md` "Container tests").
+
 **If the build breaks for reasons outside your change:**
 - `NU1901`–`NU1904` means a NuGet package has a published vulnerability. Stop and report the package to the user. Don't suppress the warning or change versions yourself.
 - `MSB3026`/`MSB3027`/`MSB3021` ("file is being used by another process") means a leftover build or test process is holding a file. Run `dotnet build-server shutdown` once, then build again.
@@ -60,6 +63,7 @@ A task is complete only when all of these are true:
 2. `dotnet test` passes.
 3. `dotnet format --verify-no-changes` passes.
 4. Every behavior change has a new or updated test.
+5. When the task touches persistence (EF model, migrations, repositories, raw SQL), the outbox, Solr or blob storage: `.\docker\container-tests.ps1` passes.
 
 Finish every task with this sequence, in order:
 
@@ -67,6 +71,7 @@ Finish every task with this sequence, in order:
 2. `dotnet build --nologo -v q --tl:off`
 3. `dotnet test --nologo -v q --tl:off --blame-hang-timeout 2m --blame-hang-dump-type none`
 4. `dotnet format --verify-no-changes`
+5. `.\docker\container-tests.ps1`, for tasks in the areas of item 5 above.
 
 In your final reply:
 - Copy the actual summary line of each command (e.g. `0 Warning(s) 0 Error(s)`, `Passed: 47, Failed: 0`, format exit code). Never report a result you did not see.
@@ -128,6 +133,7 @@ When adding something that already has an example, read the example and its test
 | Multi-step workflow over a real DB | `src/Scrinium.Infrastructure/Services/DocumentIngestionService.cs` | `tests/Scrinium.Ingestion.Tests/DocumentIngestionIntegrationTests.cs` |
 | Client view model | `src/Scrinium.Client/ViewModels/MainWindowViewModel.cs` | `tests/Scrinium.Client.Tests/MainWindowViewModelTests.cs` (Moq `IScriniumApiClient`) |
 | Avalonia view (headless) | `src/Scrinium.Desktop/Views/MainWindow.axaml` (`x:Name` on controls tests use) | `tests/Scrinium.Desktop.Tests/MainWindowTests.cs` (`[AvaloniaFact]`, real mouse clicks, `ViewCapture.SavePng` screenshots) |
+| Container test (real PostgreSQL, Solr or SeaweedFS) | `tests/Scrinium.Containers.Tests/OutboxClaimTests.cs` (PostgreSQL: `PostgresFixture.DatabaseForAsync(GetType(), ct)`, own rows per test), `SolrSearchTests.cs` (own core, own token per test, `Poll` for `commitWithin`), `SeaweedFsStorageTests.cs` (own keys) | Mark tests `[ContainerFact]`; run `.\docker\container-tests.ps1 -Filter <Class>` |
 | UI live check (real window against the running stack) | `src/Scrinium.Desktop.LiveCheck/Checks/ThumbnailStripCheck.cs` (`ILiveCheck`, `LiveSession` helpers), registered in `Program.Checks` | Run `.\docker\ui-live-check.ps1 -Only <name>`; pure helpers are tested in `tests/Scrinium.Desktop.LiveCheck.Tests/` |
 
 Unfamiliar term (Bundle, Sheet, principal token, outbox…)? See the glossary in `docs/ARCHITECTURE.md`. Before changing a design decision listed there, ask the user.

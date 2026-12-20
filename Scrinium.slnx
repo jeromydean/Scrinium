@@ -13,6 +13,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Scrinium.API.Tests/Scrinium.API.Tests.csproj" />
     <Project Path="tests/Scrinium.Client.Tests/Scrinium.Client.Tests.csproj" />
+    <Project Path="tests/Scrinium.Containers.Tests/Scrinium.Containers.Tests.csproj" />
     <Project Path="tests/Scrinium.Core.Tests/Scrinium.Core.Tests.csproj" />
     <Project Path="tests/Scrinium.Desktop.LiveCheck.Tests/Scrinium.Desktop.LiveCheck.Tests.csproj" />
     <Project Path="tests/Scrinium.Desktop.Tests/Scrinium.Desktop.Tests.csproj" />

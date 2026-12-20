@@ -1,6 +1,6 @@
 # TEST-2: Integration tests against real PostgreSQL, Solr and SeaweedFS
 
-**PLAN item:** Roadmap §1 "Architecture foundations", TEST-2. **Status:** draft, waiting for the user's review.
+**PLAN item:** Roadmap §1 "Architecture foundations", TEST-2. **Status:** done 2026-12-20. Approved by the user and built as one unit, not three steps; open questions taken with the recommendations. Notes in `docs/HISTORY.md`.
 
 **Goal:** The code that only real services can check is tested against them, in containers the tests start themselves: the outbox claim with `FOR UPDATE SKIP LOCKED`, the `NOTIFY` trigger and listener, the dead-letter view, the document number sequence and the EF migrations on PostgreSQL; schema setup, indexing, ACL-filtered search and deletes on Solr; blob round trips on SeaweedFS. The existing test projects keep running without any container.
 

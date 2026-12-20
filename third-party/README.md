@@ -77,6 +77,7 @@ changes, add their files here.
 | SQLitePCLRaw.* (SQLite itself is public domain) | Apache-2.0 | `Scrinium.API.Tests`, `Scrinium.Ingestion.Tests` |
 | Microsoft.NET.Test.Sdk, coverlet.collector, Microsoft.AspNetCore.Mvc.Testing, Microsoft.EntityFrameworkCore.Sqlite, Microsoft.Extensions.TimeProvider.Testing, Avalonia.Headless.XUnit | MIT | test projects |
 | Avalonia.Headless | MIT | `Scrinium.Desktop.LiveCheck` (dev tool) |
+| Testcontainers, Testcontainers.PostgreSql 4.17.0, with Docker.DotNet.Enhanced.* 4.3.3, BouncyCastle.Cryptography 2.7.0, SharpZipLib 1.4.2, SSH.NET 2026.0.0 (TEST-2; texts in `testcontainers.txt`) | MIT | `Scrinium.Containers.Tests` |
 | dotnet-ef | MIT | local tool (`dotnet-tools.json`) |
 | PostgreSQL (`postgres:19-alpine`) | PostgreSQL | dev stack, pulled from Docker Hub |
 | pgAdmin (`dpage/pgadmin4`) | PostgreSQL | dev stack |

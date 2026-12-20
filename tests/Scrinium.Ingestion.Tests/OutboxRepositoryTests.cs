@@ -11,7 +11,8 @@ namespace Scrinium.Ingestion.Tests;
 
 // Lives here because this project already has the SQLite provider (see PLAN.md). ClaimAsync's SQL
 // (FOR UPDATE SKIP LOCKED) is PostgreSQL only; these tests stand in for a claim by setting the lock
-// directly, and TEST-2 covers the claim itself.
+// directly. The claim itself, SKIP LOCKED and the lease check on PostgreSQL are covered by
+// OutboxClaimTests in tests/Scrinium.Containers.Tests (docker/container-tests.ps1).
 public sealed class OutboxRepositoryTests : IDisposable
 {
   private const string Consumer = OutboxSubscriptions.SearchIndexer;

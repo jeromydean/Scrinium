@@ -142,6 +142,22 @@ podman exec scrinium-postgres psql -U scrinium -d scrinium -c "select * from out
 
 There is no retry command yet; after fixing the cause, `rebuild-search-index` re-indexes everything.
 
+## Container tests
+
+`tests/Scrinium.Containers.Tests` (TEST-2) tests the code only real services can check: the outbox claim (`FOR UPDATE SKIP LOCKED`), the `NOTIFY` trigger and listener, the dead-letter view, retention, the document number sequence and the EF migrations on PostgreSQL; schema setup, indexing, ACL-filtered search, highlighting, deletes and the reset on Solr; blob round trips on SeaweedFS. The tests start their own containers with [Testcontainers](https://dotnet.testcontainers.org/), one per service per run, on random ports, so they run whether the dev stack is up or not and never touch its data.
+
+```powershell
+.\docker\container-tests.ps1                          # all of them (about a minute with a warm build)
+.\docker\container-tests.ps1 -Filter OutboxClaimTests # one class (FullyQualifiedName~ when there is no operator)
+.\docker\container-tests.ps1 -TimeoutMinutes 30       # time limit for the whole run (default 15)
+```
+
+- **Off by default.** The tests run only when `SCRINIUM_CONTAINER_TESTS=1`. A plain `dotnet test` reports them as *skipped* and starts no container; that skipped count is expected. With the variable set, a missing or broken runtime **fails** the tests, never skips them.
+- **What the script does:** finds the Docker-compatible endpoint and sets `DOCKER_HOST` (on Windows `npipe://./pipe/podman-machine-default`, from `podman machine inspect`; an existing `DOCKER_HOST` wins), sets `TESTCONTAINERS_RYUK_DISABLED=true` with Podman (rootless Podman can't give the Ryuk cleanup container the socket mount it needs), sets the variable and a session id, pulls missing images, runs `dotnet test` on the project and kills it after the time limit (a hung xUnit v3 test isn't stopped by `--blame-hang-timeout`, ISSUE-10). Every container carries the label `scrinium.tests.session=<id>`; with Ryuk off the fixtures remove their containers, and the script then removes any still labelled with its session id, only those. Exit codes: 0 passed, 1 a test failed, the run timed out or the runtime is unreachable, 2 bad arguments.
+- **Images** are the dev stack's, held in `ContainerImages` and checked against `docker-compose.yml` by `ContainerImagesTests` (a plain test). Change both together.
+- **Isolation:** each PostgreSQL test class gets its own database with the real migrations applied; each Solr test class gets its own core (a copy of Solr's `_default` configset, so managed schemas don't mix; the container runs standalone with `solr-precreate`, like the dev stack); SeaweedFS tests use their own keys.
+- **Running them by hand** (e.g. from an IDE): set `DOCKER_HOST`, `TESTCONTAINERS_RYUK_DISABLED=true` and `SCRINIUM_CONTAINER_TESTS=1`, then `dotnet test tests/Scrinium.Containers.Tests`. Containers of a run you kill are left behind: `podman ps -a --filter label=scrinium.tests.session` lists them.
+
 ## Data
 
 All data lives in named volumes (`scrinium_postgres-data`, `scrinium_pgadmin-data`, `scrinium_solr-data`, `scrinium_seaweedfs-data`). `.\docker\down.ps1 -Volumes` deletes all of it.
@@ -173,6 +189,7 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 |---|---|
 | `../docker-compose.yml` | Service definitions |
 | `../.env.example` | Dev-only defaults, copied to `.env` |
+| `container-tests.ps1` | Runs the container tests (TEST-2) against Podman or Docker |
 | `DevStack.ps1` | Shared helpers: Podman/Docker detection, `.env` handling |
 | `up.ps1` / `down.ps1` | Start (with migrations and user-secrets) / stop (`-Volumes` wipes data) |
 | `get-dev-token.ps1` | Dev access token from Keycloak |
