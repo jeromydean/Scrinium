@@ -37,12 +37,12 @@ Service URLs, dev credentials and troubleshooting: [docker/README.md](docker/REA
 | :--- | :--- | :--- |
 | **Backend** | .NET 10 | API (ingestion, orchestration) and Worker (outbox processor) |
 | **Primary Database** | PostgreSQL | Metadata, hierarchy, ACLs, and transactional outbox |
-| **Object Storage** | SeaweedFS | Original files, plus a preview and thumbnail per page |
+| **Object Storage** | SeaweedFS (S3 API planned, so any S3-compatible store works) | Original files, plus a preview and thumbnail per page |
 | **Search Engine** | Apache Solr | Full-text and identity-aware search |
 | **Identity** | Keycloak | OIDC sign-in; roles and groups become access tokens |
-| **Frontend** | Avalonia UI 12 | Desktop client *(in progress)*, WebAssembly *(later)* |
-| **OCR** | Tesseract | Text extraction from pages *(planned)* |
-| **Automation** | Elsa Workflows | Metadata-driven workflows *(later)* |
+| **Frontend** | Avalonia UI 12 | Desktop client *(in progress)*; web client *(later, technology open)* |
+| **OCR** | Tesseract (through Apache Tika) | Text extraction from pages *(planned)* |
+| **Automation** | Workflow engine (Elsa or our own rules, decided later) | Metadata-driven workflows *(later)* |
 
 How the pieces fit together, a glossary, and the reasons behind each choice: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Ingestion rules: [INGESTION.md](INGESTION.md).
 

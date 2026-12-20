@@ -195,6 +195,15 @@ Resolve conflicts only when the user asks.
 - Adding, removing, or upgrading NuGet packages, **except** these pre-approved ones:
   - `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.DependencyInjection.Abstractions`, `Microsoft.Extensions.Options`, `Microsoft.Extensions.Http` in production projects
   - `Moq`, `Microsoft.Extensions.TimeProvider.Testing`, `xunit.v3` (3.2.2) and `xunit.runner.visualstudio` (3.1.5) in test projects
+  - `AWSSDK.S3` (with its dependency `AWSSDK.Core`) in production projects, for S3 storage (STOR-1 to STOR-3)
+  - `Testcontainers` and `Testcontainers.PostgreSql` in the container-based integration test project (TEST-2) only
+  - `Microsoft.AspNetCore.Mvc.Testing` in test projects (TEST-1)
+  - `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Instrumentation.AspNetCore`, `OpenTelemetry.Instrumentation.Http` and `OpenTelemetry.Exporter.OpenTelemetryProtocol` in the API, Worker and processing worker (OPS-3)
+  - `Microsoft.Extensions.Http.Resilience` in production projects with typed `HttpClient`s
+  - `PDFtoImage` (with `SkiaSharp` and the `bblanchon.PDFium.*` natives), `PDFsharp`, `SkiaSharp` and `BitMiracle.LibTiff.NET` in the processing worker (ING-1) and the bundle PDF assembler (ASM-2), never in the API
+  - the CycloneDX .NET tool as a local tool in `dotnet-tools.json` (OPS-2)
+
+  Approved 2026-12-20 in the architecture review; setup notes and licenses are in `docs/ARCHITECTURE_REVIEW.md` "Package approvals". Pin their versions when adding them and add their notices to `third-party/`.
 
   Use `--version 10.*` for the `Microsoft.Extensions.*` ones.
 - Editing `global.json`, `Directory.Build.props`, `.editorconfig`, or a project's target framework.

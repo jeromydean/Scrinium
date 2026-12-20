@@ -1,6 +1,8 @@
 # Scrinium Ingestion Rules
 
-This document defines the mandatory workflow for any file entering the **Scrinium** system via the API. Terms (sheet, root sheet, bundle, source file) are defined in the glossary in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+This document defines the mandatory workflow for any file entering the **Scrinium** system via the API.
+
+> **Changing (architecture review, 2026-12-20):** these rules describe what is built today. Decided changes will replace parts of them as their PLAN.md items land: staged asynchronous ingestion with processing workers (ARCH-3, replaces the single upload transaction), a `Bundles` table with sheet positions (ARCH-2, replaces root-sheet bundles and ACLs), permission levels and containers (SEC-1, SEC-2), S3 storage and resumable uploads up to about 2 GB (STOR-1, STOR-3, replaces the 50 MB limit), and previews rendered on request (RENDER-1). Details: `docs/ARCHITECTURE.md` "Decided changes". Update this file in the same change as each item. Terms (sheet, root sheet, bundle, source file) are defined in the glossary in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## 1. Entry Point
 - **Mode:** API-driven (Option C).
