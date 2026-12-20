@@ -21,43 +21,35 @@ public static class SolrSchema
     new(SolrQuery.AccessTokensField, "string", MultiValued: true),
   ];
 
+  /// <summary>The field types <see cref="RequiredFields"/> need beyond Solr's built-in ones.</summary>
+  public static IReadOnlyList<SolrFieldTypeDefinition> RequiredFieldTypes { get; } = [];
+
+  /// <summary>
+  /// Fields the code no longer writes. The normal start leaves them; the index rebuild deletes them.
+  /// <c>name</c> was replaced by <c>doc_number</c> (DOC-2).
+  /// </summary>
+  public static IReadOnlyList<string> RetiredFields { get; } = ["name"];
+
+  /// <summary>The schema the code requires now.</summary>
+  public static SolrSchemaModel Current { get; } = new(RequiredFieldTypes, RequiredFields, RetiredFields);
+
   /// <summary>
   /// Returns the required fields missing from <paramref name="existing"/>.
   /// </summary>
   /// <param name="existing">The fields the core has now.</param>
   /// <returns>The fields to add, in <see cref="RequiredFields"/> order.</returns>
   /// <exception cref="InvalidOperationException">A required field exists with another type or multi-valuedness.</exception>
-  public static IReadOnlyList<SolrFieldDefinition> GetFieldsToAdd(IEnumerable<SolrFieldDefinition> existing)
-  {
-    ArgumentNullException.ThrowIfNull(existing);
+  public static IReadOnlyList<SolrFieldDefinition> GetFieldsToAdd(IEnumerable<SolrFieldDefinition> existing) =>
+    Current.PlanEnsure(existing, RequiredFieldTypes).AddFields;
 
-    Dictionary<string, SolrFieldDefinition> byName = existing.ToDictionary(f => f.Name, StringComparer.Ordinal);
-    List<string> conflicts = [];
-    List<SolrFieldDefinition> toAdd = [];
-
-    foreach (SolrFieldDefinition required in RequiredFields)
-    {
-      if (!byName.TryGetValue(required.Name, out SolrFieldDefinition? current))
-      {
-        toAdd.Add(required);
-      }
-      else if (current != required)
-      {
-        conflicts.Add($"{current.Name} is {Describe(current)}, expected {Describe(required)}");
-      }
-    }
-
-    if (conflicts.Count > 0)
-    {
-      throw new InvalidOperationException(
-        "The Solr core has fields with the wrong definition (probably guessed by schemaless mode): "
-        + string.Join("; ", conflicts)
-        + ". Clear the core and re-index it from PostgreSQL.");
-    }
-
-    return toAdd;
-  }
-
-  private static string Describe(SolrFieldDefinition field) =>
-    field.MultiValued ? field.Type + " (multi-valued)" : field.Type;
+  /// <summary>Plans a rebuild of an emptied core against <see cref="Current"/>; see <see cref="SolrSchemaModel.PlanRebuild"/>.</summary>
+  /// <param name="existingFields">The fields the core has now.</param>
+  /// <param name="existingFieldTypes">The field types the core has now.</param>
+  /// <param name="existingCopyFields">The copy-field directives the core has now.</param>
+  /// <returns>The plan.</returns>
+  public static SolrSchemaPlan PlanRebuild(
+    IEnumerable<SolrFieldDefinition> existingFields,
+    IEnumerable<SolrFieldTypeDefinition> existingFieldTypes,
+    IEnumerable<SolrCopyFieldDefinition> existingCopyFields) =>
+    Current.PlanRebuild(existingFields, existingFieldTypes, existingCopyFields);
 }

@@ -1,6 +1,6 @@
 # SEARCH-3: Rebuild the Solr index from PostgreSQL
 
-**PLAN item:** Roadmap §2 "Security & search", SEARCH-3. **Status:** draft (written 2026-12-19; the user asked for it as its own item).
+**PLAN item:** Roadmap §2 "Security & search", SEARCH-3. **Status:** done (written 2026-12-19; approved by the user and implemented 2026-12-20).
 
 **Goal:** One command empties the Solr core, brings its schema to exactly what the code requires (replacing fields whose type changed and deleting retired ones), and queues every sheet for re-indexing through the outbox. This is the procedure the "Explicit Solr fields" decision in `docs/ARCHITECTURE.md` refers to ("clear the core and re-index from PostgreSQL"), and SEARCH-2 needs it to change field types.
 

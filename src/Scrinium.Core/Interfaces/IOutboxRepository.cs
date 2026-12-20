@@ -9,6 +9,13 @@ public interface IOutboxRepository
   Task AddAsync(OutboxMessage message, CancellationToken ct = default);
 
   /// <summary>
+  /// Queues a <c>SheetIndexed</c> message for every sheet, saving <paramref name="batchSize"/> messages
+  /// per transaction. Used by the search index rebuild.
+  /// </summary>
+  /// <returns>The number of messages queued (one per sheet).</returns>
+  Task<int> AddSheetIndexMessagesForAllSheetsAsync(int batchSize, CancellationToken ct = default);
+
+  /// <summary>
   /// Returns the oldest unprocessed messages of the given types that have failed fewer
   /// than <paramref name="maxAttempts"/> times. Filtering by type and attempts keeps
   /// unknown or poison messages from blocking the queue.

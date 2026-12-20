@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Infrastructure.Tests;
@@ -78,6 +79,123 @@ public class SolrSchemaInitializerTests
     SolrSchemaInitializer initializer = CreateInitializer(handler);
 
     await Assert.ThrowsAsync<HttpRequestException>(() => initializer.EnsureSchemaAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task EnsureSchemaAsync_Conflict_MessageNamesTheRebuildCommand()
+  {
+    RecordingHttpMessageHandler handler = new("""{"fields":[{"name":"root_id","type":"text_general"}]}""");
+    SolrSchemaInitializer initializer = CreateInitializer(handler);
+
+    InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
+      () => initializer.EnsureSchemaAsync(TestContext.Current.CancellationToken));
+
+    Assert.Contains("dotnet run --project src/Scrinium.Worker -- rebuild-search-index", ex.Message, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task EnsureSchemaAsync_MissingFieldType_AddsTypeBeforeFields()
+  {
+    SolrFieldTypeDefinition fileNameType = new("text_filename", "solr.TextField", new JsonObject { ["tokenizer"] = new JsonObject { ["class"] = "solr.StandardTokenizerFactory" } });
+    SolrSchemaModel model = new([fileNameType], [new SolrFieldDefinition("file_name", "text_filename")], []);
+    RecordingHttpMessageHandler handler = new();
+    handler.ResponseBodies.Enqueue("""{"fields":[{"name":"id","type":"string"}]}""");
+    handler.ResponseBodies.Enqueue("""{"fieldTypes":[{"name":"string","class":"solr.StrField"}]}""");
+    SolrSchemaInitializer initializer = new(new HttpClient(handler) { BaseAddress = SolrCore }, model);
+
+    await initializer.EnsureSchemaAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(
+      ["/solr/scrinium/schema/fields", "/solr/scrinium/schema/fieldtypes", "/solr/scrinium/schema"],
+      handler.Requests.Select(r => r.Uri.AbsolutePath));
+    using (JsonDocument doc = JsonDocument.Parse(handler.Requests[2].Body ?? string.Empty))
+    {
+      Assert.Equal(["add-field-type", "add-field"], doc.RootElement.EnumerateObject().Select(p => p.Name));
+      JsonElement type = Assert.Single(doc.RootElement.GetProperty("add-field-type").EnumerateArray());
+      Assert.Equal("solr.TextField", type.GetProperty("class").GetString());
+      Assert.Equal("solr.StandardTokenizerFactory", type.GetProperty("analyzer").GetProperty("tokenizer").GetProperty("class").GetString());
+    }
+  }
+
+  [Fact]
+  public async Task ResetAsync_CoreWithRetiredAndGuessedFields_DeletesAllDocumentsThenSendsOneSchemaRequest()
+  {
+    RecordingHttpMessageHandler handler = new();
+    handler.ResponseBodies.Enqueue("{}");
+    handler.ResponseBodies.Enqueue("""
+      {"fields":[
+        {"name":"id","type":"string"},
+        {"name":"name","type":"text_general"},
+        {"name":"root_id","type":"text_general"}
+      ]}
+      """);
+    handler.ResponseBodies.Enqueue("""{"copyFields":[{"source":"name","dest":"name_str"},{"source":"_text_","dest":"other"}]}""");
+    SolrSchemaInitializer initializer = CreateInitializer(handler);
+
+    await initializer.ResetAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(4, handler.Requests.Count);
+    (HttpMethod deleteMethod, Uri deleteUri, string? deleteBody) = handler.Requests[0];
+    Assert.Equal(HttpMethod.Post, deleteMethod);
+    Assert.Equal("/solr/scrinium/update", deleteUri.AbsolutePath);
+    Assert.Equal("?commit=true", deleteUri.Query);
+    Assert.Equal("""{"delete":{"query":"*:*"}}""", deleteBody);
+
+    Assert.Equal("/solr/scrinium/schema/fields", handler.Requests[1].Uri.AbsolutePath);
+    Assert.Equal("/solr/scrinium/schema/copyfields", handler.Requests[2].Uri.AbsolutePath);
+
+    (HttpMethod schemaMethod, Uri schemaUri, string? schemaBody) = handler.Requests[3];
+    Assert.Equal(HttpMethod.Post, schemaMethod);
+    Assert.Equal("/solr/scrinium/schema", schemaUri.AbsolutePath);
+    using (JsonDocument doc = JsonDocument.Parse(schemaBody ?? string.Empty))
+    {
+      JsonElement root = doc.RootElement;
+      Assert.Equal(["delete-copy-field", "delete-field", "add-field", "replace-field"], root.EnumerateObject().Select(p => p.Name));
+      JsonElement copy = Assert.Single(root.GetProperty("delete-copy-field").EnumerateArray());
+      Assert.Equal(("name", "name_str"), (copy.GetProperty("source").GetString(), copy.GetProperty("dest").GetString()));
+      JsonElement deleted = Assert.Single(root.GetProperty("delete-field").EnumerateArray());
+      Assert.Equal("name", deleted.GetProperty("name").GetString());
+      JsonElement replaced = Assert.Single(root.GetProperty("replace-field").EnumerateArray());
+      Assert.Equal(("root_id", "string"), (replaced.GetProperty("name").GetString(), replaced.GetProperty("type").GetString()));
+      Assert.Equal(SolrSchema.RequiredFields.Count - 1, root.GetProperty("add-field").GetArrayLength());
+    }
+  }
+
+  [Fact]
+  public async Task ResetAsync_MatchingCore_SendsNoSchemaRequest()
+  {
+    string fields = JsonSerializer.Serialize(new
+    {
+      fields = SolrSchema.RequiredFields.Select(f => new { name = f.Name, type = f.Type, multiValued = f.MultiValued }),
+    });
+    RecordingHttpMessageHandler handler = new();
+    handler.ResponseBodies.Enqueue("{}");
+    handler.ResponseBodies.Enqueue(fields);
+    handler.ResponseBodies.Enqueue("""{"copyFields":[]}""");
+    SolrSchemaInitializer initializer = CreateInitializer(handler);
+
+    await initializer.ResetAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(3, handler.Requests.Count);
+    Assert.Equal("/solr/scrinium/update", handler.Requests[0].Uri.AbsolutePath);
+  }
+
+  [Fact]
+  public async Task ResetAsync_SolrError_ThrowsHttpRequestExceptionAfterTheDelete()
+  {
+    RecordingHttpMessageHandler handler = new("{}", HttpStatusCode.InternalServerError);
+    SolrSchemaInitializer initializer = CreateInitializer(handler);
+
+    await Assert.ThrowsAsync<HttpRequestException>(() => initializer.ResetAsync(TestContext.Current.CancellationToken));
+
+    (_, Uri uri, _) = Assert.Single(handler.Requests);
+    Assert.Equal("/solr/scrinium/update", uri.AbsolutePath);
+  }
+
+  [Fact]
+  public void Constructor_NullSchema_ThrowsArgumentNullException()
+  {
+    Assert.Throws<ArgumentNullException>(() => new SolrSchemaInitializer(new HttpClient(), null!)); // null! tests the guard.
   }
 
   [Fact]

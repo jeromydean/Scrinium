@@ -97,6 +97,19 @@ dotnet run --project src\Scrinium.Worker                       # terminal 3
 
 It uploads a unique PDF as `devuser` (so de-duplication never reuses an earlier file), waits for the Worker, then checks that Solr returns every sheet of the new bundle for the user's tokens and none for an unrelated token, and that the outbox has no unprocessed messages. Exit code 0 means every check passed.
 
+## Rebuilding the search index
+
+Empties the Solr core, brings its schema to exactly what the code requires (adds missing fields and field types, replaces those whose definition changed, deletes retired fields such as `name` and the schemaless copy-field directives of the sheet fields), and queues a `SheetIndexed` outbox message for every sheet. Use it when the Worker stops with "fields with the wrong definition", after a change to `SolrSchema` that needs it, or whenever Solr and PostgreSQL disagree.
+
+```powershell
+# Stop the normal Worker first: the command doesn't coordinate with it.
+dotnet run --project src/Scrinium.Worker -- rebuild-search-index
+# -> "Rebuild queued <n> sheets. Start the Worker to index them." (exit code 0; 1 and a message on stderr on failure)
+dotnet run --project src/Scrinium.Worker
+```
+
+Search returns incomplete results until the Worker has worked through the queue. The rebuild re-indexes from PostgreSQL; it doesn't re-extract file metadata.
+
 ## Data
 
 All data lives in named volumes (`scrinium_postgres-data`, `scrinium_pgadmin-data`, `scrinium_solr-data`, `scrinium_seaweedfs-data`). `.\docker\down.ps1 -Volumes` deletes all of it.
@@ -118,7 +131,7 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 
   Both steps matter: `podman compose` talks to the machine's Docker API socket, which follows `--rootful`, not the default connection. Images and volumes live in a separate store per mode, so the next `up.ps1` downloads the images again. User-mode networking (`--user-mode-networking`) alone does **not** fix this.
 
-- **Worker logs an error every poll and indexes nothing; the Solr field has the wrong definition.** The Solr core has fields that schemaless mode guessed (e.g. `root_id` as `text_general`) before the Worker could add the explicit ones, and Solr can't retype a field that holds documents. Either wipe everything with `.\docker\down.ps1 -Volumes`, or clear just Solr: delete all documents (`{"delete":{"query":"*:*"}}` to `/solr/scrinium/update?commit=true`), then through `/solr/scrinium/schema` delete the `*_str` copy fields of the sheet fields (`delete-copy-field`) and the fields themselves (`delete-field`). Restart the Worker, then re-index by setting `"ProcessedAt" = NULL` on the `OutboxMessages` rows.
+- **Worker logs an error every poll and indexes nothing; the Solr field has the wrong definition.** The Solr core has fields that schemaless mode guessed (e.g. `root_id` as `text_general`) before the Worker could add the explicit ones, and Solr can't retype a field that holds documents. Stop the Worker, run `dotnet run --project src/Scrinium.Worker -- rebuild-search-index` (see "Rebuilding the search index"), then start the Worker again.
 - **Low memory.** Solr and Keycloak heaps are capped (384 MB / 512 MB) for a 2 GB Podman machine. If containers get killed, raise the machine's memory: `podman machine set --memory 4096` (while stopped).
 - **pgAdmin server login fails after changing `POSTGRES_USER`.** Update `Username` in [`pgadmin/servers.json`](pgadmin/servers.json) to match, then `.\docker\down.ps1` and `.\docker\up.ps1`.
 
