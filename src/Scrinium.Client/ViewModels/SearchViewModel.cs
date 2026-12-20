@@ -36,7 +36,7 @@ public sealed partial class SearchViewModel : ObservableObject
   /// <summary>The results loaded so far.</summary>
   public ObservableCollection<SearchResultItem> Results { get; } = [];
 
-  /// <summary>How many sheets match in all.</summary>
+  /// <summary>How many bundles match in all.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(ResultSummary))]
   public partial long Total { get; private set; }
@@ -112,7 +112,7 @@ public sealed partial class SearchViewModel : ObservableObject
     OnPropertyChanged(nameof(ResultSummary));
     try
     {
-      SearchPage page = await _apiClient.SearchAsync(_currentQuery, 0, PageSize, ct);
+      SearchPage page = await _apiClient.SearchAsync(_currentQuery, SearchFilters.None, 0, PageSize, ct);
       if (generation != _generation)
       {
         return;
@@ -155,7 +155,7 @@ public sealed partial class SearchViewModel : ObservableObject
     IsLoadingMore = true;
     try
     {
-      SearchPage page = await _apiClient.SearchAsync(_currentQuery, offset, PageSize, ct);
+      SearchPage page = await _apiClient.SearchAsync(_currentQuery, SearchFilters.None, offset, PageSize, ct);
       if (generation != _generation)
       {
         return;

@@ -1,0 +1,41 @@
+namespace Scrinium.Core.Models;
+
+/// <summary>
+/// The structured filters of a search, already parsed and checked. Every filter is optional; different
+/// filters must all match, and the values of one repeatable filter are alternatives.
+/// </summary>
+public sealed record SheetSearchFilters
+{
+  /// <summary>No filters.</summary>
+  public static SheetSearchFilters None { get; } = new();
+
+  /// <summary>Bundle document numbers, any of which matches.</summary>
+  public IReadOnlyList<long> DocumentNumbers { get; init; } = [];
+
+  /// <summary>Content types of the original file, any of which matches.</summary>
+  public IReadOnlyList<string> ContentTypes { get; init; } = [];
+
+  /// <summary>Words that must all occur in the file name, or <c>null</c>.</summary>
+  public string? FileName { get; init; }
+
+  /// <summary>Words that must all occur in the file's author, or <c>null</c>.</summary>
+  public string? Author { get; init; }
+
+  /// <summary>The first day (UTC) the file may have been created on, or <c>null</c>.</summary>
+  public DateOnly? CreatedFrom { get; init; }
+
+  /// <summary>The last day (UTC, inclusive) the file may have been created on, or <c>null</c>.</summary>
+  public DateOnly? CreatedTo { get; init; }
+
+  /// <summary>The first day (UTC) the sheet may have been uploaded on, or <c>null</c>.</summary>
+  public DateOnly? UploadedFrom { get; init; }
+
+  /// <summary>The last day (UTC, inclusive) the sheet may have been uploaded on, or <c>null</c>.</summary>
+  public DateOnly? UploadedTo { get; init; }
+
+  /// <summary>Uploader subjects, any of which matches.</summary>
+  public IReadOnlyList<string> UploadedBy { get; init; } = [];
+
+  /// <summary>Exact file metadata pairs, any of which matches.</summary>
+  public IReadOnlyList<MetadataEntry> FileMeta { get; init; } = [];
+}

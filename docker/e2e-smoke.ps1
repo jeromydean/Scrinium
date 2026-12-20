@@ -1,6 +1,6 @@
 # End-to-end smoke test (E2E-1): upload a file through the API as a dev user, wait for the Worker
 # to index it, then check Solr's access filter, the page text (TEXT-1), the outbox and the search API
-# (SEARCH-1, TEXT-1).
+# (SEARCH-1, TEXT-1, SEARCH-2: one hit per bundle, file facts, snippets, filters).
 #
 # Prerequisites (each in its own terminal):
 #   .\docker\up.ps1
@@ -154,27 +154,95 @@ Write-Check ($pending -eq 0) "The outbox has no unprocessed messages (got $pendi
 $withText = @($visible | Where-Object { "$(@($_.page_text)[0])".Contains($fileName) })
 Write-Check ($visible.Count -gt 0 -and $withText.Count -eq $visible.Count) "Every Solr document of the bundle has a page_text containing the file name (got $($withText.Count) of $($visible.Count))"
 
-# 5. Search API (SEARCH-1, TEXT-1): the run id is a word of the uploaded file name and of every page's
-# synthetic text, so it finds every sheet of this bundle and nothing else.
-$searchUri = "$ApiUrl/api/search?limit=100&q=" + [Uri]::EscapeDataString($runId)
-$search = Invoke-RestMethod -Uri $searchUri -Headers @{ Authorization = "Bearer $token" }
-$runHits = @($search.hits)
-Write-Check ($search.total -eq $sheetCount) "GET /api/search?q=<run id> finds all $sheetCount sheet(s) of the bundle (got $($search.total))"
-$rootHits = @($runHits | Where-Object { "$($_.sheetId)" -eq $bundleId -and $_.sequenceNumber -eq 0 })
-Write-Check ($rootHits.Count -eq 1) "The hits include the uploaded bundle's root sheet (got $($rootHits.Count))"
-$ownHits = @($runHits | Where-Object { "$($_.rootId)" -eq $bundleId -and $_.documentNumber -eq $documentNumber -and $null -eq $_.PSObject.Properties['rootName'] })
-Write-Check ($ownHits.Count -eq $runHits.Count -and $runHits.Count -eq $sheetCount) "Every hit is in the bundle and carries the bundle's documentNumber, no rootName (got $($ownHits.Count) of $($runHits.Count))"
+# 5. Search API (SEARCH-1, TEXT-1, SEARCH-2): one hit per bundle, file facts, snippets, filters.
+$authHeaders = @{ Authorization = "Bearer $token" }
 
-# A blank query lists every visible sheet; page through them (100 at a time) to find this bundle's.
+function Invoke-Search([string[]] $parameters) {
+  $query = ($parameters + 'limit=100') -join '&'
+  return Invoke-RestMethod -Uri "$ApiUrl/api/search?$query" -Headers $authHeaders
+}
+
+function Get-SearchStatus([string[]] $parameters) {
+  $query = ($parameters + 'limit=100') -join '&'
+  try {
+    Invoke-RestMethod -Uri "$ApiUrl/api/search?$query" -Headers $authHeaders | Out-Null
+    return 200
+  }
+  catch {
+    return [int]$_.Exception.Response.StatusCode
+  }
+}
+
+function Test-FindsBundle($result) {
+  return @($result.hits | Where-Object { "$($_.rootId)" -eq $bundleId }).Count -eq 1
+}
+
+function Format-Query([string] $value) { return 'q=' + [Uri]::EscapeDataString($value) }
+function Format-Param([string] $name, [string] $value) { return $name + '=' + [Uri]::EscapeDataString($value) }
+
+# The run id is a word of every page's synthetic text and of the file name, so it finds this bundle and nothing else.
+$search = Invoke-Search @(Format-Query $runId)
+$runHits = @($search.hits)
+Write-Check ($search.total -eq 1 -and $runHits.Count -eq 1) "GET /api/search?q=<run id> returns one hit for the $sheetCount-sheet bundle (got total $($search.total), $($runHits.Count) hit(s))"
+$hit = $runHits | Select-Object -First 1
+Write-Check ("$($hit.sheetId)" -eq $bundleId -and $hit.sequenceNumber -eq 0) "The hit is the bundle's root sheet (lowest page on a tie) (got $($hit.sheetId), page $($hit.sequenceNumber))"
+Write-Check ("$($hit.rootId)" -eq $bundleId -and $hit.documentNumber -eq $documentNumber) "The hit carries the bundle's documentNumber $documentNumber (got $($hit.documentNumber))"
+Write-Check ($hit.fileName -eq $fileName -and $hit.contentType -eq 'application/pdf' -and $null -ne $hit.uploadedAt) "The hit carries fileName, contentType and uploadedAt (got '$($hit.fileName)', '$($hit.contentType)', '$($hit.uploadedAt)')"
+$matched = @($hit.snippet | Where-Object { $_.match } | ForEach-Object { $_.text })
+Write-Check ($matched.Count -ge 1 -and @($matched | Where-Object { $_ -ne $runId }).Count -eq 0) "The snippet's matched part is the run id (got '$($matched -join "', '")')"
+Write-Check ($null -eq $hit.PSObject.Properties['rootName']) 'The hit has no rootName'
+
+# "smoke" is only in the file name: the page text holds "...-smoke.pdf." as one token, so the file-name analyzer must split it.
+Write-Check (Test-FindsBundle (Invoke-Search @((Format-Query 'smoke'), (Format-Param 'documentNumber' "$documentNumber")))) 'q=smoke finds the bundle (file name words)'
+Write-Check (Test-FindsBundle (Invoke-Search @((Format-Query $runId), (Format-Param 'fileName' 'smoke')))) 'fileName=smoke keeps the bundle (file_name split by text_filename)'
+Write-Check (Test-FindsBundle (Invoke-Search @((Format-Query $runId), (Format-Param 'fileName' 'PDF')))) 'fileName=PDF keeps the bundle (lowercased extension)'
+
+# The document number as the whole query, and as a filter.
+Write-Check (Test-FindsBundle (Invoke-Search @(Format-Query "$documentNumber"))) "q=$documentNumber finds the bundle by its document number"
+Write-Check (Test-FindsBundle (Invoke-Search @(Format-Param 'documentNumber' "$documentNumber"))) "documentNumber=$documentNumber returns the bundle"
+
+# Filters that keep the bundle, and filters that drop it (MockFileMetadataExtractor's synthetic metadata).
+$today = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+$keeping = @(
+  , @((Format-Param 'contentType' 'application/pdf'))
+  , @((Format-Param 'fileMeta' 'synthetic=true'))
+  , @((Format-Param 'author' 'synthetic'))
+  , @((Format-Param 'uploadedFrom' $today))
+  , @((Format-Param 'createdFrom' '2026-01-01'), (Format-Param 'createdTo' '2026-01-01'))
+  , @((Format-Param 'uploadedBy' "$($claims.sub)"))
+)
+foreach ($filter in $keeping) {
+  Write-Check (Test-FindsBundle (Invoke-Search (@(Format-Query $runId) + $filter))) "$($filter -join '&') keeps the bundle"
+}
+$dropping = @(
+  , @((Format-Param 'uploadedTo' '2000-01-01'))
+  , @((Format-Param 'fileMeta' 'synthetic=false'))
+  , @((Format-Param 'contentType' 'image/png'))
+)
+foreach ($filter in $dropping) {
+  $result = Invoke-Search (@(Format-Query $runId) + $filter)
+  Write-Check ($result.total -eq 0) "$($filter -join '&') drops the bundle (got total $($result.total))"
+}
+
+$status = Get-SearchStatus @(Format-Param 'createdFrom' '2026-13-01')
+Write-Check ($status -eq 400) "createdFrom=2026-13-01 returns 400 (got $status)"
+$status = Get-SearchStatus @((Format-Param 'uploadedFrom' '2026-12-02'), (Format-Param 'uploadedTo' '2026-12-01'))
+Write-Check ($status -eq 400) "uploadedFrom after uploadedTo returns 400 (got $status)"
+
+# A blank query lists one hit per visible bundle, the root for this one; page through them (100 at a time).
 $bundleHits = [System.Collections.Generic.List[object]]::new()
 $offset = 0
 do {
-  $page = Invoke-RestMethod -Uri "$ApiUrl/api/search?limit=100&offset=$offset" -Headers @{ Authorization = "Bearer $token" }
-  foreach ($hit in @($page.hits)) { if ("$($hit.rootId)" -eq $bundleId) { $bundleHits.Add($hit) } }
+  $page = Invoke-RestMethod -Uri "$ApiUrl/api/search?limit=100&offset=$offset" -Headers $authHeaders
+  foreach ($blankHit in @($page.hits)) { if ("$($blankHit.rootId)" -eq $bundleId) { $bundleHits.Add($blankHit) } }
   $offset += 100
 } while ($offset -lt $page.total -and $offset -le 10000)
-$numberedChildren = @($bundleHits | Where-Object { $_.sequenceNumber -gt 0 -and $_.documentNumber -eq $documentNumber })
-Write-Check ($bundleHits.Count -eq $sheetCount -and $numberedChildren.Count -eq ($sheetCount - 1)) "A blank search returns every sheet of the bundle, children with the bundle's documentNumber (got $($bundleHits.Count) sheet(s), $($numberedChildren.Count) numbered child(ren))"
+$rootOnly = @($bundleHits | Where-Object { "$($_.sheetId)" -eq $bundleId -and $_.documentNumber -eq $documentNumber })
+Write-Check ($bundleHits.Count -eq 1 -and $rootOnly.Count -eq 1) "A blank search returns the bundle once, as its root sheet (got $($bundleHits.Count) hit(s))"
+
+# Every Solr document of the bundle carries the bundle's number and the file name (SEARCH-2 copies them onto every sheet).
+$numbered = @($visible | Where-Object { @($_.doc_number)[0] -eq $documentNumber -and "$(@($_.file_name)[0])" -eq $fileName })
+Write-Check ($numbered.Count -eq $visible.Count) "Every Solr document of the bundle has doc_number and file_name (got $($numbered.Count) of $($visible.Count))"
 
 $failed = [int](Invoke-Psql 'SELECT count(*) FROM "OutboxMessages" WHERE "ProcessedAt" IS NULL AND "LastError" IS NOT NULL;')
 if ($failed -gt 0) {

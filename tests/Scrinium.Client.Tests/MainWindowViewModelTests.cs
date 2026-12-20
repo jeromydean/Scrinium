@@ -155,8 +155,8 @@ public class MainWindowViewModelTests
 
     await viewModel.SignInCommand.ExecuteAsync(null);
 
-    apiClient.Verify(c => c.SearchAsync(string.Empty, 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    apiClient.Verify(c => c.SearchAsync(string.Empty, It.IsAny<SearchFilters>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
     Assert.Equal("Document 7", Assert.Single(viewModel.Search.Results).Title);
   }
 
@@ -170,7 +170,7 @@ public class MainWindowViewModelTests
 
     await viewModel.SignInCommand.ExecuteAsync(null);
 
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]
@@ -410,7 +410,7 @@ public class MainWindowViewModelTests
 
   private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, AuthenticationService authentication)
   {
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(1, 0, SearchViewModel.PageSize, [new SearchHit(Guid.NewGuid(), Guid.NewGuid(), 0, 7)]));
     return new(
       apiClient.Object,

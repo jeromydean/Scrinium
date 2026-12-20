@@ -179,7 +179,7 @@ public sealed class LiveSession
     Dispatcher.UIThread.RunJobs();
   }
 
-  /// <summary>Types the run id into the search box, presses Enter and waits for every sheet of the upload.</summary>
+  /// <summary>Types the run id into the search box, presses Enter and waits for the upload's one result row (one per bundle).</summary>
   /// <exception cref="LiveCheckFailedException">The results don't arrive or don't match.</exception>
   public async Task SearchForUploadAsync(CancellationToken ct)
   {
@@ -189,8 +189,8 @@ public sealed class LiveSession
     TypeText(Upload.RunId);
     PressKey(Key.Enter, PhysicalKey.Enter);
     await WaitForAsync(
-      () => !ViewModel.Search.IsSearching && ViewModel.Search.Results.Count == Upload.SheetCount,
-      $"{Upload.SheetCount} result(s) for the run id",
+      () => !ViewModel.Search.IsSearching && ViewModel.Search.Results.Count == 1,
+      "one result for the run id",
       ct);
   }
 

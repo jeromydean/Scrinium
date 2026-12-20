@@ -9,13 +9,13 @@ Read **Current focus** at the start of every task, then only the item your task 
 _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-20
-- **Goal:** Searchable metadata and document numbers (see "Search and metadata model" in `docs/ARCHITECTURE.md`).
-- **Last done:** SEARCH-3 (verified live): `dotnet run --project src/Scrinium.Worker -- rebuild-search-index` empties Solr, makes its schema match `SolrSchema` (`PlanRebuild`: add/replace fields and types, delete `RetiredFields` and their copy fields), queues every sheet. Dev core rebuilt: `name` gone, 44 sheets re-indexed with `doc_number`.
-- **Next:** SEARCH-2 (spec still a draft: review before implementing; it adds `text_filename` to `SolrSchema.RequiredFieldTypes` and needs a rebuild), then UI-9 (needs a spec). API-1 needs a spec (`PromoteAsync(sheetId, tokens)` now allocates the number).
-- **Blockers:** SEARCH-2 needs review. `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Dev stack:** Podman, not Docker (AGENTS.md). Live checks: `.\docker\up.ps1`, API and Worker as background tasks (`dotnet run --no-build`), then `.\docker\ui-live-check.ps1`; stop the API/Worker afterwards. New migrations: `dotnet ef ... --startup-project src/Scrinium.API` (only the API references EF Design).
-- **Key files:** `src/Scrinium.Infrastructure/Search/Solr/` (`SolrSchema`, `SolrSchemaModel`, `SolrSchemaPlan`, `SolrSchemaInitializer`, `SolrQuery`, `SolrSearchService`), `SearchIndexRebuilder`, `src/Scrinium.Worker/WorkerCommand.cs`, `SourceFileRepository` (`GetMetadataAsync` for SEARCH-2), `FileMetadataPolicy`, `SheetIndexingHandler`.
-- **Watch out:** A `SolrFieldTypeDefinition.Analyzer` must be written in the form Solr's `/schema/fieldtypes` returns it, or every start sees a conflict. Source files stored before ING-4 have no metadata rows (the rebuild doesn't re-extract). SQLite tests use counting fake allocators. Keep the `void` prefix on `InvokeScript` calls (WebKitGTK). `--blame-hang-timeout` doesn't stop hung xUnit v3 tests (ISSUE-10): run tests with a time limit.
+- **Goal:** Searchable metadata and document numbers, then a usable desktop client (see "Search and metadata model" in `docs/ARCHITECTURE.md`).
+- **Last done:** SEARCH-2 (verified live): every sheet document carries `doc_number`, upload facts, `file_*` and `file_meta`; `page_text` is `text_en`, `file_name` is `text_filename`; `GET /api/search` takes the structured filters (`SearchRequestParser`), returns one hit per bundle (collapse on `root_id`) with `fileName`, `contentType`, `uploadedAt` and snippet parts. Dev core rebuilt (46 sheets); `docker/e2e-smoke.ps1` and the UI live check pass.
+- **Next:** UI-9 (needs a spec: result rows with snippet, facts and filter controls; the client already has `SearchFilters`, `SearchHit.Snippet` and `SearchResultItem.Detail` "Page n · file"). API-1 needs a spec. SEARCH-4 (facets) needs a spec; the filters are tagged and the collapse is tagged `bundle` for it.
+- **Blockers:** `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
+- **Dev stack:** Podman, not Docker (AGENTS.md). Live checks: `.\docker\up.ps1`, API and Worker as background tasks (`dotnet run --no-build`), then `.\docker\e2e-smoke.ps1` and `.\docker\ui-live-check.ps1`; stop the API/Worker afterwards.
+- **Key files:** `src/Scrinium.Infrastructure/Search/Solr/` (`SolrSchema`, `SolrSheetDocument`, `SearchSnippet`, `SolrQuery`, `SolrSearchService`), `SheetIndexingHandler`, `src/Scrinium.API/Endpoints/SearchRequestParser.cs`, `src/Scrinium.Client/Api/SearchFilters.cs`.
+- **Watch out:** Search returns one hit per bundle, so tests and live checks count bundles, not sheets (`LiveUpload` waits for the bundle's hit). A schema change needs `rebuild-search-index` with the Worker stopped. `q=<word of the file name>` also matches `file_title` (the mock's title is the file name without extension); use `fileName=` to test the file-name analyzer alone. `--blame-hang-timeout` doesn't stop hung xUnit v3 tests (ISSUE-10): run tests with a time limit.
 
 ## Non-goals (don't build these)
 
@@ -30,7 +30,6 @@ Reprioritized 2026-12-17 with the user: a client to use the system as an end use
 - [ ] **UI-8** *(maybe; decide after everything else is built)* Keep the desktop session across restarts. Needs a package decision (`System.Security.Cryptography.ProtectedData` for DPAPI, not pre-approved; libsecret on Linux) and a choice between storing the normal refresh token, which lives only as long as the Keycloak session (2 h idle), and `offline_access` tokens, which last for weeks.
 
 ### 2. Security & search
-- [ ] **SEARCH-2** Search fields (document number, upload facts, file name with a file-name analyzer, file metadata, English page text), structured metadata filters, one hit per bundle, highlighted snippets; fixes `q=invoice` not matching `Invoice.pdf`. Spec: [docs/tasks/SEARCH-2.md](docs/tasks/SEARCH-2.md) (draft, awaiting review). Needs DOC-2, ING-4, SEARCH-3 (all done).
 - [ ] **SEARCH-4** Facet counts and filtering in the Carvana style (multi-select facets that keep showing the other options' counts). Approach is already decided in `docs/ARCHITECTURE.md` "Search and metadata model" (JSON Facet API over all matching sheets, collapse and own filter excluded, `unique(root_id)` counts). Needs SEARCH-2; needs a spec.
 - [ ] **SEARCH-5** Make the page-text language configurable (SEARCH-2 fixes it to English, `text_en`). Needs a spec.
 - [ ] **API-1** Promote/demote endpoints calling `ISheetHierarchyService`, checking the root sheet's ACL. (Bundle browsing endpoints were done in ASM-1.)

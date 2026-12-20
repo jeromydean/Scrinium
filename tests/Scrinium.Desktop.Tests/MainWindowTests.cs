@@ -312,7 +312,7 @@ public sealed class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    apiClient.Setup(c => c.SearchAsync("invoice", 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync("invoice", It.IsAny<SearchFilters>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(3, 0, 50, [Hit(10423, 0), Hit(null, 0), Hit(10424, 2)]));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
@@ -344,7 +344,7 @@ public sealed class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    apiClient.Setup(c => c.SearchAsync("tax", 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync("tax", It.IsAny<SearchFilters>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(1, 0, 50, [Hit(88, 0)]));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
@@ -357,7 +357,7 @@ public sealed class MainWindowTests
       window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 1);
 
-      apiClient.Verify(c => c.SearchAsync("tax", 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
+      apiClient.Verify(c => c.SearchAsync("tax", It.IsAny<SearchFilters>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
       Assert.Equal("1 of 1 shown", Find<TextBlock>(window, "ResultSummaryText").Text);
     }
     finally
@@ -370,7 +370,7 @@ public sealed class MainWindowTests
   public async Task SearchErrorText_SearchFails_ShowsTheSentence()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("The API cannot be reached."));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
@@ -400,12 +400,12 @@ public sealed class MainWindowTests
       Dispatcher.UIThread.RunJobs();
       ScrollViewer scroll = Find<ListBox>(window, "ResultsList").GetVisualDescendants().OfType<ScrollViewer>().First();
       Assert.True(scroll.Extent.Height > 3 * scroll.Viewport.Height, "The first page should fill more than three viewports.");
-      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), 50, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 50, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
 
       scroll.Offset = new Vector(0, scroll.Extent.Height - scroll.Viewport.Height);
       await WaitForAsync(() => viewModel.Search.Results.Count == 100);
 
-      apiClient.Verify(c => c.SearchAsync(string.Empty, 50, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
+      apiClient.Verify(c => c.SearchAsync(string.Empty, It.IsAny<SearchFilters>(), 50, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
       Assert.Equal("100 of 120 shown", Find<TextBlock>(window, "ResultSummaryText").Text);
     }
     finally
@@ -513,7 +513,7 @@ public sealed class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(4, 0, 50, [Hit(10423, 0), Hit(10423, 1), Hit(9001, 0), Hit(null, 0)]));
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
     Mock<IFilePicker> picker = new();
@@ -894,7 +894,7 @@ public sealed class MainWindowTests
 
   private static void AnswerSearchWith(Mock<IScriniumApiClient> apiClient, params SearchHit[] hits)
   {
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(hits.Length, 0, 50, hits));
   }
 
@@ -931,8 +931,8 @@ public sealed class MainWindowTests
 
   private static void AnswerSearches(Mock<IScriniumApiClient> apiClient, long total, int count)
   {
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync((string _, int offset, int limit, CancellationToken _) => new SearchPage(
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((string _, SearchFilters _, int offset, int limit, CancellationToken _) => new SearchPage(
         total,
         offset,
         limit,

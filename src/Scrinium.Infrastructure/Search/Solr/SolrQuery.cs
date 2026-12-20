@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using Scrinium.Core.Ingestion;
+using Scrinium.Core.Models;
 
 namespace Scrinium.Infrastructure.Search.Solr;
 
@@ -9,11 +11,65 @@ public static class SolrQuery
   /// <summary>The Solr unique key field.</summary>
   public const string IdField = "id";
 
-  /// <summary>The Solr field holding a bundle's document number (root sheets only).</summary>
+  /// <summary>The Solr field holding a bundle's document number (on every sheet of the bundle).</summary>
   public const string DocNumberField = "doc_number";
 
-  /// <summary>The Solr field holding the text of a sheet's page (every sheet whose text is known).</summary>
+  /// <summary>The Solr field holding the text of a sheet's page (every sheet whose text is known), as <c>text_en</c>.</summary>
   public const string PageTextField = "page_text";
+
+  /// <summary>The Solr field holding whether a sheet is a root.</summary>
+  public const string IsRootField = "is_root";
+
+  /// <summary>The Solr field holding a sheet's source file id.</summary>
+  public const string SourceFileIdField = "source_file_id";
+
+  /// <summary>The Solr field holding a sheet's page or frame index in its source file.</summary>
+  public const string SourceIndexField = "source_index";
+
+  /// <summary>The Solr field holding when a sheet was uploaded.</summary>
+  public const string UploadedAtField = "uploaded_at";
+
+  /// <summary>The Solr field holding the subject of the user who uploaded a sheet.</summary>
+  public const string UploadedByField = "uploaded_by";
+
+  /// <summary>The Solr field holding the source file's name, analyzed as <c>text_filename</c>.</summary>
+  public const string FileNameField = "file_name";
+
+  /// <summary>The Solr field holding the file name's lowercase extension without the dot.</summary>
+  public const string FileExtField = "file_ext";
+
+  /// <summary>The Solr field holding the original file's content type.</summary>
+  public const string ContentTypeField = "content_type";
+
+  /// <summary>The Solr field holding the original file's size in bytes.</summary>
+  public const string FileSizeField = "file_size";
+
+  /// <summary>The Solr field holding the file's title metadata.</summary>
+  public const string FileTitleField = "file_title";
+
+  /// <summary>The Solr field holding the file's author metadata.</summary>
+  public const string FileAuthorField = "file_author";
+
+  /// <summary>The Solr field holding the file's subject metadata.</summary>
+  public const string FileSubjectField = "file_subject";
+
+  /// <summary>The Solr field holding the file's keywords (multi-valued).</summary>
+  public const string FileKeywordsField = "file_keywords";
+
+  /// <summary>The Solr field holding when the file was created, from its metadata.</summary>
+  public const string FileCreatedField = "file_created";
+
+  /// <summary>The Solr field holding when the file was last modified, from its metadata.</summary>
+  public const string FileModifiedField = "file_modified";
+
+  /// <summary>The Solr field holding the application that created the file.</summary>
+  public const string FileCreatorAppField = "file_creator_app";
+
+  /// <summary>The Solr field holding every file metadata pair as <c>key=value</c> (multi-valued, exact).</summary>
+  public const string FileMetaField = "file_meta";
+
+  /// <summary>The Solr field holding every file metadata value as words (multi-valued).</summary>
+  public const string FileMetaTextField = "file_meta_text";
 
   /// <summary>The Solr field holding a sheet's position in its bundle.</summary>
   public const string SequenceNumberField = "sequence_number";
@@ -28,6 +84,9 @@ public static class SolrQuery
   public const string RootIdField = "root_id";
 
   private const string RootJoinPrefix = "{!join from=id to=" + RootIdField + "}";
+
+  // Solr date math: "the end of that day" is the start of the day plus one day, excluded.
+  private const string DateFormat = "yyyy-MM-dd'T00:00:00Z'";
 
   private const string SpecialCharacters = "+-&|!(){}[]^\"~*?:\\/";
 
@@ -107,26 +166,139 @@ public static class SolrQuery
     (userQuery ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
   /// <summary>Builds the security filter query, or <c>null</c> when there are no usable tokens.</summary>
-  public static string? BuildAccessFilter(IEnumerable<string>? tokens)
-  {
-    List<string> quoted = (tokens ?? [])
-      .Where(t => !string.IsNullOrWhiteSpace(t))
-      .Distinct(StringComparer.Ordinal)
-      .Select(Quote)
-      .ToList();
-
-    return quoted.Count == 0 ? null : $"{AccessTokensField}:({string.Join(" OR ", quoted)})";
-  }
+  public static string? BuildAccessFilter(IEnumerable<string>? tokens) => BuildAnyOfFilter(AccessTokensField, tokens ?? []);
 
   /// <summary>
   /// Builds the security filter that keeps sheets whose root sheet grants one of the tokens: it finds
   /// the roots matching <see cref="BuildAccessFilter"/> and joins their <c>id</c> to every sheet's
   /// <see cref="RootIdField"/>. Returns <c>null</c> when there are no usable tokens.
   /// </summary>
-  public static string? BuildRootAccessFilter(IEnumerable<string>? tokens)
+  public static string? BuildRootAccessFilter(IEnumerable<string>? tokens) => BuildRootJoinFilter(AccessTokensField, tokens ?? []);
+
+  /// <summary>
+  /// Builds a filter keeping the sheets whose root sheet's <paramref name="field"/> has any of
+  /// <paramref name="values"/> (quoted): <c>{!join from=id to=root_id}field:("a" OR "b")</c>. For
+  /// fields set on root documents only. Returns <c>null</c> when there are no usable values.
+  /// </summary>
+  /// <exception cref="ArgumentException"><paramref name="field"/> is blank.</exception>
+  /// <exception cref="ArgumentNullException"><paramref name="values"/> is null.</exception>
+  public static string? BuildRootJoinFilter(string field, IEnumerable<string> values)
   {
-    string? accessFilter = BuildAccessFilter(tokens);
-    return accessFilter is null ? null : RootJoinPrefix + accessFilter;
+    string? filter = BuildAnyOfFilter(field, values);
+    return filter is null ? null : RootJoinPrefix + filter;
+  }
+
+  /// <summary>
+  /// Builds <c>field:("a" OR "b")</c> with every value quoted, blank values dropped and duplicates
+  /// removed, or <c>null</c> when no value is left.
+  /// </summary>
+  /// <exception cref="ArgumentException"><paramref name="field"/> is blank.</exception>
+  /// <exception cref="ArgumentNullException"><paramref name="values"/> is null.</exception>
+  public static string? BuildAnyOfFilter(string field, IEnumerable<string> values)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(field);
+    ArgumentNullException.ThrowIfNull(values);
+
+    List<string> quoted = values
+      .Where(v => !string.IsNullOrWhiteSpace(v))
+      .Distinct(StringComparer.Ordinal)
+      .Select(Quote)
+      .ToList();
+
+    return quoted.Count == 0 ? null : $"{field}:({string.Join(" OR ", quoted)})";
+  }
+
+  /// <summary>Builds <c>field:(1 OR 2)</c> for whole numbers, or <c>null</c> when there are none.</summary>
+  /// <exception cref="ArgumentException"><paramref name="field"/> is blank.</exception>
+  /// <exception cref="ArgumentNullException"><paramref name="numbers"/> is null.</exception>
+  public static string? BuildNumberFilter(string field, IEnumerable<long> numbers)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(field);
+    ArgumentNullException.ThrowIfNull(numbers);
+
+    List<string> values = numbers.Distinct().Select(n => n.ToString(CultureInfo.InvariantCulture)).ToList();
+    return values.Count == 0 ? null : $"{field}:({string.Join(" OR ", values)})";
+  }
+
+  /// <summary>
+  /// Builds a filter matching exact metadata pairs, <c>field:("k=v1" OR "k=v2")</c> (see
+  /// <see cref="MetadataPairs"/>), or <c>null</c> when there are none.
+  /// </summary>
+  /// <exception cref="ArgumentException"><paramref name="field"/> is blank, or a key breaks the key rules.</exception>
+  /// <exception cref="ArgumentNullException"><paramref name="pairs"/> is null.</exception>
+  public static string? BuildPairFilter(string field, IEnumerable<MetadataEntry> pairs)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(field);
+    ArgumentNullException.ThrowIfNull(pairs);
+
+    List<string> quoted = pairs
+      .Select(p => MetadataPairs.Encode(p.Key, p.Value))
+      .Distinct(StringComparer.Ordinal)
+      .Select(Quote)
+      .ToList();
+
+    return quoted.Count == 0 ? null : $"{field}:({string.Join(" OR ", quoted)})";
+  }
+
+  /// <summary>
+  /// Builds a date range over whole UTC days: from the start of <paramref name="from"/> to the end of
+  /// <paramref name="to"/> (both inclusive), e.g. <c>field:[2024-01-01T00:00:00Z TO 2024-01-31T00:00:00Z+1DAY}</c>.
+  /// A missing side is open (<c>*</c>). Returns <c>null</c> when both are missing.
+  /// </summary>
+  /// <exception cref="ArgumentException"><paramref name="field"/> is blank.</exception>
+  public static string? BuildDayRangeFilter(string field, DateOnly? from, DateOnly? to)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(field);
+
+    if (from is null && to is null)
+    {
+      return null;
+    }
+
+    string lower = from is DateOnly fromDay ? fromDay.ToString(DateFormat, CultureInfo.InvariantCulture) : "*";
+    string upper = to is DateOnly toDay ? toDay.ToString(DateFormat, CultureInfo.InvariantCulture) + "+1DAY}" : "*]";
+    return $"{field}:[{lower} TO {upper}";
+  }
+
+  /// <summary>
+  /// Tags a filter, <c>{!tag=name}filter</c>, so a facet can exclude it later
+  /// (<c>{!ex=name}</c>). The filter must not start with local parameters of its own.
+  /// </summary>
+  /// <exception cref="ArgumentException"><paramref name="tag"/> isn't letters and digits only, or <paramref name="filter"/> is blank.</exception>
+  public static string Tag(string tag, string filter)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(tag);
+    ArgumentException.ThrowIfNullOrWhiteSpace(filter);
+
+    if (!tag.All(char.IsAsciiLetterOrDigit))
+    {
+      throw new ArgumentException("A tag must be ASCII letters and digits only.", nameof(tag));
+    }
+
+    return "{!tag=" + tag + "}" + filter;
+  }
+
+  /// <summary>
+  /// Builds the main query like <see cref="BuildFieldsQuery"/>, and when the whole query is one whole
+  /// number from 1 to <see cref="long.MaxValue"/>, also matches it as a document number:
+  /// <c>... OR doc_number:10423</c>.
+  /// </summary>
+  /// <exception cref="ArgumentException">A field is blank, or there are no fields.</exception>
+  /// <exception cref="ArgumentNullException"><paramref name="fields"/> is null.</exception>
+  public static string BuildFieldsQueryWithNumber(IReadOnlyCollection<string> fields, string numberField, string? userQuery)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(numberField);
+
+    string query = BuildFieldsQuery(fields, userQuery);
+    string[] words = SplitWords(userQuery);
+    if (words.Length == 1
+      && long.TryParse(words[0], NumberStyles.None, CultureInfo.InvariantCulture, out long number)
+      && number >= 1)
+    {
+      query += $" OR {numberField}:{number.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    return query;
   }
 
   /// <summary>
@@ -153,13 +325,15 @@ public static class SolrQuery
   /// <param name="rows">The most documents to return (<c>rows</c>); omitted when <c>null</c>.</param>
   /// <param name="sort">The sort order (<c>sort</c>); omitted when <c>null</c>.</param>
   /// <param name="fieldList">The fields to return (<c>fl</c>); omitted when <c>null</c>.</param>
+  /// <param name="extraParameters">More parameters (e.g. highlighting), appended in order; names and values are URL-encoded.</param>
   public static string BuildSelectUrl(
     string query,
     IEnumerable<string> filterQueries,
     int? start = null,
     int? rows = null,
     string? sort = null,
-    string? fieldList = null)
+    string? fieldList = null,
+    IEnumerable<KeyValuePair<string, string>>? extraParameters = null)
   {
     ArgumentNullException.ThrowIfNull(query);
     ArgumentNullException.ThrowIfNull(filterQueries);
@@ -189,6 +363,11 @@ public static class SolrQuery
     if (fieldList is not null)
     {
       url.Append("&fl=").Append(Uri.EscapeDataString(fieldList));
+    }
+
+    foreach (KeyValuePair<string, string> parameter in extraParameters ?? [])
+    {
+      url.Append('&').Append(Uri.EscapeDataString(parameter.Key)).Append('=').Append(Uri.EscapeDataString(parameter.Value));
     }
 
     return url.ToString();

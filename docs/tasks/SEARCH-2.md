@@ -1,6 +1,6 @@
 # SEARCH-2: Search fields, metadata filters, one hit per bundle, snippets
 
-**PLAN item:** Roadmap §2 "Security & search", SEARCH-2. **Status:** draft (rewritten 2026-12-19 from the search and metadata discussion; see "Search and metadata model" in `docs/ARCHITECTURE.md`). **Needs first:** DOC-2, ING-4, SEARCH-3.
+**PLAN item:** Roadmap §2 "Security & search", SEARCH-2. **Status:** done 2026-12-20 (implemented on the user's "implement SEARCH-2"; rewritten 2026-12-19 from the search and metadata discussion; see "Search and metadata model" in `docs/ARCHITECTURE.md`). **Needs first:** DOC-2, ING-4, SEARCH-3.
 
 **Goal:** Every sheet's Solr document carries the bundle's document number, its own upload facts, and its source file's name and metadata. `GET /api/search` matches words in page text, file name and text metadata, filters by structured metadata, returns **one hit per bundle** (its best-matching sheet) with a highlighted text snippet, and is shaped so that Carvana-style facet counts can be added later without rework. It also fixes the original bug: `q=invoice` now finds `Invoice.pdf`.
 

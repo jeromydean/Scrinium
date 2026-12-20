@@ -21,7 +21,7 @@ public sealed class SessionRenewalCheck : ILiveCheck
     LiveSession.Expect(tokens.HasRefreshToken, "A refresh token was given (run docker/ui-live-check.ps1, which sets SCRINIUM_LIVE_REFRESH_TOKEN).");
 
     await session.SearchForUploadAsync(ct);
-    LiveSession.Expect(session.Find<ListBox>("ResultsList").ItemCount == session.Upload.SheetCount, $"The search with the renewed token finds the upload's {session.Upload.SheetCount} row(s).");
+    LiveSession.Expect(session.Find<ListBox>("ResultsList").ItemCount == 1, "The search with the renewed token finds the upload's row.");
 
     TokenSession current = tokens.Store.Current
       ?? throw new LiveCheckFailedException("The client is no longer signed in: Keycloak refused the refresh token.");

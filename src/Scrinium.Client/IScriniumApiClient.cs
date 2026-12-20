@@ -9,14 +9,15 @@ public interface IScriniumApiClient
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
   Task<ApiStatus> ProbeAsync(CancellationToken ct = default);
 
-  /// <summary>Returns one page of the sheets the signed-in user may see whose bundle name matches.</summary>
+  /// <summary>Returns one page of the bundles the signed-in user may see that match, one hit per bundle.</summary>
   /// <param name="query">The search text; empty matches everything.</param>
+  /// <param name="filters">The structured filters; <see cref="SearchFilters.None"/> for none.</param>
   /// <param name="offset">The index of the first hit, 0 to 10000.</param>
   /// <param name="limit">The page size, 1 to 100.</param>
   /// <param name="ct">Cancels the call.</param>
   /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
-  Task<SearchPage> SearchAsync(string query, int offset, int limit, CancellationToken ct = default);
+  Task<SearchPage> SearchAsync(string query, SearchFilters filters, int offset, int limit, CancellationToken ct = default);
 
   /// <summary>Uploads one file as a new bundle.</summary>
   /// <param name="content">The file's bytes.</param>

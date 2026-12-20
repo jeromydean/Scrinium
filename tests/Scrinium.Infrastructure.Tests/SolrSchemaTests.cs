@@ -39,9 +39,52 @@ public class SolrSchemaTests
   }
 
   [Fact]
-  public void RequiredFields_PageText_IsSingleValuedTextGeneral()
+  public void RequiredFields_PageText_IsSingleValuedEnglishText()
   {
-    Assert.Contains(new SolrFieldDefinition("page_text", "text_general"), SolrSchema.RequiredFields);
+    // SEARCH-2 changed it from text_general to text_en (stemming); the change needs the index rebuild.
+    Assert.Contains(new SolrFieldDefinition("page_text", "text_en"), SolrSchema.RequiredFields);
+  }
+
+  [Theory]
+  [InlineData("uploaded_at", "pdate", false)]
+  [InlineData("uploaded_by", "string", false)]
+  [InlineData("file_name", "text_filename", false)]
+  [InlineData("file_ext", "string", false)]
+  [InlineData("content_type", "string", false)]
+  [InlineData("file_size", "plong", false)]
+  [InlineData("file_title", "text_general", false)]
+  [InlineData("file_author", "text_general", false)]
+  [InlineData("file_subject", "text_general", false)]
+  [InlineData("file_keywords", "text_general", true)]
+  [InlineData("file_created", "pdate", false)]
+  [InlineData("file_modified", "pdate", false)]
+  [InlineData("file_creator_app", "string", false)]
+  [InlineData("file_meta", "string", true)]
+  [InlineData("file_meta_text", "text_general", true)]
+  public void RequiredFields_SearchFields_HaveTheirTypes(string name, string type, bool multiValued)
+  {
+    Assert.Contains(new SolrFieldDefinition(name, type, multiValued), SolrSchema.RequiredFields);
+  }
+
+  [Fact]
+  public void RequiredFieldTypes_FileName_SplitsAtSeparatorsThenLowercasesAndFolds()
+  {
+    SolrFieldTypeDefinition type = Assert.Single(SolrSchema.RequiredFieldTypes);
+
+    JsonObject expectedAnalyzer = new()
+    {
+      ["tokenizer"] = new JsonObject { ["class"] = "solr.PatternTokenizerFactory", ["pattern"] = "[\\s._\\-()\\[\\]]+" },
+      ["filters"] = new JsonArray(new JsonObject { ["class"] = "solr.LowerCaseFilterFactory" }, new JsonObject { ["class"] = "solr.ASCIIFoldingFilterFactory" }),
+    };
+    Assert.True(type.Matches(new SolrFieldTypeDefinition("text_filename", "solr.TextField", expectedAnalyzer)));
+  }
+
+  [Fact]
+  public void PlanRebuild_EmptyCore_AddsTheFileNameType()
+  {
+    SolrSchemaPlan plan = SolrSchema.PlanRebuild([], [], []);
+
+    Assert.Contains(plan.AddFieldTypes, t => t.Name == "text_filename");
   }
 
   [Fact]
@@ -75,7 +118,7 @@ public class SolrSchemaTests
 
     SolrFieldDefinition missing = Assert.Single(SolrSchema.GetFieldsToAdd(existing));
 
-    Assert.Equal(new SolrFieldDefinition("page_text", "text_general"), missing);
+    Assert.Equal(new SolrFieldDefinition("page_text", "text_en"), missing);
   }
 
   [Theory]
@@ -135,7 +178,7 @@ public class SolrSchemaTests
   [Fact]
   public void PlanRebuild_MatchingCore_IsEmpty()
   {
-    SolrSchemaPlan plan = SolrSchema.PlanRebuild(SolrSchema.RequiredFields, [], []);
+    SolrSchemaPlan plan = SolrSchema.PlanRebuild(SolrSchema.RequiredFields, SolrSchema.RequiredFieldTypes, []);
 
     Assert.True(plan.IsEmpty);
     Assert.Empty(plan.ToCommands());
@@ -145,6 +188,7 @@ public class SolrSchemaTests
   [InlineData("root_id", "text_general", false)]
   [InlineData("allowed_access_tokens", "string", false)]
   [InlineData("page_text", "text_general", true)]
+  [InlineData("page_text", "text_general", false)]
   public void PlanRebuild_FieldWithOtherTypeOrMultiValuedness_ReplacesIt(string name, string type, bool multiValued)
   {
     List<SolrFieldDefinition> existing = SolrSchema.RequiredFields.Where(f => f.Name != name).ToList();

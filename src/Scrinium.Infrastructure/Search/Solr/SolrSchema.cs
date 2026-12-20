@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace Scrinium.Infrastructure.Search.Solr;
 
 /// <summary>
@@ -7,22 +9,61 @@ namespace Scrinium.Infrastructure.Search.Solr;
 /// </summary>
 public static class SolrSchema
 {
+  /// <summary>The field type for file names (see <see cref="FileNameType"/>).</summary>
+  public const string FileNameTypeName = "text_filename";
+
+  /// <summary>
+  /// Splits a file name at whitespace, <c>.</c>, <c>_</c>, <c>-</c>, parentheses and brackets, then
+  /// lowercases and folds accents, the same for indexing and querying: <c>Invoice_2024-03.pdf</c> becomes
+  /// <c>invoice</c>, <c>2024</c>, <c>03</c>, <c>pdf</c>. The analyzer is written in the form Solr's
+  /// <c>/schema/fieldtypes</c> returns it.
+  /// </summary>
+  public static SolrFieldTypeDefinition FileNameType { get; } = new(
+    FileNameTypeName,
+    "solr.TextField",
+    new JsonObject
+    {
+      ["tokenizer"] = new JsonObject
+      {
+        ["class"] = "solr.PatternTokenizerFactory",
+        ["pattern"] = """[\s._\-()\[\]]+""",
+      },
+      ["filters"] = new JsonArray(
+        new JsonObject { ["class"] = "solr.LowerCaseFilterFactory" },
+        new JsonObject { ["class"] = "solr.ASCIIFoldingFilterFactory" }),
+    });
+
   /// <summary>The fields <see cref="SolrSearchService"/> writes. <c>id</c> is predefined as <c>string</c>.</summary>
   public static IReadOnlyList<SolrFieldDefinition> RequiredFields { get; } =
   [
     new(SolrQuery.DocTypeField, "string"),
     new(SolrQuery.RootIdField, "string"),
-    new("is_root", "boolean"),
-    new("sequence_number", "pint"),
-    new("source_file_id", "string"),
-    new("source_index", "pint"),
+    new(SolrQuery.IsRootField, "boolean"),
+    new(SolrQuery.SequenceNumberField, "pint"),
+    new(SolrQuery.SourceFileIdField, "string"),
+    new(SolrQuery.SourceIndexField, "pint"),
     new(SolrQuery.DocNumberField, "plong"),
-    new(SolrQuery.PageTextField, "text_general"),
+    new(SolrQuery.PageTextField, "text_en"),
     new(SolrQuery.AccessTokensField, "string", MultiValued: true),
+    new(SolrQuery.UploadedAtField, "pdate"),
+    new(SolrQuery.UploadedByField, "string"),
+    new(SolrQuery.FileNameField, FileNameTypeName),
+    new(SolrQuery.FileExtField, "string"),
+    new(SolrQuery.ContentTypeField, "string"),
+    new(SolrQuery.FileSizeField, "plong"),
+    new(SolrQuery.FileTitleField, "text_general"),
+    new(SolrQuery.FileAuthorField, "text_general"),
+    new(SolrQuery.FileSubjectField, "text_general"),
+    new(SolrQuery.FileKeywordsField, "text_general", MultiValued: true),
+    new(SolrQuery.FileCreatedField, "pdate"),
+    new(SolrQuery.FileModifiedField, "pdate"),
+    new(SolrQuery.FileCreatorAppField, "string"),
+    new(SolrQuery.FileMetaField, "string", MultiValued: true),
+    new(SolrQuery.FileMetaTextField, "text_general", MultiValued: true),
   ];
 
   /// <summary>The field types <see cref="RequiredFields"/> need beyond Solr's built-in ones.</summary>
-  public static IReadOnlyList<SolrFieldTypeDefinition> RequiredFieldTypes { get; } = [];
+  public static IReadOnlyList<SolrFieldTypeDefinition> RequiredFieldTypes { get; } = [FileNameType];
 
   /// <summary>
   /// Fields the code no longer writes. The normal start leaves them; the index rebuild deletes them.

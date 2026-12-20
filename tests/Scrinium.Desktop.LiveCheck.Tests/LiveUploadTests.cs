@@ -40,7 +40,7 @@ public sealed class LiveUploadTests
   [Fact]
   public async Task CreateAsync_IndexedAtOnce_UploadsTheNamedPdfAndReturnsTheBundleWithItsNumber()
   {
-    AnswerSearchTotals(2);
+    AnswerSearches(true);
 
     LiveUpload upload = await LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken);
 
@@ -48,29 +48,29 @@ public sealed class LiveUploadTests
     string sent = Assert.Single(_uploaded);
     Assert.StartsWith(LiveUpload.FileNameFor(RunId) + "|application/pdf|%PDF-1.4", sent, StringComparison.Ordinal);
     Assert.Contains(RunId, sent.Split('|')[2], StringComparison.Ordinal);
-    _apiClient.Verify(c => c.SearchAsync(RunId, 0, 1, It.IsAny<CancellationToken>()), Times.Once);
+    _apiClient.Verify(c => c.SearchAsync(RunId, It.IsAny<SearchFilters>(), 0, 1, It.IsAny<CancellationToken>()), Times.Once);
   }
 
   [Fact]
-  public async Task CreateAsync_IndexedLater_WaitsUntilSearchFindsEverySheet()
+  public async Task CreateAsync_IndexedLater_WaitsUntilSearchFindsTheBundle()
   {
-    AnswerSearchTotals(0, 1, 2);
+    AnswerSearches(false, false, true);
 
     LiveUpload upload = await RunWithClockAsync(LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken));
 
     Assert.Equal(2, upload.SheetCount);
-    _apiClient.Verify(c => c.SearchAsync(RunId, 0, 1, It.IsAny<CancellationToken>()), Times.Exactly(3));
+    _apiClient.Verify(c => c.SearchAsync(RunId, It.IsAny<SearchFilters>(), 0, 1, It.IsAny<CancellationToken>()), Times.Exactly(3));
   }
 
   [Fact]
   public async Task CreateAsync_NeverIndexed_FailsAfterTheTimeoutMentioningTheWorker()
   {
-    AnswerSearchTotals(1);
+    AnswerSearches(false);
 
     LiveCheckFailedException ex = await Assert.ThrowsAsync<LiveCheckFailedException>(
       () => RunWithClockAsync(LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken)));
 
-    Assert.Contains("found 1 of 2", ex.Message, StringComparison.Ordinal);
+    Assert.Contains("did not find " + LiveUpload.FileNameFor(RunId), ex.Message, StringComparison.Ordinal);
     Assert.Contains("Worker", ex.Message, StringComparison.Ordinal);
     Assert.True(_time.GetUtcNow() - _start >= LiveUpload.IndexTimeout);
   }
@@ -119,11 +119,15 @@ public sealed class LiveUploadTests
     return await call;
   }
 
-  // Each search answers the next total; the last one repeats.
-  private void AnswerSearchTotals(params long[] totals)
+  // Each search answers whether it finds the bundle (one hit per bundle) or only another bundle; the last answer repeats.
+  private void AnswerSearches(params bool[] found)
   {
     int call = 0;
-    _apiClient.Setup(c => c.SearchAsync(RunId, 0, 1, It.IsAny<CancellationToken>()))
-      .ReturnsAsync(() => new SearchPage(totals[Math.Min(call++, totals.Length - 1)], 0, 1, []));
+    _apiClient.Setup(c => c.SearchAsync(RunId, It.IsAny<SearchFilters>(), 0, 1, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() =>
+      {
+        Guid rootId = found[Math.Min(call++, found.Length - 1)] ? _bundleId : Guid.NewGuid();
+        return new SearchPage(1, 0, 1, [new SearchHit(rootId, rootId, 0, 1)]);
+      });
   }
 }

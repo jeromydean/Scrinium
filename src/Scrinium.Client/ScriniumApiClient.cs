@@ -81,16 +81,19 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     }
   }
 
-  public async Task<SearchPage> SearchAsync(string query, int offset, int limit, CancellationToken ct = default)
+  public async Task<SearchPage> SearchAsync(string query, SearchFilters filters, int offset, int limit, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(query);
+    ArgumentNullException.ThrowIfNull(filters);
 
-    string path = SearchPath + BuildQueryString(
+    List<KeyValuePair<string, string>> parameters =
     [
       new("q", query),
       new("offset", offset.ToString(CultureInfo.InvariantCulture)),
       new("limit", limit.ToString(CultureInfo.InvariantCulture)),
-    ]);
+    ];
+    AddFilterParameters(parameters, filters);
+    string path = SearchPath + BuildQueryString(parameters);
 
     try
     {
@@ -361,6 +364,32 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   }
 
   // Every key and value goes through Uri.EscapeDataString.
+  // One parameter per value; each name and value is escaped by BuildQueryString.
+  private static void AddFilterParameters(List<KeyValuePair<string, string>> parameters, SearchFilters filters)
+  {
+    parameters.AddRange(filters.DocumentNumbers.Select(n => new KeyValuePair<string, string>("documentNumber", n.ToString(CultureInfo.InvariantCulture))));
+    parameters.AddRange(filters.ContentTypes.Select(t => new KeyValuePair<string, string>("contentType", t)));
+    AddIfSet(parameters, "fileName", filters.FileName);
+    AddIfSet(parameters, "author", filters.Author);
+    AddIfSet(parameters, "createdFrom", FormatDay(filters.CreatedFrom));
+    AddIfSet(parameters, "createdTo", FormatDay(filters.CreatedTo));
+    AddIfSet(parameters, "uploadedFrom", FormatDay(filters.UploadedFrom));
+    AddIfSet(parameters, "uploadedTo", FormatDay(filters.UploadedTo));
+    parameters.AddRange(filters.UploadedBy.Select(u => new KeyValuePair<string, string>("uploadedBy", u)));
+    parameters.AddRange(filters.FileMeta.Select(p => new KeyValuePair<string, string>("fileMeta", string.Concat(p.Key, "=", p.Value))));
+  }
+
+  private static void AddIfSet(List<KeyValuePair<string, string>> parameters, string name, string? value)
+  {
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+      parameters.Add(new KeyValuePair<string, string>(name, value));
+    }
+  }
+
+  private static string? FormatDay(DateOnly? day) =>
+    day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
   private static string BuildQueryString(IReadOnlyList<KeyValuePair<string, string>> parameters)
   {
     StringBuilder builder = new();

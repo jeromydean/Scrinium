@@ -12,7 +12,7 @@ public class SearchViewModelTests
   public async Task SearchCommand_FirstPage_FillsResultsAndTotal()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync("invoice", 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync("invoice", It.IsAny<SearchFilters>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
       .ReturnsAsync(Page(total: 120, offset: 0, count: 50));
     SearchViewModel viewModel = new(apiClient.Object) { Query = "  invoice " };
 
@@ -27,11 +27,24 @@ public class SearchViewModelTests
   }
 
   [Fact]
+  public async Task SearchCommand_Always_SearchesWithoutFiltersUntilUi9AddsControls()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(Page(total: 1, offset: 0, count: 1));
+    SearchViewModel viewModel = new(apiClient.Object) { Query = "invoice" };
+
+    await viewModel.SearchCommand.ExecuteAsync(null);
+
+    apiClient.Verify(c => c.SearchAsync("invoice", SearchFilters.None, 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
   public async Task SearchCommand_WhilePending_IsSearchingAndNoSummary()
   {
     TaskCompletionSource<SearchPage> pending = new();
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns(pending.Task);
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns(pending.Task);
     SearchViewModel viewModel = new(apiClient.Object);
 
     Task running = viewModel.SearchCommand.ExecuteAsync(null);
@@ -47,8 +60,8 @@ public class SearchViewModelTests
   public async Task LoadMoreCommand_MoreResultsExist_AppendsTheNextPageWithTheRightOffset()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync("tax", 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 70, offset: 0, count: 50));
-    apiClient.Setup(c => c.SearchAsync("tax", 50, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 70, offset: 50, count: 20));
+    apiClient.Setup(c => c.SearchAsync("tax", It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 70, offset: 0, count: 50));
+    apiClient.Setup(c => c.SearchAsync("tax", It.IsAny<SearchFilters>(), 50, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 70, offset: 50, count: 20));
     SearchViewModel viewModel = new(apiClient.Object) { Query = "tax" };
     await viewModel.SearchCommand.ExecuteAsync(null);
 
@@ -64,8 +77,8 @@ public class SearchViewModelTests
   public async Task LoadMoreCommand_QueryChangedAfterSearch_KeepsLoadingTheSearchedQuery()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync("tax", 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 70, offset: 0, count: 50));
-    apiClient.Setup(c => c.SearchAsync("tax", 50, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 70, offset: 50, count: 20));
+    apiClient.Setup(c => c.SearchAsync("tax", It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 70, offset: 0, count: 50));
+    apiClient.Setup(c => c.SearchAsync("tax", It.IsAny<SearchFilters>(), 50, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 70, offset: 50, count: 20));
     SearchViewModel viewModel = new(apiClient.Object) { Query = "tax" };
     await viewModel.SearchCommand.ExecuteAsync(null);
     viewModel.Query = "typed but not searched";
@@ -79,13 +92,13 @@ public class SearchViewModelTests
   public async Task LoadMoreCommand_EverythingLoaded_DoesNothing()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 3, offset: 0, count: 3));
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 3, offset: 0, count: 3));
     SearchViewModel viewModel = new(apiClient.Object);
     await viewModel.SearchCommand.ExecuteAsync(null);
 
     await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
     Assert.Equal(3, viewModel.Results.Count);
   }
 
@@ -97,7 +110,7 @@ public class SearchViewModelTests
 
     await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]
@@ -105,7 +118,7 @@ public class SearchViewModelTests
   {
     TaskCompletionSource<SearchPage> second = new();
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.SetupSequence(c => c.SearchAsync(It.IsAny<string>(), 0, 50, It.IsAny<CancellationToken>()))
+    apiClient.SetupSequence(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>()))
       .ReturnsAsync(Page(total: 100, offset: 0, count: 50))
       .Returns(second.Task);
     SearchViewModel viewModel = new(apiClient.Object);
@@ -114,7 +127,7 @@ public class SearchViewModelTests
 
     await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), 50, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 50, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     second.SetResult(Page(total: 100, offset: 0, count: 50));
     await searching;
   }
@@ -124,8 +137,8 @@ public class SearchViewModelTests
   {
     TaskCompletionSource<SearchPage> more = new();
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 200, offset: 0, count: 50));
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), 50, 50, It.IsAny<CancellationToken>())).Returns(more.Task);
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 200, offset: 0, count: 50));
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 50, 50, It.IsAny<CancellationToken>())).Returns(more.Task);
     SearchViewModel viewModel = new(apiClient.Object);
     await viewModel.SearchCommand.ExecuteAsync(null);
     Task loading = viewModel.LoadMoreCommand.ExecuteAsync(null);
@@ -133,7 +146,7 @@ public class SearchViewModelTests
 
     viewModel.LoadMoreCommand.Execute(null);
 
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), 50, 50, It.IsAny<CancellationToken>()), Times.Once);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 50, 50, It.IsAny<CancellationToken>()), Times.Once);
     more.SetResult(Page(total: 200, offset: 50, count: 50));
     await loading;
     Assert.Equal(100, viewModel.Results.Count);
@@ -144,8 +157,8 @@ public class SearchViewModelTests
   {
     // Pages of 50 up to offset 10000 load 10050 results; the next offset (10050) is over the limit.
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), 50, It.IsAny<CancellationToken>()))
-      .ReturnsAsync((string _, int offset, int _, CancellationToken _) => Page(total: 20_000, offset: offset, count: 50));
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), 50, It.IsAny<CancellationToken>()))
+      .ReturnsAsync((string _, SearchFilters _, int offset, int _, CancellationToken _) => Page(total: 20_000, offset: offset, count: 50));
     SearchViewModel viewModel = new(apiClient.Object);
     await viewModel.SearchCommand.ExecuteAsync(null);
     for (int i = 0; i < 200; i++)
@@ -156,8 +169,8 @@ public class SearchViewModelTests
     await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
     Assert.Equal(10_050, viewModel.Results.Count);
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), 10_000, 50, It.IsAny<CancellationToken>()), Times.Once);
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), 10_050, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 10_000, 50, It.IsAny<CancellationToken>()), Times.Once);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 10_050, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     Assert.Equal("10050 of 20000 shown (showing the first 10,000)", viewModel.ResultSummary);
   }
 
@@ -165,8 +178,8 @@ public class SearchViewModelTests
   public async Task LoadMoreCommand_ApiError_SetsSearchErrorAndKeepsTheLoadedResults()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 100, offset: 0, count: 50));
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), 50, 50, It.IsAny<CancellationToken>())).ThrowsAsync(new ScriniumApiException("The API cannot be reached."));
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 100, offset: 0, count: 50));
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 50, 50, It.IsAny<CancellationToken>())).ThrowsAsync(new ScriniumApiException("The API cannot be reached."));
     SearchViewModel viewModel = new(apiClient.Object);
     await viewModel.SearchCommand.ExecuteAsync(null);
 
@@ -181,15 +194,15 @@ public class SearchViewModelTests
   public async Task LoadMoreCommand_EmptyPageBeforeTheTotal_StopsLoading()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 100, offset: 0, count: 50));
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), 50, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 100, offset: 50, count: 0));
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 100, offset: 0, count: 50));
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 50, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 100, offset: 50, count: 0));
     SearchViewModel viewModel = new(apiClient.Object);
     await viewModel.SearchCommand.ExecuteAsync(null);
     await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
     await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), 50, 50, It.IsAny<CancellationToken>()), Times.Once);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 50, 50, It.IsAny<CancellationToken>()), Times.Once);
     Assert.Equal("50 of 50 shown", viewModel.ResultSummary);
   }
 
@@ -200,10 +213,10 @@ public class SearchViewModelTests
     TaskCompletionSource<SearchPage> second = new();
     List<CancellationToken> tokens = [];
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync("old", 0, 50, It.IsAny<CancellationToken>()))
-      .Callback((string _, int _, int _, CancellationToken ct) => tokens.Add(ct))
+    apiClient.Setup(c => c.SearchAsync("old", It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>()))
+      .Callback((string _, SearchFilters _, int _, int _, CancellationToken ct) => tokens.Add(ct))
       .Returns(first.Task);
-    apiClient.Setup(c => c.SearchAsync("new", 0, 50, It.IsAny<CancellationToken>())).Returns(second.Task);
+    apiClient.Setup(c => c.SearchAsync("new", It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>())).Returns(second.Task);
     SearchViewModel viewModel = new(apiClient.Object) { Query = "old" };
 
     Task firstRun = viewModel.SearchCommand.ExecuteAsync(null);
@@ -225,7 +238,7 @@ public class SearchViewModelTests
   public async Task SearchCommand_ApiError_SetsSearchErrorAndLeavesResultsCleared()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.SetupSequence(c => c.SearchAsync(It.IsAny<string>(), 0, 50, It.IsAny<CancellationToken>()))
+    apiClient.SetupSequence(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>()))
       .ReturnsAsync(Page(total: 5, offset: 0, count: 5))
       .ThrowsAsync(new ScriniumApiException("Sign in again: the API didn't accept your sign-in."));
     SearchViewModel viewModel = new(apiClient.Object);
@@ -245,7 +258,7 @@ public class SearchViewModelTests
   public async Task SearchCommand_AfterAnError_ClearsTheError()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.SetupSequence(c => c.SearchAsync(It.IsAny<string>(), 0, 50, It.IsAny<CancellationToken>()))
+    apiClient.SetupSequence(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("The API cannot be reached."))
       .ReturnsAsync(Page(total: 1, offset: 0, count: 1));
     SearchViewModel viewModel = new(apiClient.Object);
@@ -262,7 +275,7 @@ public class SearchViewModelTests
   public async Task Clear_AfterASearch_EmptiesEverything()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 80, offset: 0, count: 50));
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 80, offset: 0, count: 50));
     SearchViewModel viewModel = new(apiClient.Object) { Query = "tax" };
     await viewModel.SearchCommand.ExecuteAsync(null);
 
@@ -281,7 +294,7 @@ public class SearchViewModelTests
   {
     TaskCompletionSource<SearchPage> pending = new();
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), 0, 50, It.IsAny<CancellationToken>())).Returns(pending.Task);
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>())).Returns(pending.Task);
     SearchViewModel viewModel = new(apiClient.Object);
     Task running = viewModel.SearchCommand.ExecuteAsync(null);
 
@@ -310,7 +323,7 @@ public class SearchViewModelTests
   public async Task SearchCommand_NoMatches_SummarySaysNoDocumentsFound()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 0, offset: 0, count: 0));
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 0, offset: 0, count: 0));
     SearchViewModel viewModel = new(apiClient.Object);
 
     await viewModel.SearchCommand.ExecuteAsync(null);
@@ -323,7 +336,7 @@ public class SearchViewModelTests
   {
     Guid sheetId = Guid.NewGuid();
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), 0, 50, It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 0, 50, It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(2, 0, 50, [new SearchHit(sheetId, RootId, 0, null), new SearchHit(Guid.NewGuid(), RootId, 4, 10423)]));
     SearchViewModel viewModel = new(apiClient.Object);
 

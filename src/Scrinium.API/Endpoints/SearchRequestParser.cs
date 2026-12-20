@@ -1,0 +1,207 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using Microsoft.Extensions.Primitives;
+using Scrinium.Core.Ingestion;
+using Scrinium.Core.Models;
+
+namespace Scrinium.API.Endpoints;
+
+/// <summary>
+/// Reads and checks the query parameters of <c>GET /api/search</c>: <c>q</c>, <c>offset</c>,
+/// <c>limit</c> and the structured filters. Pure: no HTTP, so it's tested directly. Unknown
+/// parameters are ignored; a blank value counts as not given. Pass the parameters with case-insensitive
+/// keys, as ASP.NET Core reads them.
+/// </summary>
+public static class SearchRequestParser
+{
+  /// <summary>The page size when <c>limit</c> is not given.</summary>
+  public const int DefaultLimit = 20;
+
+  /// <summary>The largest allowed <c>limit</c>.</summary>
+  public const int MaxLimit = 100;
+
+  /// <summary>The largest allowed <c>offset</c>; Solr gets slower the deeper a page is.</summary>
+  public const int MaxOffset = 10_000;
+
+  /// <summary>The longest allowed <c>q</c>, in characters.</summary>
+  public const int MaxQueryLength = 500;
+
+  /// <summary>The most values a repeatable filter parameter may have.</summary>
+  public const int MaxValuesPerParameter = 20;
+
+  /// <summary>The longest allowed filter value, in characters.</summary>
+  public const int MaxValueLength = 200;
+
+  private const string DateFormat = "yyyy-MM-dd";
+
+  /// <summary>Parses the parameters into a request, or explains the first problem found.</summary>
+  /// <param name="query">The request's query parameters.</param>
+  /// <param name="request">The parsed request, when valid.</param>
+  /// <param name="errorMessage">A message for a 400 response, when invalid.</param>
+  /// <returns><c>true</c> when the parameters are valid.</returns>
+  /// <exception cref="ArgumentNullException"><paramref name="query"/> is null.</exception>
+  public static bool TryParse(
+    IReadOnlyDictionary<string, StringValues> query,
+    [NotNullWhen(true)] out SheetSearchRequest? request,
+    [NotNullWhen(false)] out string? errorMessage)
+  {
+    ArgumentNullException.ThrowIfNull(query);
+    request = null;
+    errorMessage = null;
+    Reader reader = new(query);
+
+    string q = reader.Single("q") ?? string.Empty;
+    if (q.Length > MaxQueryLength)
+    {
+      reader.Fail($"q cannot be longer than {MaxQueryLength} characters.");
+    }
+
+    int offset = reader.Int("offset", 0, 0, MaxOffset);
+    int limit = reader.Int("limit", DefaultLimit, 1, MaxLimit);
+
+    SheetSearchFilters filters = new()
+    {
+      DocumentNumbers = reader.Many("documentNumber", (name, value) => ParseDocumentNumber(reader, name, value)),
+      ContentTypes = reader.Many("contentType", (_, value) => value),
+      FileName = reader.Words("fileName"),
+      Author = reader.Words("author"),
+      CreatedFrom = reader.Date("createdFrom"),
+      CreatedTo = reader.Date("createdTo"),
+      UploadedFrom = reader.Date("uploadedFrom"),
+      UploadedTo = reader.Date("uploadedTo"),
+      UploadedBy = reader.Many("uploadedBy", (_, value) => value),
+      FileMeta = reader.Many("fileMeta", (name, value) => ParsePair(reader, name, value)),
+    };
+
+    reader.CheckOrder("createdFrom", filters.CreatedFrom, "createdTo", filters.CreatedTo);
+    reader.CheckOrder("uploadedFrom", filters.UploadedFrom, "uploadedTo", filters.UploadedTo);
+
+    if (reader.Error is not null)
+    {
+      errorMessage = reader.Error;
+      return false;
+    }
+
+    request = new SheetSearchRequest(q, offset, limit, filters);
+    return true;
+  }
+
+  private static long ParseDocumentNumber(Reader reader, string name, string value)
+  {
+    if (long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out long number) && number >= 1)
+    {
+      return number;
+    }
+
+    reader.Fail($"{name} must be a whole number from 1 to {long.MaxValue}.");
+    return 0;
+  }
+
+  private static MetadataEntry ParsePair(Reader reader, string name, string value)
+  {
+    if (MetadataPairs.TryParse(value, out string? key, out string? pairValue))
+    {
+      return new MetadataEntry(key, pairValue);
+    }
+
+    reader.Fail($"{name} values must be key=value with a lowercase key of letters, digits, '_', '.' or '-'.");
+    return new MetadataEntry(string.Empty, string.Empty);
+  }
+
+  /// <summary>Reads parameters and keeps the first problem found.</summary>
+  private sealed class Reader(IReadOnlyDictionary<string, StringValues> query)
+  {
+    public string? Error { get; private set; }
+
+    public void Fail(string message) => Error ??= message;
+
+    // A parameter given at most once; blank counts as not given.
+    public string? Single(string name)
+    {
+      List<string> values = NonBlank(name);
+      if (values.Count > 1)
+      {
+        Fail($"{name} can be given only once.");
+      }
+
+      return values.Count == 0 ? null : values[0];
+    }
+
+    // Digits only (no sign, spaces or decimals), so "-1", "1.5" and "abc" are all rejected.
+    public int Int(string name, int defaultValue, int min, int max)
+    {
+      string? text = Single(name);
+      if (text is null)
+      {
+        return defaultValue;
+      }
+
+      if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value) && value >= min && value <= max)
+      {
+        return value;
+      }
+
+      Fail($"{name} must be a whole number from {min} to {max}.");
+      return defaultValue;
+    }
+
+    public string? Words(string name)
+    {
+      string? text = Single(name);
+      if (text is not null && text.Length > MaxValueLength)
+      {
+        Fail($"{name} cannot be longer than {MaxValueLength} characters.");
+      }
+
+      return text;
+    }
+
+    public DateOnly? Date(string name)
+    {
+      string? text = Single(name);
+      if (text is null)
+      {
+        return null;
+      }
+
+      if (DateOnly.TryParseExact(text, DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly date))
+      {
+        return date;
+      }
+
+      Fail($"{name} must be a date written yyyy-MM-dd.");
+      return null;
+    }
+
+    public List<T> Many<T>(string name, Func<string, string, T> parse)
+    {
+      List<string> values = NonBlank(name);
+      if (values.Count > MaxValuesPerParameter)
+      {
+        Fail($"{name} can be given at most {MaxValuesPerParameter} times.");
+        return [];
+      }
+
+      if (values.Any(v => v.Length > MaxValueLength))
+      {
+        Fail($"Each {name} value can be at most {MaxValueLength} characters long.");
+        return [];
+      }
+
+      return values.Select(v => parse(name, v)).ToList();
+    }
+
+    public void CheckOrder(string fromName, DateOnly? from, string toName, DateOnly? to)
+    {
+      if (from is DateOnly fromDay && to is DateOnly toDay && fromDay > toDay)
+      {
+        Fail($"{fromName} cannot be after {toName}.");
+      }
+    }
+
+    private List<string> NonBlank(string name) =>
+      query.TryGetValue(name, out StringValues values)
+        ? values.OfType<string>().Where(v => !string.IsNullOrWhiteSpace(v)).ToList()
+        : [];
+  }
+}

@@ -79,6 +79,7 @@ namespace Scrinium.Worker
       builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
       builder.Services.AddScoped<ISheetRepository, SheetRepository>();
       builder.Services.AddScoped<IAclRepository, AclRepository>();
+      builder.Services.AddScoped<ISourceFileRepository, SourceFileRepository>();
 
       // 3. Search Service
       builder.Services.AddHttpClient<ISearchService, SolrSearchService>(client =>

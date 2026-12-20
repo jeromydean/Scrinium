@@ -94,14 +94,17 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
-  public async Task Search_Hits_ReturnsTotalDocumentNumberAndPlainGuidStrings()
+  public async Task Search_Hits_ReturnsTotalNumberFileFactsSnippetPartsAndPlainGuidStrings()
   {
     Guid rootId = Guid.NewGuid();
     Guid childId = Guid.NewGuid();
+    Guid otherRootId = Guid.NewGuid();
+    DateTimeOffset uploadedAt = new(2026, 12, 19, 10, 0, 0, TimeSpan.Zero);
     SheetSearchResult result = new(42,
     [
-      new SheetSearchHit(Identity.FromGuid(rootId), Identity.FromGuid(rootId), 0, 10423),
-      new SheetSearchHit(Identity.FromGuid(childId), Identity.FromGuid(rootId), 2, null),
+      new SheetSearchHit(Identity.FromGuid(childId), Identity.FromGuid(rootId), 2, 10423, "Invoice_2024-03.pdf", "application/pdf", uploadedAt,
+        [new SearchSnippetPart("the ", false), new SearchSnippetPart("invoice", true)]),
+      new SheetSearchHit(Identity.FromGuid(otherRootId), Identity.FromGuid(otherRootId), 0, null),
     ]);
     SetupSearch(result);
 
@@ -119,21 +122,76 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
         hit =>
         {
           Assert.Equal(JsonValueKind.String, hit.GetProperty("sheetId").ValueKind);
-          Assert.Equal(rootId, hit.GetProperty("sheetId").GetGuid());
+          Assert.Equal(childId, hit.GetProperty("sheetId").GetGuid());
+          Assert.Equal(JsonValueKind.String, hit.GetProperty("rootId").ValueKind);
           Assert.Equal(rootId, hit.GetProperty("rootId").GetGuid());
-          Assert.Equal(0, hit.GetProperty("sequenceNumber").GetInt32());
+          Assert.Equal(2, hit.GetProperty("sequenceNumber").GetInt32());
           Assert.Equal(10423, hit.GetProperty("documentNumber").GetInt64());
+          Assert.Equal("Invoice_2024-03.pdf", hit.GetProperty("fileName").GetString());
+          Assert.Equal("application/pdf", hit.GetProperty("contentType").GetString());
+          Assert.Equal(uploadedAt, hit.GetProperty("uploadedAt").GetDateTimeOffset());
+          Assert.Collection(
+            hit.GetProperty("snippet").EnumerateArray(),
+            part =>
+            {
+              Assert.Equal("the ", part.GetProperty("text").GetString());
+              Assert.False(part.GetProperty("match").GetBoolean());
+            },
+            part =>
+            {
+              Assert.Equal("invoice", part.GetProperty("text").GetString());
+              Assert.True(part.GetProperty("match").GetBoolean());
+            });
           Assert.False(hit.TryGetProperty("rootName", out _));
         },
         hit =>
         {
-          Assert.Equal(JsonValueKind.String, hit.GetProperty("rootId").ValueKind);
-          Assert.Equal(childId, hit.GetProperty("sheetId").GetGuid());
-          Assert.Equal(rootId, hit.GetProperty("rootId").GetGuid());
-          Assert.Equal(2, hit.GetProperty("sequenceNumber").GetInt32());
+          Assert.Equal(otherRootId, hit.GetProperty("sheetId").GetGuid());
           Assert.Equal(JsonValueKind.Null, hit.GetProperty("documentNumber").ValueKind);
+          Assert.Equal(JsonValueKind.Null, hit.GetProperty("fileName").ValueKind);
+          Assert.Equal(JsonValueKind.Null, hit.GetProperty("uploadedAt").ValueKind);
+          Assert.Equal(JsonValueKind.Null, hit.GetProperty("snippet").ValueKind);
         });
     }
+  }
+
+  [Fact]
+  public async Task Search_Filters_ReachTheServiceParsed()
+  {
+    SearchCall call = SetupSearch(SheetSearchResult.Empty);
+    string query = "?documentNumber=10423&documentNumber=7&contentType=" + Uri.EscapeDataString("application/pdf")
+      + "&fileName=invoice&author=doe&createdFrom=2026-01-01&createdTo=2026-01-31&uploadedFrom=2026-12-01&uploadedTo=2026-12-20"
+      + "&uploadedBy=alice&fileMeta=" + Uri.EscapeDataString("dept=a=b");
+
+    HttpResponseMessage response = await GetAsync(SearchPath + query, DevUserToken());
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    SheetSearchFilters filters = Assert.IsType<SheetSearchFilters>(call.Filters);
+    Assert.Equal([10423L, 7L], filters.DocumentNumbers);
+    Assert.Equal(["application/pdf"], filters.ContentTypes);
+    Assert.Equal("invoice", filters.FileName);
+    Assert.Equal("doe", filters.Author);
+    Assert.Equal(new DateOnly(2026, 1, 1), filters.CreatedFrom);
+    Assert.Equal(new DateOnly(2026, 1, 31), filters.CreatedTo);
+    Assert.Equal(new DateOnly(2026, 12, 1), filters.UploadedFrom);
+    Assert.Equal(new DateOnly(2026, 12, 20), filters.UploadedTo);
+    Assert.Equal(["alice"], filters.UploadedBy);
+    Assert.Equal([new MetadataEntry("dept", "a=b")], filters.FileMeta);
+  }
+
+  [Theory]
+  [InlineData("createdFrom=2026-13-01")]
+  [InlineData("uploadedFrom=2026-12-02&uploadedTo=2026-12-01")]
+  [InlineData("fileMeta=no-equals")]
+  [InlineData("documentNumber=0")]
+  public async Task Search_InvalidFilter_Returns400FromTheParserAndDoesNotSearch(string queryString)
+  {
+    HttpResponseMessage response = await GetAsync(SearchPath + "?" + queryString, DevUserToken());
+
+    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+    Assert.Contains(queryString.Split('=')[0], body, StringComparison.Ordinal);
+    VerifyNotSearched();
   }
 
   [Theory]
@@ -168,13 +226,14 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   {
     SearchCall call = new();
     _factory.Search
-      .Setup(s => s.SearchSheetsAsync(It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-      .Callback<string, IEnumerable<string>, int, int, CancellationToken>((query, tokens, offset, limit, _) =>
+      .Setup(s => s.SearchSheetsAsync(It.IsAny<SheetSearchRequest>(), It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+      .Callback<SheetSearchRequest, IEnumerable<string>, CancellationToken>((request, tokens, _) =>
       {
-        call.Query = query;
+        call.Query = request.Query;
         call.Tokens = tokens.ToArray();
-        call.Offset = offset;
-        call.Limit = limit;
+        call.Offset = request.Offset;
+        call.Limit = request.Limit;
+        call.Filters = request.Filters;
       })
       .ReturnsAsync(result);
     return call;
@@ -183,7 +242,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   private void VerifyNotSearched()
   {
     _factory.Search.Verify(
-      s => s.SearchSheetsAsync(It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+      s => s.SearchSheetsAsync(It.IsAny<SheetSearchRequest>(), It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()),
       Times.Never);
   }
 
@@ -211,5 +270,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     public int Offset { get; set; } = -1;
 
     public int Limit { get; set; } = -1;
+
+    public SheetSearchFilters? Filters { get; set; }
   }
 }

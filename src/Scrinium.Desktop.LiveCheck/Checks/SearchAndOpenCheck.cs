@@ -6,7 +6,7 @@ using Scrinium.Client.ViewModels;
 namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
-/// UI-2 and UI-3: the upload is found by typing in the search box, opens in the viewer by
+/// UI-2, UI-3 and SEARCH-2: the upload is found as one row (one hit per bundle, "Page 1 · file name") by typing in the search box, opens in the viewer by
 /// double-click at page 1 with real page PDFs, flips with Next, and "Back to results" keeps the results.
 /// </summary>
 public sealed class SearchAndOpenCheck : ILiveCheck
@@ -22,7 +22,9 @@ public sealed class SearchAndOpenCheck : ILiveCheck
     ViewerViewModel viewer = session.ViewModel.Viewer;
 
     await session.SearchForUploadAsync(ct);
-    LiveSession.Expect(session.Find<ListBox>("ResultsList").ItemCount == upload.SheetCount, $"The results list shows {upload.SheetCount} row(s).");
+    LiveSession.Expect(session.Find<ListBox>("ResultsList").ItemCount == 1, "The results list shows one row for the bundle.");
+    string expectedDetail = "Page 1 · " + upload.FileName;
+    LiveSession.Expect(session.ViewModel.Search.Results[0].Detail == expectedDetail, $"The row's detail reads '{expectedDetail}'.");
     session.SaveScreenshot("search-results");
 
     await session.OpenUploadAsync(ct);
@@ -45,7 +47,7 @@ public sealed class SearchAndOpenCheck : ILiveCheck
 
     session.Click(session.Find<Button>("BackToResultsButton"));
     LiveSession.Expect(!viewer.IsOpen && session.Find<DockPanel>("ResultsPanel").IsVisible, "Back to results closes the viewer.");
-    LiveSession.Expect(session.Find<ListBox>("ResultsList").ItemCount == upload.SheetCount, "The results are still there after closing the viewer.");
+    LiveSession.Expect(session.Find<ListBox>("ResultsList").ItemCount == 1, "The result is still there after closing the viewer.");
   }
 
   private static byte[] ExpectPdf(byte[]? pdf, string what)

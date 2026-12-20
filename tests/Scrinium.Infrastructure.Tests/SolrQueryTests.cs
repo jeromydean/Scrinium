@@ -1,3 +1,4 @@
+using Scrinium.Core.Models;
 using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Infrastructure.Tests;
@@ -158,5 +159,128 @@ public class SolrQueryTests
     string[] ids = commaSeparatedIds.Length == 0 ? [] : commaSeparatedIds.Split(',');
 
     Assert.Null(SolrQuery.BuildIdQuery(ids));
+  }
+  [Fact]
+  public void BuildRootJoinFilter_Values_JoinsRootsWithTheQuotedValuesToEverySheetsRootId()
+  {
+    string? filter = SolrQuery.BuildRootJoinFilter("tags", ["needs-review", "x\"} *:* {\"", "needs-review"]);
+
+    Assert.Equal("{!join from=id to=root_id}tags:(\"needs-review\" OR \"x\\\"} *:* {\\\"\")", filter);
+  }
+
+  [Fact]
+  public void BuildRootJoinFilter_NoUsableValues_ReturnsNull()
+  {
+    Assert.Null(SolrQuery.BuildRootJoinFilter("tags", [" ", ""]));
+  }
+
+  [Fact]
+  public void BuildRootAccessFilter_Tokens_EqualsTheGenericJoinOverTheTokenField()
+  {
+    string[] tokens = ["user_1", "role_admin"];
+
+    Assert.Equal(SolrQuery.BuildRootJoinFilter("allowed_access_tokens", tokens), SolrQuery.BuildRootAccessFilter(tokens));
+  }
+
+  [Fact]
+  public void BuildPairFilter_Pairs_QuotesEachEncodedPairInADisjunction()
+  {
+    string? filter = SolrQuery.BuildPairFilter("file_meta", [new MetadataEntry("dept", "a=b"), new MetadataEntry("note", "say \"hi\" \\"), new MetadataEntry("dept", "a=b")]);
+
+    Assert.Equal("file_meta:(\"dept=a=b\" OR \"note=say \\\"hi\\\" \\\\\")", filter);
+  }
+
+  [Fact]
+  public void BuildPairFilter_NoPairs_ReturnsNull()
+  {
+    Assert.Null(SolrQuery.BuildPairFilter("file_meta", []));
+  }
+
+  [Fact]
+  public void BuildPairFilter_InvalidKey_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(() => SolrQuery.BuildPairFilter("file_meta", [new MetadataEntry("Bad Key", "v")]));
+  }
+
+  [Fact]
+  public void BuildAnyOfFilter_Values_QuotesDistinctNonBlankValues()
+  {
+    Assert.Equal("content_type:(\"application/pdf\" OR \"image/png\")", SolrQuery.BuildAnyOfFilter("content_type", ["application/pdf", " ", "image/png", "application/pdf"]));
+  }
+
+  [Fact]
+  public void BuildNumberFilter_Numbers_JoinsDistinctNumbers()
+  {
+    Assert.Equal("doc_number:(1 OR 9223372036854775807)", SolrQuery.BuildNumberFilter("doc_number", [1, long.MaxValue, 1]));
+    Assert.Null(SolrQuery.BuildNumberFilter("doc_number", []));
+  }
+
+  [Theory]
+  [InlineData("2024-01-01", "2024-01-31", "f:[2024-01-01T00:00:00Z TO 2024-01-31T00:00:00Z+1DAY}")]
+  [InlineData("2024-01-01", null, "f:[2024-01-01T00:00:00Z TO *]")]
+  [InlineData(null, "2024-01-31", "f:[* TO 2024-01-31T00:00:00Z+1DAY}")]
+  [InlineData("2026-01-01", "2026-01-01", "f:[2026-01-01T00:00:00Z TO 2026-01-01T00:00:00Z+1DAY}")]
+  public void BuildDayRangeFilter_OneOrBothSides_CoversWholeUtcDays(string? from, string? to, string expected)
+  {
+    DateOnly? fromDay = from is null ? null : DateOnly.Parse(from, System.Globalization.CultureInfo.InvariantCulture);
+    DateOnly? toDay = to is null ? null : DateOnly.Parse(to, System.Globalization.CultureInfo.InvariantCulture);
+
+    Assert.Equal(expected, SolrQuery.BuildDayRangeFilter("f", fromDay, toDay));
+  }
+
+  [Fact]
+  public void BuildDayRangeFilter_NeitherSide_ReturnsNull()
+  {
+    Assert.Null(SolrQuery.BuildDayRangeFilter("f", null, null));
+  }
+
+  [Fact]
+  public void Tag_Filter_PrefixesTheTagLocalParameter()
+  {
+    Assert.Equal("{!tag=contentType}content_type:(\"a\")", SolrQuery.Tag("contentType", "content_type:(\"a\")"));
+  }
+
+  [Theory]
+  [InlineData("bad tag")]
+  [InlineData("x}y")]
+  [InlineData("")]
+  public void Tag_TagWithOtherCharacters_ThrowsArgumentException(string tag)
+  {
+    Assert.Throws<ArgumentException>(() => SolrQuery.Tag(tag, "f:x"));
+  }
+
+  [Theory]
+  [InlineData("10423", "name:(10423) OR page_text:(10423) OR doc_number:10423")]
+  [InlineData(" 1 ", "name:(1) OR page_text:(1) OR doc_number:1")]
+  [InlineData("9223372036854775807", "name:(9223372036854775807) OR page_text:(9223372036854775807) OR doc_number:9223372036854775807")]
+  public void BuildFieldsQueryWithNumber_WholeNumberQuery_AddsTheNumberClause(string userQuery, string expected)
+  {
+    Assert.Equal(expected, SolrQuery.BuildFieldsQueryWithNumber(TwoFields, "doc_number", userQuery));
+  }
+
+  [Theory]
+  [InlineData("0")]
+  [InlineData("-5")]
+  [InlineData("1.5")]
+  [InlineData("10423 invoice")]
+  [InlineData("9223372036854775808")]
+  [InlineData("abc")]
+  public void BuildFieldsQueryWithNumber_OtherQuery_AddsNoNumberClause(string userQuery)
+  {
+    Assert.DoesNotContain("doc_number", SolrQuery.BuildFieldsQueryWithNumber(TwoFields, "doc_number", userQuery), StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void BuildFieldsQueryWithNumber_BlankQuery_MatchesAll()
+  {
+    Assert.Equal("*:*", SolrQuery.BuildFieldsQueryWithNumber(TwoFields, "doc_number", " "));
+  }
+
+  [Fact]
+  public void BuildSelectUrl_ExtraParameters_AreAppendedInOrderUrlEncoded()
+  {
+    string url = SolrQuery.BuildSelectUrl("*:*", [], extraParameters: [new("hl.fl", "page_text"), new("hl.tag.pre", "\uE000&")]);
+
+    Assert.Equal("select?wt=json&q=%2A%3A%2A&hl.fl=page_text&hl.tag.pre=%EE%80%80%26", url);
   }
 }

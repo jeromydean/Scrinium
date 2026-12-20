@@ -1,0 +1,220 @@
+using Microsoft.Extensions.Primitives;
+using Scrinium.API.Endpoints;
+using Scrinium.Core.Models;
+
+namespace Scrinium.API.Tests;
+
+public sealed class SearchRequestParserTests
+{
+  [Fact]
+  public void TryParse_NoParameters_BlankQueryDefaultPageAndNoFilters()
+  {
+    SheetSearchRequest request = Parse([]);
+
+    Assert.Equal(string.Empty, request.Query);
+    Assert.Equal(0, request.Offset);
+    Assert.Equal(20, request.Limit);
+    SheetSearchFilters filters = request.Filters;
+    Assert.Empty(filters.DocumentNumbers);
+    Assert.Empty(filters.ContentTypes);
+    Assert.Empty(filters.UploadedBy);
+    Assert.Empty(filters.FileMeta);
+    Assert.Null(filters.FileName);
+    Assert.Null(filters.Author);
+    Assert.Null(filters.CreatedFrom);
+    Assert.Null(filters.CreatedTo);
+    Assert.Null(filters.UploadedFrom);
+    Assert.Null(filters.UploadedTo);
+  }
+
+  [Fact]
+  public void TryParse_QueryAndPaging_AreRead()
+  {
+    SheetSearchRequest request = Parse([("q", "acme invoice"), ("offset", "10000"), ("limit", "100")]);
+
+    Assert.Equal(("acme invoice", 10000, 100), (request.Query, request.Offset, request.Limit));
+  }
+
+  [Fact]
+  public void TryParse_RepeatedListParameters_KeepEveryValueInOrder()
+  {
+    SheetSearchFilters filters = Parse(
+    [
+      ("documentNumber", "10423"),
+      ("documentNumber", "9223372036854775807"),
+      ("contentType", "application/pdf"),
+      ("contentType", "image/png"),
+      ("uploadedBy", "alice"),
+      ("uploadedBy", "bob"),
+      ("fileMeta", "synthetic=true"),
+      ("fileMeta", "dept=a=b"),
+    ]).Filters;
+
+    Assert.Equal([10423L, long.MaxValue], filters.DocumentNumbers);
+    Assert.Equal(["application/pdf", "image/png"], filters.ContentTypes);
+    Assert.Equal(["alice", "bob"], filters.UploadedBy);
+    Assert.Equal([new MetadataEntry("synthetic", "true"), new MetadataEntry("dept", "a=b")], filters.FileMeta);
+  }
+
+  [Fact]
+  public void TryParse_WordAndDateParameters_AreRead()
+  {
+    SheetSearchFilters filters = Parse(
+    [
+      ("fileName", "invoice 2024"),
+      ("author", "doe"),
+      ("createdFrom", "2024-01-01"),
+      ("createdTo", "2024-01-31"),
+      ("uploadedFrom", "2026-12-20"),
+      ("uploadedTo", "2026-12-20"),
+    ]).Filters;
+
+    Assert.Equal("invoice 2024", filters.FileName);
+    Assert.Equal("doe", filters.Author);
+    Assert.Equal(new DateOnly(2024, 1, 1), filters.CreatedFrom);
+    Assert.Equal(new DateOnly(2024, 1, 31), filters.CreatedTo);
+    Assert.Equal(new DateOnly(2026, 12, 20), filters.UploadedFrom);
+    Assert.Equal(new DateOnly(2026, 12, 20), filters.UploadedTo);
+  }
+
+  [Theory]
+  [InlineData("createdFrom")]
+  [InlineData("createdTo")]
+  [InlineData("uploadedFrom")]
+  [InlineData("uploadedTo")]
+  public void TryParse_OnlyOneSideOfARange_IsAllowed(string name)
+  {
+    Assert.True(SearchRequestParser.TryParse(Query([(name, "2024-02-29")]), out SheetSearchRequest? _, out string? _));
+  }
+
+  [Theory]
+  [InlineData("contentType")]
+  [InlineData("fileName")]
+  [InlineData("createdFrom")]
+  [InlineData("offset")]
+  public void TryParse_BlankValue_CountsAsNotGiven(string name)
+  {
+    SheetSearchRequest request = Parse([(name, " ")]);
+
+    Assert.Empty(request.Filters.ContentTypes);
+    Assert.Null(request.Filters.FileName);
+    Assert.Null(request.Filters.CreatedFrom);
+    Assert.Equal(0, request.Offset);
+  }
+
+  [Fact]
+  public void TryParse_UnknownParameter_IsIgnored()
+  {
+    Assert.Equal("x", Parse([("q", "x"), ("sort", "id desc")]).Query);
+  }
+
+  [Theory]
+  [InlineData("offset", "-1")]
+  [InlineData("offset", "10001")]
+  [InlineData("offset", "1.5")]
+  [InlineData("limit", "0")]
+  [InlineData("limit", "101")]
+  [InlineData("limit", "abc")]
+  [InlineData("documentNumber", "0")]
+  [InlineData("documentNumber", "-3")]
+  [InlineData("documentNumber", "12a")]
+  [InlineData("documentNumber", "9223372036854775808")]
+  [InlineData("createdFrom", "2026-13-01")]
+  [InlineData("createdTo", "2026-02-30")]
+  [InlineData("uploadedFrom", "20.12.2026")]
+  [InlineData("uploadedTo", "2026-12-20T00:00:00Z")]
+  [InlineData("fileMeta", "no-equals")]
+  [InlineData("fileMeta", "Bad Key=v")]
+  [InlineData("fileMeta", "=v")]
+  public void TryParse_BadValue_ReturnsAnErrorNamingTheParameter(string name, string value)
+  {
+    AssertInvalid([(name, value)], name);
+  }
+
+  [Theory]
+  [InlineData("createdFrom", "createdTo")]
+  [InlineData("uploadedFrom", "uploadedTo")]
+  public void TryParse_FromAfterTo_ReturnsAnError(string fromName, string toName)
+  {
+    AssertInvalid([(fromName, "2024-02-02"), (toName, "2024-02-01")], fromName);
+  }
+
+  [Theory]
+  [InlineData("documentNumber", "1")]
+  [InlineData("contentType", "application/pdf")]
+  [InlineData("uploadedBy", "alice")]
+  [InlineData("fileMeta", "k=v")]
+  public void TryParse_MoreThan20Values_ReturnsAnError(string name, string value)
+  {
+    AssertInvalid(Enumerable.Repeat((name, value), 21).ToArray(), name);
+  }
+
+  [Theory]
+  [InlineData("documentNumber", "1")]
+  [InlineData("contentType", "application/pdf")]
+  public void TryParse_Exactly20Values_IsAllowed(string name, string value)
+  {
+    Assert.True(SearchRequestParser.TryParse(Query(Enumerable.Repeat((name, value), 20).ToArray()), out SheetSearchRequest? _, out string? _));
+  }
+
+  [Theory]
+  [InlineData("contentType")]
+  [InlineData("uploadedBy")]
+  [InlineData("fileName")]
+  [InlineData("author")]
+  public void TryParse_ValueOver200Characters_ReturnsAnError(string name)
+  {
+    AssertInvalid([(name, new string('a', 201))], name);
+  }
+
+  [Fact]
+  public void TryParse_FileMetaValueOver200Characters_ReturnsAnError()
+  {
+    AssertInvalid([("fileMeta", "k=" + new string('a', 199))], "fileMeta");
+  }
+
+  [Fact]
+  public void TryParse_Value200Characters_IsAllowed()
+  {
+    Assert.Equal(new string('a', 200), Parse([("author", new string('a', 200))]).Filters.Author);
+  }
+
+  [Fact]
+  public void TryParse_QueryOver500Characters_ReturnsAnError()
+  {
+    AssertInvalid([("q", new string('a', 501))], "q");
+  }
+
+  [Theory]
+  [InlineData("q")]
+  [InlineData("fileName")]
+  [InlineData("createdFrom")]
+  public void TryParse_SingleParameterGivenTwice_ReturnsAnError(string name)
+  {
+    AssertInvalid([(name, "2024-01-01"), (name, "2024-01-02")], name);
+  }
+
+  [Fact]
+  public void TryParse_Null_ThrowsArgumentNullException()
+  {
+    Assert.Throws<ArgumentNullException>(() => SearchRequestParser.TryParse(null!, out _, out _)); // null! tests the guard.
+  }
+
+  private static SheetSearchRequest Parse((string Name, string Value)[] parameters)
+  {
+    Assert.True(SearchRequestParser.TryParse(Query(parameters), out SheetSearchRequest? request, out string? error), error);
+    return request;
+  }
+
+  private static void AssertInvalid((string Name, string Value)[] parameters, string expectedName)
+  {
+    Assert.False(SearchRequestParser.TryParse(Query(parameters), out SheetSearchRequest? request, out string? error));
+    Assert.Null(request);
+    Assert.Contains(expectedName, error, StringComparison.Ordinal);
+  }
+
+  private static Dictionary<string, StringValues> Query((string Name, string Value)[] parameters) =>
+    parameters
+      .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+      .ToDictionary(g => g.Key, g => new StringValues(g.Select(p => p.Value).ToArray()), StringComparer.OrdinalIgnoreCase);
+}

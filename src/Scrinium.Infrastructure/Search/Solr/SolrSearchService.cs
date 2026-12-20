@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Scrinium.Core.Interfaces;
@@ -12,26 +13,65 @@ namespace Scrinium.Infrastructure.Search.Solr;
 /// (use <see cref="Http.BaseAddress.Create"/>).
 /// </summary>
 /// <remarks>
-/// One Solr document per sheet, holding only that sheet's fields. Root sheets also hold their ACL
+/// One Solr document per sheet (<see cref="SolrSheetDocument"/>). Root sheets also hold their ACL
 /// tokens, and every sheet holds <c>root_id</c> (a root's is its own id), so a join from roots to
-/// <c>root_id</c> filters sheets by their root's ACL. The join needs a root and its children in the
-/// same core or shard.
+/// <c>root_id</c> filters sheets by their root's ACL. The join and the collapse to one hit per bundle
+/// need a root and its children in the same core or shard.
 /// </remarks>
 public sealed class SolrSearchService : ISearchService
 {
   /// <summary><c>doc_type</c> value for sheets.</summary>
-  public const string SheetDocType = "sheet";
+  public const string SheetDocType = SolrSheetDocument.SheetDocType;
+
+  /// <summary>The tag of the collapse filter, so a future facet can count over every matching sheet.</summary>
+  public const string BundleTag = "bundle";
+
+  /// <summary>How many characters a snippet holds, roughly (<c>hl.fragsize</c>).</summary>
+  public const int SnippetSize = 160;
+
+  /// <summary>The fields a word of the query may match.</summary>
+  public static IReadOnlyList<string> SearchFields { get; } =
+  [
+    SolrQuery.PageTextField,
+    SolrQuery.FileNameField,
+    SolrQuery.FileTitleField,
+    SolrQuery.FileAuthorField,
+    SolrQuery.FileSubjectField,
+    SolrQuery.FileKeywordsField,
+    SolrQuery.FileMetaTextField,
+  ];
 
   private const string UpdateUrl = "update?commit=true";
 
   private const string SheetDocTypeFilter = SolrQuery.DocTypeField + ":" + SheetDocType;
 
-  // Ties (equal scores, e.g. a blank query) are broken by bundle and position, so pages never overlap.
-  private const string SearchSort = "score desc," + SolrQuery.RootIdField + " asc," + SolrQuery.SequenceNumberField + " asc";
+  // One hit per bundle: its best-scoring matching sheet, the lowest page on a tie (so a blank query shows the root).
+  private const string CollapseFilter = "{!collapse tag=" + BundleTag + " field=" + SolrQuery.RootIdField
+    + " sort='score desc," + SolrQuery.SequenceNumberField + " asc'}";
 
-  private const string SearchFieldList = SolrQuery.IdField + "," + SolrQuery.RootIdField + "," + SolrQuery.SequenceNumberField + "," + SolrQuery.DocNumberField;
+  // Ties (equal scores, e.g. a blank query) are broken by bundle, so pages never overlap.
+  private const string SearchSort = "score desc," + SolrQuery.RootIdField + " asc";
 
-  private const string RootNumberFieldList = SolrQuery.IdField + "," + SolrQuery.DocNumberField;
+  private static readonly string SearchFieldList = string.Join(
+    ",",
+    SolrQuery.IdField,
+    SolrQuery.RootIdField,
+    SolrQuery.SequenceNumberField,
+    SolrQuery.DocNumberField,
+    SolrQuery.FileNameField,
+    SolrQuery.ContentTypeField,
+    SolrQuery.UploadedAtField);
+
+  private static readonly KeyValuePair<string, string>[] HighlightParameters =
+  [
+    new("hl", "true"),
+    new("hl.method", "unified"),
+    new("hl.fl", SolrQuery.PageTextField),
+    new("hl.snippets", "1"),
+    new("hl.fragsize", SnippetSize.ToString(CultureInfo.InvariantCulture)),
+    new("hl.tag.pre", SearchSnippet.MatchStart.ToString()),
+    new("hl.tag.post", SearchSnippet.MatchEnd.ToString()),
+  ];
 
   private readonly HttpClient _httpClient;
 
@@ -41,10 +81,13 @@ public sealed class SolrSearchService : ISearchService
     _httpClient = httpClient;
   }
 
-  public async Task<SheetSearchResult> SearchSheetsAsync(string query, IEnumerable<string> tokens, int offset, int limit, CancellationToken ct = default)
+  public async Task<SheetSearchResult> SearchSheetsAsync(SheetSearchRequest request, IEnumerable<string> tokens, CancellationToken ct = default)
   {
-    ArgumentOutOfRangeException.ThrowIfNegative(offset);
-    ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+    ArgumentNullException.ThrowIfNull(request);
+    ArgumentNullException.ThrowIfNull(tokens);
+    ArgumentNullException.ThrowIfNull(request.Filters);
+    ArgumentOutOfRangeException.ThrowIfNegative(request.Offset);
+    ArgumentOutOfRangeException.ThrowIfLessThan(request.Limit, 1);
 
     string? accessFilter = SolrQuery.BuildRootAccessFilter(tokens);
     if (accessFilter is null)
@@ -53,63 +96,58 @@ public sealed class SolrSearchService : ISearchService
       return SheetSearchResult.Empty;
     }
 
-    // Every sheet's page text is searchable; all words must match. There are no copy fields into
-    // _text_ (the _default configset ships that copyField commented out).
+    List<string> filterQueries = [SheetDocTypeFilter, accessFilter, .. BuildFilterQueries(request.Filters), CollapseFilter];
+    bool highlight = !string.IsNullOrWhiteSpace(request.Query);
     string url = SolrQuery.BuildSelectUrl(
-      SolrQuery.BuildFieldQuery(SolrQuery.PageTextField, query),
-      [SheetDocTypeFilter, accessFilter],
-      offset,
-      limit,
+      SolrQuery.BuildFieldsQueryWithNumber(SearchFields, SolrQuery.DocNumberField, request.Query),
+      filterQueries,
+      request.Offset,
+      request.Limit,
       SearchSort,
-      SearchFieldList);
+      SearchFieldList,
+      highlight ? HighlightParameters : null);
 
-    (long total, List<SheetDocument> docs) = await SelectAsync(url, ct);
-
-    Dictionary<Identity, long?> rootNumbers = docs
-      .Where(d => d.IsRoot)
-      .DistinctBy(d => d.Id)
-      .ToDictionary(d => d.Id, d => d.DocumentNumber);
-
-    await AddRootNumbersAsync(docs.Select(d => d.RootId).Where(id => !rootNumbers.ContainsKey(id)), rootNumbers, ct);
-
-    List<SheetSearchHit> hits = docs
-      .Select(d => new SheetSearchHit(d.Id, d.RootId, d.SequenceNumber, rootNumbers.GetValueOrDefault(d.RootId)))
-      .ToList();
-    return new SheetSearchResult(total, hits);
+    return await SelectAsync(url, ct);
   }
 
-  public async Task IndexSheetAsync(Sheet sheet, CancellationToken ct = default)
+  /// <summary>
+  /// Builds one filter query per given filter, each tagged with its API parameter's name
+  /// (<c>created</c> and <c>uploaded</c> for the date ranges), in a fixed order.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="filters"/> is null.</exception>
+  public static IReadOnlyList<string> BuildFilterQueries(SheetSearchFilters filters)
   {
-    ArgumentNullException.ThrowIfNull(sheet);
+    ArgumentNullException.ThrowIfNull(filters);
 
-    Dictionary<string, object> document = new()
-    {
-      { "id", sheet.Id.Value.ToString() },
-      { SolrQuery.DocTypeField, SheetDocType },
-      { SolrQuery.RootIdField, sheet.RootId.Value.ToString() },
-      { "is_root", sheet.IsRoot },
-      { "sequence_number", sheet.SequenceNumber },
-      { "source_file_id", sheet.SourceFileId.Value.ToString() },
-      { "source_index", sheet.SourceIndex },
-    };
+    (string Tag, string? Filter)[] candidates =
+    [
+      ("documentNumber", SolrQuery.BuildNumberFilter(SolrQuery.DocNumberField, filters.DocumentNumbers)),
+      ("contentType", SolrQuery.BuildAnyOfFilter(SolrQuery.ContentTypeField, filters.ContentTypes)),
+      ("fileName", BuildWordsFilter(SolrQuery.FileNameField, filters.FileName)),
+      ("author", BuildWordsFilter(SolrQuery.FileAuthorField, filters.Author)),
+      ("created", SolrQuery.BuildDayRangeFilter(SolrQuery.FileCreatedField, filters.CreatedFrom, filters.CreatedTo)),
+      ("uploaded", SolrQuery.BuildDayRangeFilter(SolrQuery.UploadedAtField, filters.UploadedFrom, filters.UploadedTo)),
+      ("uploadedBy", SolrQuery.BuildAnyOfFilter(SolrQuery.UploadedByField, filters.UploadedBy)),
+      ("fileMeta", SolrQuery.BuildPairFilter(SolrQuery.FileMetaField, filters.FileMeta)),
+    ];
 
-    if (sheet.IsRoot)
+    List<string> filterQueries = [];
+    foreach ((string tag, string? filter) in candidates)
     {
-      // Only roots carry tokens; children are filtered through their root (see the class remarks).
-      if (sheet.DocumentNumber is long documentNumber)
+      if (filter is not null)
       {
-        document.Add(SolrQuery.DocNumberField, documentNumber);
+        filterQueries.Add(SolrQuery.Tag(tag, filter));
       }
-
-      document.Add(SolrQuery.AccessTokensField, sheet.AllowedAccessTokens.ToArray());
     }
 
-    if (sheet.PageText is not null)
-    {
-      // Null means "not extracted yet": leave the field out rather than index an empty page.
-      document.Add(SolrQuery.PageTextField, sheet.PageText);
-    }
+    return filterQueries;
+  }
 
+  public async Task IndexSheetAsync(SheetIndexEntry entry, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(entry);
+
+    Dictionary<string, object> document = SolrSheetDocument.From(entry);
     await PostUpdateAsync(new object[] { document }, ct);
   }
 
@@ -118,6 +156,10 @@ public sealed class SolrSearchService : ISearchService
     ArgumentNullException.ThrowIfNull(sheetId);
     await PostUpdateAsync(new { delete = new { id = sheetId.Value.ToString() } }, ct);
   }
+
+  // Every word must match; a blank value means no filter.
+  private static string? BuildWordsFilter(string field, string? words) =>
+    string.IsNullOrWhiteSpace(words) ? null : SolrQuery.BuildFieldQuery(field, words);
 
   private async Task PostUpdateAsync(object body, CancellationToken ct)
   {
@@ -129,26 +171,7 @@ public sealed class SolrSearchService : ISearchService
     }
   }
 
-  // A child's document has no number: look up its root's in one request for the whole page. No access
-  // filter is needed, because a child is only visible when its root is.
-  private async Task AddRootNumbersAsync(IEnumerable<Identity> rootIds, Dictionary<Identity, long?> rootNumbers, CancellationToken ct)
-  {
-    List<string> ids = rootIds.Select(id => id.Value.ToString()).Distinct(StringComparer.Ordinal).ToList();
-    string? idQuery = SolrQuery.BuildIdQuery(ids);
-    if (idQuery is null)
-    {
-      return;
-    }
-
-    string url = SolrQuery.BuildSelectUrl(idQuery, [SheetDocTypeFilter], 0, ids.Count, fieldList: RootNumberFieldList);
-    (_, List<SheetDocument> roots) = await SelectAsync(url, ct);
-    foreach (SheetDocument root in roots)
-    {
-      rootNumbers[root.Id] = root.DocumentNumber;
-    }
-  }
-
-  private async Task<(long Total, List<SheetDocument> Docs)> SelectAsync(string url, CancellationToken ct)
+  private async Task<SheetSearchResult> SelectAsync(string url, CancellationToken ct)
   {
     using (HttpResponseMessage response = await _httpClient.GetAsync(url, ct))
     {
@@ -159,39 +182,68 @@ public sealed class SolrSearchService : ISearchService
       {
         if (!doc.RootElement.TryGetProperty("response", out JsonElement responseElement))
         {
-          return (0, []);
+          return SheetSearchResult.Empty;
         }
 
         long total = responseElement.TryGetProperty("numFound", out JsonElement numFound) && numFound.ValueKind == JsonValueKind.Number
           ? numFound.GetInt64()
           : 0;
-        List<SheetDocument> docs = responseElement.TryGetProperty("docs", out JsonElement docsElement)
-          ? docsElement.EnumerateArray().Select(ParseDocument).ToList()
+        JsonElement? highlighting = doc.RootElement.TryGetProperty("highlighting", out JsonElement hl) && hl.ValueKind == JsonValueKind.Object
+          ? hl
+          : null;
+        List<SheetSearchHit> hits = responseElement.TryGetProperty("docs", out JsonElement docsElement)
+          ? docsElement.EnumerateArray().Select(d => ParseHit(d, highlighting)).ToList()
           : [];
-        return (total, docs);
+        return new SheetSearchResult(total, hits);
       }
     }
   }
 
-  private static SheetDocument ParseDocument(JsonElement element)
+  private static SheetSearchHit ParseHit(JsonElement element, JsonElement? highlighting)
   {
-    Identity id = new(Guid.Parse(ReadString(element, SolrQuery.IdField) ?? string.Empty));
+    string idText = ReadString(element, SolrQuery.IdField) ?? string.Empty;
+    Identity id = new(Guid.Parse(idText));
     string? rootIdText = ReadString(element, SolrQuery.RootIdField);
     Identity rootId = rootIdText is null ? id : new Identity(Guid.Parse(rootIdText));
     int sequenceNumber = (int)(ReadInt64(element, SolrQuery.SequenceNumberField) ?? 0);
-    return new SheetDocument(id, rootId, sequenceNumber, ReadInt64(element, SolrQuery.DocNumberField));
+    string? uploadedAtText = ReadString(element, SolrQuery.UploadedAtField);
+    DateTimeOffset? uploadedAt = DateTimeOffset.TryParse(uploadedAtText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset parsed)
+      ? parsed
+      : null;
+
+    return new SheetSearchHit(
+      id,
+      rootId,
+      sequenceNumber,
+      ReadInt64(element, SolrQuery.DocNumberField),
+      ReadString(element, SolrQuery.FileNameField),
+      ReadString(element, SolrQuery.ContentTypeField),
+      uploadedAt,
+      ReadSnippet(highlighting, idText));
   }
 
-  /// <summary>The fields of a sheet document that searches read.</summary>
-  private sealed record SheetDocument(Identity Id, Identity RootId, int SequenceNumber, long? DocumentNumber)
+  // highlighting: { "<id>": { "page_text": ["…"] } }; an empty list means the page text didn't match.
+  private static IReadOnlyList<SearchSnippetPart>? ReadSnippet(JsonElement? highlighting, string id)
   {
-    public bool IsRoot => Id == RootId;
+    if (highlighting is not JsonElement hl || !hl.TryGetProperty(id, out JsonElement fields))
+    {
+      return null;
+    }
+
+    string? snippet = ReadString(fields, SolrQuery.PageTextField);
+    if (string.IsNullOrEmpty(snippet))
+    {
+      return null;
+    }
+
+    IReadOnlyList<SearchSnippetPart> parts = SearchSnippet.Parse(snippet);
+    return parts.Count == 0 ? null : parts;
   }
 
   // Schemaless Solr may store single values as multi-valued fields, so accept either shape.
   private static JsonElement? ReadFirst(JsonElement element, string property)
   {
-    if (!element.TryGetProperty(property, out JsonElement value))
+    if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(property, out JsonElement value))
     {
       return null;
     }

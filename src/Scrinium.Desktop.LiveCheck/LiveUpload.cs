@@ -31,7 +31,7 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
 
   /// <summary>
   /// Uploads the run's file, reads its document number and how many sheets it became, and waits until a search for the run id
-  /// finds all of them (the Worker has indexed it).
+  /// finds the bundle (the Worker has indexed it; search returns one hit per bundle).
   /// </summary>
   /// <param name="apiClient">The signed-in API client.</param>
   /// <param name="runId">A unique word for this run, letters and digits only.</param>
@@ -59,12 +59,10 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
     }
 
     DateTimeOffset deadline = timeProvider.GetUtcNow() + IndexTimeout;
-    long found = 0;
     while (true)
     {
-      SearchPage page = await apiClient.SearchAsync(runId, 0, 1, ct);
-      found = page.Total;
-      if (found >= bundle.Sheets.Count)
+      SearchPage page = await apiClient.SearchAsync(runId, SearchFilters.None, 0, 1, ct);
+      if (page.Hits.Any(h => h.RootId == bundleId))
       {
         return new LiveUpload(bundleId, bundle.DocumentNumber, runId, fileName, bundle.Sheets.Count);
       }
@@ -73,10 +71,9 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
       {
         throw new LiveCheckFailedException(string.Format(
           CultureInfo.InvariantCulture,
-          "Search found {0} of {1} sheet(s) of {2} after {3} s. Is the Worker running?",
-          found,
-          bundle.Sheets.Count,
+          "Search did not find {0} (document {1}) after {2} s. Is the Worker running?",
           fileName,
+          bundle.DocumentNumber,
           IndexTimeout.TotalSeconds));
       }
 

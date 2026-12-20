@@ -84,7 +84,7 @@ public class ScriniumApiClientTests
   {
     RecordingHttpMessageHandler handler = new(EmptyPage);
 
-    await CreateClient(handler).SearchAsync("a&b c ü", 50, 50, TestContext.Current.CancellationToken);
+    await CreateClient(handler).SearchAsync("a&b c ü", SearchFilters.None, 50, 50, TestContext.Current.CancellationToken);
 
     (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Get, method);
@@ -96,7 +96,7 @@ public class ScriniumApiClientTests
   {
     RecordingHttpMessageHandler handler = new(EmptyPage);
 
-    await CreateClient(handler).SearchAsync(string.Empty, 0, 50, TestContext.Current.CancellationToken);
+    await CreateClient(handler).SearchAsync(string.Empty, SearchFilters.None, 0, 50, TestContext.Current.CancellationToken);
 
     Assert.Equal("http://api.test/api/search?q=&offset=0&limit=50", Assert.Single(handler.Requests).Uri.AbsoluteUri);
   }
@@ -111,7 +111,7 @@ public class ScriniumApiClientTests
       ]}
       """;
 
-    SearchPage page = await CreateClient(new RecordingHttpMessageHandler(body)).SearchAsync("", 0, 50, TestContext.Current.CancellationToken);
+    SearchPage page = await CreateClient(new RecordingHttpMessageHandler(body)).SearchAsync("", SearchFilters.None, 0, 50, TestContext.Current.CancellationToken);
 
     Assert.Equal(2, page.Total);
     Assert.Equal(0, page.Offset);
@@ -122,6 +122,78 @@ public class ScriniumApiClientTests
       h => Assert.Equal(new SearchHit(Guid.Parse("33333333-3333-3333-3333-333333333333"), Guid.Parse("22222222-2222-2222-2222-222222222222"), 1, null), h));
   }
 
+  [Fact]
+  public async Task SearchAsync_Filters_BecomeEscapedQueryParametersAfterThePage()
+  {
+    RecordingHttpMessageHandler handler = new(EmptyPage);
+    SearchFilters filters = new()
+    {
+      DocumentNumbers = [10423, 7],
+      ContentTypes = ["application/pdf"],
+      FileName = "invoice 2024",
+      Author = "Doe & Co",
+      CreatedFrom = new DateOnly(2026, 1, 1),
+      CreatedTo = new DateOnly(2026, 1, 31),
+      UploadedFrom = new DateOnly(2026, 12, 1),
+      UploadedTo = new DateOnly(2026, 12, 20),
+      UploadedBy = ["alice"],
+      FileMeta = [new("dept", "a=b&c")],
+    };
+
+    await CreateClient(handler).SearchAsync("x", filters, 0, 50, TestContext.Current.CancellationToken);
+
+    Assert.Equal(
+      "http://api.test/api/search?q=x&offset=0&limit=50&documentNumber=10423&documentNumber=7&contentType=application%2Fpdf"
+      + "&fileName=invoice%202024&author=Doe%20%26%20Co&createdFrom=2026-01-01&createdTo=2026-01-31&uploadedFrom=2026-12-01&uploadedTo=2026-12-20"
+      + "&uploadedBy=alice&fileMeta=dept%3Da%3Db%26c",
+      Assert.Single(handler.Requests).Uri.AbsoluteUri);
+  }
+
+  [Fact]
+  public async Task SearchAsync_NullFilters_ThrowsArgumentNullException()
+  {
+    await Assert.ThrowsAsync<ArgumentNullException>(
+      () => CreateClient(new RecordingHttpMessageHandler(EmptyPage)).SearchAsync("x", null!, 0, 50, TestContext.Current.CancellationToken)); // null! tests the guard.
+  }
+
+  [Fact]
+  public async Task SearchAsync_Answer_ParsesFileFactsAndSnippetParts()
+  {
+    const string body = """
+      {"total":1,"offset":0,"limit":50,"hits":[
+        {"sheetId":"11111111-1111-1111-1111-111111111111","rootId":"22222222-2222-2222-2222-222222222222","sequenceNumber":2,"documentNumber":10423,
+         "fileName":"Invoice_2024-03.pdf","contentType":"application/pdf","uploadedAt":"2026-12-19T10:00:00+00:00",
+         "snippet":[{"text":"the ","match":false},{"text":"invoice","match":true}]}
+      ]}
+      """;
+
+    SearchPage page = await CreateClient(new RecordingHttpMessageHandler(body)).SearchAsync("invoice", SearchFilters.None, 0, 50, TestContext.Current.CancellationToken);
+
+    SearchHit hit = Assert.Single(page.Hits);
+    Assert.Equal("Invoice_2024-03.pdf", hit.FileName);
+    Assert.Equal("application/pdf", hit.ContentType);
+    Assert.Equal(new DateTimeOffset(2026, 12, 19, 10, 0, 0, TimeSpan.Zero), hit.UploadedAt);
+    Assert.NotNull(hit.Snippet);
+    Assert.Equal([new SnippetPart("the ", false), new SnippetPart("invoice", true)], hit.Snippet);
+  }
+
+  [Fact]
+  public async Task SearchAsync_HitWithNullSnippet_ParsesAsNull()
+  {
+    const string body = """
+      {"total":1,"offset":0,"limit":50,"hits":[
+        {"sheetId":"11111111-1111-1111-1111-111111111111","rootId":"11111111-1111-1111-1111-111111111111","sequenceNumber":0,"documentNumber":1,
+         "fileName":"a.pdf","contentType":"application/pdf","uploadedAt":null,"snippet":null}
+      ]}
+      """;
+
+    SearchPage page = await CreateClient(new RecordingHttpMessageHandler(body)).SearchAsync("a", SearchFilters.None, 0, 50, TestContext.Current.CancellationToken);
+
+    SearchHit hit = Assert.Single(page.Hits);
+    Assert.Null(hit.Snippet);
+    Assert.Null(hit.UploadedAt);
+  }
+
   [Theory]
   [InlineData("not json")]
   [InlineData("null")]
@@ -130,7 +202,7 @@ public class ScriniumApiClientTests
   {
     ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler(body));
 
-    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.SearchAsync("", 0, 50, TestContext.Current.CancellationToken));
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.SearchAsync("", SearchFilters.None, 0, 50, TestContext.Current.CancellationToken));
 
     Assert.Equal("The API's answer could not be read.", ex.Message);
   }
@@ -225,7 +297,7 @@ public class ScriniumApiClientTests
   {
     ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler(body, statusCode));
 
-    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.SearchAsync("", 0, 50, TestContext.Current.CancellationToken));
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.SearchAsync("", SearchFilters.None, 0, 50, TestContext.Current.CancellationToken));
 
     Assert.Equal(expected, ex.Message);
     Assert.Equal(statusCode, ex.StatusCode);
@@ -244,7 +316,7 @@ public class ScriniumApiClientTests
   {
     ScriniumApiClient client = CreateClient(new ThrowingHttpMessageHandler(new HttpRequestException("connection refused")));
 
-    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.SearchAsync("", 0, 50, TestContext.Current.CancellationToken));
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.SearchAsync("", SearchFilters.None, 0, 50, TestContext.Current.CancellationToken));
 
     Assert.Equal("The API cannot be reached.", ex.Message);
     Assert.Null(ex.StatusCode);
@@ -255,7 +327,7 @@ public class ScriniumApiClientTests
   {
     ScriniumApiClient client = CreateClient(new ThrowingHttpMessageHandler(new TaskCanceledException("timed out")));
 
-    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.SearchAsync("", 0, 50, TestContext.Current.CancellationToken));
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.SearchAsync("", SearchFilters.None, 0, 50, TestContext.Current.CancellationToken));
 
     Assert.Equal("The API cannot be reached.", ex.Message);
   }
@@ -292,7 +364,7 @@ public class ScriniumApiClientTests
     {
       await cts.CancelAsync();
 
-      await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.SearchAsync("", 0, 50, cts.Token));
+      await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.SearchAsync("", SearchFilters.None, 0, 50, cts.Token));
     }
   }
 
