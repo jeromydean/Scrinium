@@ -138,4 +138,22 @@ public sealed class SearchResultItemTests
   {
     Assert.Throws<ArgumentNullException>(() => SearchResultItem.From(new SearchHit(SheetId, RootId, 0, 1), null!)); // null! tests the guard.
   }
+
+  [Theory]
+  [InlineData("application/pdf")]
+  [InlineData(null)]
+  public void From_Hit_KeepsTheContentType(string? contentType)
+  {
+    SearchResultItem item = SearchResultItem.From(new SearchHit(SheetId, RootId, 0, 1, "a.pdf", contentType), TimeZoneInfo.Utc);
+
+    Assert.Equal(contentType, item.ContentType);
+  }
+
+  [Fact]
+  public void Constructor_NoContentType_IsNull()
+  {
+    SearchResultItem item = new("Document 1", "Page 1", SheetId, RootId);
+
+    Assert.Null(item.ContentType);
+  }
 }

@@ -14,7 +14,8 @@ namespace Scrinium.Desktop.Views;
 
 /// <summary>
 /// The main window. Its data context is a <see cref="MainWindowViewModel"/>. The code-behind only
-/// turns scrolling, drops, double-clicks and viewer keys into the view model's commands, moves the
+/// turns scrolling, drops, double-clicks and viewer keys into the view model's commands, shows the
+/// drop overlay while files are dragged over the window, moves the
 /// keyboard focus between the results and the viewer, and keeps the current thumbnail in view.
 /// </summary>
 public sealed partial class MainWindow : Window
@@ -22,7 +23,9 @@ public sealed partial class MainWindow : Window
   public MainWindow()
   {
     InitializeComponent();
+    AddHandler(DragDrop.DragEnterEvent, OnDragOver);
     AddHandler(DragDrop.DragOverEvent, OnDragOver);
+    AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
     AddHandler(DragDrop.DropEvent, OnDrop);
     ResultsList.AddHandler(ScrollViewer.ScrollChangedEvent, OnResultsScrolled);
     ResultsList.DoubleTapped += OnResultDoubleTapped;
@@ -49,12 +52,22 @@ public sealed partial class MainWindow : Window
 
   private void OnDragOver(object? sender, DragEventArgs e)
   {
-    e.DragEffects = CanTakeDrop(ViewModel, e) ? DragDropEffects.Copy : DragDropEffects.None;
+    bool canTake = CanTakeDrop(ViewModel, e);
+    e.DragEffects = canTake ? DragDropEffects.Copy : DragDropEffects.None;
+    DropOverlay.IsVisible = canTake;
+  }
+
+  // Moving between controls raises a leave and then an enter in the same input pass, so the overlay
+  // doesn't flicker; leaving the window hides it.
+  private void OnDragLeave(object? sender, DragEventArgs e)
+  {
+    DropOverlay.IsVisible = false;
   }
 
   // async void: an event handler. Failures reading a file are reported per file by the view model.
   private async void OnDrop(object? sender, DragEventArgs e)
   {
+    DropOverlay.IsVisible = false;
     MainWindowViewModel? viewModel = ViewModel;
     if (!CanTakeDrop(viewModel, e) || viewModel is null)
     {

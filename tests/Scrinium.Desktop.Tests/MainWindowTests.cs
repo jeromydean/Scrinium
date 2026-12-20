@@ -1038,6 +1038,355 @@ public sealed class MainWindowTests
     }
   }
 
+  [AvaloniaFact]
+  public void Window_Opened_HasTheLogoIconAndAMinimumSize()
+  {
+    (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
+    try
+    {
+      Assert.NotNull(window.Icon);
+      Assert.Equal(800, window.MinWidth);
+      Assert.Equal(560, window.MinHeight);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public void EmptyStates_SignedOut_ShowOnlyTheSignInState()
+  {
+    (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
+    try
+    {
+      Assert.True(Find<StackPanel>(window, "SignedOutState").IsVisible);
+      Assert.False(Find<StackPanel>(window, "StartState").IsVisible);
+      Assert.False(Find<StackPanel>(window, "NoResultsState").IsVisible);
+      Assert.Contains("Sign in to search your documents", TextsIn(Find<StackPanel>(window, "SignedOutState")));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task StartState_SignedInAndNoSearchAnswered_IsShown()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 1, count: 1);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+
+      viewModel.Search.Clear();
+      Dispatcher.UIThread.RunJobs();
+
+      Assert.True(Find<StackPanel>(window, "StartState").IsVisible);
+      Assert.False(Find<StackPanel>(window, "SignedOutState").IsVisible);
+      Assert.False(Find<StackPanel>(window, "NoResultsState").IsVisible);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task NoResultsState_EmptyAnswer_IsShownWithoutClearFilters()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 0, count: 0);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Dispatcher.UIThread.RunJobs();
+
+      Assert.True(Find<StackPanel>(window, "NoResultsState").IsVisible);
+      Assert.False(Find<StackPanel>(window, "StartState").IsVisible);
+      Assert.False(Find<Button>(window, "EmptyClearFiltersButton").IsVisible);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task EmptyClearFiltersButton_FilterSetAndClicked_ClearsTheFiltersAndSearchesAgain()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 0, count: 0);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      viewModel.Search.Filters.FileName = "march";
+      await viewModel.Search.SearchCommand.ExecuteAsync(null);
+      Button clear = Find<Button>(window, "EmptyClearFiltersButton");
+      Dispatcher.UIThread.RunJobs();
+      Assert.True(clear.IsVisible);
+
+      Click(window, clear);
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+
+      Assert.False(viewModel.Search.Filters.HasActiveFilters);
+      Assert.False(clear.IsVisible);
+      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), SearchFilters.None, 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task NoResultsState_Hits_IsHidden()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 2, count: 2);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Dispatcher.UIThread.RunJobs();
+
+      Assert.False(Find<StackPanel>(window, "NoResultsState").IsVisible);
+      Assert.False(Find<StackPanel>(window, "StartState").IsVisible);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task SearchErrorPanel_SearchFails_ShowsTheErrorAndNoEmptyState()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new ScriniumApiException("The API cannot be reached."));
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Dispatcher.UIThread.RunJobs();
+
+      Assert.True(Find<StackPanel>(window, "SearchErrorPanel").IsVisible);
+      Assert.False(Find<StackPanel>(window, "StartState").IsVisible);
+      Assert.False(Find<StackPanel>(window, "NoResultsState").IsVisible);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaTheory]
+  [InlineData(ApiStatus.Reachable, true, false, false)]
+  [InlineData(ApiStatus.SignInRequired, true, false, false)]
+  [InlineData(ApiStatus.Error, false, true, true)]
+  [InlineData(ApiStatus.Unreachable, false, true, true)]
+  public async Task ConnectionDotAndInfoBar_CheckFinished_FollowTheStatus(ApiStatus status, bool reachable, bool problem, bool infoBar)
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(status);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object);
+    try
+    {
+      await viewModel.CheckApiCommand.ExecuteAsync(null);
+      Dispatcher.UIThread.RunJobs();
+
+      Avalonia.Controls.Shapes.Ellipse dot = Find<Avalonia.Controls.Shapes.Ellipse>(window, "ConnectionDot");
+      Assert.Equal(reachable, dot.Classes.Contains("reachable"));
+      Assert.Equal(problem, dot.Classes.Contains("problem"));
+      Assert.Equal(viewModel.StatusText, ToolTip.GetTip(dot));
+      Assert.Equal(infoBar, Find<Border>(window, "InfoBar").IsVisible);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task UserAvatar_SignedIn_ShowsTheInitial()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 0, count: 0);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      Assert.False(Find<Border>(window, "UserAvatar").IsVisible);
+
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Dispatcher.UIThread.RunJobs();
+
+      Border avatar = Find<Border>(window, "UserAvatar");
+      Assert.True(avatar.IsVisible);
+      Assert.Equal(["D"], TextsIn(avatar));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaTheory]
+  [InlineData("FirstPageButton", "First page")]
+  [InlineData("PreviousPageButton", "Previous page")]
+  [InlineData("NextPageButton", "Next page")]
+  [InlineData("LastPageButton", "Last page")]
+  [InlineData("SignOutButton", "Sign out")]
+  [InlineData("UploadsPaneButton", "Uploads pane")]
+  public void IconButtons_Always_HaveAnAccessibleNameAndTooltip(string name, string accessibleName)
+  {
+    (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
+    try
+    {
+      Control button = Find<Control>(window, name);
+
+      Assert.Equal(accessibleName, AutomationProperties.GetName(button));
+      Assert.NotNull(ToolTip.GetTip(button));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task UploadsPaneButton_Clicked_CollapsesAndReopensThePane()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 0, count: 0);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Border pane = Find<Border>(window, "UploadsPane");
+      ToggleButton toggle = Find<ToggleButton>(window, "UploadsPaneButton");
+      Assert.True(pane.IsVisible);
+
+      Click(window, toggle);
+      Assert.False(pane.IsVisible);
+      Assert.False(viewModel.Upload.IsPaneOpen);
+
+      Click(window, toggle);
+      Assert.True(pane.IsVisible);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task DropOverlay_FilesDraggedOverThenLeave_ShowsThenHides()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 0, count: 0);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Border overlay = Find<Border>(window, "DropOverlay");
+      DataTransfer data = new();
+      data.Add(DataTransferItem.CreateFile(StorageFile("a.pdf", 4).Object));
+      Point center = new(window.Bounds.Width / 2, window.Bounds.Height / 2);
+      Assert.False(overlay.IsVisible);
+
+      window.DragDrop(center, RawDragEventType.DragEnter, data, DragDropEffects.Copy, RawInputModifiers.None);
+      window.DragDrop(center, RawDragEventType.DragOver, data, DragDropEffects.Copy, RawInputModifiers.None);
+      Assert.True(overlay.IsVisible);
+
+      window.DragDrop(new Point(-10, -10), RawDragEventType.DragLeave, data, DragDropEffects.Copy, RawInputModifiers.None);
+      Assert.False(overlay.IsVisible);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task DropOverlay_FilesDropped_IsHiddenAfterTheDrop()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 0, count: 0);
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+
+      Drop(window, StorageFile("a.pdf", 4).Object);
+
+      Assert.False(Find<Border>(window, "DropOverlay").IsVisible);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public void DropOverlay_SignedOut_StaysHidden()
+  {
+    (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
+    try
+    {
+      DataTransfer data = new();
+      data.Add(DataTransferItem.CreateFile(StorageFile("a.pdf", 4).Object));
+      Point center = new(window.Bounds.Width / 2, window.Bounds.Height / 2);
+
+      window.DragDrop(center, RawDragEventType.DragEnter, data, DragDropEffects.Copy, RawInputModifiers.None);
+      window.DragDrop(center, RawDragEventType.DragOver, data, DragDropEffects.Copy, RawInputModifiers.None);
+
+      Assert.False(Find<Border>(window, "DropOverlay").IsVisible);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task Screenshot_DarkTheme_SavesPngs()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
+    Guid rootId = AnswerBundleWithThumbnails(apiClient, 513, 3)[0];
+    AnswerSearchWith(apiClient,
+      FactsHit(10423, 0, "Invoice_2026-11.pdf", [new SnippetPart("The ", false), new SnippetPart("invoice", true), new SnippetPart(" total is due within 30 days.", false)]) with { RootId = rootId, SheetId = rootId },
+      FactsHit(9001, 0, "Photo.jpg", null) with { ContentType = "image/jpeg" });
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      // Only this window: the app-wide theme stays as it is for the other tests.
+      window.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+      string signedOut = ViewCapture.SavePng(window, "main-window-dark-signed-out");
+
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      viewModel.Search.Filters.IsOpen = true;
+      await WaitForAsync(() => viewModel.Search.Results.Count == 2 && viewModel.Search.Results.All(r => r.Image is not null));
+      string results = ViewCapture.SavePng(window, "main-window-dark-search-results");
+
+      await OpenViewerAsync(viewModel, rootId);
+      await WaitForAsync(() => viewModel.Viewer.Thumbnails.All(t => t.Image is not null));
+      string viewer = ViewCapture.SavePng(window, "main-window-dark-viewer");
+
+      Assert.All([signedOut, results, viewer], path => Assert.True(new FileInfo(path).Length > 0));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
   // A bundle of count sheets, the first being the root. Thumbnails are real PNGs in alternating colors.
   private static List<Guid> AnswerBundleWithThumbnails(Mock<IScriniumApiClient> apiClient, long documentNumber, int count)
   {

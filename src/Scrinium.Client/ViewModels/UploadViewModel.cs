@@ -48,6 +48,10 @@ public sealed partial class UploadViewModel : ObservableObject
   [ObservableProperty]
   public partial bool IsUploading { get; private set; }
 
+  /// <summary>Whether the uploads pane is open. It starts open; the user can collapse it.</summary>
+  [ObservableProperty]
+  public partial bool IsPaneOpen { get; set; } = true;
+
   [RelayCommand]
   private async Task PickAndUploadAsync(CancellationToken ct)
   {

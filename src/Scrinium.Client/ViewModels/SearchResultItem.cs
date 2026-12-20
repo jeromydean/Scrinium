@@ -18,13 +18,15 @@ public sealed partial class SearchResultItem : ObservableObject
   /// <param name="rootId">The bundle's root sheet id.</param>
   /// <param name="accessibleName">The screen reader label; <c>null</c> for "title, detail".</param>
   /// <param name="snippet">The snippet's parts, whitespace already collapsed; <c>null</c> for none.</param>
+  /// <param name="contentType">The source file's content type, e.g. "application/pdf"; <c>null</c> when unknown.</param>
   public SearchResultItem(
     string title,
     string detail,
     Guid sheetId,
     Guid rootId,
     string? accessibleName = null,
-    IReadOnlyList<SnippetPart>? snippet = null)
+    IReadOnlyList<SnippetPart>? snippet = null,
+    string? contentType = null)
   {
     ArgumentNullException.ThrowIfNull(title);
     ArgumentNullException.ThrowIfNull(detail);
@@ -34,6 +36,7 @@ public sealed partial class SearchResultItem : ObservableObject
     RootId = rootId;
     AccessibleName = accessibleName ?? string.Format(CultureInfo.InvariantCulture, "{0}, {1}", title, detail);
     Snippet = snippet ?? [];
+    ContentType = contentType;
   }
 
   /// <summary>The bundle's title, e.g. "Document 10423".</summary>
@@ -53,6 +56,9 @@ public sealed partial class SearchResultItem : ObservableObject
 
   /// <summary>The page text around the match, in parts; empty when the page text didn't match.</summary>
   public IReadOnlyList<SnippetPart> Snippet { get; }
+
+  /// <summary>The source file's content type, e.g. "application/pdf"; <c>null</c> when unknown.</summary>
+  public string? ContentType { get; }
 
   /// <summary><c>true</c> when <see cref="Snippet"/> has text.</summary>
   public bool HasSnippet => Snippet.Count > 0;
@@ -79,7 +85,8 @@ public sealed partial class SearchResultItem : ObservableObject
       hit.SheetId,
       hit.RootId,
       DescribeAccessibleName(hit, zone),
-      CollapseSnippet(hit.Snippet));
+      CollapseSnippet(hit.Snippet),
+      hit.ContentType);
   }
 
   /// <summary>

@@ -46,4 +46,17 @@ public sealed class SnippetTextBlockTests
     Assert.NotNull(block.Inlines);
     Assert.Equal(["new"], block.Inlines.OfType<Run>().Select(r => r.Text));
   }
+
+  [AvaloniaFact]
+  public void Parts_Match_HasDarkTextAndPlainPartsKeepTheThemeColor()
+  {
+    SnippetTextBlock block = new();
+
+    block.Parts = [new SnippetPart("Total due ", false), new SnippetPart("tax", true)];
+
+    Assert.NotNull(block.Inlines);
+    Run[] runs = block.Inlines.OfType<Run>().ToArray();
+    Assert.Same(SnippetTextBlock.MatchForeground, runs[1].Foreground);
+    Assert.False(runs[0].IsSet(TextElement.ForegroundProperty));
+  }
 }

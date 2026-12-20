@@ -36,7 +36,7 @@ public sealed partial class SearchViewModel : ObservableObject
     ArgumentNullException.ThrowIfNull(timeProvider);
     _apiClient = apiClient;
     _timeProvider = timeProvider;
-    Results.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ResultSummary));
+    Results.CollectionChanged += (_, _) => NotifyResultState();
   }
 
   /// <summary>The search text.</summary>
@@ -75,6 +75,12 @@ public sealed partial class SearchViewModel : ObservableObject
   /// </summary>
   public string? ResultSummary => _hasResults ? Summarize(Results.Count, Total) : null;
 
+  /// <summary><c>true</c> once a search has answered and the list shows its results.</summary>
+  public bool HasAnswered => _hasResults;
+
+  /// <summary><c>true</c> when a search has answered with no results.</summary>
+  public bool IsEmptyResult => _hasResults && Results.Count == 0;
+
   /// <summary>Returns the summary shown under the search box.</summary>
   /// <param name="shown">How many results are loaded.</param>
   /// <param name="total">How many match in all.</param>
@@ -104,7 +110,14 @@ public sealed partial class SearchViewModel : ObservableObject
     SearchError = null;
     IsSearching = false;
     IsLoadingMore = false;
+    NotifyResultState();
+  }
+
+  private void NotifyResultState()
+  {
     OnPropertyChanged(nameof(ResultSummary));
+    OnPropertyChanged(nameof(HasAnswered));
+    OnPropertyChanged(nameof(IsEmptyResult));
   }
 
   // More pages exist, but the next offset is beyond what the API serves.
@@ -131,7 +144,7 @@ public sealed partial class SearchViewModel : ObservableObject
     SearchError = null;
     IsLoadingMore = false;
     IsSearching = true;
-    OnPropertyChanged(nameof(ResultSummary));
+    NotifyResultState();
     IReadOnlyList<SearchResultItem> added = [];
     try
     {
@@ -241,7 +254,7 @@ public sealed partial class SearchViewModel : ObservableObject
     // An empty page means fewer results exist than the total said (documents were removed): stop loading.
     Total = page.Hits.Count == 0 ? Results.Count : Math.Max(page.Total, Results.Count);
     _hasResults = true;
-    OnPropertyChanged(nameof(ResultSummary));
+    NotifyResultState();
     return added;
   }
 

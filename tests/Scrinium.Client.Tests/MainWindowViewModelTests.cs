@@ -390,6 +390,76 @@ public class MainWindowViewModelTests
     tokenClient.Verify(c => c.RevokeAsync("refresh-1", It.IsAny<CancellationToken>()), Times.Once);
   }
 
+  [Theory]
+  [InlineData(ApiStatus.Reachable, true, false)]
+  [InlineData(ApiStatus.SignInRequired, true, false)]
+  [InlineData(ApiStatus.Error, false, true)]
+  [InlineData(ApiStatus.Unreachable, false, true)]
+  public async Task CheckApiCommand_ProbeResult_SetsReachableAndProblemFlags(ApiStatus status, bool reachable, bool problem)
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(status);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, new Mock<ISignInFlow>());
+
+    await viewModel.CheckApiCommand.ExecuteAsync(null);
+
+    Assert.Equal(reachable, viewModel.IsApiReachable);
+    Assert.Equal(problem, viewModel.HasApiProblem);
+  }
+
+  [Fact]
+  public void Constructor_BeforeTheFirstCheck_IsNeitherReachableNorAProblem()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), new Mock<ISignInFlow>());
+
+    Assert.False(viewModel.IsApiReachable);
+    Assert.False(viewModel.HasApiProblem);
+  }
+
+  [Fact]
+  public async Task CheckApiCommand_StatusChanges_RaisesTheFlagsChanged()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Unreachable);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, new Mock<ISignInFlow>());
+    List<string?> changed = [];
+    viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+    await viewModel.CheckApiCommand.ExecuteAsync(null);
+
+    Assert.Contains(nameof(MainWindowViewModel.IsApiReachable), changed);
+    Assert.Contains(nameof(MainWindowViewModel.HasApiProblem), changed);
+  }
+
+  [Theory]
+  [InlineData("devuser", "D")]
+  [InlineData("jane.doe", "JD")]
+  [InlineData("Jane Mary Doe", "JM")]
+  [InlineData("j-doe", "JD")]
+  [InlineData("x", "X")]
+  [InlineData("  ", "?")]
+  [InlineData("._-", "?")]
+  [InlineData(null, "?")]
+  public void Initials_UserName_ReturnsTheAvatarLetters(string? userName, string expected)
+  {
+    Assert.Equal(expected, MainWindowViewModel.Initials(userName));
+  }
+
+  [Fact]
+  public async Task SignInThenSignOut_UserInitials_FollowTheUser()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    Assert.Null(viewModel.UserInitials);
+
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    Assert.Equal("D", viewModel.UserInitials);
+
+    await viewModel.SignOutCommand.ExecuteAsync(null);
+    Assert.Null(viewModel.UserInitials);
+  }
+
   private static AuthenticationService CreateAuthentication(Mock<ISignInFlow> flow) =>
     CreateAuthentication(flow, new Mock<ITokenClient>(), new FakeTimeProvider());
 

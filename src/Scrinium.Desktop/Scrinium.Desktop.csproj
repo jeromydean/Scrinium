@@ -8,7 +8,13 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <!-- Windows 10/11 compatibility; WebView2's native host needs it (UI-4 sign-in dialog). -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The exe's icon (UI-12), made from assets/logo_square.png. -->
+    <ApplicationIcon>Assets\scrinium.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- The page viewer (UI-3): viewer.html, viewer.js and the bundled pdf.js, next to the app. -->
@@ -24,6 +30,7 @@
     <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Material.Icons.Avalonia" Version="3.0.2" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.*" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.*" />
   </ItemGroup>

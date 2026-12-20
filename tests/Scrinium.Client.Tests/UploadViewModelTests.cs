@@ -239,6 +239,17 @@ public class UploadViewModelTests
     Assert.Throws<ArgumentNullException>(() => new UploadViewModel(new Mock<IScriniumApiClient>().Object, null!)); // null! tests the guard.
   }
 
+  [Fact]
+  public void IsPaneOpen_NewViewModel_IsOpenAndCanBeCollapsed()
+  {
+    UploadViewModel viewModel = new(new Mock<IScriniumApiClient>().Object, new Mock<IFilePicker>().Object);
+    Assert.True(viewModel.IsPaneOpen);
+
+    viewModel.IsPaneOpen = false;
+
+    Assert.False(viewModel.IsPaneOpen);
+  }
+
   private static InMemoryUploadSource Source(string name) => new(name, [0x25, 0x50, 0x44, 0x46]);
 
   private static Mock<IFilePicker> Picker(params IUploadSource[] files)

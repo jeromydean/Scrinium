@@ -552,6 +552,78 @@ public class SearchViewModelTests
     Assert.Equal([2], viewModel.Results[0].Image);
   }
 
+  [Fact]
+  public void Constructor_BeforeAnySearch_HasNotAnsweredAndIsNotEmpty()
+  {
+    SearchViewModel viewModel = new(new Mock<IScriniumApiClient>().Object, Time);
+
+    Assert.False(viewModel.HasAnswered);
+    Assert.False(viewModel.IsEmptyResult);
+  }
+
+  [Fact]
+  public async Task SearchCommand_NoHits_HasAnsweredAndIsEmpty()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerAnySearch(apiClient, Page(total: 0, offset: 0, count: 0));
+    SearchViewModel viewModel = new(apiClient.Object, Time);
+    List<string?> changed = [];
+    viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+    await viewModel.SearchCommand.ExecuteAsync(null);
+
+    Assert.True(viewModel.HasAnswered);
+    Assert.True(viewModel.IsEmptyResult);
+    Assert.Contains(nameof(SearchViewModel.HasAnswered), changed);
+    Assert.Contains(nameof(SearchViewModel.IsEmptyResult), changed);
+  }
+
+  [Fact]
+  public async Task SearchCommand_Hits_HasAnsweredAndIsNotEmpty()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerAnySearch(apiClient, Page(total: 2, offset: 0, count: 2));
+    SearchViewModel viewModel = new(apiClient.Object, Time);
+
+    await viewModel.SearchCommand.ExecuteAsync(null);
+
+    Assert.True(viewModel.HasAnswered);
+    Assert.False(viewModel.IsEmptyResult);
+  }
+
+  [Fact]
+  public async Task SearchCommand_WhilePending_HasNotAnswered()
+  {
+    TaskCompletionSource<SearchPage> pending = new();
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerAnySearch(apiClient, Page(total: 0, offset: 0, count: 0));
+    SearchViewModel viewModel = new(apiClient.Object, Time);
+    await viewModel.SearchCommand.ExecuteAsync(null);
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .Returns(pending.Task);
+
+    Task running = viewModel.SearchCommand.ExecuteAsync(null);
+
+    Assert.False(viewModel.HasAnswered);
+    Assert.False(viewModel.IsEmptyResult);
+    pending.SetResult(Page(total: 0, offset: 0, count: 0));
+    await running;
+  }
+
+  [Fact]
+  public async Task Clear_AfterAnEmptyAnswer_HasNotAnsweredAndIsNotEmpty()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerAnySearch(apiClient, Page(total: 0, offset: 0, count: 0));
+    SearchViewModel viewModel = new(apiClient.Object, Time);
+    await viewModel.SearchCommand.ExecuteAsync(null);
+
+    viewModel.Clear();
+
+    Assert.False(viewModel.HasAnswered);
+    Assert.False(viewModel.IsEmptyResult);
+  }
+
   private static void AnswerAnySearch(Mock<IScriniumApiClient> apiClient, SearchPage page)
   {
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))

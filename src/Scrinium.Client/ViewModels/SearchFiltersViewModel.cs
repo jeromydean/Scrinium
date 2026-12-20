@@ -43,37 +43,37 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   /// <summary>Words that must all occur in the file name; blank for none.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label))]
+  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label), nameof(HasActiveFilters))]
   public partial string? FileName { get; set; }
 
   /// <summary>Words that must all occur in the file's author; blank for none.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label))]
+  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label), nameof(HasActiveFilters))]
   public partial string? Author { get; set; }
 
   /// <summary>Document numbers separated by commas or spaces; blank for none.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label))]
+  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label), nameof(HasActiveFilters))]
   public partial string? DocumentNumbers { get; set; }
 
   /// <summary>The first upload day, or <c>null</c>. Only the date part counts.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label))]
+  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label), nameof(HasActiveFilters))]
   public partial DateTime? UploadedFrom { get; set; }
 
   /// <summary>The last upload day, or <c>null</c>. Only the date part counts.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label))]
+  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label), nameof(HasActiveFilters))]
   public partial DateTime? UploadedTo { get; set; }
 
   /// <summary>The first day the file may have been created on, or <c>null</c>.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label))]
+  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label), nameof(HasActiveFilters))]
   public partial DateTime? CreatedFrom { get; set; }
 
   /// <summary>The last day the file may have been created on, or <c>null</c>.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label))]
+  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label), nameof(HasActiveFilters))]
   public partial DateTime? CreatedTo { get; set; }
 
   /// <summary>One check box per file type (<see cref="SearchFileTypes.All"/>).</summary>
@@ -89,6 +89,9 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     + Count(FileTypes.Any(t => t.IsSelected))
     + Count(UploadedFrom is not null || UploadedTo is not null)
     + Count(CreatedFrom is not null || CreatedTo is not null);
+
+  /// <summary><c>true</c> when at least one filter is set.</summary>
+  public bool HasActiveFilters => ActiveCount > 0;
 
   /// <summary>The filter button's text: "Filters", or "Filters (2)" when two are set.</summary>
   public string Label =>
@@ -203,6 +206,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     {
       OnPropertyChanged(nameof(ActiveCount));
       OnPropertyChanged(nameof(Label));
+      OnPropertyChanged(nameof(HasActiveFilters));
     }
   }
 }

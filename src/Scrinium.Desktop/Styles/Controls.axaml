@@ -1,0 +1,137 @@
+<!-- UI-12: shared styles for the main window. Colors come from Theme.axaml. -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+        xmlns:views="using:Scrinium.Desktop.Views">
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{DynamicResource ScCardBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource ScCardCornerRadius}" />
+  </Style>
+
+  <Style Selector="TextBlock.title">
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.appName">
+    <Setter Property="FontSize" Value="18" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBlock.caption">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource ScMutedForegroundBrush}" />
+  </Style>
+  <Style Selector="TextBlock.sectionHeader">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource ScMutedForegroundBrush}" />
+  </Style>
+  <Style Selector="TextBlock.error">
+    <Setter Property="Foreground" Value="{DynamicResource ScErrorBrush}" />
+  </Style>
+  <Style Selector="TextBlock.emptyTitle">
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="TextAlignment" Value="Center" />
+  </Style>
+  <Style Selector="mi|MaterialIcon.emptyIcon">
+    <Setter Property="Width" Value="56" />
+    <Setter Property="Height" Value="56" />
+    <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="StackPanel.emptyState">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Spacing" Value="10" />
+    <Setter Property="MaxWidth" Value="360" />
+  </Style>
+
+  <!-- A button with an icon in front of its text; the icon is set with views:ButtonIcon.Kind. -->
+  <Style Selector="Button.withIcon, ToggleButton.withIcon">
+    <Setter Property="ContentTemplate">
+      <DataTemplate x:DataType="x:String">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <mi:MaterialIcon Kind="{Binding $parent[ContentControl].(views:ButtonIcon.Kind)}" Width="16" Height="16" />
+          <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+        </StackPanel>
+      </DataTemplate>
+    </Setter>
+  </Style>
+
+  <!-- An icon-only button; it carries a tooltip and an accessible name instead of text. -->
+  <Style Selector="Button.iconOnly, ToggleButton.iconOnly">
+    <Setter Property="Padding" Value="8" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.iconOnly:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.iconOnly:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+  <Style Selector="Button.iconOnly mi|MaterialIcon, ToggleButton.iconOnly mi|MaterialIcon">
+    <Setter Property="Width" Value="18" />
+    <Setter Property="Height" Value="18" />
+  </Style>
+
+  <!-- A checked toggle (Filters, the uploads pane) is tinted, not filled, so the accent Search button stays the one strong action. -->
+  <Style Selector="ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+  </Style>
+  <Style Selector="ToggleButton:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+  </Style>
+  <Style Selector="ToggleButton:checked:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+  </Style>
+
+  <!-- Text-only, in the accent color. -->
+  <Style Selector="Button.subtle">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+  </Style>
+
+  <Style Selector="Ellipse.connectionDot">
+    <Setter Property="Width" Value="10" />
+    <Setter Property="Height" Value="10" />
+    <Setter Property="Fill" Value="{DynamicResource ScNeutralDotBrush}" />
+  </Style>
+  <Style Selector="Ellipse.connectionDot.reachable">
+    <Setter Property="Fill" Value="{DynamicResource ScSuccessBrush}" />
+  </Style>
+  <Style Selector="Ellipse.connectionDot.problem">
+    <Setter Property="Fill" Value="{DynamicResource ScErrorBrush}" />
+  </Style>
+
+  <Style Selector="Border.avatar">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="Background" Value="{DynamicResource ScAccentBrush}" />
+  </Style>
+  <Style Selector="Border.avatar > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource ScOnAccentBrush}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="Border.thumbnailPlaceholder">
+    <Setter Property="Background" Value="{DynamicResource ScPlaceholderBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="4" />
+  </Style>
+</Styles>

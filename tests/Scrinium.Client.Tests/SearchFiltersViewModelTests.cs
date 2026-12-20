@@ -200,4 +200,33 @@ public sealed class SearchFiltersViewModelTests
 
   private static SearchFileTypeOption Option(SearchFiltersViewModel filters, string label) =>
     filters.FileTypes.Single(o => o.Label == label);
+
+  [Fact]
+  public void HasActiveFilters_SetThenCleared_FollowsTheCount()
+  {
+    SearchFiltersViewModel filters = new();
+    List<string?> changed = [];
+    filters.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+    Assert.False(filters.HasActiveFilters);
+
+    filters.FileName = "march";
+    Assert.True(filters.HasActiveFilters);
+    Assert.Contains(nameof(SearchFiltersViewModel.HasActiveFilters), changed);
+
+    filters.Clear();
+    Assert.False(filters.HasActiveFilters);
+  }
+
+  [Fact]
+  public void HasActiveFilters_FileTypeTicked_IsTrueAndRaised()
+  {
+    SearchFiltersViewModel filters = new();
+    List<string?> changed = [];
+    filters.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+    filters.FileTypes[0].IsSelected = true;
+
+    Assert.True(filters.HasActiveFilters);
+    Assert.Contains(nameof(SearchFiltersViewModel.HasActiveFilters), changed);
+  }
 }

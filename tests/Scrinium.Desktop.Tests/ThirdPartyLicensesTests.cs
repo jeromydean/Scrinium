@@ -13,6 +13,8 @@ public sealed class ThirdPartyLicensesTests
   [InlineData("licenses/skiasharp-harfbuzzsharp-third-party-notices.txt")]
   [InlineData("licenses/communitytoolkit-mvvm.md")]
   [InlineData("licenses/pdfjs.txt")]
+  [InlineData("licenses/material-icons.txt")]
+  [InlineData("licenses/material-design-icons.txt")]
   public void BuildOutput_ThirdPartyFolder_ContainsLicenseFile(string relativePath)
   {
     string path = Path.Combine(AppContext.BaseDirectory, "third-party", relativePath);

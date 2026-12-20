@@ -18,7 +18,7 @@ public sealed partial class UploadItem : ObservableObject
 
   /// <summary>Where the file is in the upload.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(StateText))]
+  [NotifyPropertyChangedFor(nameof(StateText), nameof(IsActive), nameof(IsDone), nameof(IsFailed))]
   public partial UploadState State { get; set; } = UploadState.Waiting;
 
   /// <summary>The result sentence, or <c>null</c> while it isn't finished.</summary>
@@ -27,6 +27,15 @@ public sealed partial class UploadItem : ObservableObject
 
   /// <summary><see cref="State"/> as a word for the list.</summary>
   public string StateText => Describe(State);
+
+  /// <summary><c>true</c> while the file is waiting or uploading.</summary>
+  public bool IsActive => State is UploadState.Waiting or UploadState.Uploading;
+
+  /// <summary><c>true</c> once the API has accepted the file.</summary>
+  public bool IsDone => State == UploadState.Done;
+
+  /// <summary><c>true</c> when the upload failed.</summary>
+  public bool IsFailed => State == UploadState.Failed;
 
   /// <summary>Returns the word shown for a state.</summary>
   public static string Describe(UploadState state) => state switch

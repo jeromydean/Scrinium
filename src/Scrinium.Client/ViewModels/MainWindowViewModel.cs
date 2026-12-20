@@ -15,6 +15,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary>Shown when the identity provider ended the session (it refused to renew it).</summary>
   public const string SessionEndedMessage = "Your session has ended. Sign in again.";
 
+  private static readonly char[] InitialsSeparators = [' ', '.', '-', '_'];
+
   private readonly IScriniumApiClient _apiClient;
   private readonly IAuthenticationService _authentication;
 
@@ -60,7 +62,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   /// <summary>The result of the last check, or <c>null</c> while none has finished.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(StatusText))]
+  [NotifyPropertyChangedFor(nameof(StatusText), nameof(IsApiReachable), nameof(HasApiProblem))]
   public partial ApiStatus? Status { get; private set; }
 
   /// <summary><c>true</c> while a check is running.</summary>
@@ -69,6 +71,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   /// <summary>One sentence describing <see cref="Status"/>.</summary>
   public string StatusText => Describe(Status, ApiBaseUrl);
+
+  /// <summary><c>true</c> when the last check reached the API (signed in or not).</summary>
+  public bool IsApiReachable => Status is ApiStatus.Reachable or ApiStatus.SignInRequired;
+
+  /// <summary><c>true</c> when the last check found the API unreachable or failing.</summary>
+  public bool HasApiProblem => Status is ApiStatus.Error or ApiStatus.Unreachable;
 
   /// <summary><c>true</c> while a user is signed in.</summary>
   [ObservableProperty]
@@ -85,6 +93,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary>"Signed in as &lt;name&gt;", or <c>null</c> while nobody is signed in.</summary>
   [ObservableProperty]
   public partial string? SignedInAs { get; private set; }
+
+  /// <summary>The signed-in user's initials for the avatar (e.g. "D" for "devuser", "JD" for "jane.doe"), or <c>null</c> while nobody is signed in.</summary>
+  [ObservableProperty]
+  public partial string? UserInitials { get; private set; }
 
   /// <summary><c>true</c> while the sign-in window is open.</summary>
   [ObservableProperty]
@@ -115,6 +127,29 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <param name="userName">The user's name, or <c>null</c> when unknown.</param>
   public static string DescribeSignedIn(string? userName) =>
     string.IsNullOrWhiteSpace(userName) ? "Signed in" : $"Signed in as {userName}";
+
+  /// <summary>
+  /// Returns the avatar's capital letters for a user name: the first letters of its first two words
+  /// (split on spaces, dots, dashes and underscores), or its first letter when it is one word.
+  /// "?" when the name is blank.
+  /// </summary>
+  /// <param name="userName">The user's name, or <c>null</c> when unknown.</param>
+  public static string Initials(string? userName)
+  {
+    if (string.IsNullOrWhiteSpace(userName))
+    {
+      return "?";
+    }
+
+    string[] words = userName.Split(InitialsSeparators, StringSplitOptions.RemoveEmptyEntries);
+    if (words.Length == 0)
+    {
+      return "?";
+    }
+
+    string letters = words.Length >= 2 ? string.Concat(words[0][0], words[1][0]) : words[0][..1];
+    return letters.ToUpperInvariant();
+  }
 
   [RelayCommand]
   private async Task CheckApiAsync(CancellationToken ct)
@@ -206,5 +241,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
   {
     IsSignedIn = _authentication.IsSignedIn;
     SignedInAs = IsSignedIn ? DescribeSignedIn(_authentication.CurrentUser) : null;
+    UserInitials = IsSignedIn ? Initials(_authentication.CurrentUser) : null;
   }
 }
