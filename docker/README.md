@@ -13,8 +13,11 @@ Everything Scrinium needs to run locally, in containers. The API and Worker run 
 
 1. Creates `.env` from `.env.example` on first run (dev-only defaults; `.env` is gitignored).
 2. Starts the containers and waits for every health check.
-3. Stores the dev connection string in the API and Worker **user-secrets** (outside the repo). Skip this with `-SkipUserSecrets`.
-4. Prints the URLs below.
+3. Applies the EF Core migrations the database doesn't have yet (`dotnet dotnet-ef database update`; nothing on an up-to-date database). This builds the API first, so stop the API and Worker before running `up.ps1`, or skip this with `-SkipMigrations`.
+4. Stores the dev connection string in the API and Worker **user-secrets** (outside the repo). Skip this with `-SkipUserSecrets`.
+5. Prints the URLs below.
+
+Keycloak imports the dev realm by itself on its first start, so after `.\docker\down.ps1 -Volumes` one `up.ps1` brings back the users, the clients and the database schema. The data (documents, the search index) stays empty.
 
 Podman is used when installed, otherwise Docker. On Windows/macOS, if Podman can't connect: `podman machine start`.
 
@@ -87,8 +90,7 @@ podman compose restart keycloak
 Checks the whole path: upload through the API, outbox, Worker, Solr index and its access filter.
 
 ```powershell
-.\docker\up.ps1
-dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection 'Host=localhost;Port=5432;Database=scrinium;Username=scrinium;Password=scrinium-dev-only'
+.\docker\up.ps1                                                # also applies the migrations
 dotnet run --project src\Scrinium.API --launch-profile http   # terminal 2
 dotnet run --project src\Scrinium.Worker                       # terminal 3
 .\docker\e2e-smoke.ps1                                         # -User devadmin, -ApiUrl, -TimeoutSeconds
@@ -116,7 +118,7 @@ All data lives in named volumes (`scrinium_postgres-data`, `scrinium_pgadmin-dat
 
 Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bind mount.
 
-**After a Postgres major-version bump** (e.g. 17 -> 19 in `docker-compose.yml`), the new server can't read the old data files. Wipe once with `.\docker\down.ps1 -Volumes`, then run `.\docker\up.ps1` and the EF migrations again. Keycloak re-imports the dev realm; Solr and SeaweedFS are wiped too, which keeps them consistent with the empty database.
+**After a Postgres major-version bump** (e.g. 17 -> 19 in `docker-compose.yml`), the new server can't read the old data files. Wipe once with `.\docker\down.ps1 -Volumes`, then run `.\docker\up.ps1` (it applies the migrations again). Keycloak re-imports the dev realm; Solr and SeaweedFS are wiped too, which keeps them consistent with the empty database.
 
 ## Troubleshooting
 
@@ -142,7 +144,7 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 | `../docker-compose.yml` | Service definitions |
 | `../.env.example` | Dev-only defaults, copied to `.env` |
 | `DevStack.ps1` | Shared helpers: Podman/Docker detection, `.env` handling |
-| `up.ps1` / `down.ps1` | Start (with user-secrets) / stop (`-Volumes` wipes data) |
+| `up.ps1` / `down.ps1` | Start (with migrations and user-secrets) / stop (`-Volumes` wipes data) |
 | `get-dev-token.ps1` | Dev access token from Keycloak |
 | `e2e-smoke.ps1` | End-to-end smoke test (upload -> Worker -> Solr access filter, outbox drained) |
 | `ui-live-check.ps1` | UI live check (TEST-4): uploads a document, then drives the real desktop window headless against the API (clicks, keys, screenshots). Same prerequisites as `e2e-smoke.ps1` |

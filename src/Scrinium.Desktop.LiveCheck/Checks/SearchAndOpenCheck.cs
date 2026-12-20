@@ -6,7 +6,7 @@ using Scrinium.Client.ViewModels;
 namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
-/// UI-2, UI-3 and SEARCH-2: the upload is found as one row (one hit per bundle, "Page 1 · file name") by typing in the search box, opens in the viewer by
+/// UI-2, UI-3 and SEARCH-2: the upload is found as one row (one hit per bundle, "Page 1 · file name · Uploaded day") by typing in the search box, opens in the viewer by
 /// double-click at page 1 with real page PDFs, flips with Next, and "Back to results" keeps the results.
 /// </summary>
 public sealed class SearchAndOpenCheck : ILiveCheck
@@ -23,8 +23,8 @@ public sealed class SearchAndOpenCheck : ILiveCheck
 
     await session.SearchForUploadAsync(ct);
     LiveSession.Expect(session.Find<ListBox>("ResultsList").ItemCount == 1, "The results list shows one row for the bundle.");
-    string expectedDetail = "Page 1 · " + upload.FileName;
-    LiveSession.Expect(session.ViewModel.Search.Results[0].Detail == expectedDetail, $"The row's detail reads '{expectedDetail}'.");
+    string expectedDetail = "Page 1 · " + upload.FileName + " · Uploaded ";
+    LiveSession.Expect(session.ViewModel.Search.Results[0].Detail.StartsWith(expectedDetail, StringComparison.Ordinal), $"The row's detail starts with '{expectedDetail}'.");
     session.SaveScreenshot("search-results");
 
     await session.OpenUploadAsync(ct);

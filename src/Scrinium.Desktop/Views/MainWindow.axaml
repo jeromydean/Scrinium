@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Scrinium.Client.ViewModels"
         xmlns:viewer="using:Scrinium.Desktop.Viewer"
+        xmlns:views="using:Scrinium.Desktop.Views"
         x:Class="Scrinium.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="Scrinium"
@@ -20,6 +21,13 @@
       <Setter Property="BorderThickness" Value="3" />
       <Setter Property="CornerRadius" Value="4" />
       <Setter Property="Padding" Value="4" />
+    </Style>
+    <Style Selector="ListBox#ResultsList > ListBoxItem" x:DataType="vm:SearchResultItem">
+      <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+    </Style>
+    <Style Selector="TextBlock.filterLabel">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,0,8,0" />
     </Style>
     <Style Selector="Border.thumbnailFrame.current">
       <Setter Property="BorderBrush" Value="#0067C0" />
@@ -40,11 +48,11 @@
         <Button x:Name="SignOutButton" Content="Sign out" Command="{Binding SignOutCommand}" IsVisible="{Binding IsSignedIn}" />
         <TextBlock x:Name="SignInErrorText" Text="{Binding SignInError}" IsVisible="{Binding HasSignInError}" Foreground="#C42B1C" VerticalAlignment="Center" />
       </StackPanel>
-      <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,4,0,0">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,4,0,0">
         <TextBox x:Name="SearchBox"
                  Grid.Column="0"
                  Text="{Binding Search.Query}"
-                 PlaceholderText="Search documents by name"
+                 PlaceholderText="Search documents"
                  IsEnabled="{Binding CanUseDocuments}">
           <TextBox.KeyBindings>
             <KeyBinding Gesture="Enter" Command="{Binding Search.SearchCommand}" />
@@ -56,13 +64,102 @@
                 Content="Search"
                 Command="{Binding Search.SearchCommand}"
                 IsEnabled="{Binding CanUseDocuments}" />
+        <ToggleButton x:Name="FiltersButton"
+                      Grid.Column="2"
+                      Margin="8,0,0,0"
+                      Content="{Binding Search.Filters.Label}"
+                      IsChecked="{Binding Search.Filters.IsOpen}"
+                      IsEnabled="{Binding CanUseDocuments}" />
         <Button x:Name="UploadButton"
-                Grid.Column="2"
+                Grid.Column="3"
                 Margin="8,0,0,0"
                 Content="Upload files..."
                 Command="{Binding Upload.PickAndUploadCommand}"
                 IsEnabled="{Binding CanUseDocuments}" />
       </Grid>
+      <Border x:Name="FiltersPanel"
+              IsVisible="{Binding Search.Filters.IsOpen}"
+              IsEnabled="{Binding CanUseDocuments}"
+              BorderBrush="#D0D0D0"
+              BorderThickness="1"
+              CornerRadius="4"
+              Padding="12">
+        <Grid ColumnDefinitions="Auto,*,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="8">
+          <TextBlock Grid.Row="0" Grid.Column="0" Classes="filterLabel" Text="File name" />
+          <TextBox x:Name="FilterFileNameBox" Grid.Row="0" Grid.Column="1"
+                   Text="{Binding Search.Filters.FileName}"
+                   AutomationProperties.Name="File name filter">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding Search.SearchCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <TextBlock Grid.Row="0" Grid.Column="2" Classes="filterLabel" Text="Author" />
+          <TextBox x:Name="FilterAuthorBox" Grid.Row="0" Grid.Column="3"
+                   Text="{Binding Search.Filters.Author}"
+                   AutomationProperties.Name="Author filter">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding Search.SearchCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Classes="filterLabel" Text="Document number" />
+          <TextBox x:Name="FilterDocumentNumberBox" Grid.Row="1" Grid.Column="1"
+                   Text="{Binding Search.Filters.DocumentNumbers}"
+                   PlaceholderText="e.g. 10423, 10424"
+                   AutomationProperties.Name="Document number filter">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding Search.SearchCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <TextBlock Grid.Row="1" Grid.Column="2" Classes="filterLabel" Text="File type" />
+          <ItemsControl x:Name="FilterFileTypes" Grid.Row="1" Grid.Column="3" ItemsSource="{Binding Search.Filters.FileTypes}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="12" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SearchFileTypeOption">
+                <CheckBox Content="{Binding Label}"
+                          IsChecked="{Binding IsSelected}"
+                          AutomationProperties.Name="{Binding Label, StringFormat='{}{0} file type filter'}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Grid.Row="2" Grid.Column="0" Classes="filterLabel" Text="Uploaded" />
+          <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="6">
+            <CalendarDatePicker x:Name="FilterUploadedFrom"
+                                SelectedDate="{Binding Search.Filters.UploadedFrom}"
+                                PlaceholderText="From"
+                                AutomationProperties.Name="Uploaded from filter" />
+            <TextBlock Text="to" VerticalAlignment="Center" />
+            <CalendarDatePicker x:Name="FilterUploadedTo"
+                                SelectedDate="{Binding Search.Filters.UploadedTo}"
+                                PlaceholderText="To"
+                                AutomationProperties.Name="Uploaded to filter" />
+          </StackPanel>
+          <TextBlock Grid.Row="2" Grid.Column="2" Classes="filterLabel" Text="Created" />
+          <StackPanel Grid.Row="2" Grid.Column="3" Orientation="Horizontal" Spacing="6">
+            <CalendarDatePicker x:Name="FilterCreatedFrom"
+                                SelectedDate="{Binding Search.Filters.CreatedFrom}"
+                                PlaceholderText="From"
+                                AutomationProperties.Name="Created from filter" />
+            <TextBlock Text="to" VerticalAlignment="Center" />
+            <CalendarDatePicker x:Name="FilterCreatedTo"
+                                SelectedDate="{Binding Search.Filters.CreatedTo}"
+                                PlaceholderText="To"
+                                AutomationProperties.Name="Created to filter" />
+          </StackPanel>
+
+          <Button x:Name="ClearFiltersButton"
+                  Grid.Row="3"
+                  Grid.Column="0"
+                  Grid.ColumnSpan="2"
+                  Content="Clear filters"
+                  Command="{Binding Search.ClearFiltersCommand}" />
+        </Grid>
+      </Border>
     </StackPanel>
 
     <DockPanel DockPanel.Dock="Right" Width="300" Margin="16,12,0,0">
@@ -104,10 +201,23 @@
         <ListBox x:Name="ResultsList" ItemsSource="{Binding Search.Results}">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:SearchResultItem">
-              <StackPanel Spacing="2">
-                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="{Binding Detail}" Opacity="0.7" />
-              </StackPanel>
+              <Grid ColumnDefinitions="Auto,*">
+                <Panel x:Name="ResultThumbnail" Width="60" Height="85" VerticalAlignment="Top">
+                  <Border Background="#F0F0F0" BorderBrush="#D0D0D0" BorderThickness="1" />
+                  <Image Source="{Binding Image, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}"
+                         Stretch="Uniform" />
+                </Panel>
+                <StackPanel Grid.Column="1" Spacing="2" Margin="12,0,0,0">
+                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Detail}" Opacity="0.7" TextTrimming="CharacterEllipsis" />
+                  <views:SnippetTextBlock x:Name="ResultSnippet"
+                                          Parts="{Binding Snippet}"
+                                          IsVisible="{Binding HasSnippet}"
+                                          TextWrapping="Wrap"
+                                          MaxLines="2"
+                                          TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Grid>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>

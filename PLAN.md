@@ -10,13 +10,12 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-20
 - **Goal:** Searchable metadata and document numbers, then a usable desktop client (see "Search and metadata model" in `docs/ARCHITECTURE.md`).
-- **Last done:** SEARCH-2 (verified live): every sheet document carries `doc_number`, upload facts, `file_*` and `file_meta`; `page_text` is `text_en`, `file_name` is `text_filename`; `GET /api/search` takes the structured filters (`SearchRequestParser`), returns one hit per bundle (collapse on `root_id`) with `fileName`, `contentType`, `uploadedAt` and snippet parts. Dev core rebuilt (46 sheets); `docker/e2e-smoke.ps1` and the UI live check pass.
-- **Decided 2026-12-20:** Apache Tika is back for metadata and text-layer extraction (ING-5, needs a spec; decision row in `docs/ARCHITECTURE.md`).
-- **Next:** UI-9 (needs a spec: result rows with snippet, facts and filter controls; the client already has `SearchFilters`, `SearchHit.Snippet` and `SearchResultItem.Detail` "Page n · file"). API-1 needs a spec. SEARCH-4 (facets) needs a spec; the filters are tagged and the collapse is tagged `bundle` for it.
+- **Last done:** UI-9 (verified live): result rows show the matching sheet's thumbnail, `Document <n>`, "Page n · file · Uploaded d MMM yyyy", a highlighted snippet (`SnippetTextBlock`) and an accessible name; a "Filters" panel (`SearchFiltersViewModel`) sets file name, author, document numbers, file types and upload/creation dates, applied on Search/Enter. UI live check passes 4/4 (new `result-row`).
+- **Next:** API-1 needs a spec. SEARCH-4 (facets) needs a spec. ING-5 (Tika) needs a spec. Follow-ups from UI-9: UI-10, UI-11, SEARCH-6.
 - **Blockers:** `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (NU1903).
-- **Dev stack:** Podman, not Docker (AGENTS.md). Live checks: `.\docker\up.ps1`, API and Worker as background tasks (`dotnet run --no-build`), then `.\docker\e2e-smoke.ps1` and `.\docker\ui-live-check.ps1`; stop the API/Worker afterwards.
-- **Key files:** `src/Scrinium.Infrastructure/Search/Solr/` (`SolrSchema`, `SolrSheetDocument`, `SearchSnippet`, `SolrQuery`, `SolrSearchService`), `SheetIndexingHandler`, `src/Scrinium.API/Endpoints/SearchRequestParser.cs`, `src/Scrinium.Client/Api/SearchFilters.cs`.
-- **Watch out:** Search returns one hit per bundle, so tests and live checks count bundles, not sheets (`LiveUpload` waits for the bundle's hit). A schema change needs `rebuild-search-index` with the Worker stopped. `q=<word of the file name>` also matches `file_title` (the mock's title is the file name without extension); use `fileName=` to test the file-name analyzer alone. `--blame-hang-timeout` doesn't stop hung xUnit v3 tests (ISSUE-10): run tests with a time limit.
+- **Dev stack:** Podman, not Docker (AGENTS.md). `.\docker\up.ps1` now applies pending EF migrations (stop the API/Worker first, or `-SkipMigrations`). Live checks: `up.ps1`, API and Worker as background tasks (`dotnet run --no-build`), then `.\docker\e2e-smoke.ps1` and `.\docker\ui-live-check.ps1`; stop the API/Worker afterwards.
+- **Key files:** `src/Scrinium.Client/ViewModels/` (`SearchViewModel`, `SearchFiltersViewModel`, `SearchResultItem`), `src/Scrinium.Desktop/Views/` (`MainWindow.axaml`, `SnippetTextBlock`), `src/Scrinium.Desktop.LiveCheck/Checks/ResultRowCheck.cs`, `src/Scrinium.Infrastructure/Search/Solr/`, `src/Scrinium.API/Endpoints/SearchRequestParser.cs`.
+- **Watch out:** Search returns one hit per bundle, so tests and live checks count bundles, not sheets. Filter dates are local days but the server compares UTC days (SEARCH-6), so the live check filters "uploaded from yesterday". The date pickers show the OS date format while the rows use English text. A schema change needs `rebuild-search-index` with the Worker stopped. `--blame-hang-timeout` doesn't stop hung xUnit v3 tests (ISSUE-10): run tests with a time limit.
 
 ## Non-goals (don't build these)
 
@@ -27,11 +26,13 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 ### 1. Desktop client (first usable version)
 Reprioritized 2026-12-17 with the user: a client to use the system as an end user comes first, so later server work can follow what using it shows. Each step needs a spec in `docs/tasks/` reviewed before code.
-- [ ] **UI-9** Result rows: thumbnail, `Document <n>`, facts (page, file name, upload date), highlighted snippet (SEARCH-2's snippet parts), an accessibility label from the same facts; filter controls for SEARCH-2's filters. Needs SEARCH-2; needs a spec. Design notes in `docs/ARCHITECTURE.md` "Search and metadata model".
+- [ ] **UI-10** Load result thumbnails only for rows on screen (virtualization-aware), so a long scrolled result list doesn't keep every image in memory (UI-9 loads every loaded row's thumbnail and keeps it).
+- [ ] **UI-11** An "Uploaded by" search filter: needs the user's own subject from the ID token ("Uploaded by me"), or a server lookup from names to subjects. Needs a spec.
 - [ ] **UI-8** *(maybe; decide after everything else is built)* Keep the desktop session across restarts. Needs a package decision (`System.Security.Cryptography.ProtectedData` for DPAPI, not pre-approved; libsecret on Linux) and a choice between storing the normal refresh token, which lives only as long as the Keycloak session (2 h idle), and `offline_access` tokens, which last for weeks.
 
 ### 2. Security & search
 - [ ] **SEARCH-4** Facet counts and filtering in the Carvana style (multi-select facets that keep showing the other options' counts). Approach is already decided in `docs/ARCHITECTURE.md` "Search and metadata model" (JSON Facet API over all matching sheets, collapse and own filter excluded, `unique(root_id)` counts). Needs SEARCH-2; needs a spec.
+- [ ] **SEARCH-6** Date filters by the user's local day: send the time zone (or UTC bounds) so `uploadedFrom`/`uploadedTo` match the day the desktop result row shows. Today the server compares the UTC day. Needs a spec.
 - [ ] **SEARCH-5** Make the page-text language configurable (SEARCH-2 fixes it to English, `text_en`). Needs a spec.
 - [ ] **API-1** Promote/demote endpoints calling `ISheetHierarchyService`, checking the root sheet's ACL. (Bundle browsing endpoints were done in ASM-1.)
 

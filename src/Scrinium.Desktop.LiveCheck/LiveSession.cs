@@ -167,7 +167,7 @@ public sealed class LiveSession
     }
   }
 
-  /// <summary>Closes the viewer and empties the results, so the next check starts the same way.</summary>
+  /// <summary>Closes the viewer, empties the results and the filters, and hides the filter panel, so the next check starts the same way.</summary>
   public void Reset()
   {
     if (ViewModel.Viewer.IsOpen)
@@ -176,6 +176,8 @@ public sealed class LiveSession
     }
 
     ViewModel.Search.Clear();
+    ViewModel.Search.Filters.Clear();
+    ViewModel.Search.Filters.IsOpen = false;
     Dispatcher.UIThread.RunJobs();
   }
 

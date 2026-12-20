@@ -3,12 +3,17 @@
 # Usage (from anywhere):
 #   .\docker\up.ps1                    # start (creates .env on first run)
 #   .\docker\up.ps1 -SkipUserSecrets   # don't touch the API/Worker user-secrets
+#   .\docker\up.ps1 -SkipMigrations    # don't apply the EF Core migrations
 #
-# Idempotent: safe to run again; it only (re)creates containers whose config changed.
+# Idempotent: safe to run again; it only (re)creates containers whose config changed, and applies
+# only the migrations the database doesn't have yet (none on an up-to-date database). Keycloak
+# imports its realm by itself; the database schema comes from the migrations, so a stack wiped with
+# down.ps1 -Volumes is usable again after one run.
 
 [CmdletBinding()]
 param(
   [switch] $SkipUserSecrets,
+  [switch] $SkipMigrations,
   [int] $WaitTimeoutSeconds = 300
 )
 
@@ -23,9 +28,31 @@ $compose = Get-ComposeCommand
 Write-Host "Starting the stack with $($compose -join ' ') (first run downloads images)..." -ForegroundColor Cyan
 Invoke-Compose 'up', '-d', '--wait', '--wait-timeout', "$WaitTimeoutSeconds"
 
+$connectionString = "Host=localhost;Port=5432;Database=$($config.POSTGRES_DB);Username=$($config.POSTGRES_USER);Password=$($config.POSTGRES_PASSWORD)"
+
+# Create or update the database schema. dotnet-ef builds the API first, which fails while the API
+# or Worker is running (their files are locked).
+if (-not $SkipMigrations) {
+  Write-Host 'Applying EF Core migrations (builds the API first)...' -ForegroundColor Cyan
+  Push-Location $script:RepoRoot
+  try {
+    & dotnet tool restore | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+      throw 'dotnet tool restore failed (the dotnet-ef local tool is needed for the migrations).'
+    }
+
+    & dotnet dotnet-ef database update --project src/Scrinium.Infrastructure --startup-project src/Scrinium.API --connection $connectionString
+    if ($LASTEXITCODE -ne 0) {
+      throw 'Applying the migrations failed. If the build failed, stop the API and Worker and run up.ps1 again, or pass -SkipMigrations.'
+    }
+  }
+  finally {
+    Pop-Location
+  }
+}
+
 # Point the API and Worker at the dev database via user-secrets (stored outside the repo).
 if (-not $SkipUserSecrets) {
-  $connectionString = "Host=localhost;Port=5432;Database=$($config.POSTGRES_DB);Username=$($config.POSTGRES_USER);Password=$($config.POSTGRES_PASSWORD)"
   foreach ($project in @('src\Scrinium.API', 'src\Scrinium.Worker')) {
     & dotnet user-secrets set 'ConnectionStrings:DefaultConnection' $connectionString --project (Join-Path $script:RepoRoot $project) | Out-Null
     if ($LASTEXITCODE -ne 0) {

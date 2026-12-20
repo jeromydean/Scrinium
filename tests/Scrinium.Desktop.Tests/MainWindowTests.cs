@@ -1,7 +1,10 @@
 using System.Buffers.Text;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -509,12 +512,197 @@ public sealed class MainWindowTests
   }
 
   [AvaloniaFact]
+  public async Task ResultsList_HitWithFacts_ShowsTheThumbnailFactsAndHighlightedSnippet()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    SearchHit hit = FactsHit(10423, 2, "Invoice.pdf", [new SnippetPart("Total due ", false), new SnippetPart("tax", true)]);
+    AnswerSearchWith(apiClient, hit);
+    apiClient.Setup(c => c.GetThumbnailAsync(hit.SheetId, It.IsAny<CancellationToken>())).ReturnsAsync(TestImages.Png(Colors.LightSteelBlue, 30, 42));
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await WaitForAsync(() => viewModel.Search.Results.Count == 1 && viewModel.Search.Results[0].Image is not null);
+      Control row = ResultRow(window, 0);
+
+      Assert.Contains("Document 10423", TextsIn(row));
+      Assert.Contains("Page 3 · Invoice.pdf · Uploaded 1 Dec 2026", TextsIn(row));
+      Image thumbnail = row.GetVisualDescendants().OfType<Image>().Single();
+      Assert.NotNull(thumbnail.Source);
+      SnippetTextBlock snippet = row.GetVisualDescendants().OfType<SnippetTextBlock>().Single();
+      Assert.True(snippet.IsVisible);
+      Assert.NotNull(snippet.Inlines);
+      Run match = snippet.Inlines.OfType<Run>().Single(r => r.Text == "tax");
+      Assert.Equal(FontWeight.SemiBold, match.FontWeight);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task ResultsList_HitWithoutSnippet_HidesTheSnippetLine()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearchWith(apiClient, FactsHit(7, 0, "Scan.png", null));
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await WaitForAsync(() => viewModel.Search.Results.Count == 1);
+
+      SnippetTextBlock snippet = ResultRow(window, 0).GetVisualDescendants().OfType<SnippetTextBlock>().Single();
+      Assert.False(snippet.IsVisible);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task ResultsList_Row_HasTheAccessibleName()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearchWith(apiClient, FactsHit(10423, 0, "Invoice.pdf", null));
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await WaitForAsync(() => viewModel.Search.Results.Count == 1);
+
+      Assert.Equal("Document 10423, page 1, Invoice.pdf, uploaded 1 December 2026", AutomationProperties.GetName(ResultRow(window, 0)));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task FiltersButton_Clicked_ShowsThePanel()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 0, count: 0);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Assert.False(Find<Border>(window, "FiltersPanel").IsVisible);
+
+      Click(window, Find<ToggleButton>(window, "FiltersButton"));
+
+      Assert.True(Find<Border>(window, "FiltersPanel").IsVisible);
+      Assert.Equal("Filters", Find<ToggleButton>(window, "FiltersButton").Content);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task FilterFileNameBox_TypedTickedPdfAndEnterPressed_SearchesWithTheFilters()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 0, count: 0);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Click(window, Find<ToggleButton>(window, "FiltersButton"));
+      Click(window, FileTypeCheckBox(window, "PDF"));
+      Click(window, Find<TextBox>(window, "FilterFileNameBox"));
+      window.KeyTextInput("march");
+
+      window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+      window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+
+      apiClient.Verify(
+        c => c.SearchAsync(string.Empty, It.Is<SearchFilters>(f => f.FileName == "march" && f.ContentTypes.Count == 1 && f.ContentTypes[0] == "application/pdf"), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()),
+        Times.Once);
+      Assert.Equal("Filters (2)", Find<ToggleButton>(window, "FiltersButton").Content);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task SearchButton_UploadFromAfterTo_ShowsTheErrorAndDoesNotSearch()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 0, count: 0);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Click(window, Find<ToggleButton>(window, "FiltersButton"));
+      Find<CalendarDatePicker>(window, "FilterUploadedFrom").SelectedDate = new DateTime(2026, 12, 2);
+      Find<CalendarDatePicker>(window, "FilterUploadedTo").SelectedDate = new DateTime(2026, 12, 1);
+
+      Click(window, Find<Button>(window, "SearchButton"));
+
+      TextBlock error = Find<TextBlock>(window, "SearchErrorText");
+      Assert.True(error.IsVisible);
+      Assert.Equal(SearchFiltersViewModel.UploadedRangeError, error.Text);
+      // Only the search made by signing in.
+      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task ClearFiltersButton_Clicked_ClearsTheControls()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 0, count: 0);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Click(window, Find<ToggleButton>(window, "FiltersButton"));
+      Click(window, FileTypeCheckBox(window, "TIFF"));
+      Click(window, Find<TextBox>(window, "FilterAuthorBox"));
+      window.KeyTextInput("doe");
+      Find<CalendarDatePicker>(window, "FilterCreatedFrom").SelectedDate = new DateTime(2020, 1, 1);
+      Dispatcher.UIThread.RunJobs();
+
+      Click(window, Find<Button>(window, "ClearFiltersButton"));
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+
+      Assert.True(string.IsNullOrEmpty(Find<TextBox>(window, "FilterAuthorBox").Text));
+      Assert.False(FileTypeCheckBox(window, "TIFF").IsChecked);
+      Assert.Null(Find<CalendarDatePicker>(window, "FilterCreatedFrom").SelectedDate);
+      Assert.Equal("Filters", Find<ToggleButton>(window, "FiltersButton").Content);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
   public async Task Screenshot_SearchResults_SavesPng()
   {
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SearchPage(4, 0, 50, [Hit(10423, 0), Hit(10423, 1), Hit(9001, 0), Hit(null, 0)]));
+      .ReturnsAsync(new SearchPage(4, 0, 50,
+      [
+        FactsHit(10423, 0, "Invoice_2026-11.pdf", [new SnippetPart("The ", false), new SnippetPart("invoice", true), new SnippetPart(" total is due within 30 days of receipt.", false)]),
+        FactsHit(10424, 2, "Scan-0042.tif", [new SnippetPart("Please pay this ", false), new SnippetPart("invoice", true), new SnippetPart(" by the end of the month.", false)]),
+        FactsHit(9001, 0, "Photo.jpg", null),
+        Hit(null, 0),
+      ]));
+    byte[] thumbnail = TestImages.Png(Colors.LightSteelBlue, 30, 42);
+    apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(thumbnail);
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
     Mock<IFilePicker> picker = new();
     picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([UploadSource("Scan-0001.png")]);
@@ -523,8 +711,10 @@ public sealed class MainWindowTests
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
       viewModel.Search.Query = "invoice";
+      viewModel.Search.Filters.IsOpen = true;
+      viewModel.Search.Filters.FileTypes[0].IsSelected = true;
       await viewModel.Upload.PickAndUploadCommand.ExecuteAsync(null);
-      Dispatcher.UIThread.RunJobs();
+      await WaitForAsync(() => viewModel.Search.Results.Count == 4 && viewModel.Search.Results.All(r => r.Image is not null));
 
       string path = ViewCapture.SavePng(window, "main-window-search-results");
 
@@ -941,6 +1131,16 @@ public sealed class MainWindowTests
 
   private static SearchHit Hit(long? documentNumber, int sequenceNumber) => new(Guid.NewGuid(), Guid.NewGuid(), sequenceNumber, documentNumber);
 
+  // Uploaded at noon UTC, so the day is 1 Dec 2026 in every time zone the tests run in.
+  private static SearchHit FactsHit(long documentNumber, int sequenceNumber, string fileName, IReadOnlyList<SnippetPart>? snippet) =>
+    new(Guid.NewGuid(), Guid.NewGuid(), sequenceNumber, documentNumber, fileName, "application/pdf", new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero), snippet);
+
+  private static CheckBox FileTypeCheckBox(Window window, string label)
+  {
+    Dispatcher.UIThread.RunJobs();
+    return Find<ItemsControl>(window, "FilterFileTypes").GetVisualDescendants().OfType<CheckBox>().Single(c => Equals(c.Content, label));
+  }
+
   private static ISignInFlow SignedInFlow()
   {
     Mock<ISignInFlow> flow = new();
@@ -999,7 +1199,7 @@ public sealed class MainWindowTests
       apiClient,
       authentication,
       ClientOptions,
-      new SearchViewModel(apiClient),
+      new SearchViewModel(apiClient, TimeProvider.System),
       new UploadViewModel(apiClient, filePicker ?? new Mock<IFilePicker>().Object),
       new ViewerViewModel(apiClient));
     MainWindow window = new() { DataContext = viewModel };

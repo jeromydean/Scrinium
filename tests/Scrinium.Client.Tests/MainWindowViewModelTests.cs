@@ -82,7 +82,7 @@ public class MainWindowViewModelTests
   {
     IScriniumApiClient api = new Mock<IScriniumApiClient>().Object;
     AuthenticationService auth = CreateAuthentication(new Mock<ISignInFlow>());
-    SearchViewModel search = new(api);
+    SearchViewModel search = new(api, TimeProvider.System);
     UploadViewModel upload = new(api, new Mock<IFilePicker>().Object);
     using (ViewerViewModel viewer = new(api))
     {
@@ -416,7 +416,7 @@ public class MainWindowViewModelTests
       apiClient.Object,
       authentication,
       Options,
-      new SearchViewModel(apiClient.Object),
+      new SearchViewModel(apiClient.Object, TimeProvider.System),
       new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object),
       new ViewerViewModel(apiClient.Object));
   }
