@@ -96,12 +96,10 @@ namespace Scrinium.Worker
         client.BaseAddress = BaseAddress.Create(baseUrl);
       });
 
-      // 4. Outbox consumers. The handlers are used only by SearchIndexConsumer until ARCH-1b.
+      // 4. Outbox consumers
       builder.Services.AddSingleton(TimeProvider.System);
       builder.Services.Configure<OutboxOptions>(builder.Configuration.GetSection(OutboxOptions.SectionName));
       builder.Services.AddSingleton(OutboxWorkerId.Create(Environment.MachineName, Guid.NewGuid()));
-      builder.Services.AddScoped<IOutboxMessageHandler, SheetIndexingHandler>();
-      builder.Services.AddScoped<IOutboxMessageHandler, SheetRemovalHandler>();
       builder.Services.AddScoped<IOutboxConsumer, SearchIndexConsumer>();
       builder.Services.AddScoped<OutboxDispatcher>();
 

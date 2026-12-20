@@ -23,9 +23,17 @@ public interface ISearchService
   /// <exception cref="ArgumentOutOfRangeException">The request's offset is negative or its limit is below 1.</exception>
   Task<SheetSearchResult> SearchSheetsAsync(SheetSearchRequest request, IEnumerable<string> tokens, CancellationToken ct = default);
 
-  /// <summary>Indexes one sheet. A root sheet is indexed with its <see cref="Sheet.AllowedAccessTokens"/>.</summary>
-  Task IndexSheetAsync(SheetIndexEntry entry, CancellationToken ct = default);
-
-  /// <summary>Removes one sheet from the index.</summary>
-  Task RemoveSheetAsync(Identity sheetId, CancellationToken ct = default);
+  /// <summary>
+  /// Writes one batch to the index: indexes every entry of <paramref name="upserts"/> (a root sheet with
+  /// its <see cref="Sheet.AllowedAccessTokens"/>) and removes every sheet in <paramref name="deletes"/>.
+  /// The changes become searchable within about a second, without an explicit commit. Sends nothing when
+  /// both lists are empty.
+  /// </summary>
+  /// <param name="upserts">The sheets to index.</param>
+  /// <param name="deletes">The ids of the sheets to remove; none of them may also be in <paramref name="upserts"/>.</param>
+  /// <param name="ct">Cancels the update.</param>
+  /// <exception cref="ArgumentNullException">A list is null.</exception>
+  /// <exception cref="ArgumentException">A sheet is both indexed and removed.</exception>
+  /// <exception cref="HttpRequestException">The index rejected the update.</exception>
+  Task UpdateSheetsAsync(IReadOnlyList<SheetIndexEntry> upserts, IReadOnlyList<Identity> deletes, CancellationToken ct = default);
 }

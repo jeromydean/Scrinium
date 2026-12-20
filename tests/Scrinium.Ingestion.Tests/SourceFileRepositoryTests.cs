@@ -144,5 +144,86 @@ public sealed class SourceFileRepositoryTests : IDisposable
     Assert.Equal(0, await _database.Context.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
   }
 
+  [Fact]
+  public async Task GetByIdsAsync_KnownUnknownAndRepeatedIds_ReturnsEachKnownFileOnce()
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, HashB, 3);
+    await _repository.AddAsync(original, TestContext.Current.CancellationToken);
+    await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);
+    _database.Context.ChangeTracker.Clear();
+
+    IReadOnlyList<SourceFile> loaded = await _repository.GetByIdsAsync([conversion.Id, Identity.New(), original.Id, conversion.Id], TestContext.Current.CancellationToken);
+
+    Assert.Equal([original.Id, conversion.Id], loaded.Select(f => f.Id).OrderBy(id => id == original.Id ? 0 : 1));
+    Assert.Equal(original.Id, loaded.Single(f => f.Id == conversion.Id).ConvertedFromId);
+  }
+
+  [Fact]
+  public async Task GetByIdsAsync_NoIds_ReturnsEmpty()
+  {
+    await _repository.AddAsync(SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA, 2), TestContext.Current.CancellationToken);
+
+    Assert.Empty(await _repository.GetByIdsAsync([], TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetByIdsAsync_OnlyUnknownIds_ReturnsEmpty()
+  {
+    Assert.Empty(await _repository.GetByIdsAsync([Identity.New()], TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetMetadataForFilesAsync_SeveralFiles_GroupsThePairsByFileInOrdinalOrder()
+  {
+    SourceFile first = SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.pdf", ContentTypes.Pdf, 10, HashA, 2);
+    SourceFile second = SourceFile.CreateOriginal(Identity.New(), "blob-2", "b.pdf", ContentTypes.Pdf, 10, HashB, 2);
+    SourceFile bare = SourceFile.CreateOriginal(Identity.New(), "blob-3", "c.pdf", ContentTypes.Pdf, 10, new string('c', SourceFile.ContentHashLength), 2);
+    await _repository.AddAsync(first, TestContext.Current.CancellationToken);
+    await _repository.AddAsync(second, TestContext.Current.CancellationToken);
+    await _repository.AddAsync(bare, TestContext.Current.CancellationToken);
+    await _repository.AddMetadataAsync(
+      [
+        SourceFileMetadata.Create(first.Id, 1, "keyword", "synthetic"),
+        SourceFileMetadata.Create(second.Id, 0, "author", "Synthetic Author"),
+        SourceFileMetadata.Create(first.Id, 0, "title", "a"),
+      ],
+      TestContext.Current.CancellationToken);
+    _database.Context.ChangeTracker.Clear();
+
+    IReadOnlyDictionary<Identity, IReadOnlyList<SourceFileMetadata>> metadata =
+      await _repository.GetMetadataForFilesAsync([first.Id, second.Id, bare.Id], TestContext.Current.CancellationToken);
+
+    Assert.Equal(2, metadata.Count);
+    Assert.Equal(["title", "keyword"], metadata[first.Id].Select(m => m.Key));
+    Assert.Equal([0, 1], metadata[first.Id].Select(m => m.Ordinal));
+    Assert.Equal(("author", "Synthetic Author"), (Assert.Single(metadata[second.Id]).Key, metadata[second.Id][0].Value));
+    Assert.False(metadata.ContainsKey(bare.Id));
+  }
+
+  [Fact]
+  public async Task GetMetadataForFilesAsync_Conversion_DoesNotFollowItToTheOriginal()
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.New(), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.New(), original, "blob-2", 20, HashB, 3);
+    await _repository.AddAsync(original, TestContext.Current.CancellationToken);
+    await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);
+    await _repository.AddMetadataAsync([SourceFileMetadata.Create(original.Id, 0, "author", "Synthetic Author")], TestContext.Current.CancellationToken);
+
+    Assert.Empty(await _repository.GetMetadataForFilesAsync([conversion.Id], TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetMetadataForFilesAsync_NoIds_ReturnsEmpty()
+  {
+    Assert.Empty(await _repository.GetMetadataForFilesAsync([], TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetMetadataForFilesAsync_UnknownIds_ReturnsEmpty()
+  {
+    Assert.Empty(await _repository.GetMetadataForFilesAsync([Identity.New()], TestContext.Current.CancellationToken));
+  }
+
   public void Dispose() => _database.Dispose();
 }

@@ -237,40 +237,101 @@ public class SolrSearchServiceTests
   }
 
   [Fact]
-  public async Task IndexSheetAsync_Entry_PostsTheMappedDocumentToUpdate()
+  public async Task UpdateSheetsAsync_UpsertsOnly_PostsOneArrayOfDocumentsWithCommitWithin()
   {
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
     Sheet root = Sheet.CreateRoot(Identity.New(), 10423, Identity.New(), 0, UploadedAt, "alice");
     root.SetAllowedAccessTokens(["user_1"]);
     SourceFile file = SourceFile.CreateOriginal(root.SourceFileId, "blob", "Invoice.pdf", "application/pdf", 1234, new string('a', 64), 1);
+    Sheet child = Sheet.CreateChild(Identity.New(), root, 1, file.Id, 1, UploadedAt, "alice");
 
-    await service.IndexSheetAsync(new SheetIndexEntry(root, 10423, file, [new("author", "Doe")]), TestContext.Current.CancellationToken);
+    await service.UpdateSheetsAsync(
+      [new SheetIndexEntry(root, 10423, file, [new("author", "Doe")]), new SheetIndexEntry(child, 10423, file, [])],
+      [],
+      TestContext.Current.CancellationToken);
 
     (HttpMethod method, Uri uri, string? body) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Post, method);
-    Assert.Equal("http://solr.test/solr/scrinium/update?commit=true", uri.ToString());
+    Assert.Equal("http://solr.test/solr/scrinium/update?commitWithin=1000", uri.ToString());
+    Assert.DoesNotContain("commit=true", uri.Query, StringComparison.Ordinal);
     using (JsonDocument json = JsonDocument.Parse(body!)) // Body is always set for POST.
     {
-      JsonElement doc = Assert.Single(json.RootElement.EnumerateArray());
+      Assert.Equal(2, json.RootElement.GetArrayLength());
+      JsonElement doc = json.RootElement[0];
       Assert.Equal(root.Id.Value.ToString(), doc.GetProperty("id").GetString());
       Assert.Equal(10423, doc.GetProperty("doc_number").GetInt64());
       Assert.Equal("Invoice.pdf", doc.GetProperty("file_name").GetString());
       Assert.Equal("Doe", doc.GetProperty("file_author").GetString());
       Assert.Equal("user_1", Assert.Single(doc.GetProperty("allowed_access_tokens").EnumerateArray()).GetString());
+      Assert.Equal(child.Id.Value.ToString(), json.RootElement[1].GetProperty("id").GetString());
     }
   }
 
   [Fact]
-  public async Task RemoveSheetAsync_SheetId_PostsDeleteByIdCommand()
+  public async Task UpdateSheetsAsync_DeletesOnly_PostsOneDeleteByIdsCommand()
   {
     RecordingHttpMessageHandler handler = new();
     SolrSearchService service = CreateService(handler);
-    Identity id = Identity.New();
+    Identity first = Identity.New();
+    Identity second = Identity.New();
 
-    await service.RemoveSheetAsync(id, TestContext.Current.CancellationToken);
+    await service.UpdateSheetsAsync([], [first, second], TestContext.Current.CancellationToken);
 
-    Assert.Equal($"{{\"delete\":{{\"id\":\"{id.Value}\"}}}}", handler.Requests[0].Body);
+    (HttpMethod _, Uri uri, string? body) = Assert.Single(handler.Requests);
+    Assert.Equal("http://solr.test/solr/scrinium/update?commitWithin=1000", uri.ToString());
+    string expected = JsonSerializer.Serialize(new { delete = new[] { first.Value.ToString(), second.Value.ToString() } });
+    Assert.Equal(expected, body);
+  }
+
+  [Fact]
+  public async Task UpdateSheetsAsync_UpsertsAndDeletes_PostsTwoRequests()
+  {
+    RecordingHttpMessageHandler handler = new();
+    SolrSearchService service = CreateService(handler);
+    Sheet root = Sheet.CreateRoot(Identity.New(), 1, Identity.New(), 0, UploadedAt, "alice");
+    SourceFile file = SourceFile.CreateOriginal(root.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
+
+    await service.UpdateSheetsAsync([new SheetIndexEntry(root, 1, file, [])], [Identity.New()], TestContext.Current.CancellationToken);
+
+    Assert.Equal(2, handler.Requests.Count);
+    Assert.All(handler.Requests, r => Assert.Equal("http://solr.test/solr/scrinium/update?commitWithin=1000", r.Uri.ToString()));
+    using (JsonDocument upserts = JsonDocument.Parse(handler.Requests[0].Body!)) // Body is always set for POST.
+    using (JsonDocument deletes = JsonDocument.Parse(handler.Requests[1].Body!))
+    {
+      Assert.Equal(JsonValueKind.Array, upserts.RootElement.ValueKind);
+      Assert.Equal(JsonValueKind.Array, deletes.RootElement.GetProperty("delete").ValueKind);
+    }
+  }
+
+  [Fact]
+  public async Task UpdateSheetsAsync_NothingToDo_SendsNoRequest()
+  {
+    RecordingHttpMessageHandler handler = new();
+
+    await CreateService(handler).UpdateSheetsAsync([], [], TestContext.Current.CancellationToken);
+
+    Assert.Empty(handler.Requests);
+  }
+
+  [Fact]
+  public async Task UpdateSheetsAsync_SheetInBothLists_ThrowsArgumentExceptionWithoutARequest()
+  {
+    RecordingHttpMessageHandler handler = new();
+    Sheet root = Sheet.CreateRoot(Identity.New(), 1, Identity.New(), 0, UploadedAt, "alice");
+    SourceFile file = SourceFile.CreateOriginal(root.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
+
+    await Assert.ThrowsAsync<ArgumentException>(
+      () => CreateService(handler).UpdateSheetsAsync([new SheetIndexEntry(root, 1, file, [])], [root.Id], TestContext.Current.CancellationToken));
+    Assert.Empty(handler.Requests);
+  }
+
+  [Fact]
+  public async Task UpdateSheetsAsync_SolrError_ThrowsHttpRequestException()
+  {
+    SolrSearchService service = CreateService(new RecordingHttpMessageHandler("{}", HttpStatusCode.BadRequest));
+
+    await Assert.ThrowsAsync<HttpRequestException>(() => service.UpdateSheetsAsync([], [Identity.New()], TestContext.Current.CancellationToken));
   }
 
   private static SheetSearchRequest Request(string query) => new(query, 0, 20, SheetSearchFilters.None);

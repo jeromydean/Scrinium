@@ -44,6 +44,51 @@ public sealed class SheetRepository : ISheetRepository
     return sheet;
   }
 
+  public async Task<IReadOnlyList<Sheet>> GetByIdsAsync(IReadOnlyCollection<Identity> ids, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(ids);
+
+    if (ids.Count == 0)
+    {
+      return [];
+    }
+
+    List<Identity> idList = ids.Distinct().ToList();
+    List<SheetWithText> rows = await _context.Sheets
+      .AsNoTracking()
+      .Where(s => idList.Contains(s.Id))
+      .Select(s => new SheetWithText(
+        s,
+        _context.PageTexts
+          .Where(t => t.SourceFileId == s.SourceFileId && t.SourceIndex == s.SourceIndex)
+          .Select(t => t.Text)
+          .FirstOrDefault()))
+      .ToListAsync(ct);
+
+    // Only roots have ACL rows; one query for all of them.
+    List<Identity> rootIds = rows.Where(r => r.Sheet.IsRoot).Select(r => r.Sheet.Id).ToList();
+    Dictionary<Identity, List<string>> tokensByRoot = rootIds.Count == 0
+      ? new()
+      : (await _context.Acls
+          .AsNoTracking()
+          .Where(a => rootIds.Contains(a.ResourceId))
+          .Select(a => new AclToken(a.ResourceId, a.PrincipalToken))
+          .ToListAsync(ct))
+        .GroupBy(a => a.ResourceId)
+        .ToDictionary(g => g.Key, g => g.Select(a => a.Token).ToList());
+
+    foreach (SheetWithText row in rows)
+    {
+      row.Sheet.SetPageText(row.Text);
+      if (tokensByRoot.TryGetValue(row.Sheet.Id, out List<string>? tokens))
+      {
+        row.Sheet.SetAllowedAccessTokens(tokens);
+      }
+    }
+
+    return rows.Select(r => r.Sheet).ToList();
+  }
+
   public async Task<IReadOnlyList<Sheet>> GetChildrenAsync(Identity rootId, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(rootId);
@@ -98,4 +143,6 @@ public sealed class SheetRepository : ISheetRepository
   }
 
   private sealed record SheetWithText(Sheet Sheet, string? Text);
+
+  private sealed record AclToken(Identity ResourceId, string Token);
 }

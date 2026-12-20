@@ -119,7 +119,7 @@ When adding something that already has an example, read the example and its test
 
 | To add… | Copy | And its test |
 |---|---|---|
-| Outbox handler (Worker) | `src/Scrinium.Worker/Handlers/SheetIndexingHandler.cs` | `tests/Scrinium.Worker.Tests/SheetIndexingHandlerTests.cs` |
+| Outbox consumer (Worker) | `src/Scrinium.Worker/Handlers/SearchIndexConsumer.cs` | `tests/Scrinium.Worker.Tests/SearchIndexConsumerTests.cs` |
 | Pure validation/mapping logic | `src/Scrinium.Core/Ingestion/UploadValidator.cs` | `tests/Scrinium.Core.Tests/UploadValidatorTests.cs` |
 | Service that calls an HTTP API | `src/Scrinium.Infrastructure/Search/Solr/SolrSearchService.cs` | `tests/Scrinium.Infrastructure.Tests/SolrSearchServiceTests.cs` (fake `RecordingHttpMessageHandler`, no network) |
 | Repository (EF Core) | `src/Scrinium.Infrastructure/Persistence/Repositories/OutboxRepository.cs` | `tests/Scrinium.Ingestion.Tests/OutboxRepositoryTests.cs` (SQLite in-memory) |

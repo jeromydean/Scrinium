@@ -21,6 +21,22 @@ public sealed class SourceFileRepository : ISourceFileRepository
     return await _context.SourceFiles.SingleOrDefaultAsync(f => f.Id == id, ct);
   }
 
+  public async Task<IReadOnlyList<SourceFile>> GetByIdsAsync(IReadOnlyCollection<Identity> ids, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(ids);
+
+    if (ids.Count == 0)
+    {
+      return [];
+    }
+
+    List<Identity> idList = ids.Distinct().ToList();
+    return await _context.SourceFiles
+      .AsNoTracking()
+      .Where(f => idList.Contains(f.Id))
+      .ToListAsync(ct);
+  }
+
   public async Task<SourceFile?> FindOriginalByContentHashAsync(string contentHash, CancellationToken ct = default)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(contentHash);
@@ -63,5 +79,25 @@ public sealed class SourceFileRepository : ISourceFileRepository
       .Where(m => m.SourceFileId == ownerId)
       .OrderBy(m => m.Ordinal)
       .ToListAsync(ct);
+  }
+
+  public async Task<IReadOnlyDictionary<Identity, IReadOnlyList<SourceFileMetadata>>> GetMetadataForFilesAsync(IReadOnlyCollection<Identity> fileIds, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(fileIds);
+
+    if (fileIds.Count == 0)
+    {
+      return new Dictionary<Identity, IReadOnlyList<SourceFileMetadata>>();
+    }
+
+    List<Identity> idList = fileIds.Distinct().ToList();
+    List<SourceFileMetadata> rows = await _context.SourceFileMetadata
+      .AsNoTracking()
+      .Where(m => idList.Contains(m.SourceFileId))
+      .ToListAsync(ct);
+
+    return rows
+      .GroupBy(m => m.SourceFileId)
+      .ToDictionary(g => g.Key, g => (IReadOnlyList<SourceFileMetadata>)g.OrderBy(m => m.Ordinal).ToList());
   }
 }

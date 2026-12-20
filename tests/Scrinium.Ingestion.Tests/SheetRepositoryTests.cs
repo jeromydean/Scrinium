@@ -261,6 +261,57 @@ public sealed class SheetRepositoryTests : IDisposable
     Assert.Equal(["user_bob"], await _aclRepository.GetTokensForResourceAsync(other, TestContext.Current.CancellationToken));
   }
 
+  [Fact]
+  public async Task GetByIdsAsync_RootsAndChildren_ReturnsEachWithItsTokensAndPageText()
+  {
+    Sheet root = await AddRootAsync();
+    await _aclRepository.AddAsync(root.Id, ["user_alice", "role_admin"], TestContext.Current.CancellationToken);
+    Sheet otherRoot = await AddRootAsync();
+    await _aclRepository.AddAsync(otherRoot.Id, ["user_bob"], TestContext.Current.CancellationToken);
+    Sheet child = await AddChildAsync(root, 1);
+    await AddPageTextAsync(0, "Root text");
+    await AddPageTextAsync(1, "Child text");
+    _database.Context.ChangeTracker.Clear();
+
+    IReadOnlyList<Sheet> loaded = await _repository.GetByIdsAsync([root.Id, child.Id, otherRoot.Id], TestContext.Current.CancellationToken);
+
+    Dictionary<Identity, Sheet> byId = loaded.ToDictionary(s => s.Id);
+    Assert.Equal(3, byId.Count);
+    Assert.Equal(["role_admin", "user_alice"], byId[root.Id].AllowedAccessTokens.Order());
+    Assert.Equal(["user_bob"], byId[otherRoot.Id].AllowedAccessTokens);
+    Assert.Empty(byId[child.Id].AllowedAccessTokens);
+    Assert.Equal(root.Id, byId[child.Id].ParentSheetId);
+    Assert.Equal("Root text", byId[root.Id].PageText);
+    Assert.Equal("Child text", byId[child.Id].PageText);
+  }
+
+  [Fact]
+  public async Task GetByIdsAsync_UnknownAndRepeatedIds_ReturnsEachKnownSheetOnce()
+  {
+    Sheet root = await AddRootAsync();
+    _database.Context.ChangeTracker.Clear();
+
+    IReadOnlyList<Sheet> loaded = await _repository.GetByIdsAsync([root.Id, Identity.New(), root.Id], TestContext.Current.CancellationToken);
+
+    Assert.Equal(root.Id, Assert.Single(loaded).Id);
+  }
+
+  [Fact]
+  public async Task GetByIdsAsync_OnlyUnknownIds_ReturnsEmpty()
+  {
+    await AddRootAsync();
+
+    Assert.Empty(await _repository.GetByIdsAsync([Identity.New()], TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetByIdsAsync_NoIds_ReturnsEmpty()
+  {
+    await AddRootAsync();
+
+    Assert.Empty(await _repository.GetByIdsAsync([], TestContext.Current.CancellationToken));
+  }
+
   public void Dispose() => _database.Dispose();
 
   private async Task<Sheet> AddRootAsync()

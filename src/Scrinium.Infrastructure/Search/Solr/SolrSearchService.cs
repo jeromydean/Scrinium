@@ -41,7 +41,8 @@ public sealed class SolrSearchService : ISearchService
     SolrQuery.FileMetaTextField,
   ];
 
-  private const string UpdateUrl = "update?commit=true";
+  // Changes become visible within a second without a commit per batch; the rebuild's reset commits on its own.
+  private const string UpdateUrl = "update?commitWithin=1000";
 
   private const string SheetDocTypeFilter = SolrQuery.DocTypeField + ":" + SheetDocType;
 
@@ -143,18 +144,29 @@ public sealed class SolrSearchService : ISearchService
     return filterQueries;
   }
 
-  public async Task IndexSheetAsync(SheetIndexEntry entry, CancellationToken ct = default)
+  public async Task UpdateSheetsAsync(IReadOnlyList<SheetIndexEntry> upserts, IReadOnlyList<Identity> deletes, CancellationToken ct = default)
   {
-    ArgumentNullException.ThrowIfNull(entry);
+    ArgumentNullException.ThrowIfNull(upserts);
+    ArgumentNullException.ThrowIfNull(deletes);
 
-    Dictionary<string, object> document = SolrSheetDocument.From(entry);
-    await PostUpdateAsync(new object[] { document }, ct);
-  }
+    // The two requests may land in either order only because no sheet is in both.
+    HashSet<Identity> upserted = upserts.Select(e => e.Sheet.Id).ToHashSet();
+    if (deletes.Any(upserted.Contains))
+    {
+      throw new ArgumentException("A sheet cannot be both indexed and removed in one update.", nameof(deletes));
+    }
 
-  public async Task RemoveSheetAsync(Identity sheetId, CancellationToken ct = default)
-  {
-    ArgumentNullException.ThrowIfNull(sheetId);
-    await PostUpdateAsync(new { delete = new { id = sheetId.Value.ToString() } }, ct);
+    if (upserts.Count > 0)
+    {
+      List<Dictionary<string, object>> documents = upserts.Select(SolrSheetDocument.From).ToList();
+      await PostUpdateAsync(documents, ct);
+    }
+
+    if (deletes.Count > 0)
+    {
+      List<string> ids = deletes.Select(id => id.Value.ToString()).ToList();
+      await PostUpdateAsync(new { delete = ids }, ct);
+    }
   }
 
   // Every word must match; a blank value means no filter.
