@@ -26,11 +26,11 @@ Specs live in `docs/tasks/<ID>.md`. Start each with `# <ID>: <title>` and a `**P
 ## Example
 
 ```markdown
-**Goal:** Child sheets can be moved to another position in their bundle.
+**Goal:** A sheet can be placed between two other sheets of its bundle without moving either.
 
 **Done when:**
-- `Sheet.MoveTo(int sequenceNumber)` sets `SequenceNumber`, throws `ArgumentOutOfRangeException` below 1, and throws `InvalidOperationException` on a root sheet.
-- Tests cover a move (normal), a move to 0 (error), and a move of a root (error).
+- `SheetPositions.Between(long before, long after)` returns a position strictly between the two, throws `ArgumentOutOfRangeException` when `before` is below 1 or not below `after`, and throws `InvalidOperationException` when there is no gap left.
+- Tests cover a wide gap (normal), adjacent positions (error), and `before` = 0 (error).
 - Definition of done in AGENTS.md passes.
 
 **Files:** `src/Scrinium.Core/Models/`, `tests/Scrinium.Core.Tests/`. Copy the test style of `UploadValidatorTests.cs`.

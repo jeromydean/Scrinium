@@ -4,6 +4,7 @@ Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it
 
 ## 2026-12-20: ARCH-2 Bundles table, bundle-scoped Solr ids, ordered index writes
 
+- [x] **ARCH-2d** Docs for ARCH-2: `docs/ARCHITECTURE.md` glossary (Bundle, Position, `bundle_id`, Solr document ids; Root/Child sheet and SequenceNumber retired), request flow, decisions rows for D3/D9, the ARCH-2c advisory-lock rule in place of the stale-write note; `INGESTION.md` §4, ACL and search rules; `docker/README.md`; `docs/TASK_TEMPLATE.md` example; SEARCH-4 `unique(bundle_id)`.
 - [x] **ARCH-2a** ([spec](docs/tasks/ARCH-2.md)) `Bundles` table (D3, absorbs ISSUE-9): bundle row with document number, ACL and timestamps; sheets get `BundleId` and a sparse `Position`; promote = new bundle + move, move to another bundle replaces demote; appends lock the bundle row; Solr bundle document and join on `bundle_id`; API and client use `BundleId` and `PageNumber`. Reset the dev stack with `down.ps1 -Volumes`. Reshapes API-1, ING-2 and LATER-1.
 - [x] **ARCH-2b** ([spec](docs/tasks/ARCH-2.md)) Solr ids `bundleId!sheetId` with compositeId routing (D9); event payloads carry the bundle id so a moved sheet's old document is deleted.
 - [x] **ARCH-2c** ([spec](docs/tasks/ARCH-2.md), was ARCH-1d) Per-entity ordering of index writes: the search indexer holds PostgreSQL advisory locks on a batch's sheets and bundles from reading state until the Solr write returns, so two Workers can't write a sheet's old state over its new state.

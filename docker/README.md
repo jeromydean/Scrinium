@@ -132,7 +132,7 @@ dotnet run --project src/Scrinium.Worker --no-build                            #
 dotnet run --project src/Scrinium.Worker --no-build -- --Outbox:BatchSize=10   # terminal 2
 ```
 
-Two Workers can still write a sheet's older state over its newer one in Solr in a narrow race (fixed by ARCH-1d); `rebuild-search-index` repairs it.
+Several Workers can run side by side: the indexer's advisory locks (ARCH-2c) keep one from writing a sheet's older state over a newer one in Solr. `rebuild-search-index` still repairs an index that drifted for any other reason.
 
 **Dead letters:** a delivery that failed 5 times is no longer retried. The Worker logs an error when that happens, and a warning with the count at every hourly retention run. List them with:
 
@@ -179,7 +179,7 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 
   Both steps matter: `podman compose` talks to the machine's Docker API socket, which follows `--rootful`, not the default connection. Images and volumes live in a separate store per mode, so the next `up.ps1` downloads the images again. User-mode networking (`--user-mode-networking`) alone does **not** fix this.
 
-- **Worker logs an error every poll and indexes nothing; the Solr field has the wrong definition.** The Solr core has fields that schemaless mode guessed (e.g. `root_id` as `text_general`) before the Worker could add the explicit ones, and Solr can't retype a field that holds documents. Stop the Worker, run `dotnet run --project src/Scrinium.Worker -- rebuild-search-index` (see "Rebuilding the search index"), then start the Worker again.
+- **Worker logs an error every poll and indexes nothing; the Solr field has the wrong definition.** The Solr core has fields that schemaless mode guessed (e.g. `bundle_id` as `text_general`) before the Worker could add the explicit ones, and Solr can't retype a field that holds documents. Stop the Worker, run `dotnet run --project src/Scrinium.Worker -- rebuild-search-index` (see "Rebuilding the search index"), then start the Worker again.
 - **Low memory.** Solr and Keycloak heaps are capped (384 MB / 512 MB) for a 2 GB Podman machine. If containers get killed, raise the machine's memory: `podman machine set --memory 4096` (while stopped).
 - **pgAdmin server login fails after changing `POSTGRES_USER`.** Update `Username` in [`pgadmin/servers.json`](pgadmin/servers.json) to match, then `.\docker\down.ps1` and `.\docker\up.ps1`.
 
