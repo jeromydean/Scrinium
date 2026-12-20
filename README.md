@@ -10,7 +10,7 @@
 
 Scrinium ingests documents, stores each file once in SeaweedFS, turns every page into a **Sheet** grouped in a **Bundle**, keeps their metadata and access rules in PostgreSQL, and makes them searchable in Solr. Every search is filtered by the user's identity inside the index, so people only ever find what they are allowed to see.
 
-**Status:** early development. The API, Worker, ingestion and identity-aware search are implemented and unit/integration tested; the desktop client is started (a window that checks the API), and OCR and a real PDF splitter are not built yet. Current work: [PLAN.md](PLAN.md).
+**Status:** early development. The API, Worker, ingestion and identity-aware search are implemented and unit/integration tested. The desktop client signs in through Keycloak, searches with filters (result rows show thumbnails, facts and text snippets), uploads files by picker or drag and drop, and shows pages in a viewer with a thumbnail strip. OCR and a real PDF splitter are not built yet. Current work is reworking the foundations (outbox event log, a `Bundles` table, staged ingestion) before more features: [PLAN.md](PLAN.md).
 
 ## ⚡ Local development
 
@@ -20,6 +20,15 @@ Requires the .NET 10 SDK and Podman or Docker.
 .\docker\up.ps1      # Postgres, pgAdmin, Solr, SeaweedFS, Keycloak (waits until healthy)
 dotnet test          # unit and integration tests (no containers needed)
 .\docker\down.ps1    # stop (-Volumes wipes data)
+```
+
+To check the running system end to end, start the API and Worker against the stack, then run the smoke test and the desktop UI live check:
+
+```powershell
+dotnet run --project src/Scrinium.API --launch-profile http   # in one terminal
+dotnet run --project src/Scrinium.Worker                      # in another
+.\docker\e2e-smoke.ps1       # upload, index and search through the API
+.\docker\ui-live-check.ps1   # drives the real desktop window headless, writes screenshots
 ```
 
 Service URLs, dev credentials and troubleshooting: [docker/README.md](docker/README.md).
@@ -52,13 +61,14 @@ How the pieces fit together, a glossary, and the reasons behind each choice: [do
 | :--- | :--- |
 | `src/Scrinium.Core` | Domain models, interfaces, and pure logic (validation, access tokens, outbox payloads) |
 | `src/Scrinium.Infrastructure` | EF Core/PostgreSQL repositories, SeaweedFS storage, Solr search, ingestion service, outbox dispatcher |
-| `src/Scrinium.API` | REST API (document upload) |
+| `src/Scrinium.API` | REST API with JWT auth: upload, search, a bundle's sheets, sheet renditions |
 | `src/Scrinium.Worker` | Background service that syncs Solr from the outbox |
 | `src/Scrinium.Ingestion` | Document splitting (currently a mock; real PDF splitting and OCR planned) |
 | `src/Scrinium.DocumentGenerator` | Console app for stress-testing ingestion |
-| `tests/*.Tests` | xUnit tests, one project per production project |
 | `src/Scrinium.Client` | Typed API client and view models for the clients (no Avalonia reference) |
 | `src/Scrinium.Desktop` | Avalonia desktop app (`dotnet run --project src/Scrinium.Desktop`, optional `--api-url <url>`) |
+| `src/Scrinium.Desktop.LiveCheck` | UI live check: drives the real desktop window against the running stack |
+| `tests/*.Tests` | xUnit tests, one project per production project |
 
 ## 🗺 Roadmap
 
