@@ -14,6 +14,7 @@ Scrinium is a document management system for desktop (Avalonia) and web (WASM) c
 - **Storage:** SeaweedFS (blobs: each source file once, plus a thumbnail, preview and single-page PDF per page)
 - **Search:** Apache Solr (read-only projection of PostgreSQL)
 - **Identity:** Keycloak (OIDC; local dev realm in `docker/keycloak/import`)
+- **Extraction:** Apache Tika (`tika-server` container) for file metadata and existing text, planned (ING-5)
 - **OCR:** Tesseract or similar, planned
 
 ## Glossary
@@ -106,6 +107,7 @@ Change one of these only with the user's agreement; record the new decision here
 | **Fail closed** | A missing identity must never widen access. |
 | **`Identity` record wrapping `Guid`** | Type safety for ids across layers; EF value conversion keeps the schema plain `uuid`. |
 | **Gotenberg for format conversion** (CONV-1; decided with the user 2026-12-19) | A self-hosted container (MIT) wrapping LibreOffice (MPL-2.0) behind a plain HTTP API, called like SeaweedFS with no .NET package. It keeps parsing of untrusted office files out of the API process and scales on its own. It converts office and text formats (CONV-1: DOC, DOCX, RTF, ODT, TXT, XLS, XLSX, ODS, PPT, PPTX, ODP) to PDF, stored as a source-file conversion (`SourceFile.CreateConversion`) that sheets point at. Accepted costs: a large image, one more service, and LibreOffice's layout differing from Word's (fonts, page breaks; XLSX print areas decide the pages). Pin the image version like the other containers. XPS/OXPS are not supported (LibreOffice can't read them); maybe later with `xpstopdf` (LATER-5 in PLAN.md). |
+| **Apache Tika for metadata and text extraction** (ING-5; decided with the user 2026-12-20) | Goal: get as much metadata and text out of each file as we can. Tika reads metadata from far more formats than any single .NET library, with the same key names across formats (`dc:title`, `dcterms:created`, `xmp:CreatorTool`, `pdf:Producer`, `tiff:*`), and returns a file's existing text page by page, so OCR (ING-3) only has to handle pages without a text layer. It runs as the `tika-server` container (Apache 2.0) behind a plain HTTP API, called with a typed `HttpClient` like Gotenberg, which keeps parsing of untrusted files out of the API process. It reads office originals directly, so their properties are kept even when the PDF conversion loses them. Accepted costs: a JVM service (a few hundred MB of RAM), one more pinned image, and parser security updates to follow. Its keys pass through `MetadataKey` and `FileMetadataPolicy` like any extractor's (`:` must become `.` first, and location keys such as `geo.*` must be dropped). Where Tika is weak for a format (e.g. some image EXIF), Gotenberg's ExifTool metadata endpoint may add to it. An earlier prototype also used Tika; why it was dropped is unknown, so watch for it. |
 | **Pinned container versions** | Reproducible dev environments (versions in `docker-compose.yml`). Postgres uses a named volume because NTFS bind mounts break `initdb`. |
 
 ## Search and metadata model (decided with the user 2026-12-19)
@@ -141,4 +143,4 @@ Settled in one design discussion so the later items don't reopen it. **Status:**
 - **ING-2** (date, correspondent, document type) must choose between bundle level (a root field reached by join, like tags) and becoming special keys of LATER-4's sheet metadata. If any bundle-level field must be on every sheet, that is when a "re-index the bundle" outbox message is added.
 - **UI-9 result row:** thumbnail, `Document <n>`, facts (page, file name, upload date), highlighted snippet, later tags. Accessibility label from the same facts ("Document 10423, page 1, uploaded 1 December 2026"). Whole-bundle downloads are named `<number>.pdf` (ASM-2); originals keep their file name.
 
-An earlier prototype used MinIO, Apache Tika, Gotenberg and Redis. Don't reintroduce them without a new decision above. Gotenberg is back by the decision above (2026-12-19).
+An earlier prototype used MinIO, Apache Tika, Gotenberg and Redis. Gotenberg (2026-12-19) and Apache Tika (2026-12-20) are back by the decisions above. Tools that help get more metadata or text out of files are welcome; propose them with a decision row. MinIO stays replaced by SeaweedFS; Redis has no use yet.
