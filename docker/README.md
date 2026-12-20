@@ -112,6 +112,36 @@ dotnet run --project src/Scrinium.Worker
 
 Search returns incomplete results until the Worker has worked through the queue. The rebuild re-indexes from PostgreSQL; it doesn't re-extract file metadata.
 
+## Worker and outbox
+
+The Worker reads the outbox event log: every event (`OutboxMessages`) has one delivery (`OutboxDeliveries`) per consumer, and the Worker claims deliveries in batches with a lease. It wakes on a PostgreSQL notification (channel `scrinium_outbox`, sent by an insert trigger), so an upload is usually searchable within a second or two. If that connection drops (e.g. Postgres restarts), the Worker logs a warning, polls every `PollInterval` and logs "Reconnected" once it listens again.
+
+Settings (section `Outbox`; set them in `appsettings.json`, user-secrets, environment variables such as `Outbox__BatchSize=10`, or on the command line):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `Outbox:BatchSize` | `100` | Most deliveries one consumer claims at once. After a full batch the Worker goes again at once. |
+| `Outbox:LeaseDuration` | `00:02:00` | How long a claim is held. A Worker that dies leaves its claims until they run out; then another Worker takes them. |
+| `Outbox:PollInterval` | `00:00:05` | Longest wait between batches when no notification arrives. |
+| `Outbox:Retention` | `7.00:00:00` | Fully processed events older than this are deleted (checked once an hour). |
+
+**Several Workers** can run at once against the same database; each delivery is processed by one of them:
+
+```powershell
+dotnet run --project src/Scrinium.Worker --no-build                            # terminal 1
+dotnet run --project src/Scrinium.Worker --no-build -- --Outbox:BatchSize=10   # terminal 2
+```
+
+Two Workers can still write a sheet's older state over its newer one in Solr in a narrow race (fixed by ARCH-1d); `rebuild-search-index` repairs it.
+
+**Dead letters:** a delivery that failed 5 times is no longer retried. The Worker logs an error when that happens, and a warning with the count at every hourly retention run. List them with:
+
+```powershell
+podman exec scrinium-postgres psql -U scrinium -d scrinium -c "select * from outbox_dead_letters"
+```
+
+There is no retry command yet; after fixing the cause, `rebuild-search-index` re-indexes everything.
+
 ## Data
 
 All data lives in named volumes (`scrinium_postgres-data`, `scrinium_pgadmin-data`, `scrinium_solr-data`, `scrinium_seaweedfs-data`). `.\docker\down.ps1 -Volumes` deletes all of it.

@@ -1,6 +1,6 @@
 # ARCH-1: Outbox as an event log
 
-**PLAN item:** Roadmap §1 "Architecture foundations", ARCH-1 (decision D5; absorbs ISSUE-4). **Status:** ready (written 2026-12-20; approved by the user 2026-12-20 with the recommendations below).
+**PLAN item:** Roadmap §1 "Architecture foundations", ARCH-1 (decision D5; absorbs ISSUE-4). **Status:** done 2026-12-20 (ARCH-1a, 1b, 1c; see `docs/HISTORY.md`). Written and approved by the user 2026-12-20 with the recommendations below.
 
 **Goal:** Several Workers can process the outbox at once without handling the same delivery twice. Each consumer (the search indexer now; audit and workflows later) has its own progress on every event. A 300-page upload is searchable in seconds instead of minutes. The outbox table no longer grows without limit, and events that keep failing are visible instead of silently parked.
 

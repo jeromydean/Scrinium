@@ -25,10 +25,17 @@ public class WorkerTests
   private readonly Mock<ISearchSchemaInitializer> _schema = new();
   private readonly Mock<IOutboxRepository> _outbox = new();
   private readonly Mock<IOutboxConsumer> _consumer = new();
+  private readonly Mock<IOutboxRetention> _retention = new();
+  private readonly RecordingLogger<Worker> _logger = new();
   private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 20, 9, 0, 0, TimeSpan.Zero));
+  private readonly OutboxSignalLatch _signal;
 
   public WorkerTests()
   {
+    _signal = new OutboxSignalLatch(_time);
+    _retention
+      .Setup(r => r.RunAsync(It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new OutboxRetentionResult(0, 0));
     _consumer.Setup(c => c.Name).Returns("indexer");
     _consumer
       .Setup(c => c.HandleBatchAsync(It.IsAny<IReadOnlyList<OutboxMessage>>(), It.IsAny<CancellationToken>()))
@@ -38,7 +45,7 @@ public class WorkerTests
   [Fact]
   public async Task ExecuteAsync_SchemaReady_DispatchesOutboxBatch()
   {
-    ClaimCounter claims = SetupClaims();
+    CallCounter claims = SetupClaims();
 
     await RunUntilAsync(() => claims.WaitForAsync(1));
 
@@ -64,7 +71,7 @@ public class WorkerTests
   [Fact]
   public async Task ExecuteAsync_FullBatch_ClaimsAgainWithoutWaiting()
   {
-    ClaimCounter claims = SetupClaims(NewMessages(BatchSize));
+    CallCounter claims = SetupClaims(NewMessages(BatchSize));
 
     // The fake clock never moves, so a second claim proves the Worker didn't wait for the poll interval.
     await RunUntilAsync(() => claims.WaitForAsync(2));
@@ -75,7 +82,7 @@ public class WorkerTests
   [Fact]
   public async Task ExecuteAsync_PartialBatch_WaitsForThePollIntervalBeforeClaimingAgain()
   {
-    ClaimCounter claims = SetupClaims(NewMessages(BatchSize - 1));
+    CallCounter claims = SetupClaims(NewMessages(BatchSize - 1));
 
     await RunUntilAsync(async () =>
     {
@@ -97,9 +104,105 @@ public class WorkerTests
     Assert.True(claims.Count >= 2);
   }
 
-  private ClaimCounter SetupClaims(params OutboxMessage[][] batches)
+  [Fact]
+  public async Task ExecuteAsync_SignalDuringWait_ClaimsAgainBeforeThePollInterval()
   {
-    ClaimCounter counter = new();
+    CallCounter claims = SetupClaims(NewMessages(BatchSize - 1));
+
+    await RunUntilAsync(async () =>
+    {
+      await claims.WaitForAsync(1);
+
+      // The fake clock never moves, so a second claim proves the signal ended the wait.
+      _signal.Set();
+      await claims.WaitForAsync(2);
+    });
+
+    Assert.True(claims.Count >= 2);
+  }
+
+  [Fact]
+  public async Task ExecuteAsync_ManyLoopsWithinAnHour_RunsRetentionOnce()
+  {
+    CallCounter claims = SetupClaims();
+    CallCounter retentionRuns = CountRetentionRuns(new OutboxRetentionResult(0, 0));
+
+    await RunUntilAsync(async () =>
+    {
+      await retentionRuns.WaitForAsync(1);
+      for (int loop = 2; loop <= 4; loop++)
+      {
+        _signal.Set();
+        await claims.WaitForAsync(loop);
+      }
+
+      Assert.Equal(1, retentionRuns.Count);
+
+      // An hour later the next loop runs it again.
+      _time.Advance(Worker.RetentionInterval);
+      _signal.Set();
+      await retentionRuns.WaitForAsync(2);
+    });
+
+    Assert.Equal(2, retentionRuns.Count);
+  }
+
+  [Fact]
+  public async Task ExecuteAsync_RetentionFindsDeadLetters_LogsAWarningWithTheCount()
+  {
+    SetupClaims();
+    CallCounter retentionRuns = CountRetentionRuns(new OutboxRetentionResult(0, 3));
+
+    await RunUntilAsync(() => retentionRuns.WaitForAsync(1));
+
+    Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("3 dead deliveries", StringComparison.Ordinal));
+  }
+
+  [Fact]
+  public async Task ExecuteAsync_RetentionFindsNoDeadLetters_LogsNoWarning()
+  {
+    SetupClaims();
+    CallCounter retentionRuns = CountRetentionRuns(new OutboxRetentionResult(2, 0));
+
+    await RunUntilAsync(() => retentionRuns.WaitForAsync(1));
+
+    Assert.DoesNotContain(_logger.Entries, e => e.Level >= LogLevel.Warning);
+  }
+
+  [Fact]
+  public async Task ExecuteAsync_RetentionThrows_KeepsDispatching()
+  {
+    CallCounter claims = SetupClaims();
+    _retention
+      .Setup(r => r.RunAsync(It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new InvalidOperationException("Database down."));
+
+    await RunUntilAsync(async () =>
+    {
+      await claims.WaitForAsync(1);
+      _signal.Set();
+      await claims.WaitForAsync(2);
+    });
+
+    Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Error);
+  }
+
+  private CallCounter CountRetentionRuns(OutboxRetentionResult result)
+  {
+    CallCounter counter = new();
+    _retention
+      .Setup(r => r.RunAsync(It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() =>
+      {
+        counter.Increment();
+        return result;
+      });
+    return counter;
+  }
+
+  private CallCounter SetupClaims(params OutboxMessage[][] batches)
+  {
+    CallCounter counter = new();
     _outbox
       .Setup(r => r.ClaimAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(() =>
@@ -119,8 +222,9 @@ public class WorkerTests
   {
     using (ServiceProvider services = BuildServices())
     using (Worker worker = new(
-      NullLogger<Worker>.Instance,
+      _logger,
       services.GetRequiredService<IServiceScopeFactory>(),
+      _signal,
       Options.Create(new OutboxOptions { BatchSize = BatchSize, PollInterval = PollInterval }),
       _time))
     {
@@ -143,14 +247,15 @@ public class WorkerTests
     services.AddSingleton(_schema.Object);
     services.AddSingleton(_outbox.Object);
     services.AddSingleton(_consumer.Object);
+    services.AddSingleton(_retention.Object);
     services.AddSingleton(Options.Create(new OutboxOptions { BatchSize = BatchSize, PollInterval = PollInterval }));
     services.AddSingleton(new OutboxWorkerId("test-worker"));
     services.AddScoped<OutboxDispatcher>();
     return services.BuildServiceProvider();
   }
 
-  /// <summary>Counts claims and lets a test wait until a given number has happened.</summary>
-  private sealed class ClaimCounter
+  /// <summary>Counts calls and lets a test wait until a given number has happened.</summary>
+  private sealed class CallCounter
   {
     private readonly Lock _gate = new();
     private readonly List<(int Target, TaskCompletionSource Done)> _waiters = new();

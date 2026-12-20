@@ -36,6 +36,7 @@ namespace Scrinium.Worker
         }
       }
 
+      AddOutboxSignal(builder);
       builder.Services.AddHostedService<Worker>();
       using (IHost host = builder.Build())
       {
@@ -64,6 +65,19 @@ namespace Scrinium.Worker
           return 1;
         }
       }
+    }
+
+    // Only the running Worker listens; the rebuild command exits after queueing.
+    private static void AddOutboxSignal(HostApplicationBuilder builder)
+    {
+      string connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+        ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
+
+      builder.Services.AddSingleton(PostgresOutboxSignal.CreateDataSource(connectionString));
+      builder.Services.AddSingleton<OutboxSignalLatch>();
+      builder.Services.AddSingleton<PostgresOutboxSignal>();
+      builder.Services.AddSingleton<IOutboxSignal>(sp => sp.GetRequiredService<PostgresOutboxSignal>());
+      builder.Services.AddHostedService<OutboxSignalListener>();
     }
 
     private static void ConfigureServices(HostApplicationBuilder builder)
@@ -102,6 +116,7 @@ namespace Scrinium.Worker
       builder.Services.AddSingleton(OutboxWorkerId.Create(Environment.MachineName, Guid.NewGuid()));
       builder.Services.AddScoped<IOutboxConsumer, SearchIndexConsumer>();
       builder.Services.AddScoped<OutboxDispatcher>();
+      builder.Services.AddScoped<IOutboxRetention, OutboxRetention>();
 
       // 5. Index rebuild (the rebuild-search-index command)
       builder.Services.AddScoped<SearchIndexRebuilder>();
