@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
@@ -7,65 +9,175 @@ using Scrinium.Infrastructure.Persistence.Repositories;
 
 namespace Scrinium.Ingestion.Tests;
 
-// Lives here because this project already has the SQLite provider (see PLAN.md).
+// Lives here because this project already has the SQLite provider (see PLAN.md). ClaimAsync's SQL
+// (FOR UPDATE SKIP LOCKED) is PostgreSQL only; these tests stand in for a claim by setting the lock
+// directly, and TEST-2 covers the claim itself.
 public sealed class OutboxRepositoryTests : IDisposable
 {
-  private static readonly string[] HandledTypes = ["Known"];
+  private const string Consumer = OutboxSubscriptions.SearchIndexer;
+  private const string WorkerA = "host-a";
+  private const string WorkerB = "host-b";
+  private static readonly DateTimeOffset Now = new(2026, 12, 20, 9, 0, 0, TimeSpan.Zero);
 
   private readonly SqliteTestDatabase _database = new();
+  private readonly FakeTimeProvider _time = new(Now);
   private readonly OutboxRepository _repository;
 
   public OutboxRepositoryTests()
   {
-    _repository = new OutboxRepository(_database.Context);
+    _repository = new OutboxRepository(_database.Context, _time);
   }
 
   [Fact]
-  public async Task GetUnprocessedAsync_MixedMessages_ReturnsOnlyHandledUnprocessedTypes()
+  public async Task AddAsync_Message_SavesItsDeliveriesWithIt()
   {
-    OutboxMessage known = await AddAsync("Known");
-    await AddAsync("Unknown");
-    OutboxMessage processed = await AddAsync("Known");
-    await _repository.MarkAsProcessedAsync(processed.Id, TestContext.Current.CancellationToken);
+    OutboxMessage message = await AddAsync();
 
-    IReadOnlyList<OutboxMessage> result = await _repository.GetUnprocessedAsync(10, HandledTypes, 5, TestContext.Current.CancellationToken);
-
-    Assert.Equal([known.Id], result.Select(m => m.Id));
+    OutboxDelivery saved = await GetDeliveryAsync(message.Id);
+    Assert.Equal(Consumer, saved.Consumer);
+    Assert.Equal(0, saved.Attempts);
+    Assert.Null(saved.ProcessedAt);
+    Assert.Null(saved.LockedBy);
   }
 
   [Fact]
-  public async Task GetUnprocessedAsync_MessageAtMaxAttempts_IsSkipped()
+  public async Task CompleteAsync_WorkerHoldsLease_SetsProcessedAtAndClearsLock()
   {
-    OutboxMessage poison = await AddAsync("Known");
-    await _repository.RecordFailureAsync(poison.Id, "boom", TestContext.Current.CancellationToken);
-    await _repository.RecordFailureAsync(poison.Id, "boom again", TestContext.Current.CancellationToken);
+    OutboxMessage message = await AddAsync();
+    await LockAsync(message.Id, WorkerA);
 
-    IReadOnlyList<OutboxMessage> belowLimit = await _repository.GetUnprocessedAsync(10, HandledTypes, 3, TestContext.Current.CancellationToken);
-    IReadOnlyList<OutboxMessage> atLimit = await _repository.GetUnprocessedAsync(10, HandledTypes, 2, TestContext.Current.CancellationToken);
+    await _repository.CompleteAsync(Consumer, WorkerA, [message.Id], TestContext.Current.CancellationToken);
 
-    Assert.Single(belowLimit);
-    Assert.Empty(atLimit);
+    OutboxDelivery delivery = await GetDeliveryAsync(message.Id);
+    Assert.Equal(Now.UtcDateTime, delivery.ProcessedAt);
+    Assert.Null(delivery.LockedBy);
+    Assert.Null(delivery.LockedUntil);
   }
 
   [Fact]
-  public async Task GetUnprocessedAsync_NoTypes_ReturnsEmpty()
+  public async Task CompleteAsync_AnotherWorkersId_ChangesNothing()
   {
-    await AddAsync("Known");
+    OutboxMessage message = await AddAsync();
+    await LockAsync(message.Id, WorkerA);
 
-    IReadOnlyList<OutboxMessage> result = await _repository.GetUnprocessedAsync(10, [], 5, TestContext.Current.CancellationToken);
+    await _repository.CompleteAsync(Consumer, WorkerB, [message.Id], TestContext.Current.CancellationToken);
 
-    Assert.Empty(result);
+    OutboxDelivery delivery = await GetDeliveryAsync(message.Id);
+    Assert.Null(delivery.ProcessedAt);
+    Assert.Equal(WorkerA, delivery.LockedBy);
   }
 
   [Fact]
-  public async Task RecordFailureAsync_ExistingMessage_IncrementsAttemptsAndStoresError()
+  public async Task CompleteAsync_StaleWorkerAfterLeaseWasRetaken_ChangesNothing()
   {
-    OutboxMessage message = await AddAsync("Known");
+    OutboxMessage message = await AddAsync();
+    await LockAsync(message.Id, WorkerA);
+    // A's lease ran out and B claimed the delivery.
+    await LockAsync(message.Id, WorkerB);
 
-    await _repository.RecordFailureAsync(message.Id, "boom", TestContext.Current.CancellationToken);
+    await _repository.CompleteAsync(Consumer, WorkerA, [message.Id], TestContext.Current.CancellationToken);
 
-    Assert.Equal(1, message.Attempts);
-    Assert.Equal("boom", message.LastError);
+    OutboxDelivery delivery = await GetDeliveryAsync(message.Id);
+    Assert.Null(delivery.ProcessedAt);
+    Assert.Equal(WorkerB, delivery.LockedBy);
+  }
+
+  [Fact]
+  public async Task CompleteAsync_SeveralIds_CompletesOnlyThoseHeldByTheWorker()
+  {
+    OutboxMessage mine = await AddAsync();
+    OutboxMessage theirs = await AddAsync();
+    await LockAsync(mine.Id, WorkerA);
+    await LockAsync(theirs.Id, WorkerB);
+
+    await _repository.CompleteAsync(Consumer, WorkerA, [mine.Id, theirs.Id], TestContext.Current.CancellationToken);
+
+    Assert.NotNull((await GetDeliveryAsync(mine.Id)).ProcessedAt);
+    Assert.Null((await GetDeliveryAsync(theirs.Id)).ProcessedAt);
+  }
+
+  [Fact]
+  public async Task CompleteAsync_NoIds_ChangesNothing()
+  {
+    OutboxMessage message = await AddAsync();
+    await LockAsync(message.Id, WorkerA);
+
+    await _repository.CompleteAsync(Consumer, WorkerA, [], TestContext.Current.CancellationToken);
+
+    Assert.Null((await GetDeliveryAsync(message.Id)).ProcessedAt);
+  }
+
+  [Fact]
+  public async Task FailAsync_WorkerHoldsLease_IncrementsAttemptsStoresErrorAndClearsLock()
+  {
+    OutboxMessage message = await AddAsync();
+    await LockAsync(message.Id, WorkerA);
+
+    int? attempts = await _repository.FailAsync(Consumer, WorkerA, message.Id, "boom", TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, attempts);
+    OutboxDelivery delivery = await GetDeliveryAsync(message.Id);
+    Assert.Equal(1, delivery.Attempts);
+    Assert.Equal("boom", delivery.LastError);
+    Assert.Null(delivery.LockedBy);
+    Assert.Null(delivery.LockedUntil);
+    Assert.Null(delivery.ProcessedAt);
+  }
+
+  [Fact]
+  public async Task FailAsync_SecondFailure_ReturnsTwoAndKeepsLatestError()
+  {
+    OutboxMessage message = await AddAsync();
+    await LockAsync(message.Id, WorkerA);
+    await _repository.FailAsync(Consumer, WorkerA, message.Id, "first", TestContext.Current.CancellationToken);
+    await LockAsync(message.Id, WorkerB);
+
+    int? attempts = await _repository.FailAsync(Consumer, WorkerB, message.Id, "second", TestContext.Current.CancellationToken);
+
+    Assert.Equal(2, attempts);
+    Assert.Equal("second", (await GetDeliveryAsync(message.Id)).LastError);
+  }
+
+  [Fact]
+  public async Task FailAsync_LongError_TruncatesToMaxLength()
+  {
+    OutboxMessage message = await AddAsync();
+    await LockAsync(message.Id, WorkerA);
+
+    await _repository.FailAsync(Consumer, WorkerA, message.Id, new string('x', OutboxDelivery.MaxErrorLength + 10), TestContext.Current.CancellationToken);
+
+    Assert.Equal(OutboxDelivery.MaxErrorLength, (await GetDeliveryAsync(message.Id)).LastError?.Length);
+  }
+
+  [Fact]
+  public async Task FailAsync_AnotherWorkersId_ReturnsNullAndChangesNothing()
+  {
+    OutboxMessage message = await AddAsync();
+    await LockAsync(message.Id, WorkerA);
+
+    int? attempts = await _repository.FailAsync(Consumer, WorkerB, message.Id, "boom", TestContext.Current.CancellationToken);
+
+    Assert.Null(attempts);
+    OutboxDelivery delivery = await GetDeliveryAsync(message.Id);
+    Assert.Equal(0, delivery.Attempts);
+    Assert.Null(delivery.LastError);
+    Assert.Equal(WorkerA, delivery.LockedBy);
+  }
+
+  [Theory]
+  [InlineData(0, 5)]
+  [InlineData(10, 0)]
+  public async Task ClaimAsync_BatchSizeOrMaxAttemptsNotPositive_ThrowsArgumentOutOfRangeException(int batchSize, int maxAttempts)
+  {
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+      () => _repository.ClaimAsync(Consumer, WorkerA, batchSize, maxAttempts, TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ClaimAsync_ZeroLease_ThrowsArgumentOutOfRangeException()
+  {
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+      () => _repository.ClaimAsync(Consumer, WorkerA, 10, 5, TimeSpan.Zero, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -86,12 +198,26 @@ public sealed class OutboxRepositoryTests : IDisposable
   }
 
   [Fact]
+  public async Task AddSheetIndexMessagesForAllSheetsAsync_SheetsAcrossSeveralBatches_SavesASearchIndexerDeliveryPerMessage()
+  {
+    AddSheets(5);
+
+    await _repository.AddSheetIndexMessagesForAllSheetsAsync(2, TestContext.Current.CancellationToken);
+
+    List<OutboxDelivery> deliveries = await _database.Context.OutboxDeliveries.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(5, deliveries.Count);
+    Assert.All(deliveries, d => Assert.Equal(Consumer, d.Consumer));
+    Assert.Equal(5, deliveries.Select(d => d.MessageId).Distinct().Count());
+  }
+
+  [Fact]
   public async Task AddSheetIndexMessagesForAllSheetsAsync_NoSheets_QueuesNothing()
   {
     int queued = await _repository.AddSheetIndexMessagesForAllSheetsAsync(1000, TestContext.Current.CancellationToken);
 
     Assert.Equal(0, queued);
     Assert.Empty(_database.Context.OutboxMessages);
+    Assert.Empty(_database.Context.OutboxDeliveries);
   }
 
   [Theory]
@@ -105,12 +231,24 @@ public sealed class OutboxRepositoryTests : IDisposable
 
   public void Dispose() => _database.Dispose();
 
-  private async Task<OutboxMessage> AddAsync(string type)
+  private async Task<OutboxMessage> AddAsync()
   {
-    OutboxMessage message = new(Identity.New(), type, "{}");
-    await _repository.AddAsync(message);
+    OutboxMessage message = new(Identity.New(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.New()));
+    await _repository.AddAsync(message, TestContext.Current.CancellationToken);
     return message;
   }
+
+  // What a claim does to a delivery: lock it for a worker until the lease runs out.
+  private async Task LockAsync(Identity messageId, string worker)
+  {
+    DateTime? until = Now.UtcDateTime.AddMinutes(2);
+    await _database.Context.OutboxDeliveries
+      .Where(d => d.MessageId == messageId)
+      .ExecuteUpdateAsync(s => s.SetProperty(d => d.LockedBy, worker).SetProperty(d => d.LockedUntil, until), TestContext.Current.CancellationToken);
+  }
+
+  private Task<OutboxDelivery> GetDeliveryAsync(Identity messageId) =>
+    _database.Context.OutboxDeliveries.AsNoTracking().SingleAsync(d => d.MessageId == messageId, TestContext.Current.CancellationToken);
 
   private List<Identity> AddSheets(int count)
   {

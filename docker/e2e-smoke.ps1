@@ -136,7 +136,7 @@ Write-Check ($withUploadFacts -eq $sheetCount) "Every sheet has UploadedAt and t
 # 3. Wait for the Worker to drain the outbox and index every sheet.
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 do {
-  $pending = [int](Invoke-Psql 'SELECT count(*) FROM "OutboxMessages" WHERE "ProcessedAt" IS NULL;')
+  $pending = [int](Invoke-Psql 'SELECT count(*) FROM "OutboxDeliveries" WHERE "ProcessedAt" IS NULL;')
   $visible = Find-BundleSheets $bundleId $tokens
   if ($pending -eq 0 -and $visible.Count -ge $sheetCount) { break }
   Start-Sleep -Seconds 2
@@ -148,7 +148,7 @@ Write-Check ($visible.Count -eq $sheetCount) "Solr returns all $sheetCount sheet
 $unrelated = Find-BundleSheets $bundleId @("user_e2e-unrelated-$runId")
 Write-Check ($unrelated.Count -eq 0) "Solr returns nothing for an unrelated token (got $($unrelated.Count))"
 
-Write-Check ($pending -eq 0) "The outbox has no unprocessed messages (got $pending)"
+Write-Check ($pending -eq 0) "The outbox has no unprocessed deliveries (got $pending)"
 
 # MockDocumentSplitter's synthetic text holds the file name, and every sheet's document gets its page's text.
 $withText = @($visible | Where-Object { "$(@($_.page_text)[0])".Contains($fileName) })
@@ -244,9 +244,9 @@ Write-Check ($bundleHits.Count -eq 1 -and $rootOnly.Count -eq 1) "A blank search
 $numbered = @($visible | Where-Object { @($_.doc_number)[0] -eq $documentNumber -and "$(@($_.file_name)[0])" -eq $fileName })
 Write-Check ($numbered.Count -eq $visible.Count) "Every Solr document of the bundle has doc_number and file_name (got $($numbered.Count) of $($visible.Count))"
 
-$failed = [int](Invoke-Psql 'SELECT count(*) FROM "OutboxMessages" WHERE "ProcessedAt" IS NULL AND "LastError" IS NOT NULL;')
+$failed = [int](Invoke-Psql 'SELECT count(*) FROM "OutboxDeliveries" WHERE "ProcessedAt" IS NULL AND "LastError" IS NOT NULL;')
 if ($failed -gt 0) {
-  Write-Host "  $failed outbox message(s) have a LastError; is the Worker running?" -ForegroundColor Yellow
+  Write-Host "  $failed outbox deliveries have a LastError; is the Worker running?" -ForegroundColor Yellow
 }
 
 if ($failures -gt 0) {

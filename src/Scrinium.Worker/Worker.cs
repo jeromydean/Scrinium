@@ -1,22 +1,41 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Scrinium.Core.Interfaces;
 using Scrinium.Infrastructure.Outbox;
 
 namespace Scrinium.Worker;
 
 /// <summary>
-/// Polls the outbox. Handlers and repositories are scoped, so they are resolved from a new
-/// scope for every batch instead of being injected into this singleton. Nothing is dispatched
-/// until the search schema is in place, so no document is indexed with guessed field types.
+/// Reads the outbox. Consumers and repositories are scoped, so they are resolved from a new scope for
+/// every batch instead of being injected into this singleton. When a batch was full it goes again at
+/// once; otherwise it waits for the poll interval. Nothing is dispatched until the search schema is in
+/// place, so no document is indexed with guessed field types.
 /// </summary>
-public sealed partial class Worker(
-  ILogger<Worker> logger,
-  IServiceScopeFactory scopeFactory) : BackgroundService
+public sealed partial class Worker : BackgroundService
 {
-  private const int BatchSize = 10;
-  private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
+  private readonly ILogger<Worker> _logger;
+  private readonly IServiceScopeFactory _scopeFactory;
+  private readonly OutboxOptions _options;
+  private readonly TimeProvider _timeProvider;
+
+  public Worker(
+    ILogger<Worker> logger,
+    IServiceScopeFactory scopeFactory,
+    IOptions<OutboxOptions> options,
+    TimeProvider timeProvider)
+  {
+    ArgumentNullException.ThrowIfNull(logger);
+    ArgumentNullException.ThrowIfNull(scopeFactory);
+    ArgumentNullException.ThrowIfNull(options);
+    ArgumentNullException.ThrowIfNull(timeProvider);
+
+    _logger = logger;
+    _scopeFactory = scopeFactory;
+    _options = options.Value;
+    _timeProvider = timeProvider;
+  }
 
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
@@ -24,9 +43,10 @@ public sealed partial class Worker(
 
     while (!stoppingToken.IsCancellationRequested)
     {
+      bool moreWaiting = false;
       try
       {
-        using (IServiceScope scope = scopeFactory.CreateScope())
+        using (IServiceScope scope = _scopeFactory.CreateScope())
         {
           if (!schemaReady)
           {
@@ -36,7 +56,7 @@ public sealed partial class Worker(
           }
 
           OutboxDispatcher dispatcher = scope.ServiceProvider.GetRequiredService<OutboxDispatcher>();
-          await dispatcher.DispatchBatchAsync(BatchSize, stoppingToken);
+          moreWaiting = await dispatcher.DispatchBatchAsync(stoppingToken);
         }
       }
       catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -45,12 +65,17 @@ public sealed partial class Worker(
       }
       catch (Exception ex)
       {
-        LogBatchFailed(logger, ex);
+        LogBatchFailed(_logger, ex);
+      }
+
+      if (moreWaiting)
+      {
+        continue;
       }
 
       try
       {
-        await Task.Delay(PollInterval, stoppingToken);
+        await Task.Delay(_options.PollInterval, _timeProvider, stoppingToken);
       }
       catch (OperationCanceledException)
       {

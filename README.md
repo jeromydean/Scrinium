@@ -39,6 +39,10 @@ Service URLs, dev credentials and troubleshooting: [docker/README.md](docker/REA
 - **Single Source of Truth:** PostgreSQL manages all metadata and Access Control Lists (ACLs), while SeaweedFS provides high-performance object storage for blobs.
 - **Search-First Security:** Identity-aware searching is built into the core via "Security Token Injection," ensuring users only see what they are authorized to see, even in full-text search results.
 - **Eventual Consistency via Outbox:** To ensure the search engine (Solr) always reflects the state of the metadata (Postgres), Scrinium utilizes the **Transactional Outbox Pattern**.
+- **Scale Out Every Layer:** Scrinium is built to grow with the organization using it, with every layer able to scale out on its own. SeaweedFS already grows by adding volume servers. The rest is planned for the current foundations rework ([PLAN.md](PLAN.md), section 1):
+  - several Workers sharing the outbox
+  - Solr document ids routed by bundle, so the index can be sharded without a redesign
+  - separate processing workers that convert, render and OCR, scaled on queue depth, so the API returns as soon as a file is stored
 
 ## 🛠 Technical Stack
 

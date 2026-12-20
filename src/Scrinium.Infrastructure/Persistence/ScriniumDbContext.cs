@@ -15,6 +15,7 @@ public class ScriniumDbContext : DbContext
   public DbSet<User> Users => Set<User>();
   public DbSet<Acl> Acls => Set<Acl>();
   public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+  public DbSet<OutboxDelivery> OutboxDeliveries => Set<OutboxDelivery>();
 
   public ScriniumDbContext(DbContextOptions<ScriniumDbContext> options) : base(options)
   {
@@ -22,6 +23,11 @@ public class ScriniumDbContext : DbContext
 
   /// <summary>The PostgreSQL sequence document numbers come from (see <see cref="Sheet.DocumentNumber"/>).</summary>
   public const string DocumentNumberSequence = "DocumentNumbers";
+
+  // Same SQL on PostgreSQL and SQLite.
+  private const string PendingDeliveryFilter = """
+    "ProcessedAt" IS NULL
+    """;
 
   protected override void OnModelCreating(ModelBuilder modelBuilder)
   {
@@ -126,9 +132,23 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Type).IsRequired().HasMaxLength(100);
       entity.Property(e => e.Payload).IsRequired();
       entity.Property(e => e.CreatedAt).IsRequired();
-      entity.Property(e => e.ProcessedAt);
-      entity.Property(e => e.LastError).HasMaxLength(OutboxMessage.MaxErrorLength);
-      entity.HasIndex(e => new { e.ProcessedAt, e.CreatedAt });
+
+      // Deliveries are saved with their event and go with it when it is deleted.
+      entity.HasMany(e => e.Deliveries).WithOne().HasForeignKey(d => d.MessageId).OnDelete(DeleteBehavior.Cascade);
+      entity.Navigation(e => e.Deliveries).HasField("_deliveries").UsePropertyAccessMode(PropertyAccessMode.Field);
+    });
+
+    modelBuilder.Entity<OutboxDelivery>(entity =>
+    {
+      entity.HasKey(e => new { e.MessageId, e.Consumer });
+      entity.Property(e => e.MessageId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.Consumer).IsRequired().HasMaxLength(OutboxDelivery.MaxConsumerLength);
+      entity.Property(e => e.CreatedAt).IsRequired();
+      entity.Property(e => e.LastError).HasMaxLength(OutboxDelivery.MaxErrorLength);
+      entity.Property(e => e.LockedBy).HasMaxLength(OutboxDelivery.MaxLockedByLength);
+
+      // The claim scans one consumer's pending deliveries, oldest first.
+      entity.HasIndex(e => new { e.Consumer, e.CreatedAt }).HasFilter(PendingDeliveryFilter);
     });
   }
 }

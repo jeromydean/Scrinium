@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
@@ -30,7 +31,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   {
     _aclRepository = new AclRepository(Db);
     _sheetRepository = new SheetRepository(Db, _aclRepository);
-    _service = new SheetHierarchyService(Db, _sheetRepository, _aclRepository, new OutboxRepository(Db), _numbers);
+    _service = new SheetHierarchyService(Db, _sheetRepository, _aclRepository, new OutboxRepository(Db, new FakeTimeProvider(UploadedAt)), _numbers);
     _sourceFile = SourceFile.CreateOriginal(Identity.New(), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), 10);
     Db.SourceFiles.Add(_sourceFile);
     Db.SaveChanges();

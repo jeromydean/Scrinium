@@ -583,7 +583,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
       storage ?? _storage.Object,
       new SheetRepository(Db, aclRepository),
       new SourceFileRepository(Db),
-      new OutboxRepository(Db),
+      new OutboxRepository(Db, _time),
       aclRepository,
       splitter,
       metadataExtractor ?? new MockFileMetadataExtractor(),

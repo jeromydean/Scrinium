@@ -1,38 +1,65 @@
+using Scrinium.Core.Constants;
 using Scrinium.Core.Models;
+using Scrinium.Core.Outbox;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Tests;
 
 public class OutboxMessageTests
 {
-  [Fact]
-  public void RecordFailure_CalledTwice_IncrementsAttemptsAndKeepsLatestError()
+  private static readonly OutboxSubscriptions TestSubscriptions = new(new Dictionary<string, IReadOnlyList<string>>
   {
-    OutboxMessage message = new(Identity.New(), "Type", "{}");
+    ["Fanned"] = ["indexer", "audit"],
+    ["LogOnly"] = [],
+  });
 
-    message.RecordFailure("first");
-    message.RecordFailure("second");
+  [Fact]
+  public void Constructor_TypeWithTwoConsumers_CreatesOnePendingDeliveryPerConsumer()
+  {
+    Identity id = Identity.New();
 
-    Assert.Equal(2, message.Attempts);
-    Assert.Equal("second", message.LastError);
+    OutboxMessage message = new(id, "Fanned", "{}", TestSubscriptions);
+
+    Assert.Equal(["indexer", "audit"], message.Deliveries.Select(d => d.Consumer));
+    Assert.All(message.Deliveries, d =>
+    {
+      Assert.Equal(id, d.MessageId);
+      Assert.Equal(message.CreatedAt, d.CreatedAt);
+      Assert.Equal(0, d.Attempts);
+      Assert.Null(d.ProcessedAt);
+      Assert.Null(d.LockedBy);
+      Assert.Null(d.LockedUntil);
+    });
   }
 
   [Fact]
-  public void RecordFailure_LongError_TruncatesToMaxLength()
+  public void Constructor_TypeWithNoConsumers_CreatesNoDeliveries()
   {
-    OutboxMessage message = new(Identity.New(), "Type", "{}");
+    OutboxMessage message = new(Identity.New(), "LogOnly", "{}", TestSubscriptions);
 
-    message.RecordFailure(new string('x', OutboxMessage.MaxErrorLength + 10));
-
-    Assert.Equal(OutboxMessage.MaxErrorLength, message.LastError?.Length);
+    Assert.Empty(message.Deliveries);
   }
 
   [Fact]
-  public void RecordFailure_NullError_ThrowsArgumentNullException()
+  public void Constructor_UnknownType_ThrowsArgumentException()
   {
-    OutboxMessage message = new(Identity.New(), "Type", "{}");
+    Assert.Throws<ArgumentException>(() => new OutboxMessage(Identity.New(), "Typo", "{}", TestSubscriptions));
+  }
 
-    // null! deliberately violates the contract to test the guard clause.
-    Assert.Throws<ArgumentNullException>(() => message.RecordFailure(null!));
+  [Theory]
+  [InlineData(OutboxMessageTypes.SheetIndexed)]
+  [InlineData(OutboxMessageTypes.SheetRemoved)]
+  public void Constructor_DefaultSubscriptions_SendsSheetEventsToSearchIndexer(string type)
+  {
+    OutboxMessage message = new(Identity.New(), type, "{}");
+
+    OutboxDelivery delivery = Assert.Single(message.Deliveries);
+    Assert.Equal(OutboxSubscriptions.SearchIndexer, delivery.Consumer);
+  }
+
+  [Fact]
+  public void Constructor_DefaultSubscriptionsUnknownType_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(() => new OutboxMessage(Identity.New(), "Unknown", "{}"));
   }
 }

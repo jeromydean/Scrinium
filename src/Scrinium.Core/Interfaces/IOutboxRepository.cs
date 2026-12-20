@@ -3,9 +3,10 @@ using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Interfaces;
 
-/// <summary>Stores and retrieves transactional outbox messages.</summary>
+/// <summary>Stores outbox events and claims, completes and fails their deliveries.</summary>
 public interface IOutboxRepository
 {
+  /// <summary>Saves an event together with its deliveries.</summary>
   Task AddAsync(OutboxMessage message, CancellationToken ct = default);
 
   /// <summary>
@@ -16,14 +17,24 @@ public interface IOutboxRepository
   Task<int> AddSheetIndexMessagesForAllSheetsAsync(int batchSize, CancellationToken ct = default);
 
   /// <summary>
-  /// Returns the oldest unprocessed messages of the given types that have failed fewer
-  /// than <paramref name="maxAttempts"/> times. Filtering by type and attempts keeps
-  /// unknown or poison messages from blocking the queue.
+  /// Claims up to <paramref name="batchSize"/> of <paramref name="consumer"/>'s oldest pending deliveries
+  /// that have failed fewer than <paramref name="maxAttempts"/> times and that no other Worker holds a
+  /// live lease on, locking them for <paramref name="lease"/>. Deliveries another Worker is claiming at
+  /// the same moment are skipped, not waited for.
   /// </summary>
-  Task<IReadOnlyList<OutboxMessage>> GetUnprocessedAsync(int batchSize, IReadOnlyCollection<string> messageTypes, int maxAttempts, CancellationToken ct = default);
+  /// <returns>The claimed events, oldest first.</returns>
+  Task<IReadOnlyList<OutboxMessage>> ClaimAsync(string consumer, string worker, int batchSize, int maxAttempts, TimeSpan lease, CancellationToken ct = default);
 
-  Task MarkAsProcessedAsync(Identity id, CancellationToken ct = default);
+  /// <summary>
+  /// Marks deliveries processed and releases them, but only those <paramref name="worker"/> still holds:
+  /// if the lease ran out and another Worker took a delivery, this Worker's result is dropped.
+  /// </summary>
+  Task CompleteAsync(string consumer, string worker, IReadOnlyCollection<Identity> messageIds, CancellationToken ct = default);
 
-  /// <summary>Records a failed processing attempt for a message.</summary>
-  Task RecordFailureAsync(Identity id, string errorMessage, CancellationToken ct = default);
+  /// <summary>
+  /// Records a failed attempt and releases the delivery so any Worker can retry it, but only if
+  /// <paramref name="worker"/> still holds it.
+  /// </summary>
+  /// <returns>The delivery's attempt count after this failure, or <c>null</c> when the Worker no longer held it.</returns>
+  Task<int?> FailAsync(string consumer, string worker, Identity messageId, string errorMessage, CancellationToken ct = default);
 }

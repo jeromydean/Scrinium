@@ -1,7 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
+using Scrinium.Core.Constants;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
+using Scrinium.Core.Outbox;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Outbox;
 
@@ -9,85 +12,183 @@ namespace Scrinium.Infrastructure.Tests;
 
 public class OutboxDispatcherTests
 {
-  private static readonly string[] KnownTypes = ["Known"];
+  private const int BatchSize = 3;
+  private static readonly OutboxWorkerId WorkerId = new("host-a");
+  private static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
 
   private readonly Mock<IOutboxRepository> _repository = new();
-  private readonly Mock<IOutboxMessageHandler> _handler = new();
+  private readonly Mock<IOutboxConsumer> _consumer = new();
 
   public OutboxDispatcherTests()
   {
-    _handler.Setup(h => h.MessageType).Returns("Known");
+    _consumer.Setup(c => c.Name).Returns("indexer");
+    _repository
+      .Setup(r => r.ClaimAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(Array.Empty<OutboxMessage>());
   }
 
   [Fact]
-  public async Task DispatchBatchAsync_Always_RequestsOnlyHandledTypesBelowMaxAttempts()
+  public async Task DispatchBatchAsync_TwoConsumers_ClaimsForEachWithOptionsAndWorkerId()
   {
-    SetupMessages();
+    Mock<IOutboxConsumer> audit = new();
+    audit.Setup(c => c.Name).Returns("audit");
 
-    await CreateDispatcher().DispatchBatchAsync(10, CancellationToken.None);
+    await CreateDispatcher(_consumer.Object, audit.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
 
-    _repository.Verify(r => r.GetUnprocessedAsync(
-      10,
-      It.Is<IReadOnlyCollection<string>>(t => t.SequenceEqual(KnownTypes)),
-      OutboxDispatcher.MaxAttempts,
-      It.IsAny<CancellationToken>()), Times.Once);
+    _repository.Verify(r => r.ClaimAsync("indexer", WorkerId.Value, BatchSize, OutboxDispatcher.MaxAttempts, Lease, It.IsAny<CancellationToken>()), Times.Once);
+    _repository.Verify(r => r.ClaimAsync("audit", WorkerId.Value, BatchSize, OutboxDispatcher.MaxAttempts, Lease, It.IsAny<CancellationToken>()), Times.Once);
   }
 
   [Fact]
-  public async Task DispatchBatchAsync_HandlerSucceeds_MarksMessageProcessed()
+  public async Task DispatchBatchAsync_NothingClaimed_DoesNotCallConsumerAndReturnsFalse()
   {
-    OutboxMessage message = new(Identity.New(), "Known", "{}");
-    SetupMessages(message);
+    bool full = await CreateDispatcher(_consumer.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
 
-    int processed = await CreateDispatcher().DispatchBatchAsync(10, CancellationToken.None);
-
-    Assert.Equal(1, processed);
-    _repository.Verify(r => r.MarkAsProcessedAsync(message.Id, It.IsAny<CancellationToken>()), Times.Once);
-    _repository.Verify(r => r.RecordFailureAsync(It.IsAny<Identity>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    Assert.False(full);
+    _consumer.Verify(c => c.HandleBatchAsync(It.IsAny<IReadOnlyList<OutboxMessage>>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]
-  public async Task DispatchBatchAsync_HandlerFails_RecordsFailureAndContinuesWithNextMessage()
+  public async Task DispatchBatchAsync_MixedOutcomes_CompletesSuccessesAndFailsFailures()
   {
-    OutboxMessage failing = new(Identity.New(), "Known", "bad");
-    OutboxMessage succeeding = new(Identity.New(), "Known", "good");
-    SetupMessages(failing, succeeding);
-    _handler.Setup(h => h.HandleAsync("bad", It.IsAny<CancellationToken>())).ThrowsAsync(new FormatException("broken"));
+    OutboxMessage good = NewMessage();
+    OutboxMessage bad = NewMessage();
+    SetupClaim(good, bad);
+    SetupOutcomes(DeliveryOutcome.Success(good.Id), DeliveryOutcome.Failure(bad.Id, "broken"));
+    SetupFail(1);
 
-    int processed = await CreateDispatcher().DispatchBatchAsync(10, CancellationToken.None);
+    await CreateDispatcher(_consumer.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
 
-    Assert.Equal(1, processed);
-    _repository.Verify(r => r.RecordFailureAsync(failing.Id, "broken", It.IsAny<CancellationToken>()), Times.Once);
-    _repository.Verify(r => r.MarkAsProcessedAsync(failing.Id, It.IsAny<CancellationToken>()), Times.Never);
-    _repository.Verify(r => r.MarkAsProcessedAsync(succeeding.Id, It.IsAny<CancellationToken>()), Times.Once);
+    _repository.Verify(r => r.CompleteAsync(
+      "indexer", WorkerId.Value, It.Is<IReadOnlyCollection<Identity>>(ids => ids.SequenceEqual(new[] { good.Id })), It.IsAny<CancellationToken>()), Times.Once);
+    _repository.Verify(r => r.FailAsync("indexer", WorkerId.Value, bad.Id, "broken", It.IsAny<CancellationToken>()), Times.Once);
+    _repository.Verify(r => r.FailAsync(It.IsAny<string>(), It.IsAny<string>(), good.Id, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]
-  public async Task DispatchBatchAsync_HandlerCancelled_PropagatesWithoutRecordingFailure()
+  public async Task DispatchBatchAsync_ConsumerThrows_FailsEveryMessageInTheBatch()
   {
-    OutboxMessage message = new(Identity.New(), "Known", "{}");
-    SetupMessages(message);
-    _handler.Setup(h => h.HandleAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException());
+    OutboxMessage first = NewMessage();
+    OutboxMessage second = NewMessage();
+    SetupClaim(first, second);
+    _consumer
+      .Setup(c => c.HandleBatchAsync(It.IsAny<IReadOnlyList<OutboxMessage>>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new HttpRequestException("Solr down"));
+    SetupFail(1);
 
-    await Assert.ThrowsAsync<OperationCanceledException>(() => CreateDispatcher().DispatchBatchAsync(10, CancellationToken.None));
+    await CreateDispatcher(_consumer.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
 
-    _repository.Verify(r => r.RecordFailureAsync(It.IsAny<Identity>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    _repository.Verify(r => r.FailAsync("indexer", WorkerId.Value, first.Id, "Solr down", It.IsAny<CancellationToken>()), Times.Once);
+    _repository.Verify(r => r.FailAsync("indexer", WorkerId.Value, second.Id, "Solr down", It.IsAny<CancellationToken>()), Times.Once);
+    _repository.Verify(r => r.CompleteAsync(
+      It.IsAny<string>(), It.IsAny<string>(), It.Is<IReadOnlyCollection<Identity>>(ids => ids.Count > 0), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task DispatchBatchAsync_ConsumerOmitsAnOutcome_FailsThatMessage()
+  {
+    OutboxMessage answered = NewMessage();
+    OutboxMessage forgotten = NewMessage();
+    SetupClaim(answered, forgotten);
+    SetupOutcomes(DeliveryOutcome.Success(answered.Id));
+    SetupFail(1);
+
+    await CreateDispatcher(_consumer.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
+
+    _repository.Verify(r => r.FailAsync("indexer", WorkerId.Value, forgotten.Id, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task DispatchBatchAsync_LastAttemptFails_RecordsFailureWithoutThrowing()
+  {
+    OutboxMessage message = NewMessage();
+    SetupClaim(message);
+    SetupOutcomes(DeliveryOutcome.Failure(message.Id, "still broken"));
+    SetupFail(OutboxDispatcher.MaxAttempts);
+
+    bool full = await CreateDispatcher(_consumer.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
+
+    Assert.False(full);
+    _repository.Verify(r => r.FailAsync("indexer", WorkerId.Value, message.Id, "still broken", It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task DispatchBatchAsync_LeaseLostBeforeFailureWasRecorded_DoesNotThrow()
+  {
+    OutboxMessage message = NewMessage();
+    SetupClaim(message);
+    SetupOutcomes(DeliveryOutcome.Failure(message.Id, "late"));
+    SetupFail(null);
+
+    await CreateDispatcher(_consumer.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
+
+    _repository.Verify(r => r.FailAsync("indexer", WorkerId.Value, message.Id, "late", It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Theory]
+  [InlineData(BatchSize, true)]
+  [InlineData(BatchSize - 1, false)]
+  public async Task DispatchBatchAsync_ClaimSize_ReportsWhetherTheBatchWasFull(int claimed, bool expectedFull)
+  {
+    OutboxMessage[] messages = Enumerable.Range(0, claimed).Select(_ => NewMessage()).ToArray();
+    SetupClaim(messages);
+    SetupOutcomes(messages.Select(m => DeliveryOutcome.Success(m.Id)).ToArray());
+
+    bool full = await CreateDispatcher(_consumer.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(expectedFull, full);
+  }
+
+  [Fact]
+  public async Task DispatchBatchAsync_ConsumerCancelled_PropagatesWithoutRecordingFailure()
+  {
+    SetupClaim(NewMessage());
+    _consumer
+      .Setup(c => c.HandleBatchAsync(It.IsAny<IReadOnlyList<OutboxMessage>>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new OperationCanceledException());
+
+    await Assert.ThrowsAsync<OperationCanceledException>(
+      () => CreateDispatcher(_consumer.Object).DispatchBatchAsync(TestContext.Current.CancellationToken));
+
+    _repository.Verify(r => r.FailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Identity>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]
   public void Constructor_NullRepository_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clause.
-    Assert.Throws<ArgumentNullException>(() => new OutboxDispatcher(null!, [], NullLogger<OutboxDispatcher>.Instance));
+    Assert.Throws<ArgumentNullException>(() => new OutboxDispatcher(
+      null!, [], Options.Create(new OutboxOptions()), WorkerId, NullLogger<OutboxDispatcher>.Instance));
   }
 
-  private void SetupMessages(params OutboxMessage[] messages)
+  private static OutboxMessage NewMessage() => new(Identity.New(), OutboxMessageTypes.SheetIndexed, "{}");
+
+  private void SetupClaim(params OutboxMessage[] messages)
   {
     _repository
-      .Setup(r => r.GetUnprocessedAsync(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .Setup(r => r.ClaimAsync("indexer", It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(messages);
   }
 
-  private OutboxDispatcher CreateDispatcher() =>
-    new(_repository.Object, [_handler.Object], NullLogger<OutboxDispatcher>.Instance);
+  private void SetupOutcomes(params DeliveryOutcome[] outcomes)
+  {
+    _consumer
+      .Setup(c => c.HandleBatchAsync(It.IsAny<IReadOnlyList<OutboxMessage>>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(outcomes);
+  }
+
+  private void SetupFail(int? attemptsAfter)
+  {
+    _repository
+      .Setup(r => r.FailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Identity>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(attemptsAfter);
+  }
+
+  private OutboxDispatcher CreateDispatcher(params IOutboxConsumer[] consumers) =>
+    new(
+      _repository.Object,
+      consumers,
+      Options.Create(new OutboxOptions { BatchSize = BatchSize, LeaseDuration = Lease }),
+      WorkerId,
+      NullLogger<OutboxDispatcher>.Instance);
 }
