@@ -12,6 +12,7 @@ config (e.g. `.clinerules/` for Cline).
   - `src/<Project>/` — production code
   - `tests/<Project>.Tests/` — xUnit test project per production project
 - Shared build settings live in `Directory.Build.props`. SDK is pinned in `global.json`.
+- **Development phase: breaking changes are allowed** (set by the user 2026-12-20, until they change it near release). There is no data to keep. Change the database schema, the Solr schema, ids and stored formats freely. Don't write data migrations, backfills, compatibility shims or code paths for older schema versions, and don't let keeping existing rows or index documents shape a design. When a change needs fresh data, reset the dev stack with `.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`, and say so in the task's notes. EF schema migrations are still generated for every model change, so `up.ps1` and the migration tests keep working.
 
 ## Stack
 
