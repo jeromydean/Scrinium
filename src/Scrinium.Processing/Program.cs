@@ -83,8 +83,7 @@ public static class Program
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
     builder.Services.Configure<ProcessingOptions>(builder.Configuration.GetSection(ProcessingOptions.SectionName));
-    // TODO: CONV-1c replaces the pass-through with the Office file inspector.
-    builder.Services.AddSingleton<IConversionInputPreparer, PassThroughConversionInputPreparer>();
+    builder.Services.AddSingleton<IConversionInputPreparer, OfficeFileInspector>();
     builder.Services.AddScoped<ConvertStage>();
     builder.Services.AddScoped<SplitStage>();
     builder.Services.AddScoped<ExtractStage>();

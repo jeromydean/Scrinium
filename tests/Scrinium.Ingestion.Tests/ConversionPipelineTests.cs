@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -225,6 +226,38 @@ public sealed class ConversionPipelineTests : IDisposable
     IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
     Assert.Equal((IngestionStage.Failed, "Macro-enabled Office files are not accepted."), (job.Stage, job.RejectionReason));
     Assert.Empty(_harness.Converter.Calls);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_RealInspectorRejectsAMacroEnabledDocx_FailsTheJobWithoutCallingTheConverter()
+  {
+    byte[] macroDocx = AppendVbaProjectEntry(SyntheticOfficeFiles.Docx(["Page 1"]));
+    await _harness.UploadAsync("Macro.docx", content: macroDocx, contentType: ContentTypes.Docx);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(preparer: new OfficeFileInspector()));
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Failed, UploadValidator.MacroEnabledMessage), (job.Stage, job.RejectionReason));
+    Assert.Empty(_harness.Converter.Calls);
+  }
+
+  private static byte[] AppendVbaProjectEntry(byte[] zipBytes)
+  {
+    using (MemoryStream stream = new())
+    {
+      stream.Write(zipBytes);
+      stream.Position = 0;
+      using (ZipArchive archive = new(stream, ZipArchiveMode.Update, leaveOpen: true))
+      {
+        ZipArchiveEntry entry = archive.CreateEntry("word/vbaProject.bin");
+        using (Stream entryStream = entry.Open())
+        {
+          entryStream.Write(Encoding.UTF8.GetBytes("not really a macro"));
+        }
+      }
+
+      return stream.ToArray();
+    }
   }
 
   [Fact]

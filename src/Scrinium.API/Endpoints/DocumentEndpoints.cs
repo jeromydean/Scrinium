@@ -92,7 +92,7 @@ public static class DocumentEndpoints
     {
       byte[] header = new byte[FileSignature.HeaderLength];
       int read = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, context.RequestAborted);
-      string? error = UploadValidator.Validate(file.Length, file.ContentType, header.AsSpan(0, read));
+      string? error = UploadValidator.Validate(file.Length, file.ContentType, file.FileName, header.AsSpan(0, read));
       if (error is not null)
       {
         return Results.BadRequest(error);

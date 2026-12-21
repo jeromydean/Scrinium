@@ -28,6 +28,26 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
   public static string FileNameFor(string runId) =>
     string.Format(CultureInfo.InvariantCulture, "scrinium-live-{0}-check.pdf", runId);
 
+  /// <summary>
+  /// The file name for a run's DOCX (CONV-1c). The hyphen after the run id matters: Solr's tokenizer
+  /// keeps <c>&lt;id&gt;.docx</c> as one word, so the id would not be found on its own.
+  /// </summary>
+  public static string FileNameForDocx(string runId) =>
+    string.Format(CultureInfo.InvariantCulture, "scrinium-live-{0}-check.docx", runId);
+
+  /// <summary>How many pages <see cref="SyntheticDocx"/> has.</summary>
+  public const int DocxPageCount = 3;
+
+  /// <summary>
+  /// A small, valid, obviously synthetic DOCX of <see cref="DocxPageCount"/> pages (each on its own page
+  /// break) that names the run on every page (<see cref="Ingestion.Conversion.SyntheticDocx.CreateDocument"/>). The processing
+  /// worker converts it to PDF (CONV-1) before it is split.
+  /// </summary>
+  public static byte[] SyntheticDocx(string runId) =>
+    Ingestion.Conversion.SyntheticDocx.CreateDocument(Enumerable.Range(1, DocxPageCount)
+      .Select(page => string.Format(CultureInfo.InvariantCulture, "Scrinium UI live check {0} - page {1}", runId, page))
+      .ToList());
+
   /// <summary>How many pages <see cref="SyntheticPdf"/> has.</summary>
   public const int PageCount = 3;
 
@@ -46,7 +66,7 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
       .ToList());
 
   /// <summary>
-  /// Uploads the run's file, waits until the processing worker reports it <see cref="UploadProcessingState.Ready"/>, reads its
+  /// Uploads the run's PDF, waits until the processing worker reports it <see cref="UploadProcessingState.Ready"/>, reads its
   /// document number and how many sheets it became, and waits until a search for the run id finds the bundle (the Worker has
   /// indexed it; search returns one hit per bundle).
   /// </summary>
@@ -61,15 +81,38 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
   /// </exception>
   public static async Task<LiveUpload> CreateAsync(IScriniumApiClient apiClient, string runId, TimeProvider timeProvider, CancellationToken ct)
   {
+    return await CreateAsync(apiClient, runId, FileNameFor(runId), SyntheticPdf(runId), "application/pdf", timeProvider, ct);
+  }
+
+  /// <summary>
+  /// Uploads <paramref name="content"/> under <paramref name="fileName"/>, waits until the processing worker reports it
+  /// <see cref="UploadProcessingState.Ready"/>, reads its document number and how many sheets it became, and waits until a
+  /// search for the run id finds the bundle (the Worker has indexed it; search returns one hit per bundle). Used for formats
+  /// converted to PDF before splitting (CONV-1), as well as PDF itself.
+  /// </summary>
+  /// <param name="apiClient">The signed-in API client.</param>
+  /// <param name="runId">A unique word for this run, letters and digits only.</param>
+  /// <param name="fileName">The uploaded file's name.</param>
+  /// <param name="content">The file's bytes.</param>
+  /// <param name="mimeType">The file's declared content type.</param>
+  /// <param name="timeProvider">The clock used for waiting.</param>
+  /// <param name="ct">Cancels the upload and the waiting.</param>
+  /// <exception cref="ScriniumApiException">An API call failed.</exception>
+  /// <exception cref="LiveCheckFailedException">
+  /// Processing failed or took longer than <see cref="ProcessingTimeout"/>, the upload has no sheets, or it was not indexed within
+  /// <see cref="IndexTimeout"/>.
+  /// </exception>
+  public static async Task<LiveUpload> CreateAsync(IScriniumApiClient apiClient, string runId, string fileName, byte[] content, string mimeType, TimeProvider timeProvider, CancellationToken ct)
+  {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+    ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
     ArgumentNullException.ThrowIfNull(timeProvider);
 
-    string fileName = FileNameFor(runId);
     UploadAccepted accepted;
-    using (MemoryStream content = new(SyntheticPdf(runId)))
+    using (MemoryStream ms = new(content))
     {
-      accepted = await apiClient.UploadAsync(content, fileName, "application/pdf", ct);
+      accepted = await apiClient.UploadAsync(ms, fileName, mimeType, ct);
     }
 
     Guid bundleId = accepted.BundleId;

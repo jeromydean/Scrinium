@@ -427,7 +427,7 @@ public sealed class MainWindowTests
     apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Ready, null));
     Mock<IFilePicker> picker = new();
     picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>()))
-      .ReturnsAsync([UploadSource("Invoice.pdf"), UploadSource("notes.docx")]);
+      .ReturnsAsync([UploadSource("Invoice.pdf"), UploadSource("notes.xyz")]);
     FakeTimeProvider uploadClock = new();
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object, uploadClock);
     try
@@ -445,9 +445,9 @@ public sealed class MainWindowTests
       Assert.Contains("Invoice.pdf", texts);
       Assert.Contains("Done", texts);
       Assert.Contains("Uploaded. It appears in search once it has been indexed.", texts);
-      Assert.Contains("notes.docx", texts);
+      Assert.Contains("notes.xyz", texts);
       Assert.Contains("Failed", texts);
-      Assert.Contains("Scrinium accepts PDF, JPEG, PNG and TIFF files.", texts);
+      Assert.Contains("Scrinium accepts PDF, JPEG, PNG, TIFF, DOC, DOCX, RTF, ODT, TXT, XLS, XLSX, ODS, PPT, PPTX and ODP files.", texts);
       Assert.False(Find<TextBlock>(window, "DropHint").IsVisible);
       picker.Verify(p => p.PickFilesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }

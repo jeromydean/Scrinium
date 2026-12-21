@@ -70,7 +70,7 @@ public class UploadViewModelTests
   }
 
   [Theory]
-  [InlineData("notes.docx", 10, "Scrinium accepts PDF, JPEG, PNG and TIFF files.")]
+  [InlineData("notes.xyz", 10, "Scrinium accepts PDF, JPEG, PNG, TIFF, DOC, DOCX, RTF, ODT, TXT, XLS, XLSX, ODS, PPT, PPTX and ODP files.")]
   [InlineData("empty.pdf", 0, "The file is empty.")]
   [InlineData("huge.tif", (50L * 1024 * 1024) + 1, "The file is larger than 50 MB.")]
   public async Task UploadFilesCommand_FileFailsTheCheck_IsFailedAndNeverSent(string name, long length, string expected)

@@ -12,7 +12,18 @@ public class ContentTypesTests
   [InlineData(".png", ContentTypes.Png)]
   [InlineData(".tif", ContentTypes.Tiff)]
   [InlineData("tiff", ContentTypes.Tiff)]
-  [InlineData(".docx", ContentTypes.OctetStream)]
+  [InlineData(".doc", ContentTypes.Doc)]
+  [InlineData(".docx", ContentTypes.Docx)]
+  [InlineData(".RTF", ContentTypes.Rtf)]
+  [InlineData(".odt", ContentTypes.Odt)]
+  [InlineData(".txt", ContentTypes.PlainText)]
+  [InlineData(".xls", ContentTypes.Xls)]
+  [InlineData(".xlsx", ContentTypes.Xlsx)]
+  [InlineData(".ods", ContentTypes.Ods)]
+  [InlineData(".ppt", ContentTypes.Ppt)]
+  [InlineData(".pptx", ContentTypes.Pptx)]
+  [InlineData(".odp", ContentTypes.Odp)]
+  [InlineData(".docm", ContentTypes.OctetStream)]
   [InlineData("", ContentTypes.OctetStream)]
   [InlineData(null, ContentTypes.OctetStream)]
   public void FromExtension_Extension_ReturnsExpectedMimeType(string? extension, string expected)
@@ -70,9 +81,38 @@ public class ContentTypesTests
   }
 
   [Fact]
-  public void ConvertibleTypes_AreNotAcceptedForUploadYet()
+  public void ConvertibleTypes_AreDisjointFromAllowedUploadTypes()
   {
     Assert.Equal(11, ContentTypes.ConvertibleTypes.Count);
     Assert.Empty(ContentTypes.ConvertibleTypes.Intersect(ContentTypes.AllowedUploadTypes));
+  }
+
+  [Theory]
+  [InlineData("application/PDF", ContentTypes.Pdf)]
+  [InlineData("  application/pdf  ", ContentTypes.Pdf)]
+  [InlineData("text/plain; charset=utf-8", ContentTypes.PlainText)]
+  [InlineData("text/rtf", ContentTypes.Rtf)]
+  [InlineData("TEXT/RTF", ContentTypes.Rtf)]
+  [InlineData(ContentTypes.Rtf, ContentTypes.Rtf)]
+  [InlineData("", "")]
+  [InlineData(null, "")]
+  public void Normalize_Declared_ReturnsCanonicalType(string? declared, string expected)
+  {
+    Assert.Equal(expected, ContentTypes.Normalize(declared));
+  }
+
+  [Theory]
+  [InlineData(ContentTypes.Docx, "DOCX")]
+  [InlineData(ContentTypes.Pdf, "PDF")]
+  [InlineData(ContentTypes.OctetStream, ContentTypes.OctetStream)]
+  public void DisplayName_ContentType_ReturnsItsName(string contentType, string expected)
+  {
+    Assert.Equal(expected, ContentTypes.DisplayName(contentType));
+  }
+
+  [Fact]
+  public void AllAcceptedDisplayNames_Always_ListsEveryFormatInOrder()
+  {
+    Assert.Equal(["PDF", "JPEG", "PNG", "TIFF", "DOC", "DOCX", "RTF", "ODT", "TXT", "XLS", "XLSX", "ODS", "PPT", "PPTX", "ODP"], ContentTypes.AllAcceptedDisplayNames);
   }
 }

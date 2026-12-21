@@ -68,14 +68,43 @@ public static class ContentTypes
     [Odp] = ".odp",
   };
 
+  // Display names of every accepted type, in the order shown in error messages and INGESTION.md.
+  private static readonly (string ContentType, string DisplayName)[] AllAcceptedFormats =
+  [
+    (Pdf, "PDF"),
+    (Jpeg, "JPEG"),
+    (Png, "PNG"),
+    (Tiff, "TIFF"),
+    (Doc, "DOC"),
+    (Docx, "DOCX"),
+    (Rtf, "RTF"),
+    (Odt, "ODT"),
+    (PlainText, "TXT"),
+    (Xls, "XLS"),
+    (Xlsx, "XLSX"),
+    (Ods, "ODS"),
+    (Ppt, "PPT"),
+    (Pptx, "PPTX"),
+    (Odp, "ODP"),
+  ];
+
+  // The alias accepted for a declared content type, mapped to the canonical one (CONV-1c).
+  private static readonly Dictionary<string, string> DeclaredAliases = new(StringComparer.OrdinalIgnoreCase)
+  {
+    ["text/rtf"] = Rtf,
+  };
+
   /// <summary>The content types accepted for upload (see INGESTION.md).</summary>
   public static IReadOnlyList<string> AllowedUploadTypes { get; } = [Pdf, Jpeg, Png, Tiff];
 
   /// <summary>
-  /// The content types that are stored with a PDF conversion that sheets point at (CONV-1). Not accepted
-  /// for upload yet (CONV-1c).
+  /// The content types that are stored with a PDF conversion that sheets point at (CONV-1), accepted for
+  /// upload since CONV-1c.
   /// </summary>
   public static IReadOnlyList<string> ConvertibleTypes { get; } = [.. ConversionExtensions.Keys];
+
+  /// <summary>Every accepted format's display name, in the order shown in error messages, e.g. "PDF", "JPEG", ..., "ODP".</summary>
+  public static IReadOnlyList<string> AllAcceptedDisplayNames { get; } = [.. AllAcceptedFormats.Select(f => f.DisplayName)];
 
   /// <summary>
   /// <c>true</c> when a stored file of this type has no fixed pages and is converted to PDF before it is
@@ -119,7 +148,55 @@ public static class ContentTypes
       "JPG" or "JPEG" => Jpeg,
       "PNG" => Png,
       "TIF" or "TIFF" => Tiff,
+      "DOC" => Doc,
+      "DOCX" => Docx,
+      "RTF" => Rtf,
+      "ODT" => Odt,
+      "TXT" => PlainText,
+      "XLS" => Xls,
+      "XLSX" => Xlsx,
+      "ODS" => Ods,
+      "PPT" => Ppt,
+      "PPTX" => Pptx,
+      "ODP" => Odp,
       _ => OctetStream,
     };
+  }
+
+  /// <summary>
+  /// Normalizes a client-declared content type (CONV-1c): trims it, drops any <c>;</c> parameter,
+  /// lowercases it, and maps a known alias (e.g. <c>text/rtf</c>) to its canonical type.
+  /// </summary>
+  /// <param name="declared">The content type as declared by the client, or <c>null</c>.</param>
+  /// <returns>The canonical content type, or <see cref="string.Empty"/> when <paramref name="declared"/> is blank.</returns>
+  public static string Normalize(string? declared)
+  {
+    if (string.IsNullOrWhiteSpace(declared))
+    {
+      return string.Empty;
+    }
+
+    string trimmed = declared.Trim();
+    int semicolon = trimmed.IndexOf(';');
+    string withoutParameters = (semicolon >= 0 ? trimmed[..semicolon] : trimmed).Trim();
+    string lowered = withoutParameters.ToLowerInvariant();
+    return DeclaredAliases.TryGetValue(lowered, out string? canonical) ? canonical : lowered;
+  }
+
+  /// <summary>The display name shown to the uploader for a canonical content type, e.g. <c>DOCX</c>.</summary>
+  /// <param name="contentType">The canonical content type.</param>
+  /// <returns>The display name, or <paramref name="contentType"/> itself when it is not a known type.</returns>
+  public static string DisplayName(string contentType)
+  {
+    ArgumentNullException.ThrowIfNull(contentType);
+    foreach ((string type, string displayName) in AllAcceptedFormats)
+    {
+      if (string.Equals(type, contentType, StringComparison.OrdinalIgnoreCase))
+      {
+        return displayName;
+      }
+    }
+
+    return contentType;
   }
 }

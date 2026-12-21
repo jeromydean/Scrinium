@@ -183,12 +183,20 @@ public sealed class LiveSession
 
   /// <summary>Types the run id into the search box, presses Enter and waits for the upload's one result row (one per bundle).</summary>
   /// <exception cref="LiveCheckFailedException">The results don't arrive or don't match.</exception>
-  public async Task SearchForUploadAsync(CancellationToken ct)
+  public Task SearchForUploadAsync(CancellationToken ct) => SearchForAsync(Upload, ct);
+
+  /// <summary>
+  /// Types <paramref name="upload"/>'s run id into the search box, presses Enter and waits for its one
+  /// result row (one per bundle). Use this for a document other than <see cref="Upload"/> (CONV-1c).
+  /// </summary>
+  /// <exception cref="LiveCheckFailedException">The results don't arrive or don't match.</exception>
+  public async Task SearchForAsync(LiveUpload upload, CancellationToken ct)
   {
+    ArgumentNullException.ThrowIfNull(upload);
     TextBox searchBox = Find<TextBox>("SearchBox");
     Click(searchBox);
     searchBox.Clear();
-    TypeText(Upload.RunId);
+    TypeText(upload.RunId);
     PressKey(Key.Enter, PhysicalKey.Enter);
     await WaitForAsync(
       () => !ViewModel.Search.IsSearching && ViewModel.Search.Results.Count == 1,
@@ -198,11 +206,19 @@ public sealed class LiveSession
 
   /// <summary>Searches for the upload, double-clicks its bundle's row and waits for the first page.</summary>
   /// <exception cref="LiveCheckFailedException">The viewer doesn't open or the page doesn't load.</exception>
-  public async Task OpenUploadAsync(CancellationToken ct)
+  public Task OpenUploadAsync(CancellationToken ct) => OpenAsync(Upload, ct);
+
+  /// <summary>
+  /// Searches for <paramref name="upload"/>, double-clicks its bundle's row and waits for the first page.
+  /// Use this for a document other than <see cref="Upload"/> (CONV-1c).
+  /// </summary>
+  /// <exception cref="LiveCheckFailedException">The viewer doesn't open or the page doesn't load.</exception>
+  public async Task OpenAsync(LiveUpload upload, CancellationToken ct)
   {
-    await SearchForUploadAsync(ct);
+    ArgumentNullException.ThrowIfNull(upload);
+    await SearchForAsync(upload, ct);
     // Since ARCH-2 a bundle's id is its own, not its first sheet's: match the row by bundle.
-    int row = ViewModel.Search.Results.ToList().FindIndex(r => r.BundleId == Upload.BundleId);
+    int row = ViewModel.Search.Results.ToList().FindIndex(r => r.BundleId == upload.BundleId);
     Expect(row >= 0, "The results don't include the upload's bundle.");
     ListBox results = Find<ListBox>("ResultsList");
     Dispatcher.UIThread.RunJobs();
@@ -210,7 +226,7 @@ public sealed class LiveSession
       ?? throw new LiveCheckFailedException($"Result row {row} is not shown.");
     DoubleClick(rowControl);
     await WaitForAsync(
-      () => ViewModel.Viewer.IsOpen && !ViewModel.Viewer.IsLoading && ViewModel.Viewer.PageCount == Upload.SheetCount,
+      () => ViewModel.Viewer.IsOpen && !ViewModel.Viewer.IsLoading && ViewModel.Viewer.PageCount == upload.SheetCount,
       "the viewer to show the upload's first page",
       ct);
   }

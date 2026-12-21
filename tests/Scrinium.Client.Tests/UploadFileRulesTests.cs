@@ -18,6 +18,18 @@ public class UploadFileRulesTests
   [InlineData("fax.tiff", "image/tiff")]
   [InlineData("fax.TiFF", "image/tiff")]
   [InlineData("my.report.2026.pdf", "application/pdf")]
+  [InlineData("report.doc", "application/msword")]
+  [InlineData("report.DOC", "application/msword")]
+  [InlineData("report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")]
+  [InlineData("report.rtf", "application/rtf")]
+  [InlineData("report.odt", "application/vnd.oasis.opendocument.text")]
+  [InlineData("notes.txt", "text/plain")]
+  [InlineData("report.xls", "application/vnd.ms-excel")]
+  [InlineData("report.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
+  [InlineData("report.ods", "application/vnd.oasis.opendocument.spreadsheet")]
+  [InlineData("report.ppt", "application/vnd.ms-powerpoint")]
+  [InlineData("report.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation")]
+  [InlineData("report.odp", "application/vnd.oasis.opendocument.presentation")]
   public void Check_AllowedExtension_ReturnsTheContentType(string fileName, string expected)
   {
     UploadFileCheck check = UploadFileRules.Check(fileName, 1024);
@@ -28,7 +40,7 @@ public class UploadFileRulesTests
   }
 
   [Theory]
-  [InlineData("notes.docx")]
+  [InlineData("notes.xyz")]
   [InlineData("archive.pdf.zip")]
   [InlineData("README")]
   [InlineData("pdf")]
@@ -40,7 +52,23 @@ public class UploadFileRulesTests
 
     Assert.False(check.IsAllowed);
     Assert.Null(check.ContentType);
-    Assert.Equal("Scrinium accepts PDF, JPEG, PNG and TIFF files.", check.Error);
+    Assert.Equal("Scrinium accepts PDF, JPEG, PNG, TIFF, DOC, DOCX, RTF, ODT, TXT, XLS, XLSX, ODS, PPT, PPTX and ODP files.", check.Error);
+  }
+
+  [Theory]
+  [InlineData("report.docm")]
+  [InlineData("template.dotm")]
+  [InlineData("budget.xlsm")]
+  [InlineData("template.xltm")]
+  [InlineData("deck.pptm")]
+  [InlineData("template.potm")]
+  [InlineData("show.ppsm")]
+  public void Check_MacroEnabledExtension_IsRefusedWithTheMacroMessage(string fileName)
+  {
+    UploadFileCheck check = UploadFileRules.Check(fileName, 1024);
+
+    Assert.False(check.IsAllowed);
+    Assert.Equal("Macro-enabled Office files (DOCM, XLSM, PPTM) are not accepted. Save the file without macros and upload it again.", check.Error);
   }
 
   [Fact]
