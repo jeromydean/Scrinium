@@ -19,4 +19,60 @@ public class ContentTypesTests
   {
     Assert.Equal(expected, ContentTypes.FromExtension(extension));
   }
+
+  [Theory]
+  [InlineData(ContentTypes.Doc, ".doc")]
+  [InlineData(ContentTypes.Docx, ".docx")]
+  [InlineData(ContentTypes.Rtf, ".rtf")]
+  [InlineData(ContentTypes.Odt, ".odt")]
+  [InlineData(ContentTypes.PlainText, ".txt")]
+  [InlineData(ContentTypes.Xls, ".xls")]
+  [InlineData(ContentTypes.Xlsx, ".xlsx")]
+  [InlineData(ContentTypes.Ods, ".ods")]
+  [InlineData(ContentTypes.Ppt, ".ppt")]
+  [InlineData(ContentTypes.Pptx, ".pptx")]
+  [InlineData(ContentTypes.Odp, ".odp")]
+  public void ConversionExtension_ConvertibleType_ReturnsItsCanonicalExtensionAndNeedsConversion(string contentType, string expected)
+  {
+    Assert.Equal(expected, ContentTypes.ConversionExtension(contentType));
+    Assert.True(ContentTypes.NeedsConversion(contentType));
+  }
+
+  [Theory]
+  [InlineData(ContentTypes.Pdf)]
+  [InlineData(ContentTypes.Jpeg)]
+  [InlineData(ContentTypes.Png)]
+  [InlineData(ContentTypes.Tiff)]
+  [InlineData(ContentTypes.OctetStream)]
+  [InlineData("")]
+  public void NeedsConversion_TypeWithPagesOrUnknown_IsFalse(string contentType)
+  {
+    Assert.False(ContentTypes.NeedsConversion(contentType));
+  }
+
+  [Fact]
+  public void NeedsConversion_DifferentCase_IsTrue()
+  {
+    Assert.True(ContentTypes.NeedsConversion("Application/MSWord"));
+  }
+
+  [Fact]
+  public void ConversionExtension_TypeThatIsNotConverted_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(() => ContentTypes.ConversionExtension(ContentTypes.Pdf));
+  }
+
+  [Fact]
+  public void NeedsConversion_Null_ThrowsArgumentNullException()
+  {
+    // null! deliberately violates the contract to test the guard clause.
+    Assert.Throws<ArgumentNullException>(() => ContentTypes.NeedsConversion(null!));
+  }
+
+  [Fact]
+  public void ConvertibleTypes_AreNotAcceptedForUploadYet()
+  {
+    Assert.Equal(11, ContentTypes.ConvertibleTypes.Count);
+    Assert.Empty(ContentTypes.ConvertibleTypes.Intersect(ContentTypes.AllowedUploadTypes));
+  }
 }

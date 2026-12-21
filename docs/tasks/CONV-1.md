@@ -1,6 +1,6 @@
 # CONV-1: Office and text formats through Gotenberg
 
-**PLAN item:** Roadmap §6 "Ingestion", CONV-1 (scope agreed with the user 2026-12-19); decision row "Gotenberg for format conversion" in `docs/ARCHITECTURE.md`. Needs ARCH-3 (done) and ING-1 (done: the real splitter counts a conversion's pages). **Status:** CONV-1a done 2026-12-21; CONV-1b and CONV-1c open. The user accepted every recommendation under "Review questions" on 2026-12-21 (tag: the newest 8.x, `8.40.0`).
+**PLAN item:** Roadmap §6 "Ingestion", CONV-1 (scope agreed with the user 2026-12-19); decision row "Gotenberg for format conversion" in `docs/ARCHITECTURE.md`. Needs ARCH-3 (done) and ING-1 (done: the real splitter counts a conversion's pages). **Status:** CONV-1a and CONV-1b done 2026-12-21; CONV-1c open. The user accepted every recommendation under "Review questions" on 2026-12-21 (tag: the newest 8.x, `8.40.0`).
 
 **Goal:** A user can upload DOC, DOCX, RTF, ODT, TXT, XLS, XLSX, ODS, PPT, PPTX and ODP files. The processing worker converts each one to PDF through Gotenberg and stores the PDF as a conversion of the original. The real splitter then counts and renders its pages, so the upload becomes sheets like any PDF. Files that can't or mustn't be converted are rejected with a clear reason: macro-enabled, password-protected, corrupt, mislabelled, or too slow to convert.
 
@@ -228,6 +228,13 @@ The 400 mapping and review question 2 are settled from these results. If a resul
 **Out of scope:** pipeline, `SourceFile`, validation, client. No new NuGet packages.
 
 ### CONV-1b: the Convert stage
+
+**Done 2026-12-21.** Details the text below left open:
+- `IngestionJob.Create` takes the stored content type (after `ownsSourceFile`), so the job's first stage comes from `IngestionStages.First(ownsSourceFile, contentType)`.
+- `IConversionInputPreparer.Prepare(ReadOnlyMemory<byte> original, string contentType)` is synchronous and returns the bytes to convert (the inspector is pure). `PassThroughConversionInputPreparer` is in `src/Scrinium.Ingestion/Conversion/`; CONV-1c swaps the registration in `src/Scrinium.Processing/Program.cs`.
+- The folder's namespace `Scrinium.Ingestion.Conversion` hides PDFtoImage's static `Conversion` class inside `Scrinium.Ingestion`, so `PdfPageRenderer` uses the alias `PdfiumConversion`.
+- "The blob delete was attempted" for a converter rejection: no PDF was uploaded, so the test checks that the original is the only blob. The deletes of an uploaded PDF are covered by the lease-lost test and by a commit that fails after the upload (a second conversion breaks the unique index).
+- `ContentTypes.ConvertibleTypes` lists the table's types (not in `AllowedUploadTypes`).
 
 **Done when:**
 - `IngestionStages` tests cover:

@@ -42,6 +42,11 @@ public class ScriniumDbContext : DbContext
     "FailedAt" IS NULL
     """;
 
+  // Same SQL on PostgreSQL and SQLite. Only conversions point at an original.
+  private const string ConversionFilter = """
+    "ConvertedFromId" IS NOT NULL
+    """;
+
   /// <summary>The stored length of status and stage names.</summary>
   private const int StateNameLength = 20;
 
@@ -66,6 +71,9 @@ public class ScriniumDbContext : DbContext
 
       // A conversion points at its original; an original cannot be deleted while a conversion exists.
       entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.ConvertedFromId).OnDelete(DeleteBehavior.Restrict);
+
+      // An original has at most one conversion (CONV-1): a second Convert commit fails instead of adding another.
+      entity.HasIndex(e => e.ConvertedFromId).IsUnique().HasFilter(ConversionFilter);
       entity.HasIndex(e => e.ContentHash);
     });
 

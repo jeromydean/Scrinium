@@ -19,6 +19,10 @@ public interface ISourceFileRepository
   /// <summary>Returns an original upload with this content hash, or <c>null</c>.</summary>
   Task<SourceFile?> FindOriginalByContentHashAsync(string contentHash, CancellationToken ct = default);
 
+  /// <summary>Returns the PDF conversion of an original, or <c>null</c> when it has none (yet).</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="originalId"/> is null.</exception>
+  Task<SourceFile?> FindConversionAsync(Identity originalId, CancellationToken ct = default);
+
   /// <summary>Adds a source file. Saves immediately.</summary>
   Task AddAsync(SourceFile sourceFile, CancellationToken ct = default);
 

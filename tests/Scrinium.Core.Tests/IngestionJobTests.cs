@@ -1,3 +1,4 @@
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 
@@ -14,7 +15,7 @@ public class IngestionJobTests
     Identity fileId = NewId();
     Identity bundleId = NewId();
 
-    IngestionJob job = IngestionJob.Create(id, fileId, bundleId, ownsSourceFile: true, UploadedAt, "alice");
+    IngestionJob job = IngestionJob.Create(id, fileId, bundleId, ownsSourceFile: true, ContentTypes.Pdf, UploadedAt, "alice");
 
     Assert.Equal((id, fileId, bundleId, true), (job.Id, job.SourceFileId, job.BundleId, job.OwnsSourceFile));
     Assert.Equal((IngestionStage.Split, 0), (job.Stage, job.Attempts));
@@ -29,9 +30,24 @@ public class IngestionJobTests
   }
 
   [Fact]
+  public void Create_OwnsAFileThatNeedsConversion_StartsAtConvert()
+  {
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), ownsSourceFile: true, ContentTypes.Docx, UploadedAt, "alice");
+
+    Assert.Equal(IngestionStage.Convert, job.Stage);
+  }
+
+  [Fact]
+  public void Create_NullContentType_ThrowsArgumentNullException()
+  {
+    // null! deliberately violates the contract to test the guard clause.
+    Assert.Throws<ArgumentNullException>(() => IngestionJob.Create(NewId(), NewId(), NewId(), true, null!, UploadedAt, "alice"));
+  }
+
+  [Fact]
   public void Create_ReusesAnotherUploadsFile_StartsAtAttach()
   {
-    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), ownsSourceFile: false, UploadedAt, "alice");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), ownsSourceFile: false, ContentTypes.Pdf, UploadedAt, "alice");
 
     Assert.Equal(IngestionStage.Attach, job.Stage);
   }
@@ -41,7 +57,7 @@ public class IngestionJobTests
   [InlineData("  ")]
   public void Create_BlankUploader_ThrowsArgumentException(string uploadedBy)
   {
-    ArgumentException ex = Assert.Throws<ArgumentException>(() => IngestionJob.Create(NewId(), NewId(), NewId(), true, UploadedAt, uploadedBy));
+    ArgumentException ex = Assert.Throws<ArgumentException>(() => IngestionJob.Create(NewId(), NewId(), NewId(), true, ContentTypes.Pdf, UploadedAt, uploadedBy));
 
     Assert.Equal("uploadedBy", ex.ParamName);
   }
@@ -51,14 +67,14 @@ public class IngestionJobTests
   {
     string uploadedBy = new('a', IngestionJob.MaxUploadedByLength + 1);
 
-    Assert.Throws<ArgumentException>(() => IngestionJob.Create(NewId(), NewId(), NewId(), true, UploadedAt, uploadedBy));
+    Assert.Throws<ArgumentException>(() => IngestionJob.Create(NewId(), NewId(), NewId(), true, ContentTypes.Pdf, UploadedAt, uploadedBy));
   }
 
   [Fact]
   public void Create_NullId_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clause.
-    Assert.Throws<ArgumentNullException>(() => IngestionJob.Create(null!, NewId(), NewId(), true, UploadedAt, "alice"));
+    Assert.Throws<ArgumentNullException>(() => IngestionJob.Create(null!, NewId(), NewId(), true, ContentTypes.Pdf, UploadedAt, "alice"));
   }
 
   [Fact]

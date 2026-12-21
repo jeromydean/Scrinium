@@ -10,7 +10,8 @@ namespace Scrinium.Infrastructure.Services.Processing;
 
 /// <summary>
 /// The <see cref="IngestionStage.Extract"/> stage: extracts the file's metadata (always filtered by
-/// <see cref="FileMetadataPolicy"/>), then marks the file ready. Metadata is optional: an extractor
+/// <see cref="FileMetadataPolicy"/>), then marks the file ready, together with its PDF conversion if it has
+/// one. Metadata is always read from, and stored on, the original. Metadata is optional: an extractor
 /// failure is logged and the file is stored without it, as before staged ingestion.
 /// </summary>
 public sealed partial class ExtractStage
@@ -52,6 +53,7 @@ public sealed partial class ExtractStage
 
   /// <summary>Runs the stage for a job this worker holds.</summary>
   /// <exception cref="IngestionRejectedException">The file is missing.</exception>
+  /// <exception cref="InvalidOperationException">The file needs a conversion it does not have.</exception>
   public async Task<StageOutcome> RunAsync(IngestionJob job, string worker, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(job);
@@ -70,11 +72,19 @@ public sealed partial class ExtractStage
       .Select((entry, ordinal) => SourceFileMetadata.Create(file.Id, ordinal, entry.Key, entry.Value))
       .ToList();
 
+    SourceFile pagesFile = await PagesFile.GetAsync(_sourceFiles, file, ct);
+
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
     {
       await _sourceFiles.ReplaceMetadataAsync(file.Id, rows, ct);
       file.MarkReady();
       await _sourceFiles.UpdateAsync(file, ct);
+      if (!ReferenceEquals(pagesFile, file))
+      {
+        pagesFile.MarkReady();
+        await _sourceFiles.UpdateAsync(pagesFile, ct);
+      }
+
       if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStages.Next(IngestionStage.Extract), _options.LeaseDuration, ct))
       {
         await transaction.RollbackAsync(CancellationToken.None);

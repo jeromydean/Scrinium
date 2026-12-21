@@ -6,6 +6,7 @@ using PDFtoImage;
 using PDFtoImage.Exceptions;
 using Scrinium.Core.Ingestion;
 using SkiaSharp;
+using PdfiumConversion = PDFtoImage.Conversion;
 using PdfSharpDocument = PdfSharp.Pdf.PdfDocument;
 
 namespace Scrinium.Ingestion.Rendering;
@@ -50,7 +51,7 @@ public sealed class PdfPageRenderer : IPageSource
         throw new PlatformNotSupportedException(UnsupportedPlatformMessage);
       }
 
-      sizes = Conversion.GetPageSizes(pdf, password: null).ToList();
+      sizes = PdfiumConversion.GetPageSizes(pdf, password: null).ToList();
     }
     catch (PdfPasswordProtectedException ex)
     {
@@ -172,7 +173,7 @@ public sealed class PdfPageRenderer : IPageSource
         throw new PlatformNotSupportedException(UnsupportedPlatformMessage);
       }
 
-      bitmaps = Conversion.ToImages(_pdf, indexes, password: null, options).GetEnumerator();
+      bitmaps = PdfiumConversion.ToImages(_pdf, indexes, password: null, options).GetEnumerator();
     }
     catch (PdfException ex)
     {

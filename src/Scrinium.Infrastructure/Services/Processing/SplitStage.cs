@@ -8,7 +8,8 @@ using Scrinium.Infrastructure.Persistence;
 namespace Scrinium.Infrastructure.Services.Processing;
 
 /// <summary>
-/// The <see cref="IngestionStage.Split"/> stage: finds the pages of the job's file and stores each
+/// The <see cref="IngestionStage.Split"/> stage: finds the pages of the job's file (for an original that
+/// needs conversion, of its PDF conversion: <see cref="PagesFile"/>) and stores each
 /// page's thumbnail and page PDF (<see cref="RenderRequest.AtUpload"/>, under keys from
 /// <see cref="RenditionKeys"/>, so a retry overwrites them) and text. Previews are not rendered here
 /// but when someone asks for one (D18, RENDER-1). The page count, the page texts and the move to the
@@ -49,13 +50,15 @@ public sealed class SplitStage
 
   /// <summary>Runs the stage for a job this worker holds.</summary>
   /// <exception cref="IngestionRejectedException">The file is missing or has no pages.</exception>
+  /// <exception cref="InvalidOperationException">The file needs a conversion it does not have.</exception>
   public async Task<StageOutcome> RunAsync(IngestionJob job, string worker, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(job);
     ArgumentException.ThrowIfNullOrWhiteSpace(worker);
 
-    SourceFile file = await _sourceFiles.GetByIdAsync(job.SourceFileId, ct)
+    SourceFile original = await _sourceFiles.GetByIdAsync(job.SourceFileId, ct)
       ?? throw new IngestionRejectedException("The uploaded file no longer exists.");
+    SourceFile file = await PagesFile.GetAsync(_sourceFiles, original, ct);
 
     int pageCount;
     List<PageText> pageTexts;

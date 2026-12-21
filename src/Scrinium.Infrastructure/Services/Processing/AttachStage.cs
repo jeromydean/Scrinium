@@ -11,7 +11,7 @@ namespace Scrinium.Infrastructure.Services.Processing;
 
 /// <summary>
 /// The <see cref="IngestionStage.Attach"/> stage: once the file is ready, appends one sheet per page to
-/// the bundle and writes one <c>SheetIndexed</c> event per sheet, in one transaction that holds the
+/// the bundle (pointing at the file the pages come from: a PDF conversion for an original that needs one) and writes one <c>SheetIndexed</c> event per sheet, in one transaction that holds the
 /// bundle's lock (so concurrent appends take turns). A job whose file another job is still processing
 /// waits without counting an attempt.
 /// </summary>
@@ -82,7 +82,13 @@ public sealed class AttachStage
         throw new IngestionRejectedException("The file could not be processed.");
     }
 
-    int pageCount = file.PageCount ?? throw new IngestionRejectedException("The file has no pages.");
+    SourceFile pagesFile = await PagesFile.GetAsync(_sourceFiles, file, ct);
+    if (pagesFile.Status != SourceFileStatus.Ready)
+    {
+      throw new InvalidOperationException($"Conversion {pagesFile.Id} is {pagesFile.Status} while its original {file.Id} is ready.");
+    }
+
+    int pageCount = pagesFile.PageCount ?? throw new IngestionRejectedException("The file has no pages.");
 
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
     {
@@ -97,7 +103,7 @@ public sealed class AttachStage
       List<OutboxMessage> messages = new(pageCount);
       for (int sourceIndex = 0; sourceIndex < pageCount; sourceIndex++)
       {
-        Sheet sheet = Sheet.Create(_idGenerator.NewId(), bundle.Id, position, file.Id, sourceIndex, job.UploadedAt, job.UploadedBy);
+        Sheet sheet = Sheet.Create(_idGenerator.NewId(), bundle.Id, position, pagesFile.Id, sourceIndex, job.UploadedAt, job.UploadedBy);
         sheets.Add(sheet);
 
         // The event carries the upload's own instant, like the sheet it describes.

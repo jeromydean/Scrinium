@@ -15,7 +15,7 @@ public class UploadStatusTests
   public void From_UnfinishedJobAndAccessToTheBundle_IsProcessingWithTheBundlesNumber()
   {
     Bundle bundle = CreateBundle("user_alice");
-    IngestionJob job = IngestionJob.Create(NewId(), NewId(), bundle.Id, true, Now, "alice");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), bundle.Id, true, ContentTypes.Pdf, Now, "alice");
 
     UploadStatus? status = UploadStatus.From(job, bundle, AliceTokens, "alice");
 
@@ -57,7 +57,7 @@ public class UploadStatusTests
   public void From_NoAccessToTheBundle_ReturnsNull()
   {
     Bundle bundle = CreateBundle("user_bob");
-    IngestionJob job = IngestionJob.Create(NewId(), NewId(), bundle.Id, true, Now, "alice");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), bundle.Id, true, ContentTypes.Pdf, Now, "alice");
 
     Assert.Null(UploadStatus.From(job, bundle, AliceTokens, "alice"));
   }
@@ -65,7 +65,7 @@ public class UploadStatusTests
   [Fact]
   public void From_BundleGone_TheUploaderStillSeesTheJobWithoutANumber()
   {
-    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), true, Now, "alice");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), true, ContentTypes.Pdf, Now, "alice");
 
     UploadStatus? status = UploadStatus.From(job, null, AliceTokens, "alice");
 
@@ -79,7 +79,7 @@ public class UploadStatusTests
   [InlineData(null)]
   public void From_BundleGone_AnyoneElseGetsNothing(string? subject)
   {
-    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), true, Now, "alice");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), true, ContentTypes.Pdf, Now, "alice");
 
     Assert.Null(UploadStatus.From(job, null, AliceTokens, subject));
   }

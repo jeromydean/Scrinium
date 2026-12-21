@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Scrinium.Core.Constants;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
@@ -264,7 +265,7 @@ public class SearchIndexConsumerTests
   [Fact]
   public async Task HandleBatchAsync_SheetOnAConversion_FollowsConvertedFromIdToTheOriginalAndItsMetadata()
   {
-    SourceFile original = AddOriginal("Report.docx");
+    SourceFile original = AddFile(SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "Report.docx", ContentTypes.Docx, 1234, Hash, null));
     SourceFile conversion = AddFile(SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob2", 900, new string('b', 64), 2));
     _metadataRows[original.Id] = [SourceFileMetadata.Create(original.Id, 0, "title", "Q1")];
     Sheet sheet = AddSheet(AddBundle(), conversion);

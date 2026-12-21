@@ -14,7 +14,8 @@ namespace Scrinium.Infrastructure.Services.Processing;
 /// Claims ingestion jobs and runs their stages back to back while it holds the lease, so a job normally
 /// completes in one claim; stopping between stages is safe. A stage that throws is retried later with
 /// backoff (<see cref="IngestionRetry"/>) until <see cref="ProcessingOptions.MaxAttempts"/>; an
-/// <see cref="IngestionRejectedException"/> fails the job at once. A failed job fails its own file, and
+/// <see cref="IngestionRejectedException"/> fails the job at once. A failed job fails its own file (and the
+/// file's pending conversion), and
 /// deletes the new bundle it would have filled if nothing else will.
 /// </summary>
 public sealed partial class IngestionPipeline
@@ -25,6 +26,7 @@ public sealed partial class IngestionPipeline
   private readonly IBundleRepository _bundles;
   private readonly ISheetRepository _sheets;
   private readonly IOutboxRepository _outbox;
+  private readonly ConvertStage _convert;
   private readonly SplitStage _split;
   private readonly ExtractStage _extract;
   private readonly AttachStage _attach;
@@ -42,6 +44,7 @@ public sealed partial class IngestionPipeline
     IBundleRepository bundles,
     ISheetRepository sheets,
     IOutboxRepository outbox,
+    ConvertStage convert,
     SplitStage split,
     ExtractStage extract,
     AttachStage attach,
@@ -56,6 +59,7 @@ public sealed partial class IngestionPipeline
     ArgumentNullException.ThrowIfNull(bundles);
     ArgumentNullException.ThrowIfNull(sheets);
     ArgumentNullException.ThrowIfNull(outbox);
+    ArgumentNullException.ThrowIfNull(convert);
     ArgumentNullException.ThrowIfNull(split);
     ArgumentNullException.ThrowIfNull(extract);
     ArgumentNullException.ThrowIfNull(attach);
@@ -69,6 +73,7 @@ public sealed partial class IngestionPipeline
     _bundles = bundles;
     _sheets = sheets;
     _outbox = outbox;
+    _convert = convert;
     _split = split;
     _extract = extract;
     _attach = attach;
@@ -147,6 +152,7 @@ public sealed partial class IngestionPipeline
 
   private Task<StageOutcome> RunStageAsync(IngestionJob job, IngestionStage stage, string worker, CancellationToken ct) => stage switch
   {
+    IngestionStage.Convert => _convert.RunAsync(job, worker, ct),
     IngestionStage.Split => _split.RunAsync(job, worker, ct),
     IngestionStage.Extract => _extract.RunAsync(job, worker, ct),
     IngestionStage.Attach => _attach.RunAsync(job, worker, ct),
@@ -186,10 +192,14 @@ public sealed partial class IngestionPipeline
       {
         // Jobs waiting on the same file fail the next time they are claimed.
         SourceFile? file = await _sourceFiles.GetByIdAsync(job.SourceFileId, ct);
-        if (file?.Status == SourceFileStatus.Pending)
+        if (file is not null)
         {
-          file.MarkFailed();
-          await _sourceFiles.UpdateAsync(file, ct);
+          await FailIfPendingAsync(file, ct);
+          SourceFile? pagesFile = await PagesFile.FindAsync(_sourceFiles, file, ct);
+          if (pagesFile is not null && !ReferenceEquals(pagesFile, file))
+          {
+            await FailIfPendingAsync(pagesFile, ct);
+          }
         }
       }
 
@@ -198,6 +208,15 @@ public sealed partial class IngestionPipeline
     }
 
     LogJobFailed(_logger, exception, job.Id.Value, job.SourceFileId.Value, stage, Describe(exception));
+  }
+
+  private async Task FailIfPendingAsync(SourceFile file, CancellationToken ct)
+  {
+    if (file.Status == SourceFileStatus.Pending)
+    {
+      file.MarkFailed();
+      await _sourceFiles.UpdateAsync(file, ct);
+    }
   }
 
   // A new bundle whose only upload failed would stay numbered, empty and invisible: delete it, retire its

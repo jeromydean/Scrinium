@@ -10,6 +10,7 @@ using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Services.Processing;
+using Scrinium.Ingestion.Conversion;
 
 namespace Scrinium.Ingestion.Tests;
 
@@ -73,8 +74,17 @@ public sealed class IngestionHarness : IDisposable
   /// <summary>The fake splitter the pipeline uses unless another is given.</summary>
   public FakeDocumentSplitter Splitter { get; } = new();
 
-  /// <summary>Makes a pipeline with <see cref="Splitter"/> and the mock extractor unless others are given.</summary>
-  public IngestionPipeline CreatePipeline(IDocumentSplitter? splitter = null, IFileMetadataExtractor? extractor = null, IStorageService? storage = null, int maxAttempts = IngestionRetry.MaxAttempts)
+  /// <summary>The fake converter the pipeline uses unless another is given.</summary>
+  public FakeDocumentConverter Converter { get; } = new();
+
+  /// <summary>Makes a pipeline with <see cref="Splitter"/>, <see cref="Converter"/>, a pass-through preparer and the mock extractor unless others are given.</summary>
+  public IngestionPipeline CreatePipeline(
+    IDocumentSplitter? splitter = null,
+    IFileMetadataExtractor? extractor = null,
+    IStorageService? storage = null,
+    int maxAttempts = IngestionRetry.MaxAttempts,
+    IDocumentConverter? converter = null,
+    IConversionInputPreparer? preparer = null)
   {
     IOptions<ProcessingOptions> options = Options.Create(new ProcessingOptions { MaxAttempts = maxAttempts });
     IStorageService blobs = storage ?? Storage;
@@ -90,6 +100,7 @@ public sealed class IngestionHarness : IDisposable
       bundles,
       sheets,
       outbox,
+      new ConvertStage(Db, blobs, sourceFiles, jobs, preparer ?? new PassThroughConversionInputPreparer(), converter ?? Converter, Ids, options, NullLogger<ConvertStage>.Instance),
       new SplitStage(Db, blobs, sourceFiles, jobs, splitter ?? Splitter, options),
       new ExtractStage(Db, blobs, sourceFiles, jobs, extractor ?? new MockFileMetadataExtractor(), options, NullLogger<ExtractStage>.Instance),
       new AttachStage(Db, sourceFiles, bundles, sheets, outbox, jobs, Ids, Time, options),
@@ -100,12 +111,12 @@ public sealed class IngestionHarness : IDisposable
   }
 
   /// <summary>Uploads a file; different content per call by default, so uploads are not de-duplicated by accident.</summary>
-  public async Task<IngestionAccepted> UploadAsync(string fileName, Identity? bundleId = null, string[]? tokens = null, byte[]? content = null, string uploadedBy = Uploader)
+  public async Task<IngestionAccepted> UploadAsync(string fileName, Identity? bundleId = null, string[]? tokens = null, byte[]? content = null, string uploadedBy = Uploader, string contentType = ContentTypes.Pdf)
   {
     content ??= Encoding.UTF8.GetBytes("%PDF-1.4 file " + Interlocked.Increment(ref _fileCounter));
     using (MemoryStream stream = new(content))
     {
-      return await Upload.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, tokens ?? CallerTokens, uploadedBy, TestContext.Current.CancellationToken);
+      return await Upload.IngestDocumentAsync(stream, fileName, contentType, bundleId, tokens ?? CallerTokens, uploadedBy, TestContext.Current.CancellationToken);
     }
   }
 

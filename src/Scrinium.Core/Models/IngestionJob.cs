@@ -75,13 +75,21 @@ public sealed class IngestionJob
   /// <summary>
   /// Creates a job for an upload, due at once. It starts at <see cref="IngestionStages.First"/>.
   /// </summary>
-  /// <exception cref="ArgumentNullException">An id is null.</exception>
+  /// <param name="id">The job id.</param>
+  /// <param name="sourceFileId">The stored file the job turns into sheets.</param>
+  /// <param name="bundleId">The bundle the sheets go into.</param>
+  /// <param name="ownsSourceFile">Whether this upload stored the file (otherwise it reuses an identical one).</param>
+  /// <param name="contentType">The stored file's content type; decides whether the job starts by converting it.</param>
+  /// <param name="uploadedAt">The upload's instant.</param>
+  /// <param name="uploadedBy">The uploader.</param>
+  /// <exception cref="ArgumentNullException">An id or <paramref name="contentType"/> is null.</exception>
   /// <exception cref="ArgumentException"><paramref name="uploadedBy"/> is blank or too long.</exception>
-  public static IngestionJob Create(Identity id, Identity sourceFileId, Identity bundleId, bool ownsSourceFile, DateTimeOffset uploadedAt, string uploadedBy)
+  public static IngestionJob Create(Identity id, Identity sourceFileId, Identity bundleId, bool ownsSourceFile, string contentType, DateTimeOffset uploadedAt, string uploadedBy)
   {
     ArgumentNullException.ThrowIfNull(id);
     ArgumentNullException.ThrowIfNull(sourceFileId);
     ArgumentNullException.ThrowIfNull(bundleId);
+    ArgumentNullException.ThrowIfNull(contentType);
     if (string.IsNullOrWhiteSpace(uploadedBy))
     {
       throw new ArgumentException("The uploader cannot be blank.", nameof(uploadedBy));
@@ -101,7 +109,7 @@ public sealed class IngestionJob
       OwnsSourceFile = ownsSourceFile,
       UploadedAt = uploadedAt,
       UploadedBy = uploadedBy,
-      Stage = IngestionStages.First(ownsSourceFile),
+      Stage = IngestionStages.First(ownsSourceFile, contentType),
       NotBefore = now,
       CreatedAt = now,
       UpdatedAt = now,

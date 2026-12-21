@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Moq;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
@@ -15,6 +16,7 @@ using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Services.Processing;
 using Scrinium.Ingestion;
+using Scrinium.Ingestion.Conversion;
 
 namespace Scrinium.Containers.Tests;
 
@@ -169,6 +171,8 @@ public sealed class DocumentIngestionTests
       bundles,
       sheets,
       outbox,
+      // Only PDF and images are uploaded here: nothing reaches the converter.
+      new ConvertStage(context, _storage, sourceFiles, jobs, new PassThroughConversionInputPreparer(), new Mock<IDocumentConverter>(MockBehavior.Strict).Object, ids, options, NullLogger<ConvertStage>.Instance),
       new SplitStage(context, _storage, sourceFiles, jobs, new TwoPageSplitter(), options),
       new ExtractStage(context, _storage, sourceFiles, jobs, new MockFileMetadataExtractor(), options, NullLogger<ExtractStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, _time, options),

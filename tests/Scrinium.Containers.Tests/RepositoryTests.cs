@@ -239,6 +239,34 @@ public sealed class RepositoryTests
     }
   }
 
+  [ContainerFact]
+  public async Task SourceFileRepositoryAddAsync_SecondConversionOfTheSameOriginal_IsRefusedByTheUniqueIndex()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+    string hash = Guid.NewGuid().ToString("N").PadRight(SourceFile.ContentHashLength, '0');
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-" + Guid.NewGuid().ToString("N"), "Synthetic.docx", ContentTypes.Docx, 100, hash);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-" + Guid.NewGuid().ToString("N"), 200, hash);
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      SourceFileRepository repository = new(context);
+      await repository.AddAsync(original, ct);
+      await repository.AddAsync(conversion, ct);
+    }
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      SourceFile second = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-" + Guid.NewGuid().ToString("N"), 200, hash);
+
+      await Assert.ThrowsAsync<DbUpdateException>(() => new SourceFileRepository(context).AddAsync(second, ct));
+    }
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      Assert.Equal(conversion.Id, (await new SourceFileRepository(context).FindConversionAsync(original.Id, ct))?.Id);
+    }
+  }
+
   private Task<PostgresTestDatabase> DatabaseAsync(CancellationToken ct) => _postgres.DatabaseForAsync(GetType(), ct);
 
   // A bundle with ACL rows and a source file whose pages are its sheets, each page with text. The

@@ -145,8 +145,11 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
         }
 
         // No bundle lock: the upload adds no sheets. The job's Attach stage takes it.
-        Identity sourceFileId = (newFile ?? existingFile)?.Id ?? throw new InvalidOperationException("No source file for the upload.");
-        IngestionJob job = IngestionJob.Create(_idGenerator.NewId(), sourceFileId, bundle.Id, ownsSourceFile: newFile is not null, upload.At, upload.By);
+        SourceFile sourceFile = newFile ?? existingFile ?? throw new InvalidOperationException("No source file for the upload.");
+        Identity sourceFileId = sourceFile.Id;
+
+        // The stored type decides whether the job starts by converting the file (CONV-1).
+        IngestionJob job = IngestionJob.Create(_idGenerator.NewId(), sourceFileId, bundle.Id, ownsSourceFile: newFile is not null, sourceFile.ContentType, upload.At, upload.By);
         await _jobRepository.AddAsync(job, ct);
 
         await transaction.CommitAsync(ct);

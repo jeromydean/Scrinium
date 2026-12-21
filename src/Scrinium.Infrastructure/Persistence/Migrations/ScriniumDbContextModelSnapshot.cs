@@ -334,7 +334,9 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ContentHash");
 
-                    b.HasIndex("ConvertedFromId");
+                    b.HasIndex("ConvertedFromId")
+                        .IsUnique()
+                        .HasFilter("\"ConvertedFromId\" IS NOT NULL");
 
                     b.ToTable("SourceFiles");
                 });

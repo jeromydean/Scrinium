@@ -211,7 +211,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     (Bundle source, List<Sheet> sourceSheets) = await AddBundleAsync(1, "user_alice");
     (Bundle target, _) = await AddBundleAsync(1, "user_alice");
     await new IngestionJobRepository(Db, _time).AddAsync(
-      IngestionJob.Create(_ids.NewId(), _sourceFile.Id, source.Id, ownsSourceFile: false, UploadedAt, Uploader),
+      IngestionJob.Create(_ids.NewId(), _sourceFile.Id, source.Id, ownsSourceFile: false, ContentTypes.Pdf, UploadedAt, Uploader),
       TestContext.Current.CancellationToken);
 
     await _service.MoveToBundleAsync(sourceSheets[0].Id, target.Id, AliceTokens, TestContext.Current.CancellationToken);

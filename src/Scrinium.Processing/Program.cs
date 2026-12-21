@@ -11,13 +11,14 @@ using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Services.Processing;
 using Scrinium.Infrastructure.Storage.SeaweedFS;
 using Scrinium.Ingestion;
+using Scrinium.Ingestion.Conversion;
 using Scrinium.Ingestion.Rendering;
 
 namespace Scrinium.Processing;
 
 /// <summary>
 /// The processing worker (ARCH-3): its own deployable, scaled on queue depth (view <c>ingestion_queue</c>).
-/// It turns accepted uploads into sheets: split and render, extract, attach. Rendering code runs here,
+/// It turns accepted uploads into sheets: convert (Office and text files), split and render, extract, attach. Rendering code runs here,
 /// never in the API.
 /// </summary>
 public static class Program
@@ -82,6 +83,9 @@ public static class Program
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
     builder.Services.Configure<ProcessingOptions>(builder.Configuration.GetSection(ProcessingOptions.SectionName));
+    // TODO: CONV-1c replaces the pass-through with the Office file inspector.
+    builder.Services.AddSingleton<IConversionInputPreparer, PassThroughConversionInputPreparer>();
+    builder.Services.AddScoped<ConvertStage>();
     builder.Services.AddScoped<SplitStage>();
     builder.Services.AddScoped<ExtractStage>();
     builder.Services.AddScoped<AttachStage>();

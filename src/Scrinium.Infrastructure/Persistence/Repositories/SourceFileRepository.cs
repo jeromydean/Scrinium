@@ -43,6 +43,12 @@ public sealed class SourceFileRepository : ISourceFileRepository
     return await _context.SourceFiles.FirstOrDefaultAsync(f => f.ContentHash == contentHash && f.ConvertedFromId == null, ct);
   }
 
+  public async Task<SourceFile?> FindConversionAsync(Identity originalId, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(originalId);
+    return await _context.SourceFiles.SingleOrDefaultAsync(f => f.ConvertedFromId == originalId, ct);
+  }
+
   public async Task AddAsync(SourceFile sourceFile, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sourceFile);

@@ -6,6 +6,7 @@ namespace Scrinium.Core.Tests;
 public class IngestionStagesTests
 {
   [Theory]
+  [InlineData(IngestionStage.Convert, IngestionStage.Split)]
   [InlineData(IngestionStage.Split, IngestionStage.Extract)]
   [InlineData(IngestionStage.Extract, IngestionStage.Attach)]
   [InlineData(IngestionStage.Attach, IngestionStage.Done)]
@@ -23,14 +24,26 @@ public class IngestionStagesTests
   }
 
   [Theory]
-  [InlineData(true, IngestionStage.Split)]
-  [InlineData(false, IngestionStage.Attach)]
-  public void First_OwnershipOfTheFile_DecidesTheStartingStage(bool ownsSourceFile, IngestionStage expected)
+  [InlineData(true, ContentTypes.Pdf, IngestionStage.Split)]
+  [InlineData(true, ContentTypes.Tiff, IngestionStage.Split)]
+  [InlineData(true, ContentTypes.Docx, IngestionStage.Convert)]
+  [InlineData(true, ContentTypes.PlainText, IngestionStage.Convert)]
+  [InlineData(false, ContentTypes.Pdf, IngestionStage.Attach)]
+  [InlineData(false, ContentTypes.Docx, IngestionStage.Attach)]
+  public void First_OwnershipAndType_DecideTheStartingStage(bool ownsSourceFile, string contentType, IngestionStage expected)
   {
-    Assert.Equal(expected, IngestionStages.First(ownsSourceFile));
+    Assert.Equal(expected, IngestionStages.First(ownsSourceFile, contentType));
+  }
+
+  [Fact]
+  public void First_NullContentType_ThrowsArgumentNullException()
+  {
+    // null! deliberately violates the contract to test the guard clause.
+    Assert.Throws<ArgumentNullException>(() => IngestionStages.First(true, null!));
   }
 
   [Theory]
+  [InlineData(IngestionStage.Convert, false)]
   [InlineData(IngestionStage.Split, false)]
   [InlineData(IngestionStage.Attach, false)]
   [InlineData(IngestionStage.Done, true)]

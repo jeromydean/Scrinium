@@ -144,7 +144,7 @@ public class SourceFileTests
   [Fact]
   public void CreateConversion_FromOriginal_IsPdfThatPointsAtOriginal()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "report.docx", "application/octet-stream", 10, Hash, null);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "report.docx", ContentTypes.Docx, 10, Hash, null);
 
     SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, Hash, 4);
 
@@ -159,7 +159,7 @@ public class SourceFileTests
   [Fact]
   public void CreateConversion_FromConversion_ThrowsArgumentException()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "report.docx", "application/octet-stream", 10, Hash, null);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "report.docx", ContentTypes.Docx, 10, Hash, null);
     SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, Hash, 4);
 
     Assert.Throws<ArgumentException>(() => SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), conversion, "blob-3", 20, Hash, 4));
@@ -170,5 +170,64 @@ public class SourceFileTests
   {
     // null! deliberately violates the contract to test the guard clause.
     Assert.Throws<ArgumentNullException>(() => SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), null!, "blob-2", 20, Hash, 4));
+  }
+
+  [Fact]
+  public void CreateConversion_WithoutPageCount_IsAPendingPdfWithNoPageCountThatPointsAtTheOriginal()
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "report.docx", ContentTypes.Docx, 10, Hash);
+    Identity id = Identity.FromGuid(Guid.NewGuid());
+
+    SourceFile conversion = SourceFile.CreateConversion(id, original, "blob-2", 20, Hash);
+
+    Assert.Equal((id, "blob-2", 20L), (conversion.Id, conversion.BlobKey, conversion.SizeBytes));
+    Assert.Equal((SourceFileStatus.Pending, (int?)null), (conversion.Status, conversion.PageCount));
+    Assert.Equal((ContentTypes.Pdf, "report.docx"), (conversion.ContentType, conversion.FileName));
+    Assert.Equal(original.Id, conversion.ConvertedFromId);
+    Assert.True(conversion.IsConversion);
+  }
+
+  [Theory]
+  [InlineData(ContentTypes.Pdf)]
+  [InlineData(ContentTypes.Jpeg)]
+  [InlineData(ContentTypes.OctetStream)]
+  public void CreateConversion_OriginalThatIsNotConverted_ThrowsArgumentException(string contentType)
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.pdf", contentType, 10, Hash);
+
+    Assert.Throws<ArgumentException>(() => SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, Hash));
+    Assert.Throws<ArgumentException>(() => SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, Hash, 4));
+  }
+
+  [Fact]
+  public void CreateConversion_PendingFromConversion_ThrowsArgumentException()
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "report.docx", ContentTypes.Docx, 10, Hash);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, Hash);
+
+    Assert.Throws<ArgumentException>(() => SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), conversion, "blob-3", 20, Hash));
+  }
+
+  [Fact]
+  public void MarkSplitThenMarkReady_PendingConversion_IsReadyWithThePageCount()
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "report.docx", ContentTypes.Docx, 10, Hash);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, Hash);
+
+    conversion.MarkSplit(5);
+    conversion.MarkReady();
+
+    Assert.Equal((SourceFileStatus.Ready, (int?)5), (conversion.Status, conversion.PageCount));
+  }
+
+  [Fact]
+  public void MarkFailed_PendingConversion_IsFailed()
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "report.docx", ContentTypes.Docx, 10, Hash);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, Hash);
+
+    conversion.MarkFailed();
+
+    Assert.Equal(SourceFileStatus.Failed, conversion.Status);
   }
 }

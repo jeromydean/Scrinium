@@ -55,7 +55,7 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task FindOriginalByContentHashAsync_OnlyAConversionMatches_ReturnsNull()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", ContentTypes.Docx, 10, HashA, null);
     await _repository.AddAsync(original, TestContext.Current.CancellationToken);
     await _repository.AddAsync(SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB, 3), TestContext.Current.CancellationToken);
 
@@ -63,9 +63,54 @@ public sealed class SourceFileRepositoryTests : IDisposable
   }
 
   [Fact]
+  public async Task FindConversionAsync_OriginalWithAConversion_ReturnsTheConversion()
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", ContentTypes.Docx, 10, HashA);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB);
+    await _repository.AddAsync(original, TestContext.Current.CancellationToken);
+    await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);
+    _database.Context.ChangeTracker.Clear();
+
+    SourceFile? found = await _repository.FindConversionAsync(original.Id, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(found);
+    Assert.Equal((conversion.Id, SourceFileStatus.Pending), (found.Id, found.Status));
+  }
+
+  [Fact]
+  public async Task FindConversionAsync_OriginalWithoutAConversion_ReturnsNull()
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", ContentTypes.Docx, 10, HashA);
+    await _repository.AddAsync(original, TestContext.Current.CancellationToken);
+
+    Assert.Null(await _repository.FindConversionAsync(original.Id, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task FindConversionAsync_AConversionsId_ReturnsNull()
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", ContentTypes.Docx, 10, HashA);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB);
+    await _repository.AddAsync(original, TestContext.Current.CancellationToken);
+    await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);
+
+    Assert.Null(await _repository.FindConversionAsync(conversion.Id, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task AddAsync_SecondConversionOfTheSameOriginal_IsRefused()
+  {
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", ContentTypes.Docx, 10, HashA);
+    await _repository.AddAsync(original, TestContext.Current.CancellationToken);
+    await _repository.AddAsync(SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB), TestContext.Current.CancellationToken);
+
+    await Assert.ThrowsAsync<DbUpdateException>(() => _repository.AddAsync(SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-3", 20, HashB), TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task AddAsync_Conversion_PersistsLinkToOriginal()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", ContentTypes.Docx, 10, HashA, null);
     SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB, 3);
     await _repository.AddAsync(original, TestContext.Current.CancellationToken);
     await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);
@@ -101,7 +146,7 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetMetadataAsync_Conversion_ReturnsTheOriginalsPairs()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", ContentTypes.Docx, 10, HashA, null);
     SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB, 3);
     await _repository.AddAsync(original, TestContext.Current.CancellationToken);
     await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);
@@ -147,7 +192,7 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetByIdsAsync_KnownUnknownAndRepeatedIds_ReturnsEachKnownFileOnce()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", ContentTypes.Docx, 10, HashA, null);
     SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB, 3);
     await _repository.AddAsync(original, TestContext.Current.CancellationToken);
     await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);
@@ -204,7 +249,7 @@ public sealed class SourceFileRepositoryTests : IDisposable
   [Fact]
   public async Task GetMetadataForFilesAsync_Conversion_DoesNotFollowItToTheOriginal()
   {
-    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", "application/octet-stream", 10, HashA, null);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "a.docx", ContentTypes.Docx, 10, HashA, null);
     SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-2", 20, HashB, 3);
     await _repository.AddAsync(original, TestContext.Current.CancellationToken);
     await _repository.AddAsync(conversion, TestContext.Current.CancellationToken);

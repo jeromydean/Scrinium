@@ -81,19 +81,29 @@ public sealed class SourceFile
     return Create(id, blobKey, fileName, contentType, sizeBytes, contentHash, pageCount, convertedFromId: null, SourceFileStatus.Ready);
   }
 
-  /// <summary>Creates the record of a PDF conversion of <paramref name="original"/>.</summary>
+  /// <summary>
+  /// Creates the record of a just-made PDF conversion of <paramref name="original"/> that still has to be
+  /// split: it is <see cref="SourceFileStatus.Pending"/> and its page count is not known yet (CONV-1).
+  /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="id"/> or <paramref name="original"/> is null.</exception>
-  /// <exception cref="ArgumentException"><paramref name="original"/> is itself a conversion, or a text argument is invalid.</exception>
+  /// <exception cref="ArgumentException"><paramref name="original"/> is itself a conversion or of a type that is not converted, or a text argument is invalid.</exception>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="sizeBytes"/> is negative.</exception>
+  public static SourceFile CreateConversion(Identity id, SourceFile original, string blobKey, long sizeBytes, string contentHash)
+  {
+    ArgumentNullException.ThrowIfNull(id);
+    EnsureConvertible(original);
+
+    return Create(id, blobKey, original.FileName, ContentTypes.Pdf, sizeBytes, contentHash, pageCount: null, original.Id, SourceFileStatus.Pending);
+  }
+
+  /// <summary>Creates the record of a PDF conversion of <paramref name="original"/> whose pages are already known, so it is <see cref="SourceFileStatus.Ready"/> at once.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="id"/> or <paramref name="original"/> is null.</exception>
+  /// <exception cref="ArgumentException"><paramref name="original"/> is itself a conversion or of a type that is not converted, or a text argument is invalid.</exception>
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="sizeBytes"/> is negative or <paramref name="pageCount"/> is below 1.</exception>
   public static SourceFile CreateConversion(Identity id, SourceFile original, string blobKey, long sizeBytes, string contentHash, int pageCount)
   {
     ArgumentNullException.ThrowIfNull(id);
-    ArgumentNullException.ThrowIfNull(original);
-
-    if (original.IsConversion)
-    {
-      throw new ArgumentException("A conversion must be made from an original upload.", nameof(original));
-    }
+    EnsureConvertible(original);
 
     return Create(id, blobKey, original.FileName, ContentTypes.Pdf, sizeBytes, contentHash, pageCount, original.Id, SourceFileStatus.Ready);
   }
@@ -122,6 +132,20 @@ public sealed class SourceFile
   {
     EnsurePending();
     Status = SourceFileStatus.Failed;
+  }
+
+  private static void EnsureConvertible(SourceFile original)
+  {
+    ArgumentNullException.ThrowIfNull(original);
+    if (original.IsConversion)
+    {
+      throw new ArgumentException("A conversion must be made from an original upload.", nameof(original));
+    }
+
+    if (!ContentTypes.NeedsConversion(original.ContentType))
+    {
+      throw new ArgumentException($"Files of type {original.ContentType} have pages of their own and are not converted.", nameof(original));
+    }
   }
 
   private void EnsurePending()

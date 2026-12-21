@@ -168,7 +168,7 @@ public sealed class IngestionJobClaimTests
       {
         SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-" + Guid.NewGuid().ToString("N"), "a.pdf", ContentTypes.Pdf, 10, Convert.ToHexStringLower(Guid.NewGuid().ToByteArray().Concat(Guid.NewGuid().ToByteArray()).ToArray()));
         context.SourceFiles.Add(file);
-        jobs.Add(IngestionJob.Create(Identity.FromGuid(Guid.NewGuid()), file.Id, Identity.FromGuid(Guid.NewGuid()), ownsSourceFile: true, due, "test-uploader"));
+        jobs.Add(IngestionJob.Create(Identity.FromGuid(Guid.NewGuid()), file.Id, Identity.FromGuid(Guid.NewGuid()), ownsSourceFile: true, ContentTypes.Pdf, due, "test-uploader"));
       }
 
       context.IngestionJobs.AddRange(jobs);

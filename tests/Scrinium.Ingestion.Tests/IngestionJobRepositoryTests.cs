@@ -249,7 +249,7 @@ public sealed class IngestionJobRepositoryTests : IDisposable
 
   private async Task<IngestionJob> AddJobAsync(DateTimeOffset due, Identity? bundleId = null)
   {
-    IngestionJob job = IngestionJob.Create(Identity.FromGuid(Guid.NewGuid()), _file.Id, bundleId ?? Identity.FromGuid(Guid.NewGuid()), ownsSourceFile: true, due, "alice");
+    IngestionJob job = IngestionJob.Create(Identity.FromGuid(Guid.NewGuid()), _file.Id, bundleId ?? Identity.FromGuid(Guid.NewGuid()), ownsSourceFile: true, ContentTypes.Pdf, due, "alice");
     await _repository.AddAsync(job, TestContext.Current.CancellationToken);
     return job;
   }
