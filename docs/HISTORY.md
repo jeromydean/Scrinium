@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-21: SEARCH-7 Search ACL filter benchmark and decision (D8)
+
+- [x] **SEARCH-7** ([spec](tasks/SEARCH-7.md), [results](benchmarks/SEARCH-7.md)) Benchmarked six ACL filters at 10M sheets on one Solr core (`src/Scrinium.SearchBenchmark`, `docker/search-benchmark.ps1`, `tests/Scrinium.SearchBenchmark.Tests`, container test `SearchBenchmarkTests`): A join to the bundle document (today, about 300 ms per search whatever it filters), B container ids, C tokens on every sheet, D join to a container document, E and F cached-clause versions of C and B. **Decided with the user: C.** In the same discussion the user dropped containers (D7 revised): access and retention come from tags, with customer-defined rules on events (`TagAdded`, `TagRemoved`) that add or rarely restrict ACL entries, never retroactively; default access from upload tags or a system default tag; delegated administration through rights per tag. Tags are copied onto every sheet too (a tag change re-indexes the bundle's sheets). Updated `docs/ARCHITECTURE.md` (Decided changes D1, D7, D8, D15; "Principal tokens" and "ACLs on the bundle" rows; search model: tags, facets, ING-2), `docs/ARCHITECTURE_REVIEW.md` (D7, D8, D15), `INGESTION.md`, PLAN items SEC-1, SEC-2 (now: tokens on every sheet), new SEC-5 (tag-driven ACL rules), SEARCH-8, RET-1, LATER-1. Follow-ups from the run: SEARCH-8, ISSUE-12.
+
+Verified: build 0 warnings/0 errors; `dotnet test` all passed (container tests skipped); `dotnet format --verify-no-changes` exit 0; `docker/container-tests.ps1` 64 passed.
+
 ## 2026-12-20: ARCH-3 Staged, asynchronous ingestion
 
 - [x] **ARCH-3** Staged, asynchronous ingestion (D4): the upload stores the original, creates the bundle and document number, writes a Pending source file and a job, and returns `202`; processing workers (own deployable, scaled on queue depth) convert, split and render, extract, then OCR, each step retryable in a short transaction; the client shows a "processing" state. Must land before ING-1, CONV-1, ING-5 and ING-3. HTTP clients the pipeline uses (Tika, Gotenberg, S3, Solr) get standard retries and timeouts from `Microsoft.Extensions.Http.Resilience` (approved). **Spec:** [docs/tasks/ARCH-3.md](docs/tasks/ARCH-3.md) (approved 2026-12-20), in three steps:

@@ -28,6 +28,7 @@
     <ProjectReference Include="..\..\src\Scrinium.Infrastructure\Scrinium.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Scrinium.Ingestion\Scrinium.Ingestion.csproj" />
     <ProjectReference Include="..\..\src\Scrinium.Worker\Scrinium.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Scrinium.SearchBenchmark\Scrinium.SearchBenchmark.csproj" />
   </ItemGroup>
 
 </Project>

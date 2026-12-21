@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Benchmarks the search ACL filter variants on one Solr core (SEARCH-7). Not a test project on
+       purpose: `dotnet test` must not need Solr or take an hour. Run it with docker/search-benchmark.ps1. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Scrinium.Infrastructure\Scrinium.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

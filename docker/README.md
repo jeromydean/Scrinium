@@ -182,6 +182,27 @@ podman exec scrinium-postgres psql -U scrinium -d scrinium -c "select * from ing
 - **Isolation:** each PostgreSQL test class gets its own database with the real migrations applied; each Solr test class gets its own core (a copy of Solr's `_default` configset, so managed schemas don't mix; the container runs standalone with `solr-precreate`, like the dev stack); SeaweedFS tests use their own keys.
 - **Running them by hand** (e.g. from an IDE): set `DOCKER_HOST`, `TESTCONTAINERS_RYUK_DISABLED=true` and `SCRINIUM_CONTAINER_TESTS=1`, then `dotnet test tests/Scrinium.Containers.Tests`. Containers of a run you kill are left behind: `podman ps -a --filter label=scrinium.tests.session` lists them.
 
+## Search benchmark
+
+`search-benchmark.ps1` (SEARCH-7) measures the ways of filtering search results by ACL on one core with about 10M synthetic sheets, and writes `docs/benchmarks/SEARCH-7.md`. It runs `src/Scrinium.SearchBenchmark` against its own container, `scrinium-bench-solr`: the dev stack's Solr image, core `scrinium-bench`, host port **8984**, volume `scrinium-bench-solr`. It never touches `scrinium-solr` or its data, and works whether the dev stack is up or not.
+
+```powershell
+.\docker\search-benchmark.ps1                          # generate 10M sheets, then measure (hours)
+.\docker\search-benchmark.ps1 -Phase generate          # load the data only (the index survives between runs)
+.\docker\search-benchmark.ps1 -Phase run               # measure the loaded core and rewrite the report
+.\docker\search-benchmark.ps1 -Sheets 200000           # a smaller size; -Phase run needs the same -Sheets and -Seed
+.\docker\search-benchmark.ps1 -Heap 6g                 # Solr heap (default 4g); recreates the container, keeps the volume
+.\docker\search-benchmark.ps1 -Phase run -- --requests 10 --variants AE   # more tool options after --
+.\docker\search-benchmark.ps1 -Remove                  # delete the container and its volume, nothing else
+```
+
+- **Variants**, all in one core (every document carries every variant's fields, so text, scoring and layout are the same): A join to the bundle document (today), B container ids plus override tokens, C tokens copied onto every sheet, D join to a container document, E C with each group token a separately cached `filter(...)` clause, F B with each container a separately cached clause.
+- **Correctness:** every empty search's hit count must equal the generator's count of bundles the user may see; a mismatch stops the run with exit code 1. `SearchBenchmarkTests` (container tests) checks the same on 5,000 sheets bundle by bundle.
+- **Memory:** on Windows the Podman machine runs in WSL, which gets half the host's memory by default; `podman machine list` shows a `MEMORY` value that WSL ignores, and `podman machine set --memory` is refused for WSL machines. `podman machine ssh free -m` shows what the machine really has. To change it, set `memory=` under `[wsl2]` in `%UserProfile%\.wslconfig` and run `wsl --shutdown`.
+- **The report** keeps everything after its "End of the generated part" line, so the hand-written summary survives a new run.
+- **Other data shapes:** the tool takes `--mean-bundle-size`, `--containers`, `--users`, `--departments`, `--roles`, `--wide-roles`, `--override-share`, `--words-per-page` and `--vocabulary` (see `--help` output on a bad argument). `--requests`, `--repeats`, `--warmup`, `--load-seconds`, `--load-clients` and `--variants` change how much is measured.
+- Exit codes: 0 done, 1 failed (including a mismatch, or the core holding another shape), 2 bad arguments.
+
 ## Data
 
 All data lives in named volumes (`scrinium_postgres-data`, `scrinium_pgadmin-data`, `scrinium_solr-data`, `scrinium_seaweedfs-data`). `.\docker\down.ps1 -Volumes` deletes all of it.
@@ -214,6 +235,7 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 | `../docker-compose.yml` | Service definitions |
 | `../.env.example` | Dev-only defaults, copied to `.env` |
 | `container-tests.ps1` | Runs the container tests (TEST-2) against Podman or Docker |
+| `search-benchmark.ps1` | Search ACL benchmark (SEARCH-7) on its own Solr container; writes `docs/benchmarks/SEARCH-7.md` |
 | `DevStack.ps1` | Shared helpers: Podman/Docker detection, `.env` handling |
 | `up.ps1` / `down.ps1` | Start (with migrations and user-secrets) / stop (`-Volumes` wipes data) |
 | `get-dev-token.ps1` | Dev access token from Keycloak |

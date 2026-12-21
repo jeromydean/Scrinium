@@ -1,0 +1,161 @@
+using System.Text;
+using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Search.Solr;
+using Scrinium.SearchBenchmark.Solr;
+
+namespace Scrinium.SearchBenchmark.Data;
+
+/// <summary>
+/// Builds the Solr documents of a <see cref="BenchWorld"/>: sheets with the production fields plus every
+/// variant's fields, bundle documents (variant A) and container documents (variant D). A sheet depends
+/// only on the seed and its own number, so any bundle's sheets can be rebuilt alone.
+/// </summary>
+public sealed class BenchDocuments
+{
+  private static readonly (string Extension, string ContentType, double Share)[] FileTypes =
+  [
+    ("pdf", "application/pdf", 0.60),
+    ("tif", "image/tiff", 0.20),
+    ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 0.10),
+    ("png", "image/png", 0.05),
+    ("jpg", "image/jpeg", 0.05),
+  ];
+
+  private const int PositionGap = 1024;
+
+  private readonly BenchWorld _world;
+
+  /// <summary>Creates the builder for <paramref name="world"/>.</summary>
+  public BenchDocuments(BenchWorld world)
+  {
+    ArgumentNullException.ThrowIfNull(world);
+    _world = world;
+  }
+
+  /// <summary>The file extension of a bundle's original file.</summary>
+  public string FileExtension(BenchBundle bundle) => FileType(bundle).Extension;
+
+  /// <summary>The sheet documents of <paramref name="bundle"/>, in position order.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="bundle"/> is null.</exception>
+  public IEnumerable<Dictionary<string, object>> SheetsOf(BenchBundle bundle)
+  {
+    ArgumentNullException.ThrowIfNull(bundle);
+    return SheetsIterator(bundle);
+  }
+
+  private IEnumerable<Dictionary<string, object>> SheetsIterator(BenchBundle bundle)
+  {
+    int seed = _world.Shape.Seed;
+    (string extension, string contentType, _) = FileType(bundle);
+    long createdMs = (WorldGenerator.FirstBundleAt + (WorldGenerator.BundleSpacing * bundle.Index)).ToUnixTimeMilliseconds();
+    string uploadedAt = SolrSheetDocument.FormatDate(DateTimeOffset.FromUnixTimeMilliseconds(createdMs));
+    string uploadedBy = _world.Users[(int)(StableHash.Of(seed, StableHash.Purpose.User, bundle.Index, 7) % (ulong)_world.Users.Count)].UserToken[5..];
+    string sourceFileId = StableHash.Uuid7(seed, StableHash.Purpose.SourceFile, bundle.Index, 0, createdMs).ToString("D");
+    string fileName = "Synthetic_Document_" + bundle.DocumentNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) + "." + extension;
+    long fileSize = 20_000 + (long)(StableHash.Of(seed, StableHash.Purpose.SourceFile, bundle.Index, 3) % 2_000_000UL);
+    string bundleId = bundle.Id.ToString("D");
+    BenchContainer container = _world.Containers[bundle.ContainerIndex];
+    string[] effective = _world.EffectiveTokens(bundle).ToArray();
+
+    for (int i = 0; i < bundle.SheetCount; i++)
+    {
+      long sheetNumber = bundle.FirstSheet + i;
+      Guid sheetId = StableHash.Uuid7(seed, StableHash.Purpose.Sheet, sheetNumber, 0, createdMs);
+      Dictionary<string, object> document = new()
+      {
+        { SolrQuery.IdField, SolrDocumentIds.ForSheet(new Identity(bundle.Id), new Identity(sheetId)) },
+        { SolrQuery.DocTypeField, SolrSheetDocument.SheetDocType },
+        { SolrQuery.SheetIdField, sheetId.ToString("D") },
+        { SolrQuery.BundleIdField, bundleId },
+        { SolrQuery.PositionField, (i + 1L) * PositionGap },
+        { SolrQuery.DocNumberField, bundle.DocumentNumber },
+        { SolrQuery.UploadedAtField, uploadedAt },
+        { SolrQuery.UploadedByField, uploadedBy },
+        { SolrQuery.SourceFileIdField, sourceFileId },
+        { SolrQuery.SourceIndexField, i },
+        { SolrQuery.FileNameField, fileName },
+        { SolrQuery.FileExtField, extension },
+        { SolrQuery.ContentTypeField, contentType },
+        { SolrQuery.FileSizeField, fileSize },
+        { SolrQuery.PageTextField, PageText(sheetNumber) },
+        { BenchFields.ContainerId, container.Id },
+        { BenchFields.SheetTokens, effective },
+      };
+
+      if (bundle.OverrideTokens is not null)
+      {
+        document.Add(BenchFields.Override, true);
+        document.Add(BenchFields.OverrideTokens, bundle.OverrideTokens.ToArray());
+      }
+
+      yield return document;
+    }
+  }
+
+  /// <summary>The bundle document (variant A's join target), with the bundle's effective tokens.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="bundle"/> is null.</exception>
+  public Dictionary<string, object> BundleDocument(BenchBundle bundle)
+  {
+    ArgumentNullException.ThrowIfNull(bundle);
+    DateTimeOffset createdAt = WorldGenerator.FirstBundleAt + (WorldGenerator.BundleSpacing * bundle.Index);
+    return new Dictionary<string, object>
+    {
+      { SolrQuery.IdField, SolrDocumentIds.ForBundle(new Identity(bundle.Id)) },
+      { SolrQuery.DocTypeField, SolrBundleDocument.BundleDocType },
+      { SolrQuery.BundleIdField, bundle.Id.ToString("D") },
+      { SolrQuery.DocNumberField, bundle.DocumentNumber },
+      { SolrQuery.CreatedAtField, SolrSheetDocument.FormatDate(createdAt) },
+      { SolrQuery.AccessTokensField, _world.EffectiveTokens(bundle).ToArray() },
+    };
+  }
+
+  /// <summary>The container document (variant D's join target), with the container's tokens.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="container"/> is null.</exception>
+  public static Dictionary<string, object> ContainerDocument(BenchContainer container)
+  {
+    ArgumentNullException.ThrowIfNull(container);
+    return new Dictionary<string, object>
+    {
+      { SolrQuery.IdField, "container!" + container.Id },
+      { SolrQuery.DocTypeField, BenchFields.ContainerDocType },
+      { BenchFields.ContainerId, container.Id },
+      { BenchFields.ContainerTokens, container.Tokens.ToArray() },
+    };
+  }
+
+  /// <summary>The page text of sheet number <paramref name="sheetNumber"/>: Zipf-drawn words, from half to one and a half times <see cref="DataShape.WordsPerPage"/>.</summary>
+  public string PageText(long sheetNumber)
+  {
+    Random random = new(StableHash.SeedFor(_world.Shape.Seed, StableHash.Purpose.Text, sheetNumber));
+    int perPage = _world.Shape.WordsPerPage;
+    int count = random.Next(perPage / 2, (perPage * 3 / 2) + 1);
+    StringBuilder text = new(count * 5);
+    for (int w = 0; w < count; w++)
+    {
+      if (w > 0)
+      {
+        text.Append(' ');
+      }
+
+      text.Append(_world.Vocabulary.Words[_world.Vocabulary.SampleRank(random)]);
+    }
+
+    return text.ToString();
+  }
+
+  private (string Extension, string ContentType, double Share) FileType(BenchBundle bundle)
+  {
+    double draw = (StableHash.Of(_world.Shape.Seed, StableHash.Purpose.SourceFile, bundle.Index, 5) >> 11) * (1.0 / (1UL << 53));
+    double running = 0;
+    foreach ((string Extension, string ContentType, double Share) type in FileTypes)
+    {
+      running += type.Share;
+      if (draw < running)
+      {
+        return type;
+      }
+    }
+
+    return FileTypes[^1];
+  }
+}
