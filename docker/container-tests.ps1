@@ -32,7 +32,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repoRoot 'tests\Scrinium.Containers.Tests'
 $sessionLabel = 'scrinium.tests.session'
-$services = @('postgres', 'solr', 'seaweedfs')
+$services = @('postgres', 'solr', 'seaweedfs', 'gotenberg')
 
 if ($TimeoutMinutes -lt 1) {
   Write-Host '-TimeoutMinutes must be 1 or more.' -ForegroundColor Red
@@ -66,7 +66,7 @@ function Get-PodmanEndpoint {
 }
 
 function Get-ComposeImages {
-  # The three services' images from docker-compose.yml (ContainerImagesTests keeps the tests' copy equal).
+  # The services' images from docker-compose.yml (ContainerImagesTests keeps the tests' copy equal).
   $images = @()
   $service = $null
   foreach ($line in Get-Content -LiteralPath (Join-Path $repoRoot 'docker-compose.yml')) {

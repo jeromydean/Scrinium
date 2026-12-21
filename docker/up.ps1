@@ -68,6 +68,7 @@ Write-Host "  pgAdmin     http://localhost:5050          (no login; server 'Scri
 Write-Host "  PostgreSQL  localhost:5432                 db '$($config.POSTGRES_DB)', user '$($config.POSTGRES_USER)'"
 Write-Host '  Solr        http://localhost:8983/solr/    core ''scrinium'''
 Write-Host '  SeaweedFS   http://localhost:8888/         filer   (master UI: http://localhost:9333)'
+Write-Host '  Gotenberg   http://localhost:3000/         Office/text to PDF (processing worker only)'
 Write-Host "  Keycloak    http://localhost:8180/admin    admin '$($config.KEYCLOAK_ADMIN)', realm 'scrinium'"
 Write-Host ''
 Write-Host 'Dev token for the API:  .\docker\get-dev-token.ps1' -ForegroundColor Cyan

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Scrinium.Core.Interfaces;
+using Scrinium.Infrastructure.Conversion.Gotenberg;
 using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Outbox;
@@ -60,6 +61,14 @@ public static class Program
         ?? throw new InvalidOperationException("Storage:SeaweedFS:BaseUrl not configured.");
       client.BaseAddress = BaseAddress.Create(baseUrl);
     }).AddScriniumResilience(builder.Configuration, HttpResilience.StorageSection);
+
+    // 3b. Document conversion - Gotenberg (CONV-1): Office and text files to PDF. Only this worker calls it.
+    builder.Services.AddHttpClient<IDocumentConverter, GotenbergDocumentConverter>(client =>
+    {
+      string baseUrl = builder.Configuration.GetValue<string>("Conversion:Gotenberg:BaseUrl")
+        ?? throw new InvalidOperationException("Conversion:Gotenberg:BaseUrl not configured.");
+      client.BaseAddress = BaseAddress.Create(baseUrl);
+    }).AddScriniumResilience(builder.Configuration, HttpResilience.ConversionSection);
 
     // 4. Stages
     // The splitter renders in a child process (this executable's render command), so a crash or hang

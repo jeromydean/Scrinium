@@ -14,4 +14,7 @@ public static class ContainerImages
 
   /// <summary>The <c>seaweedfs</c> service's image.</summary>
   public const string SeaweedFs = "chrislusf/seaweedfs:4.58";
+
+  /// <summary>The <c>gotenberg</c> service's image (CONV-1).</summary>
+  public const string Gotenberg = "gotenberg/gotenberg:8.40.0";
 }

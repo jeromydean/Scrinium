@@ -13,6 +13,7 @@ public sealed class ContainerImagesTests
     Assert.Equal(ContainerImages.Postgres, images["postgres"]);
     Assert.Equal(ContainerImages.Solr, images["solr"]);
     Assert.Equal(ContainerImages.SeaweedFs, images["seaweedfs"]);
+    Assert.Equal(ContainerImages.Gotenberg, images["gotenberg"]);
   }
 
   [Fact]

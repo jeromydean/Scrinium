@@ -109,6 +109,8 @@ changes, add their files here.
 | pgAdmin (`dpage/pgadmin4`) | PostgreSQL | dev stack |
 | Apache Solr (`solr`) | Apache-2.0 | dev stack |
 | SeaweedFS (`chrislusf/seaweedfs`) | Apache-2.0 | dev stack |
+| Gotenberg (`gotenberg/gotenberg:8.40.0`, CONV-1; used unmodified; text in `gotenberg.txt`) | MIT | dev stack, container tests |
+| LibreOffice, inside the Gotenberg image (version 26.8.2.2; notice in `libreoffice.txt`) | MPL-2.0, some Apache-2.0 | dev stack, container tests |
 | Keycloak (`quay.io/keycloak/keycloak`) | Apache-2.0 | dev stack |
 | .NET runtime and ASP.NET Core shared framework | MIT | installed on the target machine; the apps are framework-dependent. A self-contained publish ships the runtime: then its notices (`dotnet-runtime-10.0-third-party-notices.txt`, `aspnetcore-third-party-notices.txt`) are already here |
 

@@ -99,6 +99,50 @@ public sealed class HttpResilienceTests : IDisposable
   }
 
   [Fact]
+  public async Task GetAsync_ConversionAttemptHangs_IsCutOffAfter150Seconds()
+  {
+    _handler.Hang = true;
+    HttpClient client = CreateClient(HttpResilience.ConversionSection);
+
+    await Assert.ThrowsAsync<TimeoutRejectedException>(() => RunWithClockAsync(client.GetAsync("convert", TestContext.Current.CancellationToken)));
+
+    Assert.Equal(TimeSpan.FromSeconds(150), HttpResilience.ConversionAttemptTimeout);
+    Assert.Equal(TimeSpan.FromSeconds(150), HttpResilience.ConversionTotalTimeout);
+    Assert.Equal(TimeSpan.FromSeconds(150), _handler.CancelledAfter[0]);
+  }
+
+  [Fact]
+  public async Task GetAsync_ConversionSectionOverridesTheAttemptTimeout_UsesTheConfiguredTimeout()
+  {
+    _handler.Hang = true;
+    HttpClient client = CreateClient(
+      HttpResilience.ConversionSection,
+      new Dictionary<string, string?> { [HttpResilience.ConversionSection + ":AttemptTimeout:Timeout"] = "00:00:30" });
+
+    await Assert.ThrowsAsync<TimeoutRejectedException>(() => RunWithClockAsync(client.GetAsync("convert", TestContext.Current.CancellationToken)));
+
+    Assert.Equal(TimeSpan.FromSeconds(30), _handler.CancelledAfter[0]);
+  }
+
+  [Fact]
+  public async Task SendAsync_ConversionRetryDisabled_IsSentOnceOnServiceUnavailable()
+  {
+    _handler.Answer(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
+    HttpClient client = CreateClient(HttpResilience.ConversionSection);
+    using (HttpRequestMessage request = new(HttpMethod.Post, "convert"))
+    {
+      HttpResilience.DisableRetry(request);
+
+      using (HttpResponseMessage response = await RunWithClockAsync(client.SendAsync(request, TestContext.Current.CancellationToken)))
+      {
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+      }
+    }
+
+    Assert.Single(_handler.Attempts);
+  }
+
+  [Fact]
   public async Task GetAsync_SectionOverridesTheRetries_UsesTheConfiguredCount()
   {
     _handler.Answer(HttpStatusCode.ServiceUnavailable);

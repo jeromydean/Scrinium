@@ -8,7 +8,7 @@ namespace Scrinium.Infrastructure.Http;
 
 /// <summary>
 /// The standard retries, timeouts and circuit breaker for the typed <see cref="HttpClient"/>s that
-/// call Scrinium's internal services (SeaweedFS, Solr; later Tika, Gotenberg, S3).
+/// call Scrinium's internal services (SeaweedFS, Solr, Gotenberg; later Tika, S3).
 /// </summary>
 /// <remarks>
 /// Every request is tried at most 1 + <see cref="MaxRetries"/> times, with exponential backoff and
@@ -25,6 +25,9 @@ public static class HttpResilience
   /// <summary>Configuration section of the Solr clients.</summary>
   public const string SearchSection = "Http:Resilience:Search";
 
+  /// <summary>Configuration section of the document converter client (Gotenberg).</summary>
+  public const string ConversionSection = "Http:Resilience:Conversion";
+
   /// <summary>Retries after the first attempt.</summary>
   public const int MaxRetries = 3;
 
@@ -40,11 +43,22 @@ public static class HttpResilience
   /// <summary>Per-attempt timeout of every other client.</summary>
   public static readonly TimeSpan DefaultAttemptTimeout = TimeSpan.FromSeconds(10);
 
+  /// <summary>
+  /// Whole-call timeout of the document converter client. Gotenberg's own limit per request is 120 s
+  /// (<c>--api-timeout</c> in <c>docker-compose.yml</c>), so its answer comes first. A conversion must
+  /// finish well inside <c>ProcessingOptions.LeaseDuration</c> (10 minutes), with the blob upload.
+  /// </summary>
+  public static readonly TimeSpan ConversionTotalTimeout = TimeSpan.FromSeconds(150);
+
+  /// <summary>Per-attempt timeout of the document converter client.</summary>
+  public static readonly TimeSpan ConversionAttemptTimeout = TimeSpan.FromSeconds(150);
+
   private static readonly HttpRequestOptionsKey<bool> NoRetryKey = new("Scrinium.Http.NoRetry");
 
   /// <summary>
   /// Adds the standard resilience handler to a typed or named client. The blob storage section
-  /// (<see cref="StorageSection"/>) gets the longer storage timeouts; every other section the default ones.
+  /// (<see cref="StorageSection"/>) and the conversion section (<see cref="ConversionSection"/>) get longer
+  /// timeouts; every other section the default ones.
   /// </summary>
   /// <param name="builder">The client's builder, from <c>AddHttpClient</c>.</param>
   /// <param name="configuration">The app's configuration.</param>
@@ -56,9 +70,7 @@ public static class HttpResilience
     ArgumentNullException.ThrowIfNull(configuration);
     ArgumentException.ThrowIfNullOrWhiteSpace(section);
 
-    bool storage = string.Equals(section, StorageSection, StringComparison.OrdinalIgnoreCase);
-    TimeSpan total = storage ? StorageTotalTimeout : DefaultTotalTimeout;
-    TimeSpan attempt = storage ? StorageAttemptTimeout : DefaultAttemptTimeout;
+    (TimeSpan total, TimeSpan attempt) = TimeoutsOf(section);
 
     builder.ConfigureHttpClient(client => client.Timeout = Timeout.InfiniteTimeSpan);
     IHttpStandardResiliencePipelineBuilder pipeline = builder.AddStandardResilienceHandler()
@@ -88,6 +100,22 @@ public static class HttpResilience
   {
     ArgumentNullException.ThrowIfNull(request);
     return request.Options.TryGetValue(NoRetryKey, out bool noRetry) && noRetry;
+  }
+
+  // Each section's defaults, in one place.
+  private static (TimeSpan Total, TimeSpan Attempt) TimeoutsOf(string section)
+  {
+    if (string.Equals(section, StorageSection, StringComparison.OrdinalIgnoreCase))
+    {
+      return (StorageTotalTimeout, StorageAttemptTimeout);
+    }
+
+    if (string.Equals(section, ConversionSection, StringComparison.OrdinalIgnoreCase))
+    {
+      return (ConversionTotalTimeout, ConversionAttemptTimeout);
+    }
+
+    return (DefaultTotalTimeout, DefaultAttemptTimeout);
   }
 
   private static void ApplyDefaults(HttpStandardResilienceOptions options, TimeSpan total, TimeSpan attempt)

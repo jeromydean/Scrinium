@@ -90,6 +90,29 @@ services:
       timeout: 5s
       retries: 30
 
+  gotenberg:
+    image: gotenberg/gotenberg:8.40.0
+    container_name: scrinium-gotenberg
+    # Converts Office and text files to PDF (CONV-1) through LibreOffice. Called only by the processing worker
+    # (Conversion:Gotenberg:BaseUrl = http://localhost:3000/).
+    command:
+      - "gotenberg"
+      # Gotenberg's own limit per request; the client's timeout (150 s) is longer, so this one answers first.
+      - "--api-timeout=120s"
+      # Never call a URL given in a request.
+      - "--webhook-disable=true"
+      # The HTML/Markdown/URL routes are out of scope, and HTML can fetch remote resources.
+      - "--chromium-disable-routes=true"
+      # The default, written down: restart LibreOffice after this many conversions.
+      - "--libreoffice-restart-after=10"
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:3000/health > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.3
     container_name: scrinium-keycloak

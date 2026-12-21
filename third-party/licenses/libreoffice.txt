@@ -1,0 +1,16 @@
+LibreOffice (inside the gotenberg/gotenberg:8.40.0 image, version 26.8.2.2)
+https://www.libreoffice.org/ , https://www.mozilla.org/MPL/2.0/
+
+LibreOffice is used unmodified, as a container image from Docker Hub that Scrinium does not rebuild or
+redistribute. It converts Office and text files to PDF for the processing worker (CONV-1).
+
+Its Debian copyright file (/usr/share/doc/libreoffice-core/copyright in the image) says:
+
+  Copyright 2000, 2010 Oracle and/or its affiliates.
+  Copyright (c) 2000, 2010 LibreOffice contributors and/or their affiliates.
+  License: MPL-2.0. Some files include Apache-2.0 licensed material, and the image holds many
+  other components with their own licenses.
+
+The full text of the Mozilla Public License 2.0 is at https://www.mozilla.org/MPL/2.0/ and in the image at
+/usr/share/common-licenses/MPL-2.0. The corresponding source is at
+http://download.documentfoundation.org/libreoffice/src .
