@@ -31,6 +31,9 @@ public static class HttpResilience
   /// <summary>Configuration section of the metadata and page-text extractor client (Tika).</summary>
   public const string ExtractionSection = "Http:Resilience:Extraction";
 
+  /// <summary>Configuration section of the OCR client (Tika's OCR preset).</summary>
+  public const string OcrSection = "Http:Resilience:Ocr";
+
   /// <summary>Retries after the first attempt.</summary>
   public const int MaxRetries = 3;
 
@@ -67,12 +70,22 @@ public static class HttpResilience
   /// <summary>Per-attempt timeout of the extractor client.</summary>
   public static readonly TimeSpan ExtractionAttemptTimeout = TimeSpan.FromSeconds(90);
 
+  /// <summary>
+  /// Whole-call timeout of the OCR client, for one page. Tika's 60 s task limit applies to its OCR preset too, so its
+  /// 503 comes first. The client sends each request once (<see cref="DisableRetry"/>), so the two timeouts are the
+  /// same. The spike measured at most 2 s per page (<c>docs/benchmarks/ING-3.md</c>).
+  /// </summary>
+  public static readonly TimeSpan OcrTotalTimeout = TimeSpan.FromSeconds(90);
+
+  /// <summary>Per-attempt timeout of the OCR client.</summary>
+  public static readonly TimeSpan OcrAttemptTimeout = TimeSpan.FromSeconds(90);
+
   private static readonly HttpRequestOptionsKey<bool> NoRetryKey = new("Scrinium.Http.NoRetry");
 
   /// <summary>
   /// Adds the standard resilience handler to a typed or named client. The blob storage section
-  /// (<see cref="StorageSection"/>), the conversion section (<see cref="ConversionSection"/>) and the extraction
-  /// section (<see cref="ExtractionSection"/>) get longer timeouts; every other section the default ones.
+  /// (<see cref="StorageSection"/>), the conversion section (<see cref="ConversionSection"/>), the extraction
+  /// section (<see cref="ExtractionSection"/>) and the OCR section (<see cref="OcrSection"/>) get longer timeouts; every other section the default ones.
   /// </summary>
   /// <param name="builder">The client's builder, from <c>AddHttpClient</c>.</param>
   /// <param name="configuration">The app's configuration.</param>
@@ -132,6 +145,11 @@ public static class HttpResilience
     if (string.Equals(section, ExtractionSection, StringComparison.OrdinalIgnoreCase))
     {
       return (ExtractionTotalTimeout, ExtractionAttemptTimeout);
+    }
+
+    if (string.Equals(section, OcrSection, StringComparison.OrdinalIgnoreCase))
+    {
+      return (OcrTotalTimeout, OcrAttemptTimeout);
     }
 
     return (DefaultTotalTimeout, DefaultAttemptTimeout);

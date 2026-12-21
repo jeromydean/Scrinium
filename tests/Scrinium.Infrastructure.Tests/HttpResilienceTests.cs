@@ -172,6 +172,25 @@ public sealed class HttpResilienceTests : IDisposable
   }
 
   [Fact]
+  public async Task SendAsync_OcrRetryDisabledAndTikaHangs_IsSentOnceAndCutOffAfter90Seconds()
+  {
+    // Tika's OCR preset stops a page after 60 s (totalTaskTimeoutMillis), so its 503 comes before this cut-off.
+    _handler.Hang = true;
+    HttpClient client = CreateClient(HttpResilience.OcrSection);
+    using (HttpRequestMessage request = new(HttpMethod.Put, "tika/preset/ocr/xml"))
+    {
+      HttpResilience.DisableRetry(request);
+
+      await Assert.ThrowsAsync<TimeoutRejectedException>(() => RunWithClockAsync(client.SendAsync(request, TestContext.Current.CancellationToken)));
+    }
+
+    Assert.Equal(TimeSpan.FromSeconds(90), HttpResilience.OcrAttemptTimeout);
+    Assert.Equal(TimeSpan.FromSeconds(90), HttpResilience.OcrTotalTimeout);
+    Assert.Single(_handler.Attempts);
+    Assert.Equal(TimeSpan.FromSeconds(90), _handler.CancelledAfter[0]);
+  }
+
+  [Fact]
   public async Task GetAsync_ExtractionSectionOverridesTheAttemptTimeout_UsesTheConfiguredTimeout()
   {
     _handler.Hang = true;

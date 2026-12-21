@@ -30,7 +30,7 @@ Podman is used when installed, otherwise Docker. On Windows/macOS, if Podman can
 | Solr | http://localhost:8983/solr/ | `http://solr:8983/solr/` | none. Core `scrinium`. |
 | SeaweedFS filer | http://localhost:8888/ | `http://seaweedfs:8888/` | none. Master UI: http://localhost:9333 |
 | Gotenberg | http://localhost:3000/ | `http://gotenberg:3000/` | none. Converts Office and text files to PDF (CONV-1); only the processing worker calls it. |
-| Tika | http://localhost:9998/ | `http://tika:9998/` | none. Reads file metadata and PDF page text (ING-5); only the processing worker calls it. |
+| Tika | http://localhost:9998/ | `http://tika:9998/` | none. Reads file metadata and PDF page text (ING-5) and OCRs pages through its `ocr` preset (ING-3); only the processing worker calls it. |
 | Keycloak | http://localhost:8180/admin | `http://keycloak:8080` | `admin` / `scrinium-dev-only` |
 
 App settings already match: `Search:Solr:BaseUrl` = `http://localhost:8983/solr/scrinium/`, `Storage:SeaweedFS:BaseUrl` = `http://localhost:8888/`, `Conversion:Gotenberg:BaseUrl` = `http://localhost:3000/` and `Extraction:Tika:BaseUrl` = `http://localhost:9998/` (processing worker).
@@ -187,7 +187,7 @@ What Gotenberg answers for each kind of file (measured, not guessed) is in `docs
 
 `apache/tika:4.3.0-full` (pinned, Tika 4.3.0 since OPS-6; `ContainerImages.Tika` must equal it) reads each upload's metadata and the text layer of each PDF page (ING-5). The processing worker's `TikaExtractor` calls `PUT meta` (metadata as JSON) and `PUT tika/xml` (page text as XHTML); the API and the Worker never call it. Check it with `curl http://localhost:9998/version`. The Extract stage calls both for every new file (page text only when the file whose pages became sheets is a PDF). Uploads made before ING-5b kept mock metadata; reset the stack (`down.ps1 -Volumes`) to drop them.
 
-The `-full` image carries Tesseract 5.5.0 and the `deu eng fra ita jpn osd spa` language packs for OCR (ING-3). Tika 4.x reads no per-request headers for OCR or attachments (the 3.x `X-Tika-OCRskipOcr` and `X-Tika-Skip-Embedded` are ignored), so the server config turns OCR off and skips attachments for every request.
+The `-full` image carries Tesseract 5.5.0 and the `deu eng fra ita jpn osd spa` language packs. Tika 4.x reads no per-request headers for OCR or attachments (the 3.x `X-Tika-OCRskipOcr` and `X-Tika-Skip-Embedded` are ignored), so the server config turns OCR off and skips attachments for every request, and turns OCR on only in the named preset `ocr` (ING-3). The processing worker's `TikaOcr` calls `PUT tika/preset/ocr/xml` with one page as a one-page PDF and gets that page's OCR text as XHTML; a client can pick the preset by name but can't send parser settings (`allowPerRequestConfig` is off, so `/tika/config/*` answers 403). Try it with `curl -T page.pdf -H "Content-Type: application/pdf" -H "Accept: text/xml" http://localhost:9998/tika/preset/ocr/xml`.
 
 Settings are in `docker/tika/tika-config.json` (Tika 4.x reads only JSON), mounted read-only at `/tika-config.json` (the container tests copy in the same file; `TikaConfigTests` checks its values):
 
@@ -195,9 +195,10 @@ Settings are in `docker/tika/tika-config.json` (Tika 4.x reads only JSON), mount
 |---|---|
 | `parse-context.timeout-limits.totalTaskTimeoutMillis` 60000 | Tika stops a parse after 60 s and answers 503. It parses in forked child processes, so a hang or an out-of-memory restarts a child, not the server. The client's timeout (`Http:Resilience:Extraction`, 90 s) is longer, so Tika gives up first. |
 | `pipes.forkedJvmArgs` `-Xmx1g` | Each child's heap. Tika 4.x starts several children (4 on the 32-core dev machine, sized by core count), so allow about 1 GB per child plus the server. |
-| `parse-context.text-recognizers.enabled` `false` | No OCR (ING-3 will change this). |
+| `parse-context.text-recognizers.enabled` `false` | No OCR on `meta` and `tika/xml`: a text PDF never waits for Tesseract. |
 | `parse-context.skip-embedded-document-selector` | Attachments in a file add no text, pages or metadata. |
-| `server.endpoints` `meta`, `tika`, `version` | Only the routes the processing worker calls, plus `/version` for the health check. Every other route answers 404. |
+| `server.endpoints` `meta`, `tika`, `version` | Only the routes the processing worker calls, plus `/version` for the health check. Every other route answers 404. The preset routes (`tika/preset/<name>/…`) belong to `tika`; an unknown preset is a 404. |
+| `presets.ocr` | Laid over `parse-context` (so the 60 s limit and the skipped attachments still apply): `text-recognizers.enabled` `true`; `pages.text` `OCR` (render every page and read it with Tesseract, ignoring any text layer; the processing worker sends only pages that need it); `pages.render.dpi` 300; `tesseract-ocr-parser.language` `eng+deu`. Measured in `docs/benchmarks/ING-3.md`: 0.4–2 s per page, about 20% more for `deu` than `eng` alone. Pages turned 90° or 180° are read without any setting (Tesseract's default page segmentation detects the orientation). Tesseract uses several cores per page; 4 children OCRing at once ran at almost full speed on the 32-core dev machine. |
 
 What Tika answers for each kind of file (measured, not guessed) is in `docs/benchmarks/ING-5.md` ("Re-run on Tika 4.3.0"): for a PDF that needs a password or an empty file, `tika/xml` answers 422 and `meta` answers 200 with a `tk:exception:container-exception` key; either way the file is stored without metadata or text. Tika 4.x picks its parser from the bytes, so bytes that aren't the declared type are parsed as what they are; `TikaExtractor` keeps page texts only when Tika read a PDF. (The client sends the type the API checked, so this doesn't happen in the pipeline.) A truncated PDF is a 200 with the pages Tika could recover. When a parse times out, Tika answers 503; the processing worker's stage retries it. The dev stack has outbound network access; a deployment should give Tika none (OPS item in `PLAN.md`).
 

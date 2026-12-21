@@ -45,8 +45,6 @@ public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExt
   /// <summary>The metadata key with which Tika 4.x reports, in a 200, that it couldn't parse the file.</summary>
   public const string ContainerExceptionKey = "tk:exception:container-exception";
 
-  private const int MaxLoggedBodyLength = 500;
-
   private readonly HttpClient _httpClient;
   private readonly ILogger<TikaExtractor> _logger;
 
@@ -83,7 +81,7 @@ public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExt
     {
       // The value is a Java stack trace; its first line names the problem.
       string firstLine = exception.Value.Split('\n', 2)[0];
-      LogUnparseable(_logger, MetadataPath, firstLine.Length <= MaxLoggedBodyLength ? firstLine : firstLine[..MaxLoggedBodyLength]);
+      LogUnparseable(_logger, MetadataPath, firstLine.Length <= TikaRequest.MaxLoggedBodyLength ? firstLine : firstLine[..TikaRequest.MaxLoggedBodyLength]);
       return [];
     }
 
@@ -184,59 +182,27 @@ public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExt
   // Returns the body of a 200, or null for a 422.
   private async Task<string?> SendAsync(string path, Stream content, MediaTypeHeaderValue contentType, string accept, CancellationToken ct)
   {
-    using (HttpRequestMessage request = new(HttpMethod.Put, path))
+    TikaAnswer answer = await TikaRequest.SendAsync(_httpClient, path, content, contentType, accept, ct);
+    int status = (int)answer.Status;
+    if (answer.Status == HttpStatusCode.OK)
     {
-      // Not disposed: disposing a StreamContent disposes the caller's stream, and the caller owns it.
-      StreamContent body = new(content);
-      body.Headers.ContentType = contentType;
-      request.Content = body;
-      request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
-      HttpResilience.DisableRetry(request);
-
-      try
-      {
-        using (HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct))
-        {
-          return await ReadAnswerAsync(response, path, ct);
-        }
-      }
-      finally
-      {
-        // Detach the content so disposing the request leaves the caller's stream open.
-        request.Content = null;
-      }
-    }
-  }
-
-  private async Task<string?> ReadAnswerAsync(HttpResponseMessage response, string path, CancellationToken ct)
-  {
-    int status = (int)response.StatusCode;
-    if (response.StatusCode == HttpStatusCode.OK)
-    {
-      return await response.Content.ReadAsStringAsync(ct);
+      return answer.Body;
     }
 
-    string body = await ReadBodyForLogAsync(response, ct);
-    if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
+    if (answer.Status == HttpStatusCode.UnprocessableEntity)
     {
-      LogUnparseable(_logger, path, body);
+      LogUnparseable(_logger, path, answer.BodyForLog);
       return null;
     }
 
     if (status is >= 400 and < 500)
     {
-      LogRefused(_logger, path, status, body);
+      LogRefused(_logger, path, status, answer.BodyForLog);
       throw new ExtractionFailedException(string.Create(CultureInfo.InvariantCulture, $"Tika answered {status} to {path}."));
     }
 
-    LogFailed(_logger, path, status, body);
-    throw new HttpRequestException(string.Create(CultureInfo.InvariantCulture, $"Tika answered {status} to {path}."), null, response.StatusCode);
-  }
-
-  private static async Task<string> ReadBodyForLogAsync(HttpResponseMessage response, CancellationToken ct)
-  {
-    string text = await response.Content.ReadAsStringAsync(ct);
-    return text.Length <= MaxLoggedBodyLength ? text : text[..MaxLoggedBodyLength];
+    LogFailed(_logger, path, status, answer.BodyForLog);
+    throw new HttpRequestException(string.Create(CultureInfo.InvariantCulture, $"Tika answered {status} to {path}."), null, answer.Status);
   }
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "Tika could not parse the file ({Path}): {Body}")]

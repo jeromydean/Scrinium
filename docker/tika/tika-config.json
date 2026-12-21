@@ -13,5 +13,21 @@
       "enabled": false
     },
     "skip-embedded-document-selector": {}
+  },
+  "presets": {
+    "ocr": {
+      "text-recognizers": {
+        "enabled": true
+      },
+      "pages": {
+        "text": "OCR",
+        "render": {
+          "dpi": 300
+        }
+      },
+      "tesseract-ocr-parser": {
+        "language": "eng+deu"
+      }
+    }
   }
 }

@@ -43,5 +43,36 @@ public sealed class TikaConfigTests
     }
   }
 
+  [Fact]
+  public void Config_OcrPresetTurnsOcrOnForEveryPageAt300DpiInEnglishAndGerman()
+  {
+    // ING-3: TikaOcr calls PUT tika/preset/ocr/xml. A preset is laid over parse-context, so the task timeout and the
+    // skipped attachments above still apply to it (docs/benchmarks/ING-3.md).
+    using (JsonDocument config = Load())
+    {
+      JsonElement presets = config.RootElement.GetProperty("presets");
+      JsonElement ocr = presets.GetProperty("ocr");
+
+      Assert.Equal(["ocr"], presets.EnumerateObject().Select(p => p.Name));
+      Assert.True(ocr.GetProperty("text-recognizers").GetProperty("enabled").GetBoolean());
+      Assert.Equal("OCR", ocr.GetProperty("pages").GetProperty("text").GetString());
+      Assert.Equal(300, ocr.GetProperty("pages").GetProperty("render").GetProperty("dpi").GetInt32());
+      Assert.Equal("eng+deu", ocr.GetProperty("tesseract-ocr-parser").GetProperty("language").GetString());
+      Assert.False(ocr.TryGetProperty("timeout-limits", out _), "The OCR preset keeps the server's 60 s task limit.");
+    }
+  }
+
+  [Fact]
+  public void Config_LeavesPerRequestConfigOff()
+  {
+    // Requests can only pick the preset by name; they can't send parser settings (/tika/config/* answers 403).
+    using (JsonDocument config = Load())
+    {
+      JsonElement server = config.RootElement.GetProperty("server");
+
+      Assert.False(server.TryGetProperty("allowPerRequestConfig", out JsonElement allowed) && allowed.GetBoolean());
+    }
+  }
+
   private static JsonDocument Load() => JsonDocument.Parse(File.ReadAllText(RepositoryRoot.TikaConfigPath()));
 }

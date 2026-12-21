@@ -112,7 +112,7 @@ changes, add their files here.
 | Gotenberg (`gotenberg/gotenberg:8.40.0`, CONV-1; used unmodified; text in `gotenberg.txt`) | MIT | dev stack, container tests |
 | LibreOffice, inside the Gotenberg image (version 26.8.2.2; notice in `libreoffice.txt`) | MPL-2.0, some Apache-2.0 | dev stack, container tests |
 | Apache Tika (`apache/tika:4.3.0-full`, ING-5, OPS-6; used unmodified; NOTICE and license in `apache-tika.txt`; the server jar bundles libraries under their own licenses, listed in its LICENSE, copied there) | Apache-2.0 | dev stack, container tests |
-| Tesseract OCR 5.5.0 (leptonica 1.86.0) with the `deu eng fra ita jpn osd spa` language packs, inside the Tika image (not called until ING-3; `docker/tika/tika-config.json` turns OCR off; add its notice with ING-3) | Apache-2.0 | dev stack, container tests |
+| Tesseract OCR 5.5.0 (leptonica 1.86.0) with the `deu eng fra ita jpn osd spa` language packs, inside the Tika image (used unmodified; called through Tika's `ocr` preset for OCR, ING-3, which reads `eng+deu` and `osd`; the Debian copyright files of the engine, leptonica and those packs in `tesseract-ocr.txt`) | Apache-2.0 (Tesseract, language data), BSD-2-Clause (leptonica) | dev stack, container tests |
 | Keycloak (`quay.io/keycloak/keycloak`) | Apache-2.0 | dev stack |
 | .NET runtime and ASP.NET Core shared framework | MIT | installed on the target machine; the apps are framework-dependent. A self-contained publish ships the runtime: then its notices (`dotnet-runtime-10.0-third-party-notices.txt`, `aspnetcore-third-party-notices.txt`) are already here |
 

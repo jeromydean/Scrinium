@@ -82,6 +82,14 @@ public static class Program
     builder.Services.AddTransient<IFileMetadataExtractor>(sp => sp.GetRequiredService<TikaExtractor>());
     builder.Services.AddTransient<IPageTextExtractor>(sp => sp.GetRequiredService<TikaExtractor>());
 
+    // 3d. OCR - Tesseract through Tika's "ocr" preset (ING-3), on the same Tika server, with its own timeouts.
+    builder.Services.AddHttpClient<IPageOcr, TikaOcr>(client =>
+    {
+      string baseUrl = builder.Configuration.GetValue<string>("Extraction:Tika:BaseUrl")
+        ?? throw new InvalidOperationException("Extraction:Tika:BaseUrl not configured.");
+      client.BaseAddress = BaseAddress.Create(baseUrl);
+    }).AddScriniumResilience(builder.Configuration, HttpResilience.OcrSection);
+
     // 4. Stages
     // The splitter renders in a child process (this executable's render command), so a crash or hang
     // in PDFium on an untrusted file ends only that process (ING-1).
