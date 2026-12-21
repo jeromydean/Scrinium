@@ -41,6 +41,46 @@ public class TikaPageTextReaderTests
     Assert.Equal(["a b c"], pages);
   }
 
+  [Theory]
+  [InlineData("application/pdf")]
+  [InlineData("application/pdf; version=1.4")]
+  [InlineData("APPLICATION/PDF")]
+  public void ReadPdf_HeadNamesPdf_ReturnsThePages(string contentType)
+  {
+    string xml = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta name=\"Content-Type\" content=\"" + contentType + "\"/><title></title></head>"
+      + "<body><div class=\"page\"><p>one</p></div><div class=\"page\"><p/></div></body></html>";
+
+    IReadOnlyList<string>? pages = TikaPageTextReader.ReadPdf(xml);
+
+    Assert.Equal(["one", string.Empty], pages);
+  }
+
+  [Theory]
+  [InlineData("image/jpeg")]
+  [InlineData("application/vnd.openxmlformats-officedocument.wordprocessingml.document")]
+  [InlineData("application/pdfx")]
+  public void ReadPdf_HeadNamesAnotherType_ReturnsNull(string contentType)
+  {
+    // Tika 4.x reads the bytes, not the declared type: JPEG bytes sent as a PDF are parsed as a JPEG.
+    string xml = "<html><head><meta name=\"Content-Type\" content=\"" + contentType + "\"/></head><body><p>text</p></body></html>";
+
+    Assert.Null(TikaPageTextReader.ReadPdf(xml));
+  }
+
+  [Fact]
+  public void ReadPdf_NoContentTypeInTheHead_ReturnsThePages()
+  {
+    string xml = """<html><head><meta name="dc:format" content="image/png"/></head><body><div class="page"><p>x</p></div></body></html>""";
+
+    Assert.Equal(["x"], TikaPageTextReader.ReadPdf(xml));
+  }
+
+  [Fact]
+  public void ReadPdf_Null_ThrowsArgumentNullException()
+  {
+    Assert.Throws<ArgumentNullException>(() => TikaPageTextReader.ReadPdf(null!)); // Null is the case under test.
+  }
+
   [Fact]
   public void Read_EmptyAndSelfClosingPages_AreEmptyTexts()
   {

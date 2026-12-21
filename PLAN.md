@@ -10,12 +10,12 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-21
 - **Goal:** ING-3 (OCR) next, ahead of SEC-1/SEC-2 (roadmap section 0, reprioritized with the user 2026-12-21); normal priority order resumes once it ships.
-- **Last done:** ING-5 finished (ING-5b): `ExtractStage` stores page texts from `IPageTextExtractor` (PDF `PagesFile` only; none on a page-count mismatch, `null` or `ExtractionFailedException`; `HttpRequestException`/`TimeoutRejectedException` retry the stage, for metadata too). `SplitStage` and `PageRenditions.Text` lost the text path. The processing worker registers one typed `TikaExtractor` for both interfaces; the mock is test-only. New live check `page-text-search`; `result-row` and `e2e-smoke.ps1` now expect a snippet and filter on real Tika metadata. Dev stack reset (`down.ps1 -Volumes`, `up.ps1`).
-- **Next:** ING-3 needs a spec in `docs/tasks/` (OCR the pages with `""` text and image pages with no row; `text_source`). Ask the user about Tika 4.x (OPS-6) first, since ING-3 uses the same image.
+- **Last done:** OPS-6 (Tika `apache/tika:4.3.0-full`, JSON config `docker/tika/tika-config.json`, OCR off and attachments skipped in the server config, page text from `PUT tika/xml`) and ISSUE-14 (rendition claim deadlock: every row lock now `SKIP LOCKED`, no waiting). Details in `docs/HISTORY.md`.
+- **Next:** ING-3 needs a spec in `docs/tasks/` (OCR the pages with `""` text and image pages with no row; `text_source`). In Tika 4.x OCR goes back on per request through a preset (`preset/{name}/xml`) or `allowPerRequestConfig`, not headers; measure speed and quality on the 4.3.0 image (Tesseract 5.5.0, `deu eng fra ita jpn osd spa`).
 - **Benchmark:** `.\docker\search-benchmark.ps1` (container `scrinium-bench-solr`, port 8984, stopped; volume keeps the 10M index, ~17 GiB). Ask the user before `-Remove`.
 - **Blockers:** `Microsoft.Bcl.Cryptography` (API) and `System.Security.Cryptography.Pkcs` (Ingestion) pinned to 10.0.16 (NU1903).
-- **Dev stack:** Podman, not Docker. `up.ps1` also starts Gotenberg (http://localhost:3000/) and Tika (http://localhost:9998/). Container tests need no dev stack. Currently up (fresh volumes).
-- **Watch out:** the processing worker now needs Tika running, or Extract retries and jobs fail after `MaxAttempts`. Synthetic PDFs get no author/created from Tika (only `pdf.*`, `xmptpg.npages`, `language`). Every page of the live-check PDF names the run id, so a run-id search ties on all pages and the collapse picks page 1 (`position asc`). Tika's `/tika` must be asked for `text/xml`; a damaged PDF is a 200 with recovered pages. Container tests are 86. ISSUE-12, ISSUE-10.
+- **Dev stack:** Podman, not Docker. `up.ps1` also starts Gotenberg (http://localhost:3000/) and Tika 4.3.0 (http://localhost:9998/). Reset for OPS-6 (`down.ps1 -Volumes`), currently up.
+- **Watch out:** the processing worker needs Tika running, or Extract retries and jobs fail after `MaxAttempts`. Tika 4.x: no `language` key (SEARCH-5 note), image keys carry `img:`, a parse timeout is a 503, ~4 forked children of 1 GB each, it parses by the bytes, not the declared type. A rendition claim may split one file's requests between workers. Container tests are 91. ISSUE-12, ISSUE-10.
 
 ## Non-goals (don't build these)
 
@@ -45,7 +45,6 @@ Regulated data (PHI, HIPAA) is a target (D2). Each needs a spec reviewed before 
 - [ ] **OPS-3** Production readiness: OpenTelemetry tracing and metrics, health and readiness endpoints, rate limiting, `ForwardedHeaders` behind a load balancer, CORS for the web client. Packages approved 2026-12-20: the OpenTelemetry hosting, ASP.NET Core and HTTP instrumentation and OTLP exporter packages; health checks on the built-in API.
 - [ ] **OPS-4** Run Gotenberg with no egress in deployments (internal network only): a document can link remote images that LibreOffice may try to fetch, and the dev stack allows it. Added by CONV-1a, 2026-12-21.
 - [ ] **OPS-5** Run Tika with no egress in deployments (internal network only), like OPS-4: it parses untrusted files and the dev stack gives it outbound network access. Added by ING-5a, 2026-12-21.
-- [ ] **OPS-6** *(user decision)* Tika 4.x: ING-5a pinned `apache/tika:3.4.0.0-full` (the newest 3.x, as the approved recommendation said), but 4.x images exist (`4.3.0-full` newest stable on 2026-12-21). Decide whether to move before ING-3; moving means re-running the ING-5 spike's checks (`/meta` keys, `/tika` XML shape, 422 cases, config format) and `TikaExtractionTests`. Added by ING-5a, 2026-12-21.
 
 ### 3. Storage & delivery
 Each needs a spec reviewed before code.
@@ -64,7 +63,7 @@ Reprioritized 2026-12-17 with the user to come first; on 2026-12-20 the user mov
 ### 5. Search
 - [ ] **SEARCH-4** Facet counts and filtering in the Carvana style (multi-select facets that keep showing the other options' counts). Approach is already decided in `docs/ARCHITECTURE.md` "Search and metadata model" (JSON Facet API over all matching sheets, collapse and own filter excluded, `unique(bundle_id)` counts). Needs SEARCH-2; needs a spec. `unique(bundle_id)` is exact only on one shard: once sharded, accept approximate counts (`hll`) or count bundle documents.
 - [ ] **SEARCH-6** Date filters by the user's local day: send the time zone (or UTC bounds) so `uploadedFrom`/`uploadedTo` match the day the desktop result row shows. Today the server compares the UTC day. Needs a spec.
-- [ ] **SEARCH-5** Make the page-text language configurable (SEARCH-2 fixes it to English, `text_en`). Needs a spec. Prefer each document's language as reported by Tika (ING-5), with per-language text fields, over one global setting.
+- [ ] **SEARCH-5** Make the page-text language configurable (SEARCH-2 fixes it to English, `text_en`). Needs a spec. Prefer each document's language as reported by Tika (ING-5), with per-language text fields, over one global setting. **Tika 4.x (OPS-6) reports no `language` on `/meta`:** enabling `charsoup-metadata-filter` needs the parsed text, so detect it from the page texts or on `/tika/xml` (measured in `docs/benchmarks/ING-5.md`).
 - [ ] **API-1** Promote/move endpoints calling `ISheetHierarchyService`, checking the bundles' ACLs. (Bundle browsing endpoints were done in ASM-1.) Wait for ARCH-2 and SEC-1: promote and demote become bundle moves checked against Write permission.
 
 ### 6. Ingestion

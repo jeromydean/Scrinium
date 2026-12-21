@@ -2,6 +2,20 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-21: OPS-6 Tika 4.x, and ISSUE-14 rendition claim deadlock
+
+- [x] **OPS-6** ([spec](tasks/OPS-6.md); decided by the user 2026-12-21) Tika moved from `apache/tika:3.4.0.0-full` to `apache/tika:4.3.0-full` (newest stable 4.x; `4.3.0-1-full` is the same digest). Re-run of the ING-5 spike in `docs/benchmarks/ING-5.md` ("Re-run on Tika 4.3.0"). What 4.x changed and what was done:
+  - Config is JSON only: `docker/tika/tika-config.json` (same 60 s timeout, `-Xmx1g` children, `meta`/`tika`/`version` only); `docker/tika/tika-config.xml` deleted with the user's OK. `TikaConfigTests` pins its values.
+  - No `X-Tika-*` request headers: OCR off (`parse-context.text-recognizers.enabled=false`) and attachments skipped (`skip-embedded-document-selector`) in the server config; the client sends no headers.
+  - XHTML moved to `PUT /tika/xml` (`TikaExtractor.ContentPath`); no XML 1.1 declaration or `&#0;` any more.
+  - `/meta` answers "can't parse" with a 200 carrying `tk:exception:container-exception`: treated like a 422 (no metadata).
+  - Tika parses by the bytes, not the declared type: `TikaPageTextReader.ReadPdf` gives `null` page texts unless Tika read a PDF.
+  - Key renames (`X-TIKA:*` → `tk:*`, `access-permission:*`, kebab-case PDF keys, `img:` on image keys): `TikaMetadataMapper` drops the 4.x names. `language` is gone (note added to SEARCH-5). A parse timeout is a 503; ~4 forked children.
+  - Tests: `TikaConfigTests` (3, new), `TikaExtractionTests.ExtractPageTextsAsync_PageThatIsAPictureOfText_ReturnsAnEmptyTextBecauseOcrIsOff` (new), `TikaExtractorTests.ExtractAsync_OkWithAContainerException_ReturnsEmpty`, `ExtractPageTextsAsync_TikaParsedTheBytesAsAnotherType_ReturnsNull` (new), `TikaPageTextReaderTests.ReadPdf_*` (4 new), `TikaMetadataMapperTests.Map_KeyThatDescribesTheParse_IsDropped` (4.x names). No container-test assertion changed.
+- [x] **ISSUE-14** `RenditionRequestTests.ClaimAsync_ManyWorkersAtOnce_NeverHoldTheSameRequest` failed every run with `40P01: deadlock detected`. Cause: a file has several request rows; two claims locked different rows of one file in the `SKIP LOCKED` CTE, then the whole-file `UPDATE` of each waited for the other's row (reproduced by hand with two psql sessions). Fix: `ClaimSql` locks the file's due rows with `FOR UPDATE ... SKIP LOCKED` too and updates only those, so no claim ever waits; a file's requests may be split between workers at that moment. Test: `RenditionRequestTests.ClaimAsync_AnotherClaimHoldsOneRowOfTheFile_TakesTheOtherRowsWithoutWaiting` (new, deterministic; fails on the old SQL by waiting past its 5 s limit, as does the old concurrency test).
+
+Verified: build 0 warnings/0 errors; `dotnet test` all passed (Containers 7 passed, 84 skipped); `dotnet format --verify-no-changes` exit 0; `docker/container-tests.ps1` 91 passed, twice in a row. Dev stack reset (`down.ps1 -Volumes`, `up.ps1`) on Tika 4.3.0; `e2e-smoke.ps1` passed; `ui-live-check.ps1 -Only page-text-search` and `-Only result-row` passed and the agent looked at both screenshots.
+
 ## 2026-12-21: ING-5 File metadata and page text with Apache Tika
 
 - [x] **ING-5** ([spec](tasks/ING-5.md), approved 2026-12-21 with every recommendation), built in two steps:

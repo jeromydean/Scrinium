@@ -185,19 +185,21 @@ What Gotenberg answers for each kind of file (measured, not guessed) is in `docs
 
 ## Tika (extraction)
 
-`apache/tika:3.4.0.0-full` (pinned; `ContainerImages.Tika` must equal it) reads each upload's metadata and the text layer of each PDF page (ING-5). The processing worker's `TikaExtractor` calls `PUT meta` (metadata as JSON) and `PUT tika` (page text as XHTML); the API and the Worker never call it. Check it with `curl http://localhost:9998/version`. The Extract stage calls both for every new file (page text only when the file whose pages became sheets is a PDF). Uploads made before ING-5b kept mock metadata; reset the stack (`down.ps1 -Volumes`) to drop them.
+`apache/tika:4.3.0-full` (pinned, Tika 4.3.0 since OPS-6; `ContainerImages.Tika` must equal it) reads each upload's metadata and the text layer of each PDF page (ING-5). The processing worker's `TikaExtractor` calls `PUT meta` (metadata as JSON) and `PUT tika/xml` (page text as XHTML); the API and the Worker never call it. Check it with `curl http://localhost:9998/version`. The Extract stage calls both for every new file (page text only when the file whose pages became sheets is a PDF). Uploads made before ING-5b kept mock metadata; reset the stack (`down.ps1 -Volumes`) to drop them.
 
-The `-full` image carries Tesseract and its language packs for OCR (ING-3). Every request sends `X-Tika-OCRskipOcr: true` (no OCR) and `X-Tika-Skip-Embedded: true` (attachments in a file are ignored).
+The `-full` image carries Tesseract 5.5.0 and the `deu eng fra ita jpn osd spa` language packs for OCR (ING-3). Tika 4.x reads no per-request headers for OCR or attachments (the 3.x `X-Tika-OCRskipOcr` and `X-Tika-Skip-Embedded` are ignored), so the server config turns OCR off and skips attachments for every request.
 
-Settings are in `docker/tika/tika-config.xml`, mounted read-only at `/tika-config.xml` (the container tests copy in the same file):
+Settings are in `docker/tika/tika-config.json` (Tika 4.x reads only JSON), mounted read-only at `/tika-config.json` (the container tests copy in the same file; `TikaConfigTests` checks its values):
 
 | Setting | Why |
 |---|---|
-| `taskTimeoutMillis` 60000 | Tika stops a parse after 60 s. It parses in a forked child process (the default), so a hang or an out-of-memory restarts the child, not the server. The client's timeout (`Http:Resilience:Extraction`, 90 s) is longer, so Tika gives up first. |
-| `forkedJvmArgs` `-Xmx1g` | The child's heap. |
-| `endpoints` `meta`, `tika`, `version` | Only the routes the processing worker calls, plus `/version` for the health check. Every other route answers 404. |
+| `parse-context.timeout-limits.totalTaskTimeoutMillis` 60000 | Tika stops a parse after 60 s and answers 503. It parses in forked child processes, so a hang or an out-of-memory restarts a child, not the server. The client's timeout (`Http:Resilience:Extraction`, 90 s) is longer, so Tika gives up first. |
+| `pipes.forkedJvmArgs` `-Xmx1g` | Each child's heap. Tika 4.x starts several children (4 on the 32-core dev machine, sized by core count), so allow about 1 GB per child plus the server. |
+| `parse-context.text-recognizers.enabled` `false` | No OCR (ING-3 will change this). |
+| `parse-context.skip-embedded-document-selector` | Attachments in a file add no text, pages or metadata. |
+| `server.endpoints` `meta`, `tika`, `version` | Only the routes the processing worker calls, plus `/version` for the health check. Every other route answers 404. |
 
-What Tika answers for each kind of file (measured, not guessed) is in `docs/benchmarks/ING-5.md`: a PDF that needs a password, bytes that aren't the declared type, or an empty file are a 422 (the file is stored without metadata or text). A truncated PDF is a 200 with the pages Tika could recover. When a parse times out, Tika drops the connection and restarts its child process; the request fails and the processing worker's stage retries it. Tika picks its parser from the `Content-Type` the client sends, which is the type the API checked. The dev stack has outbound network access; a deployment should give Tika none (OPS item in `PLAN.md`).
+What Tika answers for each kind of file (measured, not guessed) is in `docs/benchmarks/ING-5.md` ("Re-run on Tika 4.3.0"): for a PDF that needs a password or an empty file, `tika/xml` answers 422 and `meta` answers 200 with a `tk:exception:container-exception` key; either way the file is stored without metadata or text. Tika 4.x picks its parser from the bytes, so bytes that aren't the declared type are parsed as what they are; `TikaExtractor` keeps page texts only when Tika read a PDF. (The client sends the type the API checked, so this doesn't happen in the pipeline.) A truncated PDF is a 200 with the pages Tika could recover. When a parse times out, Tika answers 503; the processing worker's stage retries it. The dev stack has outbound network access; a deployment should give Tika none (OPS item in `PLAN.md`).
 
 ## Container tests
 

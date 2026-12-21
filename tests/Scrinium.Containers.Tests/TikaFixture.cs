@@ -6,13 +6,13 @@ namespace Scrinium.Containers.Tests;
 
 /// <summary>
 /// The run's Tika container (<see cref="ContainerImages.Tika"/>) with the dev stack's settings
-/// (<c>docker/tika/tika-config.xml</c>, copied in), started by the first test that asks for it. Parses don't share
+/// (<c>docker/tika/tika-config.json</c>, copied in), started by the first test that asks for it. Parses don't share
 /// state, so tests need no isolation.
 /// </summary>
 public sealed class TikaFixture : IAsyncLifetime
 {
   private const int TikaPort = 9998;
-  private const string ConfigPath = "/tika-config.xml";
+  private const string ConfigPath = "/tika-config.json";
 
   private readonly SemaphoreSlim _gate = new(1, 1);
   private IContainer? _container;

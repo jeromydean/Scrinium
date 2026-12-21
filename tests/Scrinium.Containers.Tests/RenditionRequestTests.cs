@@ -25,6 +25,10 @@ public sealed class RenditionRequestTests
   private static readonly TimeSpan WakeLimit = TimeSpan.FromSeconds(5);
   private static readonly DateTimeOffset Now = new(2026, 12, 21, 9, 0, 0, TimeSpan.Zero);
 
+  private const string LockOneRowSql = """
+    SELECT 1 FROM "RenditionRequests" WHERE "SourceFileId" = @file AND "Kind" = @kind FOR UPDATE
+    """;
+
   private readonly PostgresFixture _postgres;
   private readonly FakeTimeProvider _time = new(Now);
   private readonly RecordingLogger<PostgresNotifySignal> _logger = new();
@@ -105,6 +109,43 @@ public sealed class RenditionRequestTests
 
     Assert.Equal(FileCount * 2, claimed.Count);
     Assert.Equal(FileCount * 2, claimed.Distinct().Count());
+  }
+
+  [ContainerFact]
+  public async Task ClaimAsync_AnotherClaimHoldsOneRowOfTheFile_TakesTheOtherRowsWithoutWaiting()
+  {
+    // ISSUE-14: two claims could pick different rows of one file; each then waited for the other's row (40P01).
+    // Here another transaction holds the file's thumbnail row, as a claim that picked it does mid-statement.
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await CleanDatabaseAsync(ct);
+    Identity file = await AddSourceFileAsync(database, ct);
+    await AddAsync(database, file, 0, RenditionKind.Thumbnail, ct);
+    await AddAsync(database, file, 1, RenditionKind.Page, ct);
+    _time.Advance(TimeSpan.FromSeconds(1));
+
+    await using (NpgsqlConnection holder = await database.OpenConnectionAsync(ct))
+    await using (NpgsqlTransaction transaction = await holder.BeginTransactionAsync(ct))
+    {
+      await using (NpgsqlCommand lockRow = new(LockOneRowSql, holder, transaction))
+      {
+        lockRow.Parameters.AddWithValue("file", file.Value);
+        lockRow.Parameters.AddWithValue("kind", nameof(RenditionKind.Thumbnail));
+        Assert.Equal(1, await lockRow.ExecuteScalarAsync(ct)); // The row exists and is now locked.
+      }
+
+      using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
+      {
+        limit.CancelAfter(WakeLimit);
+        IReadOnlyList<RenditionRequest> claimed = await ClaimAsync(database, WorkerB, limit.Token);
+
+        Assert.Equal([(file, 1, RenditionKind.Page)], claimed.Select(r => (r.SourceFileId, r.SourceIndex, r.Kind)));
+      }
+
+      await transaction.RollbackAsync(ct);
+    }
+
+    IReadOnlyList<RenditionRequest> rest = await ClaimAsync(database, WorkerA, ct);
+    Assert.Equal([(file, 0, RenditionKind.Thumbnail)], rest.Select(r => (r.SourceFileId, r.SourceIndex, r.Kind)));
   }
 
   [ContainerFact]

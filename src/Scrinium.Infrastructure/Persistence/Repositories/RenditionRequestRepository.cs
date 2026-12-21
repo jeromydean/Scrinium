@@ -24,8 +24,11 @@ public sealed class RenditionRequestRepository : IRenditionRequestRepository
     ON CONFLICT DO NOTHING
     """;
 
-  // The file of the request due first, then every due, unleased request of that file. The update
-  // re-checks the lease on each row, so two workers never hold the same request.
+  // The file of the request due first, then every due, unleased request of that file that no other claim has locked.
+  // Every row lock is taken with SKIP LOCKED and never waited for: a file has several rows, and two workers can pick
+  // different rows of the same file in "first"; when the update then waited for the file's other rows, each waited
+  // for the other (40P01 deadlock, ISSUE-14). Now each takes the rows it could lock, so a file's requests may be split
+  // between workers at that moment, but no request is held twice and nobody waits.
   private const string ClaimSql = """
     WITH first AS (
       SELECT "SourceFileId"
@@ -35,14 +38,21 @@ public sealed class RenditionRequestRepository : IRenditionRequestRepository
         AND ("LeaseUntil" IS NULL OR "LeaseUntil" < @now)
       ORDER BY "NotBefore", "RequestedAt"
       LIMIT 1
-      FOR UPDATE SKIP LOCKED)
+      FOR UPDATE SKIP LOCKED),
+    file_rows AS (
+      SELECT q."SourceFileId", q."SourceIndex", q."Kind"
+      FROM "RenditionRequests" AS q
+      JOIN first ON q."SourceFileId" = first."SourceFileId"
+      WHERE q."FailedAt" IS NULL
+        AND q."NotBefore" <= @now
+        AND (q."LeaseUntil" IS NULL OR q."LeaseUntil" < @now)
+      FOR UPDATE OF q SKIP LOCKED)
     UPDATE "RenditionRequests" AS r
     SET "LeaseOwner" = @worker, "LeaseUntil" = @until
-    FROM first
-    WHERE r."SourceFileId" = first."SourceFileId"
-      AND r."FailedAt" IS NULL
-      AND r."NotBefore" <= @now
-      AND (r."LeaseUntil" IS NULL OR r."LeaseUntil" < @now)
+    FROM file_rows
+    WHERE r."SourceFileId" = file_rows."SourceFileId"
+      AND r."SourceIndex" = file_rows."SourceIndex"
+      AND r."Kind" = file_rows."Kind"
     RETURNING r."SourceFileId" AS "Value"
     """;
 

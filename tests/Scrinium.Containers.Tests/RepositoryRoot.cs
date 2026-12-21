@@ -22,12 +22,12 @@ public static class RepositoryRoot
     throw new InvalidOperationException($"No {ComposeFileName} found above {AppContext.BaseDirectory}.");
   }
 
-  /// <summary>Returns the path of the Tika server settings the dev stack mounts (<c>docker/tika/tika-config.xml</c>).</summary>
+  /// <summary>Returns the path of the Tika server settings the dev stack mounts (<c>docker/tika/tika-config.json</c>).</summary>
   /// <exception cref="InvalidOperationException">No folder above the test binaries has a <c>docker-compose.yml</c>.</exception>
   public static string TikaConfigPath() =>
     Path.Combine(
       Path.GetDirectoryName(ComposeFilePath()) ?? throw new InvalidOperationException("The compose file has no folder."),
       "docker",
       "tika",
-      "tika-config.xml");
+      "tika-config.json");
 }

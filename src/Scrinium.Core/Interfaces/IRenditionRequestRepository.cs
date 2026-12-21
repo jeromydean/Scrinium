@@ -20,7 +20,8 @@ public interface IRenditionRequestRepository
 
   /// <summary>
   /// Claims every due, unleased request of the source file whose request is due first, leasing them to
-  /// <paramref name="worker"/> for <paramref name="lease"/>.
+  /// <paramref name="worker"/> for <paramref name="lease"/>. Requests of that file that another worker is claiming
+  /// at the same moment are left to it, so a claim never waits (ISSUE-14).
   /// </summary>
   /// <returns>The claimed requests (all of one source file), or none when nothing is due.</returns>
   Task<IReadOnlyList<RenditionRequest>> ClaimAsync(string worker, TimeSpan lease, CancellationToken ct = default);

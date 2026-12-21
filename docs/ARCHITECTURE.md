@@ -14,7 +14,7 @@ Scrinium is a document management system for desktop (Avalonia) and web (WASM) c
 - **Storage:** SeaweedFS (blobs: each source file once, plus a thumbnail, preview and single-page PDF per page)
 - **Search:** Apache Solr (read-only projection of PostgreSQL)
 - **Identity:** Keycloak (OIDC; local dev realm in `docker/keycloak/import`)
-- **Extraction:** Apache Tika (`tika-server` container, `apache/tika:3.4.0.0-full`) for file metadata and each PDF page's existing text, in the processing worker's Extract stage (ING-5)
+- **Extraction:** Apache Tika (`tika-server` container, `apache/tika:4.3.0-full`; 4.x since OPS-6) for file metadata and each PDF page's existing text, in the processing worker's Extract stage (ING-5)
 - **OCR:** Tesseract or similar, planned
 
 ## Glossary

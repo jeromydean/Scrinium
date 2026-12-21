@@ -4,7 +4,7 @@ using System.Xml;
 namespace Scrinium.Infrastructure.Extraction.Tika;
 
 /// <summary>
-/// Reads the page texts out of Tika's XHTML for a PDF (<c>PUT /tika</c> with <c>Accept: text/xml</c>): one text per
+/// Reads the page texts out of Tika's XHTML for a PDF (<c>PUT /tika/xml</c>): one text per
 /// <c>&lt;div class="page"&gt;</c> directly inside <c>&lt;body&gt;</c>, in order (ING-5, <c>docs/benchmarks/ING-5.md</c>).
 /// </summary>
 /// <remarks>
@@ -16,9 +16,10 @@ namespace Scrinium.Infrastructure.Extraction.Tika;
 /// outline come after the last page and belong to no page, so they are left out too.
 /// </item>
 /// <item>
-/// Tika writes XML 1.1, which <see cref="XmlReader"/> doesn't read, and may write character references that XML 1.0
-/// forbids (<c>&amp;#0;</c>). The declaration is skipped, characters aren't checked, and control characters are
-/// removed from the text. DTDs are refused and nothing is resolved.
+/// Tika 3.x wrote XML 1.1, which <see cref="XmlReader"/> doesn't read, and character references that XML 1.0 forbids
+/// (<c>&amp;#0;</c>); Tika 4.x writes neither, but a page's text may still hold control characters. A declaration is
+/// skipped, characters aren't checked, and control characters are removed from the text. DTDs are refused and
+/// nothing is resolved.
 /// </item>
 /// <item>Whitespace is tidied: each line's runs of spaces become one space, empty lines go, and the text is trimmed.</item>
 /// </list>
@@ -46,15 +47,33 @@ public static class TikaPageTextReader
   /// <returns>One text per page, in order; <c>""</c> for a page without text. Empty when there are no page divs.</returns>
   /// <exception cref="ArgumentNullException"><paramref name="xhtml"/> is null.</exception>
   /// <exception cref="XmlException">The answer isn't well-formed XML.</exception>
-  public static IReadOnlyList<string> Read(string xhtml)
+  public static IReadOnlyList<string> Read(string xhtml) => Read(xhtml, out _);
+
+  /// <summary>
+  /// Reads the page texts of a PDF, or returns <c>null</c> when Tika parsed the file as another type: Tika 4.x picks
+  /// the parser from the bytes, so bytes that aren't a PDF come back as a 200 that names their real type in
+  /// <c>&lt;meta name="Content-Type"&gt;</c> (OPS-6). An answer without that meta is read.
+  /// </summary>
+  /// <param name="xhtml">Tika's answer.</param>
+  /// <returns>As <see cref="Read(string)"/>, or <c>null</c> when the answer names a type other than <c>application/pdf</c>.</returns>
+  /// <exception cref="ArgumentNullException"><paramref name="xhtml"/> is null.</exception>
+  /// <exception cref="XmlException">The answer isn't well-formed XML.</exception>
+  public static IReadOnlyList<string>? ReadPdf(string xhtml)
+  {
+    List<string> pages = Read(xhtml, out string? contentType);
+    return contentType is null || IsPdf(contentType) ? pages : null;
+  }
+
+  private static List<string> Read(string xhtml, out string? contentType)
   {
     ArgumentNullException.ThrowIfNull(xhtml);
 
     List<string> pages = [];
+    contentType = null;
     using (StringReader text = new(WithoutDeclaration(xhtml)))
     using (XmlReader reader = XmlReader.Create(text, Settings))
     {
-      if (!MoveToBody(reader))
+      if (!MoveToBody(reader, out contentType))
       {
         return pages;
       }
@@ -138,17 +157,36 @@ public static class TikaPageTextReader
     return text.ToString();
   }
 
-  private static bool MoveToBody(XmlReader reader)
+  // Also returns the first <meta name="Content-Type"> before the body.
+  private static bool MoveToBody(XmlReader reader, out string? contentType)
   {
+    contentType = null;
     while (reader.Read())
     {
-      if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "body")
+      if (reader.NodeType != XmlNodeType.Element)
+      {
+        continue;
+      }
+
+      if (reader.LocalName == "body")
       {
         return true;
+      }
+
+      if (contentType is null && reader.LocalName == "meta" && reader.GetAttribute("name") == "Content-Type")
+      {
+        contentType = reader.GetAttribute("content");
       }
     }
 
     return false;
+  }
+
+  private static bool IsPdf(string contentType)
+  {
+    int parameters = contentType.IndexOf(';', StringComparison.Ordinal);
+    string essence = (parameters < 0 ? contentType : contentType[..parameters]).Trim();
+    return string.Equals(essence, "application/pdf", StringComparison.OrdinalIgnoreCase);
   }
 
   private static string? DivClass(XmlReader reader) =>

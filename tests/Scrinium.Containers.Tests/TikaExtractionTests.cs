@@ -1,10 +1,12 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using PdfSharp.Drawing;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.IO;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Infrastructure.Extraction.Tika;
 using Scrinium.Ingestion.Rendering;
+using SkiaSharp;
 
 namespace Scrinium.Containers.Tests;
 
@@ -64,6 +66,19 @@ public sealed class TikaExtractionTests
     Assert.NotNull(pages);
     Assert.Equal(2, pages.Count);
     Assert.All(pages, page => Assert.DoesNotContain("attachedword", page, StringComparison.Ordinal));
+  }
+
+  [ContainerFact]
+  public async Task ExtractPageTextsAsync_PageThatIsAPictureOfText_ReturnsAnEmptyTextBecauseOcrIsOff()
+  {
+    // OPS-6: Tika 4.x ignores the old X-Tika-OCRskipOcr header; docker/tika/tika-config.json turns OCR off (ING-3
+    // turns it on for the pages that need it).
+    CancellationToken ct = TestContext.Current.CancellationToken;
+
+    IReadOnlyList<string>? pages = await ExtractPageTextsAsync(ScannedPdf("SCANNED OCRWORD"), ct);
+
+    Assert.NotNull(pages);
+    Assert.Equal([string.Empty], pages);
   }
 
   [ContainerFact]
@@ -179,6 +194,43 @@ public sealed class TikaExtractionTests
     });
 
     Assert.Empty(await ExtractAsync(pdf, ContentTypes.Pdf, ct));
+  }
+
+  // A one-page PDF whose page is only a picture of the text, as a scanner makes it.
+  private static byte[] ScannedPdf(string text)
+  {
+    byte[] png;
+    using (SKBitmap bitmap = new(1200, 300))
+    {
+      using (SKCanvas canvas = new(bitmap))
+      using (SKFont font = new(SKTypeface.Default, 72))
+      using (SKPaint paint = new() { Color = SKColors.Black })
+      {
+        canvas.Clear(SKColors.White);
+        canvas.DrawText(text, 40, 180, font, paint);
+      }
+
+      using (SKImage image = SKImage.FromBitmap(bitmap))
+      using (SKData data = image.Encode(SKEncodedImageFormat.Png, 100))
+      {
+        png = data.ToArray();
+      }
+    }
+
+    using (PdfDocument document = new())
+    using (MemoryStream output = new())
+    {
+      PdfPage page = document.AddPage();
+      using (MemoryStream picture = new(png))
+      using (XGraphics graphics = XGraphics.FromPdfPage(page))
+      using (XImage image = XImage.FromStream(picture))
+      {
+        graphics.DrawImage(image, 20, 20, 560, 140);
+      }
+
+      document.Save(output);
+      return output.ToArray();
+    }
   }
 
   private static byte[] Modify(byte[] pdf, Action<PdfDocument> change)

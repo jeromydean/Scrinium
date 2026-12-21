@@ -9,7 +9,7 @@ namespace Scrinium.Core.Ingestion;
 /// </summary>
 /// <remarks>
 /// <list type="number">
-/// <item>Keys that describe the parse rather than the file are dropped (<c>X-TIKA:*</c>, <c>Content-Type</c>, …).</item>
+/// <item>Keys that describe the parse rather than the file are dropped (<c>tk:*</c>, <c>Content-Type</c>, …; Tika 4.x names).</item>
 /// <item>
 /// The well-known keys (<see cref="FileMetadataKeys"/>) come first, in a fixed order, so the pair limit never cuts
 /// them: <c>dc:title</c> → title, <c>dc:creator</c> → author, the PDF Info Subject (<c>pdf:docinfo:subject</c>) or else
@@ -39,28 +39,25 @@ public static class TikaMetadataMapper
 
   private static readonly char[] KeywordSeparators = [',', ';'];
 
+  // Tika 4.x names (OPS-6, docs/benchmarks/ING-5.md "Re-run on Tika 4.3.0").
   private static readonly HashSet<string> DroppedKeys = new(StringComparer.OrdinalIgnoreCase)
   {
-    "X-Parsed-By",
     "Content-Type",
-    "Content-Type-Override",
     "Content-Length",
     "Content-Encoding",
-    "resourceName",
     "dc:format",
-    "pdf:charsPerPage",
-    "pdf:unmappedUnicodeCharsPerPage",
-    "pdf:totalUnmappedUnicodeChars",
-    "pdf:overallPercentageUnmappedUnicodeChars",
-    "pdf:ocrPageCount",
-    "pdf:annotationTypes",
-    // Images: these describe Tika's temporary copy of the upload, not the file.
-    "File Name",
-    "File Size",
-    "File Modified Date",
+    "pdf:chars-per-page",
+    "pdf:unmapped-unicode-chars-per-page",
+    "pdf:total-unmapped-unicode-chars",
+    "pdf:overall-percentage-unmapped-unicode-chars",
+    "pdf:ocr-page-count",
+    "pdf:annotation-types",
+    "pdf:eof-offsets",
+    "zip:detector-zip-file-opened",
   };
 
-  private static readonly string[] DroppedPrefixes = ["X-TIKA:", "access_permission:"];
+  // tk: is Tika's own bookkeeping (parser names, parse time, detected types, exceptions).
+  private static readonly string[] DroppedPrefixes = ["tk:", "access-permission:"];
 
   private static readonly string[] EchoPrefixes = ["pdf:docinfo:", "xmp:"];
 

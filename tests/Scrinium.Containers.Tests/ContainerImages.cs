@@ -18,6 +18,6 @@ public static class ContainerImages
   /// <summary>The <c>gotenberg</c> service's image (CONV-1).</summary>
   public const string Gotenberg = "gotenberg/gotenberg:8.40.0";
 
-  /// <summary>The <c>tika</c> service's image (ING-5).</summary>
-  public const string Tika = "apache/tika:3.4.0.0-full";
+  /// <summary>The <c>tika</c> service's image (ING-5; 4.x since OPS-6).</summary>
+  public const string Tika = "apache/tika:4.3.0-full";
 }

@@ -57,8 +57,8 @@ public static class HttpResilience
   public static readonly TimeSpan ConversionAttemptTimeout = TimeSpan.FromSeconds(150);
 
   /// <summary>
-  /// Whole-call timeout of the extractor client. Tika stops a parse after 60 s (<c>taskTimeoutMillis</c> in
-  /// <c>docker/tika/tika-config.xml</c>), so its answer comes first. The extractor sends each request once
+  /// Whole-call timeout of the extractor client. Tika stops a parse after 60 s and answers 503
+  /// (<c>totalTaskTimeoutMillis</c> in <c>docker/tika/tika-config.json</c>), so its answer comes first. The extractor sends each request once
   /// (<see cref="DisableRetry"/>), so the two timeouts are the same. The spike measured 0.8 s for a 3.6 MB PDF
   /// (<c>docs/benchmarks/ING-5.md</c>); two calls fit well inside <c>ProcessingOptions.LeaseDuration</c> (10 minutes).
   /// </summary>

@@ -18,18 +18,20 @@ namespace Scrinium.Infrastructure.Extraction.Tika;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every request asks for no OCR (<c>X-Tika-OCRskipOcr</c>; OCR is ING-3) and skips embedded files
-/// (<c>X-Tika-Skip-Embedded</c>), so an attachment never adds text, pages or metadata. The file is sent with its
-/// stored content type, which picks Tika's parser; the uploader's file name is never sent.
+/// The server turns OCR off and skips embedded files for every request (<c>docker/tika/tika-config.json</c>; Tika
+/// 4.x has no request headers for either), so an attachment never adds text, pages or metadata, and OCR waits for
+/// ING-3. The file is sent with its stored content type; the uploader's file name is never sent.
 /// </para>
 /// <para>
 /// Each request is sent once (<see cref="HttpResilience.DisableRetry"/>): when a file makes Tika's parser time out,
 /// Tika drops the connection, which looks like any network error, and the ingestion stage's own retry is enough.
 /// </para>
 /// <para>
-/// Answers (measured in <c>docs/benchmarks/ING-5.md</c>): 200 is read; 422 (damaged, encrypted, or not the declared
-/// type) gives no metadata or <c>null</c> page texts; any other 4xx throws <see cref="ExtractionFailedException"/>;
-/// a 5xx throws <see cref="HttpRequestException"/>.
+/// Answers (measured in <c>docs/benchmarks/ING-5.md</c>, Tika 4.x): 200 is read; a file Tika can't parse (encrypted,
+/// empty) gives no metadata or <c>null</c> page texts, whether Tika says so with a 422 or, on <c>/meta</c>, with a 200
+/// that carries <see cref="ContainerExceptionKey"/>. Bytes that Tika doesn't read as a PDF give <c>null</c> page
+/// texts. Any other 4xx throws <see cref="ExtractionFailedException"/>; a 5xx (a parse timeout is a 503) throws
+/// <see cref="HttpRequestException"/>.
 /// </para>
 /// </remarks>
 public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExtractor
@@ -37,14 +39,11 @@ public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExt
   /// <summary>The route that returns a file's metadata, relative to the base address.</summary>
   public const string MetadataPath = "meta";
 
-  /// <summary>The route that returns a file's content as XHTML, relative to the base address.</summary>
-  public const string ContentPath = "tika";
+  /// <summary>The route that returns a file's content as XHTML (<c>text/xml</c>), relative to the base address.</summary>
+  public const string ContentPath = "tika/xml";
 
-  /// <summary>The header that turns OCR off for a request.</summary>
-  public const string SkipOcrHeader = "X-Tika-OCRskipOcr";
-
-  /// <summary>The header that makes Tika ignore embedded files (attachments).</summary>
-  public const string SkipEmbeddedHeader = "X-Tika-Skip-Embedded";
+  /// <summary>The metadata key with which Tika 4.x reports, in a 200, that it couldn't parse the file.</summary>
+  public const string ContainerExceptionKey = "tk:exception:container-exception";
 
   private const int MaxLoggedBodyLength = 500;
 
@@ -78,10 +77,21 @@ public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExt
       return [];
     }
 
-    return TikaMetadataMapper.Map(ParseMetadata(json));
+    List<MetadataEntry> raw = ParseMetadata(json);
+    MetadataEntry? exception = raw.Find(entry => string.Equals(entry.Key, ContainerExceptionKey, StringComparison.OrdinalIgnoreCase));
+    if (exception is not null)
+    {
+      // The value is a Java stack trace; its first line names the problem.
+      string firstLine = exception.Value.Split('\n', 2)[0];
+      LogUnparseable(_logger, MetadataPath, firstLine.Length <= MaxLoggedBodyLength ? firstLine : firstLine[..MaxLoggedBodyLength]);
+      return [];
+    }
+
+    return TikaMetadataMapper.Map(raw);
   }
 
   /// <inheritdoc/>
+  /// <returns>One text per page; <c>null</c> when Tika can't parse the file or doesn't read it as a PDF.</returns>
   /// <exception cref="ExtractionFailedException">Tika refused the request with a 4xx other than 422, or answered with XML that isn't well-formed.</exception>
   /// <exception cref="HttpRequestException">Tika failed (5xx) or couldn't be reached.</exception>
   public async Task<IReadOnlyList<string>?> ExtractPageTextsAsync(Stream pdf, CancellationToken ct = default)
@@ -96,7 +106,7 @@ public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExt
 
     try
     {
-      return TikaPageTextReader.Read(xhtml);
+      return TikaPageTextReader.ReadPdf(xhtml);
     }
     catch (XmlException ex)
     {
@@ -181,8 +191,6 @@ public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExt
       body.Headers.ContentType = contentType;
       request.Content = body;
       request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
-      request.Headers.Add(SkipOcrHeader, "true");
-      request.Headers.Add(SkipEmbeddedHeader, "true");
       HttpResilience.DisableRetry(request);
 
       try
@@ -231,7 +239,7 @@ public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExt
     return text.Length <= MaxLoggedBodyLength ? text : text[..MaxLoggedBodyLength];
   }
 
-  [LoggerMessage(Level = LogLevel.Warning, Message = "Tika could not parse the file ({Path} answered 422): {Body}")]
+  [LoggerMessage(Level = LogLevel.Warning, Message = "Tika could not parse the file ({Path}): {Body}")]
   private static partial void LogUnparseable(ILogger logger, string path, string body);
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "Tika refused the request to {Path} with status {Status}: {Body}")]

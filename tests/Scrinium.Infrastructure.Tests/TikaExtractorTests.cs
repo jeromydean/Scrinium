@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Infrastructure.Extraction.Tika;
 
@@ -13,11 +14,11 @@ public sealed class TikaExtractorTests : IDisposable
 
   private static readonly byte[] File = [0x50, 0x4B, 0x03, 0x04, 1, 2, 3, 4];
 
-  // The shape of Tika's XML answer (docs/benchmarks/ING-5.md): an XML 1.1 declaration, a page per div, an annotation
-  // inside a page, and after the pages the form fields and an attachment that brings its own page div.
+  // The shape of Tika 4.x's XML answer (docs/benchmarks/ING-5.md): the parsed type in the head, a page per div, an
+  // annotation inside a page, and after the pages the form fields and an attachment that brings its own page div.
   private const string ThreePagesXml = """
-    <?xml version="1.1" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml">
-    <head><title>&#0;</title></head>
+    <html xmlns="http://www.w3.org/1999/xhtml">
+    <head><meta name="Content-Type" content="application/pdf"/><title></title></head>
     <body>
       <div class="page"><p/>
         <p>1
@@ -38,7 +39,7 @@ public sealed class TikaExtractorTests : IDisposable
   public void Dispose() => _tika.Dispose();
 
   [Fact]
-  public async Task ExtractAsync_SendsAPutToMetaWithTheTypeAndNoFileNameOrOcr()
+  public async Task ExtractAsync_SendsAPutToMetaWithTheTypeAndNoFileName()
   {
     _tika.Answer(HttpStatusCode.OK, "{}");
     TikaExtractor extractor = CreateExtractor();
@@ -52,8 +53,7 @@ public sealed class TikaExtractorTests : IDisposable
     Assert.Equal(HttpMethod.Put, request.Method);
     Assert.Equal("/" + TikaExtractor.MetadataPath, request.Uri.AbsolutePath);
     Assert.Equal("application/json", request.Headers["Accept"]);
-    Assert.Equal("true", request.Headers[TikaExtractor.SkipOcrHeader]);
-    Assert.Equal("true", request.Headers[TikaExtractor.SkipEmbeddedHeader]);
+    AssertNoTikaHeaders(request);
     Assert.Equal(DocxType, request.ContentType);
     Assert.Equal(File, request.Body);
     AssertNoFileName(request);
@@ -64,7 +64,7 @@ public sealed class TikaExtractorTests : IDisposable
   public async Task ExtractAsync_StringAndArrayValues_GiveOnePairPerValueThroughTheMapper()
   {
     _tika.Answer(HttpStatusCode.OK, """
-      {"dc:title":"Synthetic Title","dc:creator":["First Author","Second Author"],"X-TIKA:Parsed-By":["a","b"],"pdf:PDFVersion":"1.7","xmpTPg:NPages":3,"pdf:encrypted":false,"nothing":null}
+      {"dc:title":"Synthetic Title","dc:creator":["First Author","Second Author"],"tk:parsed-by":["a","b"],"pdf:pdf-version":"1.7","xmpTPg:NPages":3,"pdf:encrypted":false,"nothing":null}
       """);
     TikaExtractor extractor = CreateExtractor();
 
@@ -79,7 +79,7 @@ public sealed class TikaExtractorTests : IDisposable
         new("title", "Synthetic Title"),
         new("author", "First Author"),
         new("author", "Second Author"),
-        new("pdf.PDFVersion", "1.7"),
+        new("pdf.pdf-version", "1.7"),
         new("xmpTPg.NPages", "3"),
         new("pdf.encrypted", "false"),
       ],
@@ -95,6 +95,21 @@ public sealed class TikaExtractorTests : IDisposable
     using (MemoryStream input = new(File))
     {
       Assert.Empty(await extractor.ExtractAsync(input, UploaderFileName, DocxType, TestContext.Current.CancellationToken));
+    }
+  }
+
+  [Fact]
+  public async Task ExtractAsync_OkWithAContainerException_ReturnsEmpty()
+  {
+    // Tika 4.x answers /meta for a file it can't parse (encrypted, empty) with a 200 that names the exception.
+    _tika.Answer(HttpStatusCode.OK, """
+      {"tk:content-type-parser-override":"application/pdf","tk:exception:container-exception":"org.apache.tika.exception.EncryptedDocumentException: Unable to process: document is encrypted\n\tat org.apache.tika.parser.pdf.PDFParser.parse(PDFParser.java:258)\n","Content-Type":"application/pdf","dc:title":"Synthetic Title"}
+      """);
+    TikaExtractor extractor = CreateExtractor();
+
+    using (MemoryStream input = new(File))
+    {
+      Assert.Empty(await extractor.ExtractAsync(input, UploaderFileName, ContentTypes.Pdf, TestContext.Current.CancellationToken));
     }
   }
 
@@ -174,7 +189,7 @@ public sealed class TikaExtractorTests : IDisposable
   }
 
   [Fact]
-  public async Task ExtractPageTextsAsync_SendsAPutToTikaAskingForXmlAsAPdfWithoutOcr()
+  public async Task ExtractPageTextsAsync_SendsAPutToTikaXmlAsAPdf()
   {
     _tika.Answer(HttpStatusCode.OK, ThreePagesXml);
     TikaExtractor extractor = CreateExtractor();
@@ -187,9 +202,9 @@ public sealed class TikaExtractorTests : IDisposable
     FakeTika.Request request = Assert.Single(_tika.Requests);
     Assert.Equal(HttpMethod.Put, request.Method);
     Assert.Equal("/" + TikaExtractor.ContentPath, request.Uri.AbsolutePath);
+    Assert.Equal("/tika/xml", request.Uri.AbsolutePath);
     Assert.Equal("text/xml", request.Headers["Accept"]);
-    Assert.Equal("true", request.Headers[TikaExtractor.SkipOcrHeader]);
-    Assert.Equal("true", request.Headers[TikaExtractor.SkipEmbeddedHeader]);
+    AssertNoTikaHeaders(request);
     Assert.Equal("application/pdf", request.ContentType);
     Assert.Equal(File, request.Body);
     AssertNoFileName(request);
@@ -216,6 +231,21 @@ public sealed class TikaExtractorTests : IDisposable
   public async Task ExtractPageTextsAsync_Unprocessable_ReturnsNull()
   {
     _tika.Answer(HttpStatusCode.UnprocessableEntity, string.Empty);
+    TikaExtractor extractor = CreateExtractor();
+
+    using (MemoryStream input = new(File))
+    {
+      Assert.Null(await extractor.ExtractPageTextsAsync(input, TestContext.Current.CancellationToken));
+    }
+  }
+
+  [Fact]
+  public async Task ExtractPageTextsAsync_TikaParsedTheBytesAsAnotherType_ReturnsNull()
+  {
+    // Tika 4.x picks the parser from the bytes: JPEG bytes sent as a PDF come back as a 200 for an image.
+    _tika.Answer(HttpStatusCode.OK, """
+      <html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="Content-Type" content="image/jpeg"/><title></title></head><body/></html>
+      """);
     TikaExtractor extractor = CreateExtractor();
 
     using (MemoryStream input = new(File))
@@ -269,6 +299,10 @@ public sealed class TikaExtractorTests : IDisposable
       Assert.Throws<ArgumentNullException>(() => new TikaExtractor(client, null!)); // Null is the case under test.
     }
   }
+
+  // OCR and attachments are switched off in the server config; Tika 4.x ignores the old X-Tika-* headers.
+  private static void AssertNoTikaHeaders(FakeTika.Request request) =>
+    Assert.DoesNotContain(request.Headers, h => h.Key.StartsWith("X-Tika", StringComparison.OrdinalIgnoreCase));
 
   private static void AssertNoFileName(FakeTika.Request request)
   {

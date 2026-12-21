@@ -1,0 +1,17 @@
+{
+  "server": {
+    "endpoints": ["meta", "tika", "version"]
+  },
+  "pipes": {
+    "forkedJvmArgs": ["-Xmx1g"]
+  },
+  "parse-context": {
+    "timeout-limits": {
+      "totalTaskTimeoutMillis": 60000
+    },
+    "text-recognizers": {
+      "enabled": false
+    },
+    "skip-embedded-document-selector": {}
+  }
+}

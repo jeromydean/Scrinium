@@ -129,26 +129,28 @@ public class TikaMetadataMapperTests
   }
 
   [Theory]
-  [InlineData("X-TIKA:Parsed-By")]
-  [InlineData("X-TIKA:EXCEPTION:warn")]
-  [InlineData("x-tika:parsed-by-full-set")]
-  [InlineData("X-Parsed-By")]
+  [InlineData("tk:parsed-by")]
+  [InlineData("tk:exception:warn")]
+  [InlineData("TK:Parsed-By-Full-Set")]
+  [InlineData("tk:content-type-magic-detected")]
+  [InlineData("tk:content-type-parser-override")]
+  [InlineData("tk:parse-time-millis")]
+  [InlineData("tk:embedded-depth")]
+  [InlineData("tk:version-count")]
+  [InlineData("tk:resource-name")]
   [InlineData("Content-Type")]
-  [InlineData("Content-Type-Override")]
   [InlineData("Content-Length")]
   [InlineData("Content-Encoding")]
-  [InlineData("resourceName")]
-  [InlineData("access_permission:can_print")]
+  [InlineData("access-permission:can-print")]
   [InlineData("dc:format")]
-  [InlineData("pdf:charsPerPage")]
-  [InlineData("pdf:unmappedUnicodeCharsPerPage")]
-  [InlineData("pdf:totalUnmappedUnicodeChars")]
-  [InlineData("pdf:overallPercentageUnmappedUnicodeChars")]
-  [InlineData("pdf:ocrPageCount")]
-  [InlineData("pdf:annotationTypes")]
-  [InlineData("File Name")]
-  [InlineData("File Size")]
-  [InlineData("File Modified Date")]
+  [InlineData("pdf:chars-per-page")]
+  [InlineData("pdf:unmapped-unicode-chars-per-page")]
+  [InlineData("pdf:total-unmapped-unicode-chars")]
+  [InlineData("pdf:overall-percentage-unmapped-unicode-chars")]
+  [InlineData("pdf:ocr-page-count")]
+  [InlineData("pdf:annotation-types")]
+  [InlineData("pdf:eof-offsets")]
+  [InlineData("zip:detector-zip-file-opened")]
   public void Map_KeyThatDescribesTheParse_IsDropped(string key)
   {
     IReadOnlyList<MetadataEntry> result = TikaMetadataMapper.Map([new(key, "x"), new("dc:title", "kept")]);
@@ -167,7 +169,7 @@ public class TikaMetadataMapperTests
       new("xmp:dc:title", "Synthetic Title"),
       new("pdf:docinfo:creator", "Synthetic Author"),
       new("dc:creator", "Synthetic Author"),
-      new("pdf:docinfo:creator_tool", "Synthetic Creator App"),
+      new("pdf:docinfo:creator-tool", "Synthetic Creator App"),
       new("xmp:CreatorTool", "Synthetic Creator App"),
       new("pdf:docinfo:modified", "2026-12-21T22:26:28Z"),
       new("xmp:MetadataDate", "2026-12-21T22:26:28Z"),
