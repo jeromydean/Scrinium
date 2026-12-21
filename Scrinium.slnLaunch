@@ -1,6 +1,6 @@
 [
   {
-    "Name": "API + Worker + Desktop",
+    "Name": "API + Worker + Processing + Desktop",
     "Projects": [
       {
         "Path": "src\\Scrinium.API\\Scrinium.API.csproj",
@@ -11,6 +11,11 @@
         "Path": "src\\Scrinium.Worker\\Scrinium.Worker.csproj",
         "Action": "Start",
         "DebugTarget": "Scrinium.Worker"
+      },
+      {
+        "Path": "src\\Scrinium.Processing\\Scrinium.Processing.csproj",
+        "Action": "Start",
+        "DebugTarget": "Scrinium.Processing"
       },
       {
         "Path": "src\\Scrinium.Desktop\\Scrinium.Desktop.csproj",
