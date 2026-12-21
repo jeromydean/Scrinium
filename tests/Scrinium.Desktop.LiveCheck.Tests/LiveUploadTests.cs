@@ -40,6 +40,27 @@ public sealed class LiveUploadTests
   }
 
   [Fact]
+  public void PageLinesWithWordOnPage2_RunId_PutsThePageTwoWordOnPageTwoOnlyAndTheRunIdOnEveryPage()
+  {
+    string word = LiveUpload.PageTwoWordFor(RunId);
+
+    IReadOnlyList<IReadOnlyList<string>> pages = LiveUpload.PageLinesWithWordOnPage2(RunId);
+
+    Assert.Equal(LiveUpload.PageCount, pages.Count);
+    Assert.Equal([false, true, false], pages.Select(lines => lines.Any(line => line.Contains(word, StringComparison.Ordinal))));
+    Assert.All(pages, lines => Assert.Contains(lines, line => line.Contains(RunId, StringComparison.Ordinal)));
+    Assert.DoesNotContain(word, LiveUpload.FileNameFor(RunId), StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void SyntheticPdfWithWordOnPage2_RunId_IsAPdf()
+  {
+    byte[] pdf = LiveUpload.SyntheticPdfWithWordOnPage2(RunId);
+
+    Assert.Equal("%PDF", Encoding.ASCII.GetString(pdf, 0, 4));
+  }
+
+  [Fact]
   public async Task CreateAsync_IndexedAtOnce_UploadsTheNamedPdfAndReturnsTheBundleWithItsNumber()
   {
     AnswerSearches(true);

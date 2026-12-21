@@ -89,6 +89,22 @@ public sealed class ConversionPipelineTests : IDisposable
   }
 
   [Fact]
+  public async Task ProcessNextAsync_DocxUpload_ReadsThePageTextsFromTheConversionNotTheOriginal()
+  {
+    await UploadDocxAsync();
+
+    await _harness.ProcessAllAsync();
+
+    byte[] pdf = FakeDocumentConverter.PdfFor(1);
+    Assert.Equal(pdf, Assert.Single(_harness.PageTexts.Calls));
+    Identity conversionId = (await Db.SourceFiles.SingleAsync(f => f.ConvertedFromId != null, TestContext.Current.CancellationToken)).Id;
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(
+      [(conversionId, 0, FakePageTextExtractor.TextOf(0, pdf)), (conversionId, 1, FakePageTextExtractor.TextOf(1, pdf))],
+      texts.Select(t => (t.SourceFileId, t.SourceIndex, t.Text)));
+  }
+
+  [Fact]
   public async Task ProcessNextAsync_SameDocxTwice_ConvertsOnceAndAttachesBothUploadsToTheSameConversion()
   {
     IngestionAccepted first = await UploadDocxAsync();

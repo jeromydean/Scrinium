@@ -239,7 +239,7 @@ function Test-FindsBundle($result) {
 function Format-Query([string] $value) { return 'q=' + [Uri]::EscapeDataString($value) }
 function Format-Param([string] $name, [string] $value) { return $name + '=' + [Uri]::EscapeDataString($value) }
 
-# The run id is a word of the file name (and printed on every page, though no text is extracted yet), so it finds this bundle and nothing else.
+# The run id is a word of the file name and of every page's text (read by Tika, ING-5), so it finds this bundle and nothing else.
 $search = Invoke-Search @(Format-Query $runId)
 $runHits = @($search.hits)
 Write-Check ($search.total -eq 1 -and $runHits.Count -eq 1) "GET /api/search?q=<run id> returns one hit for the $sheetCount-sheet bundle (got total $($search.total), $($runHits.Count) hit(s))"
@@ -247,10 +247,10 @@ $hit = $runHits | Select-Object -First 1
 Write-Check ("$($hit.sheetId)" -eq $firstSheetId -and $hit.pageNumber -eq 1) "The hit is the bundle's first sheet (lowest page on a tie) (got $($hit.sheetId), page $($hit.pageNumber))"
 Write-Check ("$($hit.bundleId)" -eq $bundleId -and $hit.documentNumber -eq $documentNumber) "The hit carries the bundle's documentNumber $documentNumber (got $($hit.documentNumber))"
 Write-Check ($hit.fileName -eq $fileName -and $hit.contentType -eq 'application/pdf' -and $null -ne $hit.uploadedAt) "The hit carries fileName, contentType and uploadedAt (got '$($hit.fileName)', '$($hit.contentType)', '$($hit.uploadedAt)')"
-# ING-1: pages have no extracted text until Tika (ING-5) and OCR (ING-3), so the run id matches only
-# the file name and there is no page_text snippet.
+# ING-5: Tika reads each page's text layer, so the hit has a page_text snippet with the run id highlighted.
 $snippetParts = @($hit.snippet | Where-Object { $null -ne $_ })
-Write-Check ($snippetParts.Count -eq 0) "The hit has no snippet: the run id is only in the file name, and pages have no text yet (got $($snippetParts.Count) part(s))"
+$matchedRunId = @($snippetParts | Where-Object { $_.match -and "$($_.text)" -like "*$runId*" }).Count -gt 0
+Write-Check $matchedRunId "The hit's snippet highlights the run id from page 1's text (got $($snippetParts.Count) part(s))"
 Write-Check ($null -eq $hit.PSObject.Properties['rootName']) 'The hit has no rootName'
 
 # "smoke" is only in the file name, which the file-name analyzer must split.
@@ -262,14 +262,14 @@ Write-Check (Test-FindsBundle (Invoke-Search @((Format-Query $runId), (Format-Pa
 Write-Check (Test-FindsBundle (Invoke-Search @(Format-Query "$documentNumber"))) "q=$documentNumber finds the bundle by its document number"
 Write-Check (Test-FindsBundle (Invoke-Search @(Format-Param 'documentNumber' "$documentNumber"))) "documentNumber=$documentNumber returns the bundle"
 
-# Filters that keep the bundle, and filters that drop it (MockFileMetadataExtractor's synthetic metadata).
+# Filters that keep the bundle, and filters that drop it (the metadata Tika reads from the sample PDF, ING-5:
+# PDF facts and the page count, but no author and no creation date).
 $today = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
 $keeping = @(
   , @((Format-Param 'contentType' 'application/pdf'))
-  , @((Format-Param 'fileMeta' 'synthetic=true'))
-  , @((Format-Param 'author' 'synthetic'))
+  , @((Format-Param 'fileMeta' 'pdf.encrypted=false'))
+  , @((Format-Param 'fileMeta' 'xmptpg.npages=3'))
   , @((Format-Param 'uploadedFrom' $today))
-  , @((Format-Param 'createdFrom' '2026-01-01'), (Format-Param 'createdTo' '2026-01-01'))
   , @((Format-Param 'uploadedBy' "$($claims.sub)"))
 )
 foreach ($filter in $keeping) {
@@ -277,7 +277,9 @@ foreach ($filter in $keeping) {
 }
 $dropping = @(
   , @((Format-Param 'uploadedTo' '2000-01-01'))
-  , @((Format-Param 'fileMeta' 'synthetic=false'))
+  , @((Format-Param 'fileMeta' 'pdf.encrypted=true'))
+  , @((Format-Param 'author' 'synthetic'))
+  , @((Format-Param 'createdFrom' '2026-01-01'))
   , @((Format-Param 'contentType' 'image/png'))
 )
 foreach ($filter in $dropping) {

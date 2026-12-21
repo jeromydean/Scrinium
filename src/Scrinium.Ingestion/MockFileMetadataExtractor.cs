@@ -6,7 +6,7 @@ namespace Scrinium.Ingestion;
 
 /// <summary>
 /// Returns the same synthetic metadata for any file (the title is the file name without its
-/// extension). Replace with the Tika extractor (ING-5).
+/// extension). A stand-in for tests; the processing worker uses the Tika extractor (ING-5).
 /// </summary>
 public sealed class MockFileMetadataExtractor : IFileMetadataExtractor
 {

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Scrinium.Core.Interfaces;
 using Scrinium.Infrastructure.Conversion.Gotenberg;
+using Scrinium.Infrastructure.Extraction.Tika;
 using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Outbox;
@@ -71,6 +72,16 @@ public static class Program
       client.BaseAddress = BaseAddress.Create(baseUrl);
     }).AddScriniumResilience(builder.Configuration, HttpResilience.ConversionSection);
 
+    // 3c. Metadata and page-text extraction - Apache Tika (ING-5). One typed client serves both roles.
+    builder.Services.AddHttpClient<TikaExtractor>(client =>
+    {
+      string baseUrl = builder.Configuration.GetValue<string>("Extraction:Tika:BaseUrl")
+        ?? throw new InvalidOperationException("Extraction:Tika:BaseUrl not configured.");
+      client.BaseAddress = BaseAddress.Create(baseUrl);
+    }).AddScriniumResilience(builder.Configuration, HttpResilience.ExtractionSection);
+    builder.Services.AddTransient<IFileMetadataExtractor>(sp => sp.GetRequiredService<TikaExtractor>());
+    builder.Services.AddTransient<IPageTextExtractor>(sp => sp.GetRequiredService<TikaExtractor>());
+
     // 4. Stages
     // The splitter renders in a child process (this executable's render command), so a crash or hang
     // in PDFium on an untrusted file ends only that process (ING-1).
@@ -78,8 +89,6 @@ public static class Program
     builder.Services.AddSingleton(RenderCommandLine.ForCurrentProcess());
     builder.Services.AddSingleton<IRenderProcessRunner, ProcessRenderRunner>();
     builder.Services.AddScoped<IDocumentSplitter, OutOfProcessDocumentSplitter>();
-    // TODO: MockFileMetadataExtractor returns synthetic metadata; replace with the Tika extractor (ING-5).
-    builder.Services.AddScoped<IFileMetadataExtractor, MockFileMetadataExtractor>();
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
     builder.Services.Configure<ProcessingOptions>(builder.Configuration.GetSection(ProcessingOptions.SectionName));

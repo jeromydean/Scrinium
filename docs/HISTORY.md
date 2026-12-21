@@ -2,6 +2,16 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-21: ING-5 File metadata and page text with Apache Tika
+
+- [x] **ING-5** ([spec](tasks/ING-5.md), approved 2026-12-21 with every recommendation), built in two steps:
+  - **ING-5a:** spike in `docs/benchmarks/ING-5.md` (Gotenberg's ExifTool route adds nothing that matters, so it isn't called); `apache/tika:3.4.0.0-full` in the dev stack (`docker/tika/tika-config.xml`: 60 s task timeout, child `-Xmx1g`, only `meta`/`tika`/`version`); `TikaExtractor` (`IFileMetadataExtractor` + new `IPageTextExtractor`, no OCR, embedded files skipped, sent once, `Http:Resilience:Extraction` 90 s), `TikaPageTextReader`, `ExtractionFailedException`, `TikaMetadataMapper`; `FileMetadataPolicy` drops `geo.*`; container tests `TikaExtractionTests`; notices in `third-party/`.
+  - **ING-5b:** `ExtractStage` reads page texts from the file whose pages became sheets, only when it is a PDF, and stores them with the metadata in one transaction (`ReplacePageTextsAsync`, so a retry leaves one set). It stores none for images, on a page-count mismatch, on `null` or on `ExtractionFailedException`. `HttpRequestException` and `TimeoutRejectedException` (Tika down, 5xx, timeout) now fail the stage for metadata and page text alike, so it is retried. `SplitStage` writes no page texts; `PageRenditions.Text` removed. The processing worker registers one typed `TikaExtractor` for both interfaces; `MockFileMetadataExtractor` is test-only. Docs: `INGESTION.md` §1/§3.1/§8, `docs/ARCHITECTURE.md` (stack, glossary, request flow), `docker/README.md`. `e2e-smoke.ps1` expects the run id highlighted in a snippet and filters on Tika's metadata (`pdf.encrypted`, `xmptpg.npages`); the `result-row` live check expects the snippet.
+  - Tests: `IngestionPipelineTests` (texts from the stored PDF, empty text, images not asked, count mismatch both ways, `null`, refused, 5xx retry with one set of texts afterwards, timeout retry, metadata 5xx retry, reused file not read again, Split writes no texts), `ConversionPipelineTests` (texts read from the conversion, not the DOCX), `DocumentIngestionTests` (texts in PostgreSQL), `LiveUploadTests` (page-2 word PDF); new UI live check `page-text-search`.
+  - Follow-ups left open in `PLAN.md`: OPS-5 (Tika egress), OPS-6 (Tika 4.x).
+
+Verified: build 0 warnings/0 errors; `dotnet test` all passed (Containers 82 skipped); `dotnet format --verify-no-changes` exit 0; `docker/container-tests.ps1` 86 passed. Dev stack reset (`down.ps1 -Volumes`, `up.ps1`); `ui-live-check.ps1` passed 9/9 and the agent looked at `page-text-search.png` (one row, Page 2, the word highlighted), `page-text-search-viewer.png` (Page 2 of 3, page 2 selected) and `result-row.png`; `e2e-smoke.ps1` passed; PostgreSQL showed Tika's keys (`pdf.*`, `xmptpg.npages`) instead of the mock's.
+
 ## 2026-12-21: CONV-1 Office and text formats through Gotenberg
 
 - [x] **CONV-1** ([spec](tasks/CONV-1.md), scope agreed with the user 2026-12-19, review questions accepted 2026-12-21), built in three steps:

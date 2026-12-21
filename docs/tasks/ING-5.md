@@ -1,6 +1,6 @@
 # ING-5: File metadata and text-layer extraction with Apache Tika
 
-**PLAN item:** Roadmap §0 "Ingestion intelligence", ING-5 (reprioritized with the user 2026-12-21); decision row "Apache Tika for metadata and text extraction" in `docs/ARCHITECTURE.md`. Needs ARCH-3 (done) and CONV-1 (done). ING-3 (OCR) builds on it. **Status:** approved 2026-12-21 (the user accepted every recommendation in "Review questions"). **ING-5a done 2026-12-21**; the spike's corrections are written into this spec (marked *spike:*). ING-5b next.
+**PLAN item:** Roadmap §0 "Ingestion intelligence", ING-5 (reprioritized with the user 2026-12-21); decision row "Apache Tika for metadata and text extraction" in `docs/ARCHITECTURE.md`. Needs ARCH-3 (done) and CONV-1 (done). ING-3 (OCR) builds on it. **Status:** approved 2026-12-21 (the user accepted every recommendation in "Review questions"). **ING-5a done 2026-12-21**; the spike's corrections are written into this spec (marked *spike:*). **ING-5b done 2026-12-21**; ING-5 is finished.
 
 **Goal:** Every upload's original is read by Apache Tika. Its real metadata (title, author, dates, creating application, EXIF, …) replaces the synthetic metadata of `MockFileMetadataExtractor`. Every page with a text layer gets that text in `PageTexts`, so search finds it and shows snippets. Pages without a text layer (scans, photos) get an empty text, which ING-3 will OCR.
 

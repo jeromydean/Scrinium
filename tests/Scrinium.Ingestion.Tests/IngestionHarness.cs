@@ -77,14 +77,21 @@ public sealed class IngestionHarness : IDisposable
   /// <summary>The fake converter the pipeline uses unless another is given.</summary>
   public FakeDocumentConverter Converter { get; } = new();
 
-  /// <summary>Makes a pipeline with <see cref="Splitter"/>, <see cref="Converter"/>, a pass-through preparer and the mock extractor unless others are given.</summary>
+  /// <summary>The fake page-text extractor the pipeline uses unless another is given.</summary>
+  public FakePageTextExtractor PageTexts { get; } = new();
+
+  /// <summary>
+  /// Makes a pipeline with <see cref="Splitter"/>, <see cref="Converter"/>, <see cref="PageTexts"/>, a pass-through
+  /// preparer and the mock metadata extractor unless others are given.
+  /// </summary>
   public IngestionPipeline CreatePipeline(
     IDocumentSplitter? splitter = null,
     IFileMetadataExtractor? extractor = null,
     IStorageService? storage = null,
     int maxAttempts = IngestionRetry.MaxAttempts,
     IDocumentConverter? converter = null,
-    IConversionInputPreparer? preparer = null)
+    IConversionInputPreparer? preparer = null,
+    IPageTextExtractor? pageTextExtractor = null)
   {
     IOptions<ProcessingOptions> options = Options.Create(new ProcessingOptions { MaxAttempts = maxAttempts });
     IStorageService blobs = storage ?? Storage;
@@ -102,7 +109,7 @@ public sealed class IngestionHarness : IDisposable
       outbox,
       new ConvertStage(Db, blobs, sourceFiles, jobs, preparer ?? new PassThroughConversionInputPreparer(), converter ?? Converter, Ids, options, NullLogger<ConvertStage>.Instance),
       new SplitStage(Db, blobs, sourceFiles, jobs, splitter ?? Splitter, options),
-      new ExtractStage(Db, blobs, sourceFiles, jobs, extractor ?? new MockFileMetadataExtractor(), options, NullLogger<ExtractStage>.Instance),
+      new ExtractStage(Db, blobs, sourceFiles, jobs, extractor ?? new MockFileMetadataExtractor(), pageTextExtractor ?? PageTexts, options, NullLogger<ExtractStage>.Instance),
       new AttachStage(Db, sourceFiles, bundles, sheets, outbox, jobs, Ids, Time, options),
       Ids,
       Time,

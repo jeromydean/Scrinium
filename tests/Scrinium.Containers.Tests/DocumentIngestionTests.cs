@@ -64,6 +64,8 @@ public sealed class DocumentIngestionTests
       SourceFile source = await context.SourceFiles.AsNoTracking().SingleAsync(f => f.Id == sheets[0].SourceFileId, ct);
       Assert.Equal("Synthetic Document 1.pdf", source.FileName);
       Assert.Equal((SourceFileStatus.Ready, (int?)TwoPageSplitter.PageCount), (source.Status, source.PageCount));
+      List<PageText> texts = await context.PageTexts.AsNoTracking().Where(t => t.SourceFileId == source.Id).OrderBy(t => t.SourceIndex).ToListAsync(ct);
+      Assert.Equal(Enumerable.Range(0, TwoPageSplitter.PageCount).Select(TwoPageTextExtractor.TextOf), texts.Select(t => t.Text));
 
       List<string> aclTokens = await context.Acls.AsNoTracking().Where(a => a.ResourceId == bundleId).Select(a => a.PrincipalToken).ToListAsync(ct);
       Assert.Equal(Tokens.Order(), aclTokens.Order());
@@ -174,7 +176,7 @@ public sealed class DocumentIngestionTests
       // Only PDF and images are uploaded here: nothing reaches the converter.
       new ConvertStage(context, _storage, sourceFiles, jobs, new PassThroughConversionInputPreparer(), new Mock<IDocumentConverter>(MockBehavior.Strict).Object, ids, options, NullLogger<ConvertStage>.Instance),
       new SplitStage(context, _storage, sourceFiles, jobs, new TwoPageSplitter(), options),
-      new ExtractStage(context, _storage, sourceFiles, jobs, new MockFileMetadataExtractor(), options, NullLogger<ExtractStage>.Instance),
+      new ExtractStage(context, _storage, sourceFiles, jobs, new MockFileMetadataExtractor(), new TwoPageTextExtractor(), options, NullLogger<ExtractStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, _time, options),
       ids,
       _time,

@@ -145,12 +145,22 @@ public sealed class RealSplitterStorageTests
       // Only PDF and images are uploaded here: nothing reaches the converter.
       new ConvertStage(context, storage, sourceFiles, jobs, new PassThroughConversionInputPreparer(), new Mock<IDocumentConverter>(MockBehavior.Strict).Object, ids, options, NullLogger<ConvertStage>.Instance),
       new SplitStage(context, storage, sourceFiles, jobs, splitter, options),
-      new ExtractStage(context, storage, sourceFiles, jobs, new MockFileMetadataExtractor(), options, NullLogger<ExtractStage>.Instance),
+      // Page texts come from Tika, which TikaExtractionTests covers; here they are left out.
+      new ExtractStage(context, storage, sourceFiles, jobs, new MockFileMetadataExtractor(), NoPageTexts(), options, NullLogger<ExtractStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, _time, options),
       ids,
       _time,
       options,
       NullLogger<IngestionPipeline>.Instance);
+  }
+
+  private static IPageTextExtractor NoPageTexts()
+  {
+    Mock<IPageTextExtractor> extractor = new();
+    extractor
+      .Setup(e => e.ExtractPageTextsAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((IReadOnlyList<string>?)null);
+    return extractor.Object;
   }
 
   private static async Task<byte[]> ReadAllAsync(Stream stream, CancellationToken ct)

@@ -147,7 +147,7 @@ There is no retry command yet; after fixing the cause, `rebuild-search-index` re
 
 ## Processing worker and ingestion jobs
 
-An upload (ARCH-3) stores the file and answers `202 Accepted` with a `jobId`; the sheets come later. `src/Scrinium.Processing` claims the `IngestionJobs` rows with a lease (`FOR UPDATE SKIP LOCKED`, like the outbox) and runs each through its stages: **Split** (page images and text), **Extract** (file metadata), **Attach** (sheets added to the bundle, `SheetIndexed` events written), then **Done**. `GET /api/documents/uploads/{jobId}` reports `Processing`, `Ready` or `Failed`. It wakes on a PostgreSQL notification (channel `scrinium_ingestion`, sent by a trigger when a job is added or rescheduled) and otherwise polls every `PollInterval`.
+An upload (ARCH-3) stores the file and answers `202 Accepted` with a `jobId`; the sheets come later. `src/Scrinium.Processing` claims the `IngestionJobs` rows with a lease (`FOR UPDATE SKIP LOCKED`, like the outbox) and runs each through its stages: **Split** (page images and page count), **Extract** (file metadata and page text, from Tika), **Attach** (sheets added to the bundle, `SheetIndexed` events written), then **Done**. `GET /api/documents/uploads/{jobId}` reports `Processing`, `Ready` or `Failed`. It wakes on a PostgreSQL notification (channel `scrinium_ingestion`, sent by a trigger when a job is added or rescheduled) and otherwise polls every `PollInterval`.
 
 A stage that throws is retried after 10 s, 20 s, 40 s… (at most 5 minutes) until `MaxAttempts`; then the job is `Failed`. A file that can't be read (no pages, missing blob) fails at once. When the only upload into a new document fails, that empty document is deleted.
 
@@ -185,7 +185,7 @@ What Gotenberg answers for each kind of file (measured, not guessed) is in `docs
 
 ## Tika (extraction)
 
-`apache/tika:3.4.0.0-full` (pinned; `ContainerImages.Tika` must equal it) reads each upload's metadata and the text layer of each PDF page (ING-5). The processing worker's `TikaExtractor` calls `PUT meta` (metadata as JSON) and `PUT tika` (page text as XHTML); the API and the Worker never call it. Check it with `curl http://localhost:9998/version`. The pipeline doesn't call it yet (ING-5b); until then uploads keep the mock metadata.
+`apache/tika:3.4.0.0-full` (pinned; `ContainerImages.Tika` must equal it) reads each upload's metadata and the text layer of each PDF page (ING-5). The processing worker's `TikaExtractor` calls `PUT meta` (metadata as JSON) and `PUT tika` (page text as XHTML); the API and the Worker never call it. Check it with `curl http://localhost:9998/version`. The Extract stage calls both for every new file (page text only when the file whose pages became sheets is a PDF). Uploads made before ING-5b kept mock metadata; reset the stack (`down.ps1 -Volumes`) to drop them.
 
 The `-full` image carries Tesseract and its language packs for OCR (ING-3). Every request sends `X-Tika-OCRskipOcr: true` (no OCR) and `X-Tika-Skip-Embedded: true` (attachments in a file are ignored).
 

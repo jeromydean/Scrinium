@@ -1,0 +1,69 @@
+using System.Globalization;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Scrinium.Client.ViewModels;
+using Scrinium.Core.Ingestion;
+
+namespace Scrinium.Desktop.LiveCheck.Checks;
+
+/// <summary>
+/// ING-5: the text layer of a fresh PDF is read by Tika and indexed. A search for a word that only page 2's text holds
+/// (not the file name, not the other pages) finds the upload as one row on page 2, with the word highlighted in its
+/// snippet, and opens it on page 2.
+/// </summary>
+public sealed class PageTextSearchCheck : ILiveCheck
+{
+  public string Name => "page-text-search";
+
+  public string Description => "a word only on page 2's text layer finds the upload on page 2 with a snippet, and opens it there";
+
+  public async Task RunAsync(LiveSession session, CancellationToken ct)
+  {
+    ArgumentNullException.ThrowIfNull(session);
+    string runId = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
+    string word = LiveUpload.PageTwoWordFor(runId);
+    LiveUpload upload = await LiveUpload.CreateAsync(
+      session.ApiClient,
+      runId,
+      LiveUpload.FileNameFor(runId),
+      LiveUpload.SyntheticPdfWithWordOnPage2(runId),
+      ContentTypes.Pdf,
+      TimeProvider.System,
+      ct);
+    LiveSession.Expect(upload.SheetCount == LiveUpload.PageCount, $"The {LiveUpload.PageCount}-page PDF became {LiveUpload.PageCount} sheets (got {upload.SheetCount}).");
+
+    SearchViewModel search = session.ViewModel.Search;
+    TextBox searchBox = session.Find<TextBox>("SearchBox");
+    session.Click(searchBox);
+    searchBox.Clear();
+    session.TypeText(word);
+    session.PressKey(Key.Enter, PhysicalKey.Enter);
+    await session.WaitForAsync(() => !search.IsSearching && search.Results.Count == 1, "one result for the page-2 word", ct);
+
+    SearchResultItem item = search.Results[0];
+    LiveSession.Expect(item.BundleId == upload.BundleId, "The result is the upload's bundle.");
+    string expectedDetail = "Page 2 · " + upload.FileName + " · Uploaded ";
+    LiveSession.Expect(item.Detail.StartsWith(expectedDetail, StringComparison.Ordinal), $"The row's facts start with '{expectedDetail}' (got '{item.Detail}').");
+    session.Note("Snippet: " + string.Concat(item.Snippet.Select(p => p.Match ? "[" + p.Text + "]" : p.Text)));
+    LiveSession.Expect(
+      item.Snippet.Any(p => p.Match && p.Text.Contains(word, StringComparison.OrdinalIgnoreCase)),
+      $"The row's snippet highlights '{word}'.");
+    session.SaveScreenshot("page-text-search");
+
+    ListBox results = session.Find<ListBox>("ResultsList");
+    Dispatcher.UIThread.RunJobs();
+    Control row = results.ContainerFromIndex(0)
+      ?? throw new LiveCheckFailedException("The result row is not shown.");
+    session.DoubleClick(row);
+    ViewerViewModel viewer = session.ViewModel.Viewer;
+    await session.WaitForAsync(
+      () => viewer.IsOpen && !viewer.IsLoading && viewer.PageCount == upload.SheetCount,
+      "the viewer to open the upload",
+      ct);
+    LiveSession.Expect(viewer.CurrentIndex == 1, $"The viewer opens on page 2 (got page {viewer.CurrentIndex + 1}).");
+    string expectedLabel = ViewerViewModel.DescribePage(1, upload.SheetCount);
+    LiveSession.Expect(session.Find<TextBlock>("PageLabelText").Text == expectedLabel, $"The page label reads '{expectedLabel}'.");
+    session.SaveScreenshot("page-text-search-viewer");
+  }
+}

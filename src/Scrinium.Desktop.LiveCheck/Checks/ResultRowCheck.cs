@@ -12,15 +12,15 @@ using Scrinium.Desktop.Views;
 namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
-/// UI-9: the upload's result row shows its thumbnail, the facts and no snippet (pages have no text
-/// until ING-5 and ING-3), carries an accessible name, and the filter panel's file type and upload date filters keep or
-/// drop it on the real server.
+/// UI-9 and ING-5: the upload's result row shows its thumbnail, the facts and a snippet of page 1's text (read by Tika)
+/// with the run id highlighted, carries an accessible name, and the filter panel's file type and upload date filters keep
+/// or drop it on the real server.
 /// </summary>
 public sealed class ResultRowCheck : ILiveCheck
 {
   public string Name => "result-row";
 
-  public string Description => "the row shows thumbnail, facts, no snippet (no page text yet) and accessible name; filters keep or drop it";
+  public string Description => "the row shows thumbnail, facts, a snippet with the run id highlighted and accessible name; filters keep or drop it";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -42,12 +42,13 @@ public sealed class ResultRowCheck : ILiveCheck
     LiveSession.Expect(item.Detail == expectedDetail, $"The row's facts read '{expectedDetail}' (got '{item.Detail}').");
 
     session.Note("Snippet: " + string.Concat(item.Snippet.Select(p => p.Match ? "[" + p.Text + "]" : p.Text)));
-    // ING-1: pages have no extracted text until Tika (ING-5) and OCR (ING-3), so the run id matches only
-    // the file name: the row has no snippet and hides its snippet line. The highlighted snippet itself
-    // is covered by the headless MainWindowTests.
-    LiveSession.Expect(item.Snippet.Count == 0, "The row has no snippet: the run id is only in the file name, and pages have no text yet.");
+    // ING-5: every page of the run's PDF names the run in its text layer, which Tika reads, so the row shows
+    // a snippet of page 1's text with the run id highlighted.
+    LiveSession.Expect(
+      item.Snippet.Any(p => p.Match && p.Text.Contains(upload.RunId, StringComparison.OrdinalIgnoreCase)),
+      "The row's snippet highlights the run id from the page's text.");
     SnippetTextBlock snippet = row.GetVisualDescendants().OfType<SnippetTextBlock>().Single();
-    LiveSession.Expect(!snippet.IsVisible, "The row hides the empty snippet line.");
+    LiveSession.Expect(snippet.IsVisible, "The row shows its snippet line.");
 
     string? accessibleName = AutomationProperties.GetName(row);
     session.Note("Accessible name: " + accessibleName);

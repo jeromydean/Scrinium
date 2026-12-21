@@ -66,6 +66,35 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
       .ToList());
 
   /// <summary>
+  /// The word <see cref="SyntheticPdfWithWordOnPage2"/> puts on page 2 only: the run id behind a prefix, so it is one
+  /// token of its own that neither the file name nor the other pages contain.
+  /// </summary>
+  public static string PageTwoWordFor(string runId) => "pagetwo" + runId;
+
+  /// <summary>
+  /// Like <see cref="SyntheticPdf"/> (<see cref="PageCount"/> pages, each naming the run), but page 2 alone also holds
+  /// <see cref="PageTwoWordFor"/> in its text layer (ING-5), so a search for that word can only match page 2's text.
+  /// </summary>
+  public static byte[] SyntheticPdfWithWordOnPage2(string runId) =>
+    Ingestion.Rendering.SyntheticPdf.CreateDocument(PageLinesWithWordOnPage2(runId));
+
+  /// <summary>The text lines of each page of <see cref="SyntheticPdfWithWordOnPage2"/>.</summary>
+  public static IReadOnlyList<IReadOnlyList<string>> PageLinesWithWordOnPage2(string runId) =>
+    Enumerable.Range(1, PageCount)
+      .Select(page => page == 2
+        ? (IReadOnlyList<string>)
+        [
+          string.Format(CultureInfo.InvariantCulture, "Scrinium UI live check {0}", runId),
+          string.Format(CultureInfo.InvariantCulture, "The word {0} is only here", PageTwoWordFor(runId)),
+        ]
+        :
+        [
+          string.Format(CultureInfo.InvariantCulture, "Scrinium UI live check {0}", runId),
+          string.Format(CultureInfo.InvariantCulture, "Synthetic page {0}", page),
+        ])
+      .ToList();
+
+  /// <summary>
   /// Uploads the run's PDF, waits until the processing worker reports it <see cref="UploadProcessingState.Ready"/>, reads its
   /// document number and how many sheets it became, and waits until a search for the run id finds the bundle (the Worker has
   /// indexed it; search returns one hit per bundle).

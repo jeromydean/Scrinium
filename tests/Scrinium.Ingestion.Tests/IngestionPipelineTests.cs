@@ -4,12 +4,14 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Polly.Timeout;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
 using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Extraction.Tika;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Services.Processing;
@@ -17,7 +19,8 @@ using Scrinium.Infrastructure.Services.Processing;
 namespace Scrinium.Ingestion.Tests;
 
 // The processing worker's side of ingestion (ARCH-3): uploads accepted by DocumentIngestionService are
-// claimed and run through Split, Extract and Attach over SQLite, with the mock splitter and extractor.
+// claimed and run through Split, Extract and Attach over SQLite, with the fake splitter, the mock metadata
+// extractor and the fake page-text extractor.
 public sealed class IngestionPipelineTests : IDisposable
 {
   private const string Uploader = IngestionHarness.Uploader;
@@ -133,7 +136,7 @@ public sealed class IngestionPipelineTests : IDisposable
   [Fact]
   public async Task ProcessNextAsync_SplitterReturnsAPreviewAnyway_StoresNoPreview()
   {
-    RenderedPages rendered = Rendered(CreatePage(0, "one") with { OpenPreviewAsync = _ => Task.FromResult<Stream>(new MemoryStream([3])) });
+    RenderedPages rendered = Rendered(CreatePage(0) with { OpenPreviewAsync = _ => Task.FromResult<Stream>(new MemoryStream([3])) });
     await _harness.UploadAsync("preview.pdf");
 
     await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning(rendered).Object));
@@ -144,29 +147,151 @@ public sealed class IngestionPipelineTests : IDisposable
   }
 
   [Fact]
-  public async Task ProcessNextAsync_NewUpload_StoresEachPagesText()
+  public async Task ProcessNextAsync_NewUpload_StoresEachPagesTextFromTheStoredPdf()
   {
-    await _harness.IngestAsync("test.pdf");
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 text source");
+    await _harness.UploadAsync("test.pdf", content: content);
 
+    await _harness.ProcessAllAsync();
+
+    Assert.Equal(content, Assert.Single(_harness.PageTexts.Calls));
     Identity sourceFileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
     List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
     Assert.All(texts, t => Assert.Equal(sourceFileId, t.SourceFileId));
     Assert.Equal(
-      [FakeDocumentSplitter.SyntheticText(0, "test.pdf"), FakeDocumentSplitter.SyntheticText(1, "test.pdf")],
-      texts.Select(t => t.Text));
+      [(0, FakePageTextExtractor.TextOf(0, content)), (1, FakePageTextExtractor.TextOf(1, content))],
+      texts.Select(t => (t.SourceIndex, t.Text)));
   }
 
   [Fact]
-  public async Task ProcessNextAsync_PageWithNullText_StoresNoRowForThatPage()
+  public async Task ProcessNextAsync_PageWithoutATextLayer_StoresAnEmptyText()
   {
-    Mock<IDocumentSplitter> splitter = SplitterReturning(Rendered(CreatePage(0, null), CreatePage(1, string.Empty), CreatePage(2, "Page three")));
+    Mock<IPageTextExtractor> pageTexts = PageTextExtractorReturning([string.Empty, "Page two"]);
     await _harness.UploadAsync("scan.pdf");
 
-    await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object));
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object));
 
     List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
-    Assert.Equal([(1, string.Empty), (2, "Page three")], texts.Select(t => (t.SourceIndex, t.Text)));
-    Assert.Equal(3, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal([(0, string.Empty), (1, "Page two")], texts.Select(t => (t.SourceIndex, t.Text)));
+  }
+
+  [Theory]
+  [InlineData(ContentTypes.Jpeg)]
+  [InlineData(ContentTypes.Png)]
+  [InlineData(ContentTypes.Tiff)]
+  public async Task ProcessNextAsync_ImageUpload_StoresNoPageTextsAndDoesNotAskTheExtractor(string contentType)
+  {
+    await _harness.UploadAsync("photo", contentType: contentType);
+
+    await _harness.ProcessAllAsync();
+
+    Assert.Empty(_harness.PageTexts.Calls);
+    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
+  }
+
+  [Theory]
+  [InlineData(FakeDocumentSplitter.PageCount - 1)]
+  [InlineData(FakeDocumentSplitter.PageCount + 1)]
+  public async Task ProcessNextAsync_PageTextCountDiffersFromThePageCount_StoresNoPageTexts(int textCount)
+  {
+    _harness.PageTexts.PageCount = textCount;
+    await _harness.UploadAsync("mismatch.pdf");
+
+    await _harness.ProcessAllAsync();
+
+    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(FakeDocumentSplitter.PageCount, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_PageTextExtractorCannotReadTheFile_StoresTheMetadataButNoPageTexts()
+  {
+    Mock<IPageTextExtractor> pageTexts = PageTextExtractorReturning(null);
+    await _harness.UploadAsync("locked.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object));
+
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
+    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.NotEqual(0, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_PageTextExtractorRefusesTheFile_JobCompletesWithoutPageTexts()
+  {
+    Mock<IPageTextExtractor> pageTexts = new();
+    pageTexts
+      .Setup(e => e.ExtractPageTextsAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new ExtractionFailedException("Tika answered 415."));
+    await _harness.UploadAsync("refused.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object));
+
+    IngestionJob job = await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Done, 0), (job.Stage, job.Attempts));
+    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.NotEqual(0, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_PageTextExtractorDown_RetriesTheStageAndThenStoresOneSetOfTexts()
+  {
+    Mock<IPageTextExtractor> pageTexts = new();
+    pageTexts
+      .SetupSequence(e => e.ExtractPageTextsAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new HttpRequestException("Tika answered 503."))
+      .ReturnsAsync(["one", "two"]);
+    IngestionPipeline pipeline = _harness.CreatePipeline(pageTextExtractor: pageTexts.Object);
+    await _harness.UploadAsync("flaky.pdf");
+
+    await _harness.ProcessAllAsync(pipeline);
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Extract, 1), (job.Stage, job.Attempts));
+    Assert.Contains("Tika answered 503.", job.LastError, StringComparison.Ordinal);
+    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(0, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
+
+    _harness.Time.Advance(IngestionRetry.FirstDelay);
+    Assert.Equal(1, await _harness.ProcessAllAsync(pipeline));
+
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken)).Stage);
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(["one", "two"], texts.Select(t => t.Text));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_PageTextExtractorTimesOut_RetriesTheStage()
+  {
+    Mock<IPageTextExtractor> pageTexts = new();
+    pageTexts
+      .Setup(e => e.ExtractPageTextsAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new TimeoutRejectedException("Tika took too long."));
+    await _harness.UploadAsync("slow.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object));
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Extract, 1), (job.Stage, job.Attempts));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_MetadataExtractorDown_RetriesTheStage()
+  {
+    Mock<IFileMetadataExtractor> extractor = new();
+    extractor
+      .Setup(e => e.ExtractAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new HttpRequestException("Tika answered 500."));
+    await _harness.UploadAsync("down.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(extractor: extractor.Object));
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Extract, 1), (job.Stage, job.Attempts));
+    Assert.Contains("Tika answered 500.", job.LastError, StringComparison.Ordinal);
+    Assert.Equal(SourceFileStatus.Pending, (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Status);
   }
 
   [Fact]
@@ -178,7 +303,7 @@ public sealed class IngestionPipelineTests : IDisposable
     splitter
       .Setup(s => s.RenderAsync(It.IsAny<Stream>(), "source.pdf", It.IsAny<RenderRequest>(), It.IsAny<CancellationToken>()))
       .Callback((Stream stream, string _, RenderRequest _, CancellationToken _) => seen = ReadAll(stream))
-      .ReturnsAsync(() => Rendered(CreatePage(0, "one")));
+      .ReturnsAsync(() => Rendered(CreatePage(0)));
     await _harness.UploadAsync("source.pdf", content: content);
 
     await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object));
@@ -272,13 +397,15 @@ public sealed class IngestionPipelineTests : IDisposable
 
     await _harness.ProcessAllAsync(_harness.CreatePipeline(extractor: extractor.Object));
 
-    // The call itself is the behavior: a reused file is never read for metadata again.
+    // The call itself is the behavior: a reused file is never read for metadata or page texts again.
     extractor.Verify(e => e.ExtractAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    Assert.Single(_harness.PageTexts.Calls);
     Assert.Equal(FakeDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(1, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(FakeDocumentSplitter.PageCount, await Db.Sheets.CountAsync(s => s.BundleId == first.BundleId, TestContext.Current.CancellationToken));
     Assert.Equal(FakeDocumentSplitter.PageCount, await Db.Sheets.CountAsync(s => s.BundleId == second.BundleId, TestContext.Current.CancellationToken));
-    Assert.All(await Db.PageTexts.ToListAsync(TestContext.Current.CancellationToken), t => Assert.EndsWith("a.pdf.", t.Text, StringComparison.Ordinal));
+    Identity fileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    Assert.All(await Db.PageTexts.ToListAsync(TestContext.Current.CancellationToken), t => Assert.Equal(fileId, t.SourceFileId));
   }
 
   [Fact]
@@ -299,7 +426,21 @@ public sealed class IngestionPipelineTests : IDisposable
   }
 
   [Fact]
-  public async Task SplitStage_RunTwice_LeavesOneSetOfPageTexts()
+  public async Task SplitStage_Run_RecordsThePageCountButWritesNoPageTexts()
+  {
+    await _harness.UploadAsync("split.pdf");
+    IngestionJob job = await ClaimAsync();
+    SplitStage split = new(Db, _harness.Storage, new SourceFileRepository(Db), _harness.Jobs, _harness.Splitter, Options.Create(new ProcessingOptions()));
+
+    Assert.Equal(StageOutcome.Advanced, await split.RunAsync(job, IngestionHarness.Worker, TestContext.Current.CancellationToken));
+
+    Db.ChangeTracker.Clear();
+    Assert.Equal((int?)FakeDocumentSplitter.PageCount, (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).PageCount);
+    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task SplitStage_RunTwice_AdvancesBothTimes()
   {
     await _harness.UploadAsync("twice.pdf");
     IngestionJob job = await ClaimAsync();
@@ -310,7 +451,7 @@ public sealed class IngestionPipelineTests : IDisposable
     Assert.Equal(StageOutcome.Advanced, await split.RunAsync(job, IngestionHarness.Worker, TestContext.Current.CancellationToken));
 
     Db.ChangeTracker.Clear();
-    Assert.Equal(FakeDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal((int?)FakeDocumentSplitter.PageCount, (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).PageCount);
   }
 
   [Fact]
@@ -335,7 +476,7 @@ public sealed class IngestionPipelineTests : IDisposable
     splitter
       .SetupSequence(s => s.RenderAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<RenderRequest>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new HttpRequestException("renderer down"))
-      .ReturnsAsync(() => Rendered(CreatePage(0, "one")));
+      .ReturnsAsync(() => Rendered(CreatePage(0)));
     IngestionPipeline pipeline = _harness.CreatePipeline(splitter.Object);
     await _harness.UploadAsync("flaky.pdf");
 
@@ -462,7 +603,7 @@ public sealed class IngestionPipelineTests : IDisposable
     splitter
       .SetupSequence(s => s.RenderAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<RenderRequest>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(() => Rendered())
-      .ReturnsAsync(() => Rendered(CreatePage(0, "one")));
+      .ReturnsAsync(() => Rendered(CreatePage(0)));
 
     await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object));
 
@@ -478,7 +619,7 @@ public sealed class IngestionPipelineTests : IDisposable
     splitter
       .SetupSequence(s => s.RenderAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<RenderRequest>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new HttpRequestException("renderer down"))
-      .ReturnsAsync(() => Rendered(CreatePage(0, "one")));
+      .ReturnsAsync(() => Rendered(CreatePage(0)));
     IngestionPipeline pipeline = _harness.CreatePipeline(splitter.Object);
     await _harness.UploadAsync("a.pdf", content: content);
     _harness.Time.Advance(TimeSpan.FromSeconds(1));
@@ -575,13 +716,21 @@ public sealed class IngestionPipelineTests : IDisposable
     return extractor;
   }
 
-  private static PageRenditions CreatePage(int sourceIndex, string? text) =>
+  private static Mock<IPageTextExtractor> PageTextExtractorReturning(IReadOnlyList<string>? texts)
+  {
+    Mock<IPageTextExtractor> extractor = new();
+    extractor
+      .Setup(e => e.ExtractPageTextsAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(texts);
+    return extractor;
+  }
+
+  private static PageRenditions CreatePage(int sourceIndex) =>
     new(
       sourceIndex,
       ".jpg",
       _ => Task.FromResult<Stream>(new MemoryStream([1])),
-      _ => Task.FromResult<Stream>(new MemoryStream([2])),
-      Text: text);
+      _ => Task.FromResult<Stream>(new MemoryStream([2])));
 
   private static byte[] ReadAll(Stream stream)
   {
