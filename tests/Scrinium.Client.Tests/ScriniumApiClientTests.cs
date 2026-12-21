@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Headers;
+using Microsoft.Extensions.Time.Testing;
 using Scrinium.Client.Api;
 
 namespace Scrinium.Client.Tests;
@@ -17,6 +19,8 @@ public class ScriniumApiClientTests
   private static readonly Uri Api = new("http://api.test/");
 
   private static readonly Guid BundleGuid = Guid.Parse("55555555-5555-5555-5555-555555555555");
+
+  private static readonly DateTimeOffset Start = new(2026, 12, 21, 9, 0, 0, TimeSpan.Zero);
 
   [Theory]
   [InlineData(HttpStatusCode.OK, ApiStatus.Reachable)]
@@ -75,7 +79,7 @@ public class ScriniumApiClientTests
   [Fact]
   public void Constructor_NullHttpClient_ThrowsArgumentNullException()
   {
-    Assert.Throws<ArgumentNullException>(() => new ScriniumApiClient(null!)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new ScriniumApiClient(null!, TimeProvider.System)); // null! tests the guard.
   }
 
   [Fact]
@@ -704,6 +708,141 @@ public class ScriniumApiClientTests
     }
   }
 
-  private static ScriniumApiClient CreateClient(HttpMessageHandler handler) =>
-    new(new HttpClient(handler) { BaseAddress = Api });
+  [Fact]
+  public void Constructor_NullTimeProvider_ThrowsArgumentNullException()
+  {
+    Assert.Throws<ArgumentNullException>(() => new ScriniumApiClient(new HttpClient(), null!)); // null! tests the guard.
+  }
+
+  [Fact]
+  public async Task GetThumbnailAsync_BeingRendered_WaitsRetryAfterAndAsksAgainUntilItIsThere()
+  {
+    CountingTimeProvider time = new(Start);
+    RenderingResponseHandler handler = new(time, renderingAnswers: 2, new RetryConditionHeaderValue(TimeSpan.FromSeconds(2)), [1, 2, 3]);
+
+    Task<byte[]> thumbnail = CreateClient(handler, time).GetThumbnailAsync(BundleGuid, TestContext.Current.CancellationToken);
+    await AdvanceAfterEachWaitAsync(time, thumbnail, TimeSpan.FromSeconds(2));
+    byte[] result = await thumbnail;
+
+    Assert.Equal([1, 2, 3], result);
+    Assert.Equal([Start, Start.AddSeconds(2), Start.AddSeconds(4)], handler.RequestTimes);
+  }
+
+  [Fact]
+  public async Task GetPagePdfAsync_RetryAfterAsADate_WaitsUntilThatTime()
+  {
+    CountingTimeProvider time = new(Start);
+    RenderingResponseHandler handler = new(time, renderingAnswers: 1, new RetryConditionHeaderValue(Start.AddSeconds(3)), [7]);
+
+    Task<byte[]> page = CreateClient(handler, time).GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken);
+    await AdvanceAfterEachWaitAsync(time, page, TimeSpan.FromSeconds(3));
+
+    Assert.Equal([7], await page);
+    Assert.Equal([Start, Start.AddSeconds(3)], handler.RequestTimes);
+  }
+
+  [Fact]
+  public async Task GetThumbnailAsync_RetryAfterZero_WaitsTheShortestWaitBeforeAskingAgain()
+  {
+    CountingTimeProvider time = new(Start);
+    RenderingResponseHandler handler = new(time, renderingAnswers: 1, new RetryConditionHeaderValue(TimeSpan.Zero), [7]);
+
+    Task<byte[]> thumbnail = CreateClient(handler, time).GetThumbnailAsync(BundleGuid, TestContext.Current.CancellationToken);
+    await AdvanceAfterEachWaitAsync(time, thumbnail, ScriniumApiClient.MinRenderingWait);
+
+    Assert.Equal([7], await thumbnail);
+    Assert.Equal([Start, Start + ScriniumApiClient.MinRenderingWait], handler.RequestTimes);
+  }
+
+  [Fact]
+  public async Task GetThumbnailAsync_StillBeingRenderedAfterTheLimit_ThrowsNotAvailableWithoutWaitingPastIt()
+  {
+    CountingTimeProvider time = new(Start);
+    RenderingResponseHandler handler = new(time, renderingAnswers: int.MaxValue, new RetryConditionHeaderValue(TimeSpan.FromSeconds(2)), [7]);
+
+    Task<byte[]> thumbnail = CreateClient(handler, time).GetThumbnailAsync(BundleGuid, TestContext.Current.CancellationToken);
+    await AdvanceAfterEachWaitAsync(time, thumbnail, TimeSpan.FromSeconds(2));
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => thumbnail);
+
+    // Asked at 0, 2, ..., 14 s; another wait would end at 16 s, past the 15 s limit.
+    Assert.Equal(ScriniumApiClient.ThumbnailNotAvailableMessage, ex.Message);
+    Assert.Equal(HttpStatusCode.ServiceUnavailable, ex.StatusCode);
+    Assert.Equal(8, handler.RequestTimes.Count);
+    Assert.Equal(Start.AddSeconds(14), handler.RequestTimes[^1]);
+  }
+
+  [Fact]
+  public async Task GetPagePdfAsync_RetryAfterLongerThanTheLimit_ThrowsNotAvailableAtOnce()
+  {
+    CountingTimeProvider time = new(Start);
+    RenderingResponseHandler handler = new(time, renderingAnswers: 1, new RetryConditionHeaderValue(TimeSpan.FromSeconds(30)), [7]);
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(
+      () => CreateClient(handler, time).GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal(ScriniumApiClient.PageNotAvailableMessage, ex.Message);
+    Assert.Single(handler.RequestTimes);
+    Assert.Equal(0, time.TimersCreated);
+  }
+
+  [Fact]
+  public async Task GetThumbnailAsync_503WithoutRetryAfter_ThrowsTheErrorSentenceWithoutAskingAgain()
+  {
+    CountingTimeProvider time = new(Start);
+    RenderingResponseHandler handler = new(time, renderingAnswers: 1, retryAfter: null, [7]);
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(
+      () => CreateClient(handler, time).GetThumbnailAsync(BundleGuid, TestContext.Current.CancellationToken));
+
+    Assert.Equal("The API answered with an error (503).", ex.Message);
+    Assert.Single(handler.RequestTimes);
+  }
+
+  [Fact]
+  public async Task GetThumbnailAsync_CancelledWhileWaiting_StopsWaitingAndThrowsOperationCanceledException()
+  {
+    CountingTimeProvider time = new(Start);
+    RenderingResponseHandler handler = new(time, renderingAnswers: int.MaxValue, new RetryConditionHeaderValue(TimeSpan.FromSeconds(2)), [7]);
+    using (CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken))
+    {
+      Task<byte[]> thumbnail = CreateClient(handler, time).GetThumbnailAsync(BundleGuid, cancel.Token);
+      await WaitUntilAsync(() => time.TimersCreated == 1);
+
+      await cancel.CancelAsync();
+
+      await Assert.ThrowsAnyAsync<OperationCanceledException>(() => thumbnail);
+      Assert.Single(handler.RequestTimes);
+    }
+  }
+
+  // Advances the clock by one wait each time the client starts a delay, until the call finishes.
+  private static async Task AdvanceAfterEachWaitAsync(CountingTimeProvider time, Task call, TimeSpan wait)
+  {
+    int advanced = 0;
+    while (true)
+    {
+      await WaitUntilAsync(() => call.IsCompleted || time.TimersCreated > advanced);
+      if (call.IsCompleted)
+      {
+        return;
+      }
+
+      time.Advance(wait);
+      advanced++;
+    }
+  }
+
+  // The client's continuations run on the thread pool; wait for them without a real clock.
+  private static async Task WaitUntilAsync(Func<bool> condition)
+  {
+    for (int i = 0; i < 100_000 && !condition(); i++)
+    {
+      await Task.Yield();
+    }
+
+    Assert.True(condition(), "The condition did not become true.");
+  }
+
+  private static ScriniumApiClient CreateClient(HttpMessageHandler handler, TimeProvider? time = null) =>
+    new(new HttpClient(handler) { BaseAddress = Api }, time ?? new FakeTimeProvider(Start));
 }

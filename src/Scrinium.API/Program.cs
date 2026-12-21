@@ -66,7 +66,8 @@ namespace Scrinium.API
       builder.Services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
       builder.Services.AddScoped<ISheetHierarchyService, SheetHierarchyService>();
 
-      // 6. Reading bundles and renditions (root-ACL checks)
+      // 6. Reading bundles and renditions (root-ACL checks); a missing rendition is queued for the processing worker (RENDER-1)
+      builder.Services.AddScoped<IRenditionRequestRepository, RenditionRequestRepository>();
       builder.Services.AddScoped<IBundleReader, BundleReader>();
 
       WebApplication app = builder.Build();

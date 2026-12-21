@@ -55,13 +55,13 @@ public sealed class DocumentIngestionTests
       Assert.Equal(("test-uploader", Now), (bundle.CreatedBy, bundle.CreatedAt));
 
       List<Sheet> sheets = await context.Sheets.AsNoTracking().Where(s => s.BundleId == bundleId).OrderBy(s => s.Position).ToListAsync(ct);
-      Assert.Equal(MockDocumentSplitter.PageCount, sheets.Count);
-      Assert.Equal(Enumerable.Range(1, MockDocumentSplitter.PageCount).Select(i => i * SheetPositions.Step), sheets.Select(s => s.Position));
-      Assert.Equal(Enumerable.Range(0, MockDocumentSplitter.PageCount), sheets.Select(s => s.SourceIndex));
+      Assert.Equal(TwoPageSplitter.PageCount, sheets.Count);
+      Assert.Equal(Enumerable.Range(1, TwoPageSplitter.PageCount).Select(i => i * SheetPositions.Step), sheets.Select(s => s.Position));
+      Assert.Equal(Enumerable.Range(0, TwoPageSplitter.PageCount), sheets.Select(s => s.SourceIndex));
 
       SourceFile source = await context.SourceFiles.AsNoTracking().SingleAsync(f => f.Id == sheets[0].SourceFileId, ct);
       Assert.Equal("Synthetic Document 1.pdf", source.FileName);
-      Assert.Equal((SourceFileStatus.Ready, (int?)MockDocumentSplitter.PageCount), (source.Status, source.PageCount));
+      Assert.Equal((SourceFileStatus.Ready, (int?)TwoPageSplitter.PageCount), (source.Status, source.PageCount));
 
       List<string> aclTokens = await context.Acls.AsNoTracking().Where(a => a.ResourceId == bundleId).Select(a => a.PrincipalToken).ToListAsync(ct);
       Assert.Equal(Tokens.Order(), aclTokens.Order());
@@ -105,7 +105,7 @@ public sealed class DocumentIngestionTests
     await using (ScriniumDbContext context = database.CreateContext())
     {
       List<long> positions = await context.Sheets.AsNoTracking().Where(s => s.BundleId == bundleId).OrderBy(s => s.Position).Select(s => s.Position).ToListAsync(ct);
-      int expected = MockDocumentSplitter.PageCount * (Appends + 1);
+      int expected = TwoPageSplitter.PageCount * (Appends + 1);
       Assert.Equal(Enumerable.Range(1, expected).Select(i => i * SheetPositions.Step), positions);
     }
   }
@@ -169,7 +169,7 @@ public sealed class DocumentIngestionTests
       bundles,
       sheets,
       outbox,
-      new SplitStage(context, _storage, sourceFiles, jobs, new MockDocumentSplitter(), options),
+      new SplitStage(context, _storage, sourceFiles, jobs, new TwoPageSplitter(), options),
       new ExtractStage(context, _storage, sourceFiles, jobs, new MockFileMetadataExtractor(), options, NullLogger<ExtractStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, _time, options),
       ids,

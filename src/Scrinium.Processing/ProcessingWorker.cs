@@ -9,8 +9,9 @@ using Scrinium.Infrastructure.Services.Processing;
 namespace Scrinium.Processing;
 
 /// <summary>
-/// Runs <see cref="ProcessingOptions.Concurrency"/> slots. Each slot claims one ingestion job at a time
-/// through <see cref="IngestionPipeline"/>, in a new scope per job, and looks again at once after a job;
+/// Runs <see cref="ProcessingOptions.Concurrency"/> slots. Each slot claims the requested renditions of one
+/// source file (<see cref="RenditionRequestProcessor"/>) or else one ingestion job
+/// (<see cref="IngestionPipeline"/>) at a time, in a new scope each, and looks again at once after a job;
 /// when nothing is due it waits for a notification or <see cref="ProcessingOptions.PollInterval"/>.
 /// Every slot has its own worker id, so the lease checks tell the slots apart.
 /// </summary>
@@ -57,8 +58,14 @@ public sealed partial class ProcessingWorker : BackgroundService
       {
         using (IServiceScope scope = _scopeFactory.CreateScope())
         {
-          IngestionPipeline pipeline = scope.ServiceProvider.GetRequiredService<IngestionPipeline>();
-          claimed = await pipeline.ProcessNextAsync(worker, stoppingToken);
+          // Requested renditions first: someone is waiting for them, and they are quick (RENDER-1).
+          RenditionRequestProcessor renditions = scope.ServiceProvider.GetRequiredService<RenditionRequestProcessor>();
+          claimed = await renditions.ProcessNextAsync(worker, stoppingToken);
+          if (!claimed)
+          {
+            IngestionPipeline pipeline = scope.ServiceProvider.GetRequiredService<IngestionPipeline>();
+            claimed = await pipeline.ProcessNextAsync(worker, stoppingToken);
+          }
         }
       }
       catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

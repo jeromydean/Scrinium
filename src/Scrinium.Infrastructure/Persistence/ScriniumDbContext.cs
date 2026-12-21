@@ -18,6 +18,7 @@ public class ScriniumDbContext : DbContext
   public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
   public DbSet<OutboxDelivery> OutboxDeliveries => Set<OutboxDelivery>();
   public DbSet<IngestionJob> IngestionJobs => Set<IngestionJob>();
+  public DbSet<RenditionRequest> RenditionRequests => Set<RenditionRequest>();
 
   public ScriniumDbContext(DbContextOptions<ScriniumDbContext> options) : base(options)
   {
@@ -34,6 +35,11 @@ public class ScriniumDbContext : DbContext
   // Same SQL on PostgreSQL and SQLite. The stage names are IngestionStage.Done and IngestionStage.Failed.
   private const string UnfinishedJobFilter = """
     "Stage" NOT IN ('Done', 'Failed')
+    """;
+
+  // Same SQL on PostgreSQL and SQLite.
+  private const string PendingRenditionFilter = """
+    "FailedAt" IS NULL
     """;
 
   /// <summary>The stored length of status and stage names.</summary>
@@ -191,6 +197,20 @@ public class ScriniumDbContext : DbContext
       entity.HasIndex(e => e.NotBefore).HasFilter(UnfinishedJobFilter);
       entity.HasIndex(e => e.SourceFileId);
       entity.HasIndex(e => e.BundleId);
+    });
+
+    modelBuilder.Entity<RenditionRequest>(entity =>
+    {
+      // One row per page and kind, like the rendition blob it asks for.
+      entity.HasKey(e => new { e.SourceFileId, e.SourceIndex, e.Kind });
+      entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.Kind).HasConversion<string>().HasMaxLength(StateNameLength);
+      entity.Property(e => e.LeaseOwner).HasMaxLength(RenditionRequest.MaxLeaseOwnerLength);
+      entity.Property(e => e.LastError).HasMaxLength(RenditionRequest.MaxErrorLength);
+      entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.SourceFileId).OnDelete(DeleteBehavior.Cascade);
+
+      // The claim scans pending requests by when they are due.
+      entity.HasIndex(e => e.NotBefore).HasFilter(PendingRenditionFilter);
     });
   }
 }

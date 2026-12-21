@@ -1,12 +1,15 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.API.Endpoints;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
+using Scrinium.Infrastructure.Persistence.Repositories;
 
 namespace Scrinium.API.Tests;
 
@@ -195,17 +198,64 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
-  public async Task GetRendition_BlobMissing_Returns404WithRenditionMissingDetail()
+  public async Task GetRendition_BlobMissingForAReadyPage_Returns503WithRetryAfterAndQueuesOneRequestHoweverOftenAsked()
   {
-    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 1);
-    _factory.Storage
-      .Setup(s => s.OpenBlobAsync(RenditionKeys.For(bundle.SourceFileId, 0, RenditionKind.Preview), It.IsAny<CancellationToken>()))
-      .ReturnsAsync((StoredBlob?)null);
+    SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 2);
+    SetupMissingBlob(RenditionKeys.For(bundle.SourceFileId, 1, RenditionKind.Preview));
 
-    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.SheetIds[0], "preview"), DevUserJwt());
+    HttpResponseMessage first = await GetAsync(RenditionPath(bundle.SheetIds[1], "preview"), DevUserJwt());
+    HttpResponseMessage second = await GetAsync(RenditionPath(bundle.SheetIds[1], "preview"), DevUserJwt());
+
+    Assert.Equal(TimeSpan.FromSeconds(2), first.Headers.RetryAfter?.Delta);
+    Assert.True(first.Headers.CacheControl?.NoStore);
+    await AssertProblemAsync(first, HttpStatusCode.ServiceUnavailable, BundleEndpoints.RenditionRenderingDetail);
+    await AssertProblemAsync(second, HttpStatusCode.ServiceUnavailable, BundleEndpoints.RenditionRenderingDetail);
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      RenditionRequest request = Assert.Single(await db.RenditionRequests.Where(r => r.SourceFileId == bundle.SourceFileId).ToListAsync(TestContext.Current.CancellationToken));
+      Assert.Equal((1, RenditionKind.Preview, 0, (DateTime?)null), (request.SourceIndex, request.Kind, request.Attempts, request.FailedAt));
+    }
+  }
+
+  [Fact]
+  public async Task GetRendition_BlobMissingAndRenderingFailedForGood_Returns404AndAddsNoRequest()
+  {
+    SeededBundle bundle = await SeedBundleAsync("Broken.pdf", DevUserToken, sheetCount: 1);
+    SetupMissingBlob(RenditionKeys.For(bundle.SourceFileId, 0, RenditionKind.Thumbnail));
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      RenditionRequestRepository requests = new(db, new FakeTimeProvider());
+      await requests.AddIfMissingAsync(bundle.SourceFileId, 0, RenditionKind.Thumbnail, TestContext.Current.CancellationToken);
+      await requests.ClaimAsync("test-worker", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+      await requests.FailAsync(bundle.SourceFileId, "test-worker", "synthetic failure", TestContext.Current.CancellationToken);
+    }
+
+    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.SheetIds[0], "thumbnail"), DevUserJwt());
 
     await AssertProblemAsync(response, HttpStatusCode.NotFound, BundleEndpoints.RenditionMissingDetail);
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      Assert.NotNull(Assert.Single(await db.RenditionRequests.Where(r => r.SourceFileId == bundle.SourceFileId).ToListAsync(TestContext.Current.CancellationToken)).FailedAt);
+    }
   }
+
+  [Fact]
+  public async Task GetRendition_BlobMissingWhileTheFileIsNotReady_Returns404AndAddsNoRequest()
+  {
+    SeededBundle bundle = await SeedBundleAsync("Pending.pdf", DevUserToken, sheetCount: 1, ready: false);
+    SetupMissingBlob(RenditionKeys.For(bundle.SourceFileId, 0, RenditionKind.Page));
+
+    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.SheetIds[0], "page"), DevUserJwt());
+
+    await AssertProblemAsync(response, HttpStatusCode.NotFound, BundleEndpoints.RenditionMissingDetail);
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      Assert.False(await db.RenditionRequests.AnyAsync(r => r.SourceFileId == bundle.SourceFileId, TestContext.Current.CancellationToken));
+    }
+  }
+
+  private void SetupMissingBlob(string blobKey) =>
+    _factory.Storage.Setup(s => s.OpenBlobAsync(blobKey, It.IsAny<CancellationToken>())).ReturnsAsync((StoredBlob?)null);
 
   private static void AssertSheet(JsonElement sheet, Identity expectedId, int expectedPageNumber)
   {
@@ -258,11 +308,14 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   // Seeds a source file, a bundle with one ACL row, and sheetCount sheets at sparse positions; sheet i shows page i of the file.
-  private async Task<SeededBundle> SeedBundleAsync(string name, string aclToken, int sheetCount)
+  private async Task<SeededBundle> SeedBundleAsync(string name, string aclToken, int sheetCount, bool ready = true)
   {
     Identity sourceFileId = Identity.FromGuid(Guid.NewGuid());
     string contentHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
-    SourceFile sourceFile = SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, name, ContentTypes.Pdf, 100, contentHash, sheetCount);
+    // Ready with its page count, as after processing; or still pending, as while it is processed.
+    SourceFile sourceFile = ready
+      ? SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, name, ContentTypes.Pdf, 100, contentHash, sheetCount)
+      : SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, name, ContentTypes.Pdf, 100, contentHash);
     long documentNumber = await _factory.DocumentNumbers.NextAsync(TestContext.Current.CancellationToken);
     Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), documentNumber, UploadedAt, TestTokens.DevUserSubject);
     List<Sheet> sheets = Enumerable.Range(0, sheetCount)

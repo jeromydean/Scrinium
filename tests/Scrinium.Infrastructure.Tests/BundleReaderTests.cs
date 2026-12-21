@@ -16,6 +16,8 @@ public class BundleReaderTests
   private readonly Mock<IBundleRepository> _bundles = new();
   private readonly Mock<ISheetRepository> _sheets = new();
   private readonly Mock<IStorageService> _storage = new();
+  private readonly Mock<ISourceFileRepository> _sourceFiles = new();
+  private readonly Mock<IRenditionRequestRepository> _renditionRequests = new();
   private readonly Identity _sourceFileId = Identity.FromGuid(Guid.NewGuid());
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
   private const string Uploader = "alice";
@@ -91,11 +93,54 @@ public class BundleReaderTests
     _storage.Verify(s => s.OpenBlobAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
+  [Theory]
+  [InlineData(RenditionKind.Preview)]
+  [InlineData(RenditionKind.Thumbnail)]
+  [InlineData(RenditionKind.Page)]
+  public async Task OpenRenditionAsync_BlobMissingForAPageOfAReadyFile_RequestsItAndReturnsRendering(RenditionKind kind)
+  {
+    Sheet sheet = SetupSheet(SetupBundle(BundleAcl), 1024, sourceIndex: 2);
+    SetupSourceFile(pageCount: 3, ready: true);
+
+    RenditionResult result = await CreateReader().OpenRenditionAsync(sheet.Id, kind, CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.IsType<RenditionResult.Rendering>(result);
+    // The call is the behavior: the processing worker renders what is requested.
+    _renditionRequests.Verify(r => r.AddIfMissingAsync(_sourceFileId, 2, kind, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
   [Fact]
-  public async Task OpenRenditionAsync_BlobMissing_ReturnsRenditionMissing()
+  public async Task OpenRenditionAsync_BlobMissingAndRenderingFailedBefore_ReturnsRenditionMissingWithoutARequest()
   {
     Sheet sheet = SetupSheet(SetupBundle(BundleAcl), 1024);
-    _storage.Setup(s => s.OpenBlobAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((StoredBlob?)null);
+    SetupSourceFile(pageCount: 1, ready: true);
+    _renditionRequests.Setup(r => r.HasFailedAsync(_sourceFileId, 0, RenditionKind.Preview, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+    RenditionResult result = await CreateReader().OpenRenditionAsync(sheet.Id, RenditionKind.Preview, CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.IsType<RenditionResult.RenditionMissing>(result);
+    _renditionRequests.Verify(r => r.AddIfMissingAsync(It.IsAny<Identity>(), It.IsAny<int>(), It.IsAny<RenditionKind>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Theory]
+  [InlineData(3, false, 0)]
+  [InlineData(3, true, 3)]
+  [InlineData(3, true, 7)]
+  public async Task OpenRenditionAsync_BlobMissingAndFileNotReadyOrPagePastTheEnd_ReturnsRenditionMissingWithoutARequest(int pageCount, bool ready, int sourceIndex)
+  {
+    Sheet sheet = SetupSheet(SetupBundle(BundleAcl), 1024, sourceIndex);
+    SetupSourceFile(pageCount, ready);
+
+    RenditionResult result = await CreateReader().OpenRenditionAsync(sheet.Id, RenditionKind.Thumbnail, CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.IsType<RenditionResult.RenditionMissing>(result);
+    _renditionRequests.Verify(r => r.AddIfMissingAsync(It.IsAny<Identity>(), It.IsAny<int>(), It.IsAny<RenditionKind>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task OpenRenditionAsync_BlobAndSourceFileMissing_ReturnsRenditionMissing()
+  {
+    Sheet sheet = SetupSheet(SetupBundle(BundleAcl), 1024);
 
     RenditionResult result = await CreateReader().OpenRenditionAsync(sheet.Id, RenditionKind.Preview, CallerTokens, TestContext.Current.CancellationToken);
 
@@ -115,12 +160,26 @@ public class BundleReaderTests
   public void Constructor_NullDependency_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clauses.
-    Assert.Throws<ArgumentNullException>(() => new BundleReader(null!, _sheets.Object, _storage.Object));
-    Assert.Throws<ArgumentNullException>(() => new BundleReader(_bundles.Object, null!, _storage.Object));
-    Assert.Throws<ArgumentNullException>(() => new BundleReader(_bundles.Object, _sheets.Object, null!));
+    Assert.Throws<ArgumentNullException>(() => new BundleReader(null!, _sheets.Object, _sourceFiles.Object, _renditionRequests.Object, _storage.Object));
+    Assert.Throws<ArgumentNullException>(() => new BundleReader(_bundles.Object, null!, _sourceFiles.Object, _renditionRequests.Object, _storage.Object));
+    Assert.Throws<ArgumentNullException>(() => new BundleReader(_bundles.Object, _sheets.Object, null!, _renditionRequests.Object, _storage.Object));
+    Assert.Throws<ArgumentNullException>(() => new BundleReader(_bundles.Object, _sheets.Object, _sourceFiles.Object, null!, _storage.Object));
+    Assert.Throws<ArgumentNullException>(() => new BundleReader(_bundles.Object, _sheets.Object, _sourceFiles.Object, _renditionRequests.Object, null!));
   }
 
-  private BundleReader CreateReader() => new(_bundles.Object, _sheets.Object, _storage.Object);
+  private BundleReader CreateReader() => new(_bundles.Object, _sheets.Object, _sourceFiles.Object, _renditionRequests.Object, _storage.Object);
+
+  private void SetupSourceFile(int pageCount, bool ready)
+  {
+    SourceFile file = SourceFile.CreateOriginal(_sourceFileId, "blob-1", "Synthetic.pdf", ContentTypes.Pdf, 100, new string('a', SourceFile.ContentHashLength));
+    file.MarkSplit(pageCount);
+    if (ready)
+    {
+      file.MarkReady();
+    }
+
+    _sourceFiles.Setup(s => s.GetByIdAsync(_sourceFileId, It.IsAny<CancellationToken>())).ReturnsAsync(file);
+  }
 
   private Bundle SetupBundle(string[] aclTokens)
   {

@@ -1,4 +1,3 @@
-using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Core.Ingestion;
@@ -11,6 +10,7 @@ using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Search.Solr;
 using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Storage.SeaweedFS;
+using Scrinium.Ingestion.Rendering;
 
 namespace Scrinium.DocumentGenerator;
 
@@ -30,8 +30,22 @@ internal static class Program
   // Recorded as UploadedBy on every sheet the generator makes.
   private const string GeneratorUploader = "scrinium-document-generator";
 
-  private static async Task<int> Main()
+  private const string Usage =
+    """
+    Usage: Scrinium.DocumentGenerator [command]
+      (no command)                            Upload synthetic multi-page PDFs into 5 bundles (needs the dev stack).
+      sample-pdf <path> <run-id>              Write a 3-page synthetic PDF that names the run id on every page.
+      benchmark-renditions [samples-folder]   Render generated samples and the folder's files as at upload and print
+                                              their page PDF sizes against the originals (ING-1, D19).
+    """;
+
+  private static async Task<int> Main(string[] args)
   {
+    if (args.Length > 0)
+    {
+      return await RunCommandAsync(args);
+    }
+
     string? connectionString = Environment.GetEnvironmentVariable(ConnectionStringVariable);
     if (string.IsNullOrWhiteSpace(connectionString))
     {
@@ -86,7 +100,7 @@ internal static class Program
         {
           // Unique content per document, so identical uploads are not stored once and reused.
           string fileName = $"test_document_{b}_{d}.pdf";
-          using (MemoryStream stream = new(Encoding.UTF8.GetBytes("%PDF-1.4 simulated content " + fileName)))
+          using (MemoryStream stream = new(SamplePdf(fileName)))
           {
             // The first document creates the bundle; the rest are appended to it.
             bundleId = (await ingestionService.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, GeneratorTokens, GeneratorUploader)).BundleId;
@@ -105,4 +119,28 @@ internal static class Program
     Console.WriteLine($"Stress testing completed with {failures} failure(s).");
     return failures == 0 ? 0 : 1;
   }
+
+  private static async Task<int> RunCommandAsync(string[] args)
+  {
+    switch (args[0])
+    {
+      case "sample-pdf" when args.Length == 3:
+        await File.WriteAllBytesAsync(args[1], SamplePdf(args[2]));
+        return 0;
+      case "benchmark-renditions" when args.Length is 1 or 2:
+        Console.WriteLine(RenditionBenchmark.Header(TimeProvider.System.GetLocalNow()));
+        Console.WriteLine();
+        RenditionBenchmark.Run(args.Length == 2 ? args[1] : null, Console.Out);
+        return 0;
+      default:
+        await Console.Error.WriteLineAsync(Usage);
+        return 2;
+    }
+  }
+
+  // A valid 3-page synthetic PDF; the run id (or file name) on every page makes each one a new source file.
+  private static byte[] SamplePdf(string runId) =>
+    SyntheticPdf.CreateDocument(Enumerable.Range(1, 3)
+      .Select(page => (IReadOnlyList<string>)["Scrinium synthetic sample " + runId, "Synthetic page " + page.ToString(System.Globalization.CultureInfo.InvariantCulture)])
+      .ToList());
 }

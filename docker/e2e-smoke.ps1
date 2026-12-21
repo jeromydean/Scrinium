@@ -1,5 +1,5 @@
 # End-to-end smoke test (E2E-1): upload a file through the API as a dev user (202, ARCH-3), wait for
-# the processing worker to make its sheets and the Worker to index them, then check Solr's access filter, the page text (TEXT-1), the outbox and the search API
+# the processing worker to make its sheets and the Worker to index them, then check Solr's access filter, the rendered pages (ING-1), rendering on request (RENDER-1), the outbox and the search API
 # (SEARCH-1, TEXT-1, SEARCH-2: one hit per bundle, file facts, snippets, filters).
 #
 # Prerequisites (each in its own terminal):
@@ -18,6 +18,7 @@
 param(
   [string] $ApiUrl = 'http://localhost:5233',
   [string] $SolrCoreUrl = 'http://localhost:8983/solr/scrinium',
+  [string] $FilerUrl = 'http://localhost:8888',
   [string] $User,
   [int] $TimeoutSeconds = 60
 )
@@ -99,8 +100,12 @@ $runId = [Guid]::NewGuid().ToString('N')
 # The hyphen after the run id matters: Solr's tokenizer keeps "<id>.pdf" as one word when the id ends in a letter.
 $fileName = "scrinium-e2e-$runId-smoke.pdf"
 $pdfPath = Join-Path ([System.IO.Path]::GetTempPath()) $fileName
-[System.IO.File]::WriteAllText($pdfPath, "%PDF-1.4`n% Scrinium E2E smoke test $runId`n%%EOF`n")
 try {
+  # ING-1: the processing worker renders real pages, so the upload is a valid 3-page synthetic PDF that names the run.
+  & dotnet run --project (Join-Path $PSScriptRoot '..\src\Scrinium.DocumentGenerator') --no-build -- sample-pdf $pdfPath $runId
+  if ($LASTEXITCODE -ne 0) {
+    throw "Writing the sample PDF failed (exit $LASTEXITCODE). Build the solution first: dotnet build"
+  }
   $uploadOutput = & curl.exe -sS -w "`n%{http_code}" -H "Authorization: Bearer $token" -F "file=@$pdfPath;type=application/pdf" "$ApiUrl/api/documents/upload"
   if ($LASTEXITCODE -ne 0) {
     throw "Upload request failed (curl exit $LASTEXITCODE). Is the API running at $ApiUrl?"
@@ -138,7 +143,7 @@ if ($uploadStatus.state -ne 'Ready') {
 $sheetCount = [int](Invoke-Psql "SELECT count(*) FROM ""Sheets"" WHERE ""BundleId"" = '$bundleId';")
 $firstSheetId = Invoke-Psql "SELECT ""Id"" FROM ""Sheets"" WHERE ""BundleId"" = '$bundleId' ORDER BY ""Position"" LIMIT 1;"
 Write-Host "Bundle $bundleId has $sheetCount sheet(s) in PostgreSQL." -ForegroundColor Cyan
-Write-Check ($sheetCount -gt 0) 'The bundle has sheets in PostgreSQL'
+Write-Check ($sheetCount -eq 3) "The 3-page PDF became 3 sheets in PostgreSQL (got $sheetCount)"
 
 # DOC-2: the bundle has a document number, and every sheet records the upload time and the uploader's subject.
 $bundleSheets = Invoke-RestMethod -Uri "$ApiUrl/api/bundles/$bundleId/sheets" -Headers @{ Authorization = "Bearer $token" }
@@ -166,9 +171,47 @@ Write-Check ($unrelated.Count -eq 0) "Solr returns nothing for an unrelated toke
 
 Write-Check ($pending -eq 0) "The outbox has no unprocessed deliveries (got $pending)"
 
-# MockDocumentSplitter's synthetic text holds the file name, and every sheet's document gets its page's text.
-$withText = @($visible | Where-Object { "$(@($_.page_text)[0])".Contains($fileName) })
-Write-Check ($visible.Count -gt 0 -and $withText.Count -eq $visible.Count) "Every Solr document of the bundle has a page_text containing the file name (got $($withText.Count) of $($visible.Count))"
+# ING-1: every page has a real JPEG thumbnail and a one-page PDF.
+function Get-Rendition([string] $sheetId, [string] $kind, [string] $outFile) {
+  $code = & curl.exe -sS -o $outFile -w '%{http_code}' -H "Authorization: Bearer $token" "$ApiUrl/api/sheets/$sheetId/renditions/$kind"
+  return "$code"
+}
+
+function Read-Bytes([string] $path) {
+  if (Test-Path -LiteralPath $path) { return [System.IO.File]::ReadAllBytes($path) }
+  return [byte[]]@()
+}
+
+$renditionPath = Join-Path ([System.IO.Path]::GetTempPath()) "scrinium-e2e-$runId-rendition"
+try {
+  $code = Get-Rendition $firstSheetId 'thumbnail' $renditionPath
+  $bytes = Read-Bytes $renditionPath
+  Write-Check ($code -eq '200' -and $bytes.Length -gt 3 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xD8) "The first sheet's thumbnail is a JPEG (got $code, $($bytes.Length) bytes)"
+  $code = Get-Rendition $firstSheetId 'page' $renditionPath
+  $pageText = [System.Text.Encoding]::ASCII.GetString((Read-Bytes $renditionPath))
+  Write-Check ($code -eq '200' -and $pageText.StartsWith('%PDF') -and $pageText.Contains('/Count 1')) "The first sheet's page is a one-page PDF (got $code)"
+
+  # RENDER-1: a missing rendition is rendered on request. Delete the first sheet's thumbnail blob
+  # through the filer (key from RenditionKeys: <source file id, no hyphens>-<index>-thumbnail); the
+  # API answers 503 with Retry-After while the processing worker renders it again, then 200.
+  $thumbnailKey = Invoke-Psql "SELECT replace(""SourceFileId""::text, '-', '') || '-' || ""SourceIndex"" || '-thumbnail' FROM ""Sheets"" WHERE ""Id"" = '$firstSheetId';"
+  & curl.exe -sS -o NUL -X DELETE "$FilerUrl/filer/files/$([Uri]::EscapeDataString($thumbnailKey))"
+  $headerPath = "$renditionPath-headers"
+  $code = & curl.exe -sS -o $renditionPath -D $headerPath -w '%{http_code}' -H "Authorization: Bearer $token" "$ApiUrl/api/sheets/$firstSheetId/renditions/thumbnail"
+  $headers = if (Test-Path -LiteralPath $headerPath) { Get-Content -LiteralPath $headerPath -Raw } else { '' }
+  Remove-Item -LiteralPath $headerPath -ErrorAction SilentlyContinue
+  Write-Check ("$code" -eq '503' -and $headers -match '(?im)^Retry-After:\s*\d+') "A deleted thumbnail answers 503 with Retry-After while it is rendered (got $code)"
+  $renderDeadline = (Get-Date).AddSeconds(30)
+  do {
+    Start-Sleep -Seconds 1
+    $code = Get-Rendition $firstSheetId 'thumbnail' $renditionPath
+  } while ($code -ne '200' -and (Get-Date) -lt $renderDeadline)
+  $bytes = Read-Bytes $renditionPath
+  Write-Check ($code -eq '200' -and $bytes.Length -gt 3 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xD8) "The processing worker rendered the thumbnail again within 30 s (got $code, $($bytes.Length) bytes)"
+}
+finally {
+  Remove-Item -LiteralPath $renditionPath -ErrorAction SilentlyContinue
+}
 
 # 5. Search API (SEARCH-1, TEXT-1, SEARCH-2): one hit per bundle, file facts, snippets, filters.
 $authHeaders = @{ Authorization = "Bearer $token" }
@@ -196,7 +239,7 @@ function Test-FindsBundle($result) {
 function Format-Query([string] $value) { return 'q=' + [Uri]::EscapeDataString($value) }
 function Format-Param([string] $name, [string] $value) { return $name + '=' + [Uri]::EscapeDataString($value) }
 
-# The run id is a word of every page's synthetic text and of the file name, so it finds this bundle and nothing else.
+# The run id is a word of the file name (and printed on every page, though no text is extracted yet), so it finds this bundle and nothing else.
 $search = Invoke-Search @(Format-Query $runId)
 $runHits = @($search.hits)
 Write-Check ($search.total -eq 1 -and $runHits.Count -eq 1) "GET /api/search?q=<run id> returns one hit for the $sheetCount-sheet bundle (got total $($search.total), $($runHits.Count) hit(s))"
@@ -204,11 +247,13 @@ $hit = $runHits | Select-Object -First 1
 Write-Check ("$($hit.sheetId)" -eq $firstSheetId -and $hit.pageNumber -eq 1) "The hit is the bundle's first sheet (lowest page on a tie) (got $($hit.sheetId), page $($hit.pageNumber))"
 Write-Check ("$($hit.bundleId)" -eq $bundleId -and $hit.documentNumber -eq $documentNumber) "The hit carries the bundle's documentNumber $documentNumber (got $($hit.documentNumber))"
 Write-Check ($hit.fileName -eq $fileName -and $hit.contentType -eq 'application/pdf' -and $null -ne $hit.uploadedAt) "The hit carries fileName, contentType and uploadedAt (got '$($hit.fileName)', '$($hit.contentType)', '$($hit.uploadedAt)')"
-$matched = @($hit.snippet | Where-Object { $_.match } | ForEach-Object { $_.text })
-Write-Check ($matched.Count -ge 1 -and @($matched | Where-Object { $_ -ne $runId }).Count -eq 0) "The snippet's matched part is the run id (got '$($matched -join "', '")')"
+# ING-1: pages have no extracted text until Tika (ING-5) and OCR (ING-3), so the run id matches only
+# the file name and there is no page_text snippet.
+$snippetParts = @($hit.snippet | Where-Object { $null -ne $_ })
+Write-Check ($snippetParts.Count -eq 0) "The hit has no snippet: the run id is only in the file name, and pages have no text yet (got $($snippetParts.Count) part(s))"
 Write-Check ($null -eq $hit.PSObject.Properties['rootName']) 'The hit has no rootName'
 
-# "smoke" is only in the file name: the page text holds "...-smoke.pdf." as one token, so the file-name analyzer must split it.
+# "smoke" is only in the file name, which the file-name analyzer must split.
 Write-Check (Test-FindsBundle (Invoke-Search @((Format-Query 'smoke'), (Format-Param 'documentNumber' "$documentNumber")))) 'q=smoke finds the bundle (file name words)'
 Write-Check (Test-FindsBundle (Invoke-Search @((Format-Query $runId), (Format-Param 'fileName' 'smoke')))) 'fileName=smoke keeps the bundle (file_name split by text_filename)'
 Write-Check (Test-FindsBundle (Invoke-Search @((Format-Query $runId), (Format-Param 'fileName' 'PDF')))) 'fileName=PDF keeps the bundle (lowercased extension)'

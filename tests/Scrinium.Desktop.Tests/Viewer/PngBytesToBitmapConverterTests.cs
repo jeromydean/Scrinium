@@ -21,6 +21,27 @@ public sealed class PngBytesToBitmapConverterTests
     }
   }
 
+  [AvaloniaFact]
+  public void Decode_Jpeg_GivesABitmapOfItsSize()
+  {
+    // ING-1: the processing worker's thumbnails are JPEGs.
+    byte[] jpeg;
+    using (SkiaSharp.SKBitmap source = new(32, 48))
+    {
+      source.Erase(SkiaSharp.SKColors.Orange);
+      using (SkiaSharp.SKData data = source.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 80))
+      {
+        jpeg = data.ToArray();
+      }
+    }
+
+    using (Bitmap? bitmap = PngBytesToBitmapConverter.Decode(jpeg))
+    {
+      Assert.NotNull(bitmap);
+      Assert.Equal(new PixelSize(32, 48), bitmap.PixelSize);
+    }
+  }
+
   [AvaloniaTheory]
   [InlineData(new byte[] { 1, 2, 3, 4, 5 })]
   [InlineData(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0 })]

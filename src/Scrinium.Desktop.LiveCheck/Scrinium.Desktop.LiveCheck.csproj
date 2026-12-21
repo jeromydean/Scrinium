@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Scrinium.Desktop\Scrinium.Desktop.csproj" />
+    <ProjectReference Include="..\Scrinium.Ingestion\Scrinium.Ingestion.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -70,7 +70,25 @@ Npgsql (PostgreSQL, `npgsql.txt`) and Polly 8.4.2 (BSD-3-Clause, `polly.txt`).
 ## Shipped with Scrinium.Processing
 
 The same as Scrinium.Worker (ARCH-3): Microsoft.Extensions.*, Entity Framework
-Core, Npgsql and Polly.
+Core, Npgsql and Polly. Plus the renderer (ING-1), through `Scrinium.Ingestion`:
+
+| Component | Version | License | File |
+|---|---|---|---|
+| PDFtoImage | 5.2.1 | MIT | `pdftoimage.txt` |
+| PDFium (native, `bblanchon.PDFium.Win32`/`.Linux`/`.macOS` and the other platform packages PDFtoImage pulls in) | 147.0.7690 | BSD-3-Clause and Apache-2.0 | `pdfium.txt` |
+| PDFsharp | 6.2.4 | MIT | `pdfsharp.txt` |
+| BitMiracle.LibTiff.NET | 2.4.660 | BSD-3-Clause, plus libtiff's notice | `libtiff-net.txt` |
+| SkiaSharp and its native assets (including `SkiaSharp.NativeAssets.Linux.NoDependencies`) | 3.119.4 | MIT, bundled libraries as for Scrinium.Desktop | `skiasharp-harfbuzzsharp.txt`, `skiasharp-harfbuzzsharp-third-party-notices.txt` |
+| System.Security.Cryptography.Pkcs (pinned for PDFsharp, NU1902/NU1903) | 10.0.16 | MIT | `dotnet.txt` |
+
+None of the packages ships a license file, so the texts were written from the
+license each `.nuspec` declares, with its copyright line. The libraries PDFium
+bundles (FreeType, libjpeg-turbo, OpenJPEG, Little CMS, libpng, zlib) still need
+their full notices from the pdfium-binaries release (LIC-4 in PLAN.md).
+
+`Scrinium.DocumentGenerator` and `Scrinium.Desktop.LiveCheck` (dev tools, not
+distributed) reference `Scrinium.Ingestion` for `SyntheticPdf` and the D19
+benchmark, so they carry the same packages.
 
 ## Used but not distributed
 

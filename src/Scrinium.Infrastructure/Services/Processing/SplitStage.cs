@@ -9,8 +9,10 @@ namespace Scrinium.Infrastructure.Services.Processing;
 
 /// <summary>
 /// The <see cref="IngestionStage.Split"/> stage: finds the pages of the job's file and stores each
-/// page's renditions (under keys from <see cref="RenditionKeys"/>, so a retry overwrites them) and text.
-/// The page count, the page texts and the move to the next stage commit together.
+/// page's thumbnail and page PDF (<see cref="RenderRequest.AtUpload"/>, under keys from
+/// <see cref="RenditionKeys"/>, so a retry overwrites them) and text. Previews are not rendered here
+/// but when someone asks for one (D18, RENDER-1). The page count, the page texts and the move to the
+/// next stage commit together.
 /// </summary>
 public sealed class SplitStage
 {
@@ -55,35 +57,29 @@ public sealed class SplitStage
     SourceFile file = await _sourceFiles.GetByIdAsync(job.SourceFileId, ct)
       ?? throw new IngestionRejectedException("The uploaded file no longer exists.");
 
-    IReadOnlyList<PageRenditions> pages;
+    int pageCount;
+    List<PageText> pageTexts;
     using (MemoryStream content = await SourceBlobs.ReadAsync(_storage, file, ct))
+    using (RenderedPages rendered = await _splitter.RenderAsync(content, file.FileName, RenderRequest.AtUpload, ct))
     {
-      pages = await _splitter.SplitDocumentAsync(content, file.FileName, ct);
-    }
+      pageCount = rendered.PageCount;
+      if (pageCount == 0)
+      {
+        throw new IngestionRejectedException($"No pages were found in {file.FileName}.");
+      }
 
-    if (pages.Count == 0)
-    {
-      throw new IngestionRejectedException($"No pages were found in {file.FileName}.");
-    }
+      await RenditionStore.PutAsync(_storage, file.Id, rendered.Pages, RenderRequest.AtUpload.Kinds, ct);
 
-    for (int sourceIndex = 0; sourceIndex < pages.Count; sourceIndex++)
-    {
-      PageRenditions page = pages[sourceIndex];
-      string imageType = ContentTypes.FromExtension(page.ImageExtension);
-      await PutAsync(RenditionKeys.For(file.Id, sourceIndex, RenditionKind.Page), page.OpenPageAsync, ContentTypes.Pdf, ct);
-      await PutAsync(RenditionKeys.For(file.Id, sourceIndex, RenditionKind.Preview), page.OpenPreviewAsync, imageType, ct);
-      await PutAsync(RenditionKeys.For(file.Id, sourceIndex, RenditionKind.Thumbnail), page.OpenThumbnailAsync, imageType, ct);
+      // A page whose text was not extracted (null) gets no row; an empty text means "no text on the page".
+      pageTexts = rendered.Pages
+        .Where(page => page.Text is not null)
+        .Select(page => PageText.Create(file.Id, page.SourceIndex, page.Text ?? string.Empty))
+        .ToList();
     }
-
-    // A page whose text was not extracted (null) gets no row; an empty text means "no text on the page".
-    List<PageText> pageTexts = pages
-      .Select((page, sourceIndex) => page.Text is null ? null : PageText.Create(file.Id, sourceIndex, page.Text))
-      .OfType<PageText>()
-      .ToList();
 
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
     {
-      file.MarkSplit(pages.Count);
+      file.MarkSplit(pageCount);
       await _sourceFiles.UpdateAsync(file, ct);
       await _sourceFiles.ReplacePageTextsAsync(file.Id, pageTexts, ct);
       if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStages.Next(IngestionStage.Split), _options.LeaseDuration, ct))
@@ -94,14 +90,6 @@ public sealed class SplitStage
 
       await transaction.CommitAsync(ct);
       return StageOutcome.Advanced;
-    }
-  }
-
-  private async Task PutAsync(string blobKey, Func<CancellationToken, Task<Stream>> openStream, string contentType, CancellationToken ct)
-  {
-    using (Stream stream = await openStream(ct))
-    {
-      await _storage.PutBlobAsync(blobKey, stream, contentType, ct);
     }
   }
 }

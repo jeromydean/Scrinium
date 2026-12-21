@@ -14,4 +14,8 @@
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.*" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Scrinium.Ingestion\Scrinium.Ingestion.csproj" />
+  </ItemGroup>
+
 </Project>

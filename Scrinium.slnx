@@ -21,6 +21,7 @@
     <Project Path="tests/Scrinium.Desktop.Tests/Scrinium.Desktop.Tests.csproj" />
     <Project Path="tests/Scrinium.Infrastructure.Tests/Scrinium.Infrastructure.Tests.csproj" />
     <Project Path="tests/Scrinium.Ingestion.Tests/Scrinium.Ingestion.Tests.csproj" />
+    <Project Path="tests/Scrinium.Processing.Tests/Scrinium.Processing.Tests.csproj" />
     <Project Path="tests/Scrinium.SearchBenchmark.Tests/Scrinium.SearchBenchmark.Tests.csproj" />
     <Project Path="tests/Scrinium.Worker.Tests/Scrinium.Worker.Tests.csproj" />
   </Folder>

@@ -53,6 +53,18 @@ public sealed class MigrationTests
   }
 
   [ContainerFact]
+  public async Task MigrateAsync_EmptyDatabase_CreatesTheNotifyTriggerOnRenditionRequests()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
+
+    object? count = await PostgresScalar.QueryAsync(
+      database, TriggerSql, ct, new NpgsqlParameter("trigger", "RenditionRequests_Notify"), new NpgsqlParameter("table", "RenditionRequests"));
+
+    Assert.Equal(1L, count);
+  }
+
+  [ContainerFact]
   public async Task MigrateAsync_EmptyDatabase_CreatesTheDeadLetterView()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;

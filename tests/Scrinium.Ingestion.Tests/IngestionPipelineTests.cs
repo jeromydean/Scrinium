@@ -98,26 +98,49 @@ public sealed class IngestionPipelineTests : IDisposable
     await _harness.IngestAsync("test.pdf");
 
     SourceFile file = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
-    Assert.Equal((SourceFileStatus.Ready, (int?)MockDocumentSplitter.PageCount), (file.Status, file.PageCount));
+    Assert.Equal((SourceFileStatus.Ready, (int?)FakeDocumentSplitter.PageCount), (file.Status, file.PageCount));
     Assert.All(await Db.Sheets.ToListAsync(TestContext.Current.CancellationToken), s => Assert.Equal(file.Id, s.SourceFileId));
   }
 
   [Fact]
-  public async Task ProcessNextAsync_NewUpload_PreRendersEveryPageUnderItsRenditionKey()
+  public async Task ProcessNextAsync_NewUpload_PreRendersThumbnailAndPageButNoPreviewUnderTheRenditionKeys()
   {
     await _harness.IngestAsync("test.pdf");
 
     Identity sourceFileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
     List<(string Key, string ContentType)> expected = [];
-    for (int sourceIndex = 0; sourceIndex < MockDocumentSplitter.PageCount; sourceIndex++)
+    for (int sourceIndex = 0; sourceIndex < FakeDocumentSplitter.PageCount; sourceIndex++)
     {
-      // The viewing copy is a single-page PDF; thumbnails and previews are images.
+      // The viewing copy is a single-page PDF; the thumbnail is a JPEG. Previews wait until asked for (D18).
       expected.Add((RenditionKeys.For(sourceFileId, sourceIndex, RenditionKind.Page), ContentTypes.Pdf));
-      expected.Add((RenditionKeys.For(sourceFileId, sourceIndex, RenditionKind.Preview), ContentTypes.Png));
-      expected.Add((RenditionKeys.For(sourceFileId, sourceIndex, RenditionKind.Thumbnail), ContentTypes.Png));
+      expected.Add((RenditionKeys.For(sourceFileId, sourceIndex, RenditionKind.Thumbnail), ContentTypes.Jpeg));
     }
 
-    Assert.Equal(expected, _harness.Storage.Puts);
+    Assert.Equal(expected.Order(), _harness.Storage.Puts.Order());
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_NewUpload_AsksTheSplitterForEveryPagesThumbnailAndPage()
+  {
+    await _harness.IngestAsync("test.pdf");
+
+    RenderRequest request = Assert.Single(_harness.Splitter.Requests);
+    Assert.Equal(RenderRequest.AtUpload, request);
+    Assert.Null(request.SourceIndexes);
+    Assert.Equal([RenditionKind.Page, RenditionKind.Thumbnail], request.Kinds.OrderBy(k => k.ToString()));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_SplitterReturnsAPreviewAnyway_StoresNoPreview()
+  {
+    RenderedPages rendered = Rendered(CreatePage(0, "one") with { OpenPreviewAsync = _ => Task.FromResult<Stream>(new MemoryStream([3])) });
+    await _harness.UploadAsync("preview.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning(rendered).Object));
+
+    Identity sourceFileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    Assert.DoesNotContain(_harness.Storage.Puts, p => p.Key == RenditionKeys.For(sourceFileId, 0, RenditionKind.Preview));
+    Assert.Contains(_harness.Storage.Puts, p => p.Key == RenditionKeys.For(sourceFileId, 0, RenditionKind.Thumbnail));
   }
 
   [Fact]
@@ -129,14 +152,14 @@ public sealed class IngestionPipelineTests : IDisposable
     List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
     Assert.All(texts, t => Assert.Equal(sourceFileId, t.SourceFileId));
     Assert.Equal(
-      [MockDocumentSplitter.SyntheticText(0, "test.pdf"), MockDocumentSplitter.SyntheticText(1, "test.pdf")],
+      [FakeDocumentSplitter.SyntheticText(0, "test.pdf"), FakeDocumentSplitter.SyntheticText(1, "test.pdf")],
       texts.Select(t => t.Text));
   }
 
   [Fact]
   public async Task ProcessNextAsync_PageWithNullText_StoresNoRowForThatPage()
   {
-    Mock<IDocumentSplitter> splitter = SplitterReturning([CreatePage(null), CreatePage(string.Empty), CreatePage("Page three")]);
+    Mock<IDocumentSplitter> splitter = SplitterReturning(Rendered(CreatePage(0, null), CreatePage(1, string.Empty), CreatePage(2, "Page three")));
     await _harness.UploadAsync("scan.pdf");
 
     await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object));
@@ -153,9 +176,9 @@ public sealed class IngestionPipelineTests : IDisposable
     byte[]? seen = null;
     Mock<IDocumentSplitter> splitter = new();
     splitter
-      .Setup(s => s.SplitDocumentAsync(It.IsAny<Stream>(), "source.pdf", It.IsAny<CancellationToken>()))
-      .Callback((Stream stream, string _, CancellationToken _) => seen = ReadAll(stream))
-      .ReturnsAsync([CreatePage("one")]);
+      .Setup(s => s.RenderAsync(It.IsAny<Stream>(), "source.pdf", It.IsAny<RenderRequest>(), It.IsAny<CancellationToken>()))
+      .Callback((Stream stream, string _, RenderRequest _, CancellationToken _) => seen = ReadAll(stream))
+      .ReturnsAsync(() => Rendered(CreatePage(0, "one")));
     await _harness.UploadAsync("source.pdf", content: content);
 
     await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object));
@@ -235,7 +258,7 @@ public sealed class IngestionPipelineTests : IDisposable
     Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
     Assert.True(await Db.Sheets.AnyAsync(s => s.BundleId == accepted.BundleId, TestContext.Current.CancellationToken));
     Assert.Equal(0, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
-    Assert.Equal(MockDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(FakeDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -251,10 +274,10 @@ public sealed class IngestionPipelineTests : IDisposable
 
     // The call itself is the behavior: a reused file is never read for metadata again.
     extractor.Verify(e => e.ExtractAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
-    Assert.Equal(MockDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(FakeDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(1, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
-    Assert.Equal(MockDocumentSplitter.PageCount, await Db.Sheets.CountAsync(s => s.BundleId == first.BundleId, TestContext.Current.CancellationToken));
-    Assert.Equal(MockDocumentSplitter.PageCount, await Db.Sheets.CountAsync(s => s.BundleId == second.BundleId, TestContext.Current.CancellationToken));
+    Assert.Equal(FakeDocumentSplitter.PageCount, await Db.Sheets.CountAsync(s => s.BundleId == first.BundleId, TestContext.Current.CancellationToken));
+    Assert.Equal(FakeDocumentSplitter.PageCount, await Db.Sheets.CountAsync(s => s.BundleId == second.BundleId, TestContext.Current.CancellationToken));
     Assert.All(await Db.PageTexts.ToListAsync(TestContext.Current.CancellationToken), t => Assert.EndsWith("a.pdf.", t.Text, StringComparison.Ordinal));
   }
 
@@ -280,14 +303,14 @@ public sealed class IngestionPipelineTests : IDisposable
   {
     await _harness.UploadAsync("twice.pdf");
     IngestionJob job = await ClaimAsync();
-    SplitStage split = new(Db, _harness.Storage, new SourceFileRepository(Db), _harness.Jobs, new MockDocumentSplitter(), Options.Create(new ProcessingOptions()));
+    SplitStage split = new(Db, _harness.Storage, new SourceFileRepository(Db), _harness.Jobs, _harness.Splitter, Options.Create(new ProcessingOptions()));
 
     Assert.Equal(StageOutcome.Advanced, await split.RunAsync(job, IngestionHarness.Worker, TestContext.Current.CancellationToken));
     Db.ChangeTracker.Clear();
     Assert.Equal(StageOutcome.Advanced, await split.RunAsync(job, IngestionHarness.Worker, TestContext.Current.CancellationToken));
 
     Db.ChangeTracker.Clear();
-    Assert.Equal(MockDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(FakeDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -295,7 +318,7 @@ public sealed class IngestionPipelineTests : IDisposable
   {
     await _harness.UploadAsync("taken.pdf");
     IngestionJob job = await ClaimAsync();
-    SplitStage split = new(Db, _harness.Storage, new SourceFileRepository(Db), _harness.Jobs, new MockDocumentSplitter(), Options.Create(new ProcessingOptions()));
+    SplitStage split = new(Db, _harness.Storage, new SourceFileRepository(Db), _harness.Jobs, _harness.Splitter, Options.Create(new ProcessingOptions()));
 
     StageOutcome outcome = await split.RunAsync(job, "another-worker", TestContext.Current.CancellationToken);
 
@@ -310,9 +333,9 @@ public sealed class IngestionPipelineTests : IDisposable
   {
     Mock<IDocumentSplitter> splitter = new();
     splitter
-      .SetupSequence(s => s.SplitDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .SetupSequence(s => s.RenderAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<RenderRequest>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new HttpRequestException("renderer down"))
-      .ReturnsAsync([CreatePage("one")]);
+      .ReturnsAsync(() => Rendered(CreatePage(0, "one")));
     IngestionPipeline pipeline = _harness.CreatePipeline(splitter.Object);
     await _harness.UploadAsync("flaky.pdf");
 
@@ -337,7 +360,7 @@ public sealed class IngestionPipelineTests : IDisposable
   {
     Mock<IDocumentSplitter> splitter = new();
     splitter
-      .Setup(s => s.SplitDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .Setup(s => s.RenderAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<RenderRequest>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new HttpRequestException("renderer down"));
     IngestionPipeline pipeline = _harness.CreatePipeline(splitter.Object);
     await _harness.UploadAsync("broken.pdf");
@@ -366,11 +389,29 @@ public sealed class IngestionPipelineTests : IDisposable
   {
     await _harness.UploadAsync("empty.pdf");
 
-    Assert.Equal(1, await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning([]).Object)));
+    Assert.Equal(1, await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning(Rendered()).Object)));
 
     IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
     Assert.Equal((IngestionStage.Failed, "No pages were found in empty.pdf."), (job.Stage, job.RejectionReason));
     Assert.Equal(SourceFileStatus.Failed, (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Status);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_SplitterRejectsTheFile_FailsAtOnceWithItsReasonWithoutRetrying()
+  {
+    Mock<IDocumentSplitter> splitter = new();
+    splitter
+      .Setup(s => s.RenderAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<RenderRequest>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new IngestionRejectedException("The PDF is password-protected."));
+    await _harness.UploadAsync("locked.pdf");
+
+    Assert.Equal(1, await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object)));
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Failed, "The PDF is password-protected.", 1), (job.Stage, job.RejectionReason, job.Attempts));
+    Assert.Equal(SourceFileStatus.Failed, (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Status);
+    _harness.Time.Advance(TimeSpan.FromHours(1));
+    Assert.Equal(0, await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object)));
   }
 
   [Fact]
@@ -390,7 +431,7 @@ public sealed class IngestionPipelineTests : IDisposable
   {
     IngestionAccepted accepted = await _harness.UploadAsync("empty.pdf");
 
-    await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning([]).Object));
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning(Rendered()).Object));
 
     Assert.Equal(0, await Db.Bundles.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(0, await Db.Acls.CountAsync(TestContext.Current.CancellationToken));
@@ -405,10 +446,10 @@ public sealed class IngestionPipelineTests : IDisposable
     Identity bundleId = await _harness.IngestAsync("first.pdf");
     await _harness.UploadAsync("empty.pdf", bundleId);
 
-    await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning([]).Object));
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning(Rendered()).Object));
 
     Assert.Equal(bundleId, (await Db.Bundles.SingleAsync(TestContext.Current.CancellationToken)).Id);
-    Assert.Equal(MockDocumentSplitter.PageCount, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(FakeDocumentSplitter.PageCount, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -419,9 +460,9 @@ public sealed class IngestionPipelineTests : IDisposable
     await _harness.UploadAsync("good.pdf", first.BundleId);
     Mock<IDocumentSplitter> splitter = new();
     splitter
-      .SetupSequence(s => s.SplitDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync([])
-      .ReturnsAsync([CreatePage("one")]);
+      .SetupSequence(s => s.RenderAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<RenderRequest>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() => Rendered())
+      .ReturnsAsync(() => Rendered(CreatePage(0, "one")));
 
     await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object));
 
@@ -435,9 +476,9 @@ public sealed class IngestionPipelineTests : IDisposable
     byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 shared");
     Mock<IDocumentSplitter> splitter = new();
     splitter
-      .SetupSequence(s => s.SplitDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .SetupSequence(s => s.RenderAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<RenderRequest>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new HttpRequestException("renderer down"))
-      .ReturnsAsync([CreatePage("one")]);
+      .ReturnsAsync(() => Rendered(CreatePage(0, "one")));
     IngestionPipeline pipeline = _harness.CreatePipeline(splitter.Object);
     await _harness.UploadAsync("a.pdf", content: content);
     _harness.Time.Advance(TimeSpan.FromSeconds(1));
@@ -469,7 +510,7 @@ public sealed class IngestionPipelineTests : IDisposable
     _harness.Time.Advance(TimeSpan.FromSeconds(1));
     IngestionAccepted second = await _harness.UploadAsync("b.pdf", content: content);
 
-    await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning([]).Object));
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning(Rendered()).Object));
 
     IngestionJob waiting = await Db.IngestionJobs.AsNoTracking().SingleAsync(j => j.Id == second.JobId, TestContext.Current.CancellationToken);
     Assert.Equal((IngestionStage.Failed, "The file could not be processed."), (waiting.Stage, waiting.RejectionReason));
@@ -505,7 +546,7 @@ public sealed class IngestionPipelineTests : IDisposable
     Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
     Identity fileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
     Assert.Contains(RenditionKeys.For(fileId, 1, RenditionKind.Thumbnail), _harness.Storage.Keys);
-    Assert.Equal(MockDocumentSplitter.PageCount, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(FakeDocumentSplitter.PageCount, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
   }
 
   public void Dispose() => _harness.Dispose();
@@ -514,14 +555,16 @@ public sealed class IngestionPipelineTests : IDisposable
     await _harness.Jobs.ClaimAsync(IngestionHarness.Worker, TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken)
       ?? throw new InvalidOperationException("No job to claim.");
 
-  private static Mock<IDocumentSplitter> SplitterReturning(IReadOnlyList<PageRenditions> pages)
+  private static Mock<IDocumentSplitter> SplitterReturning(RenderedPages rendered)
   {
     Mock<IDocumentSplitter> splitter = new();
     splitter
-      .Setup(s => s.SplitDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync(pages);
+      .Setup(s => s.RenderAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<RenderRequest>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(rendered);
     return splitter;
   }
+
+  private static RenderedPages Rendered(params PageRenditions[] pages) => new(pages.Length, pages);
 
   private static Mock<IFileMetadataExtractor> ExtractorReturning(IReadOnlyList<MetadataEntry> entries)
   {
@@ -532,13 +575,13 @@ public sealed class IngestionPipelineTests : IDisposable
     return extractor;
   }
 
-  private static PageRenditions CreatePage(string? text) =>
+  private static PageRenditions CreatePage(int sourceIndex, string? text) =>
     new(
-      ".png",
+      sourceIndex,
+      ".jpg",
       _ => Task.FromResult<Stream>(new MemoryStream([1])),
       _ => Task.FromResult<Stream>(new MemoryStream([2])),
-      _ => Task.FromResult<Stream>(new MemoryStream([3])),
-      text);
+      Text: text);
 
   private static byte[] ReadAll(Stream stream)
   {

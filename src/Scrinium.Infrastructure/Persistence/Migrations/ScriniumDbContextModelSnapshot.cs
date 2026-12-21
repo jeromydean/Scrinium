@@ -213,6 +213,49 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.ToTable("PageTexts");
                 });
 
+            modelBuilder.Entity("Scrinium.Core.Models.RenditionRequest", b =>
+                {
+                    b.Property<Guid>("SourceFileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SourceIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("FailedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("LeaseOwner")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("NotBefore")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("SourceFileId", "SourceIndex", "Kind");
+
+                    b.HasIndex("NotBefore")
+                        .HasFilter("\"FailedAt\" IS NULL");
+
+                    b.ToTable("RenditionRequests");
+                });
+
             modelBuilder.Entity("Scrinium.Core.Models.Sheet", b =>
                 {
                     b.Property<Guid>("Id")
@@ -384,6 +427,15 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Scrinium.Core.Models.PageText", b =>
+                {
+                    b.HasOne("Scrinium.Core.Models.SourceFile", null)
+                        .WithMany()
+                        .HasForeignKey("SourceFileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.RenditionRequest", b =>
                 {
                     b.HasOne("Scrinium.Core.Models.SourceFile", null)
                         .WithMany()

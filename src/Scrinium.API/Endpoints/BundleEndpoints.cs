@@ -1,3 +1,4 @@
+using System.Globalization;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
@@ -9,7 +10,8 @@ namespace Scrinium.API.Endpoints;
 /// <summary>
 /// Maps <c>GET /api/bundles/{bundleId}/sheets</c> (a bundle's sheets in viewing order) and
 /// <c>GET /api/sheets/{sheetId}/renditions/{kind}</c> (a sheet's page PDF, preview or thumbnail).
-/// A bundle or sheet the caller may not see answers 404, like one that does not exist.
+/// A bundle or sheet the caller may not see answers 404, like one that does not exist. A rendition that
+/// is not stored yet answers 503 with <c>Retry-After</c> while the processing worker renders it (RENDER-1).
 /// </summary>
 public static class BundleEndpoints
 {
@@ -24,6 +26,9 @@ public static class BundleEndpoints
 
   /// <summary>The 404 detail when the caller may see the sheet but its rendition is not stored.</summary>
   public const string RenditionMissingDetail = "The rendition is not available.";
+
+  /// <summary>The 503 detail when the rendition is not stored yet and has been queued for rendering (RENDER-1).</summary>
+  public const string RenditionRenderingDetail = "The rendition is being rendered.";
 
   private const string NoAccessTokensDetail = "An authenticated user with at least one access token is required.";
 
@@ -83,6 +88,11 @@ public static class BundleEndpoints
         return Results.Stream(blob.Content, blob.ContentType ?? "application/octet-stream");
       case RenditionResult.RenditionMissing:
         return Results.Problem(RenditionMissingDetail, statusCode: StatusCodes.Status404NotFound);
+      case RenditionResult.Rendering:
+        // RENDER-1: the processing worker renders it; the client asks again after Retry-After.
+        context.Response.Headers.RetryAfter = ((int)RenditionResult.Rendering.RetryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        context.Response.Headers.CacheControl = "no-store";
+        return Results.Problem(RenditionRenderingDetail, statusCode: StatusCodes.Status503ServiceUnavailable);
       default:
         return Results.Problem(SheetNotFoundDetail, statusCode: StatusCodes.Status404NotFound);
     }

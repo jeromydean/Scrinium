@@ -22,7 +22,20 @@ public sealed class NotifyChannel
     LISTEN scrinium_ingestion
     """);
 
-  /// <summary>The channel name the trigger passes to <c>pg_notify</c>.</summary>
+  /// <summary>New rendition requests (trigger <c>RenditionRequests_Notify</c>, RENDER-1).</summary>
+  public static NotifyChannel Rendering { get; } = new("scrinium_rendering", """
+    LISTEN scrinium_rendering
+    """);
+
+  /// <summary>
+  /// Both channels of the processing worker on one connection: <see cref="Ingestion"/> and
+  /// <see cref="Rendering"/>. A notification on either wakes it.
+  /// </summary>
+  public static NotifyChannel Processing { get; } = new("scrinium_ingestion+scrinium_rendering", """
+    LISTEN scrinium_ingestion; LISTEN scrinium_rendering
+    """);
+
+  /// <summary>The channel's name, or for <see cref="Processing"/> both names; used in logs.</summary>
   public string Name { get; }
 
   /// <summary>The statement that listens on the channel.</summary>

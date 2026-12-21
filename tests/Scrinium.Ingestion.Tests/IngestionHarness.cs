@@ -70,7 +70,10 @@ public sealed class IngestionHarness : IDisposable
       Time,
       NullLogger<DocumentIngestionService>.Instance);
 
-  /// <summary>Makes a pipeline with the mock splitter and extractor unless others are given.</summary>
+  /// <summary>The fake splitter the pipeline uses unless another is given.</summary>
+  public FakeDocumentSplitter Splitter { get; } = new();
+
+  /// <summary>Makes a pipeline with <see cref="Splitter"/> and the mock extractor unless others are given.</summary>
   public IngestionPipeline CreatePipeline(IDocumentSplitter? splitter = null, IFileMetadataExtractor? extractor = null, IStorageService? storage = null, int maxAttempts = IngestionRetry.MaxAttempts)
   {
     IOptions<ProcessingOptions> options = Options.Create(new ProcessingOptions { MaxAttempts = maxAttempts });
@@ -87,7 +90,7 @@ public sealed class IngestionHarness : IDisposable
       bundles,
       sheets,
       outbox,
-      new SplitStage(Db, blobs, sourceFiles, jobs, splitter ?? new MockDocumentSplitter(), options),
+      new SplitStage(Db, blobs, sourceFiles, jobs, splitter ?? Splitter, options),
       new ExtractStage(Db, blobs, sourceFiles, jobs, extractor ?? new MockFileMetadataExtractor(), options, NullLogger<ExtractStage>.Instance),
       new AttachStage(Db, sourceFiles, bundles, sheets, outbox, jobs, Ids, Time, options),
       Ids,

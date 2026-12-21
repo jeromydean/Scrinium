@@ -48,12 +48,24 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   /// <summary>The sentence shown when a thumbnail is larger than <see cref="MaxThumbnailBytes"/>.</summary>
   public const string ThumbnailTooLargeMessage = "This thumbnail is too large to show (over 2 MB).";
 
-  private readonly HttpClient _httpClient;
+  /// <summary>
+  /// How long a page or thumbnail request keeps asking again while the API answers 503 with
+  /// <c>Retry-After</c> (the rendition is being rendered); then it shows the "not available" sentence.
+  /// </summary>
+  public static readonly TimeSpan RenderingWaitLimit = TimeSpan.FromSeconds(15);
 
-  public ScriniumApiClient(HttpClient httpClient)
+  /// <summary>The shortest wait between two requests for a rendition that is being rendered.</summary>
+  public static readonly TimeSpan MinRenderingWait = TimeSpan.FromMilliseconds(500);
+
+  private readonly HttpClient _httpClient;
+  private readonly TimeProvider _timeProvider;
+
+  public ScriniumApiClient(HttpClient httpClient, TimeProvider timeProvider)
   {
     ArgumentNullException.ThrowIfNull(httpClient);
+    ArgumentNullException.ThrowIfNull(timeProvider);
     _httpClient = httpClient;
+    _timeProvider = timeProvider;
   }
 
   public async Task<ApiStatus> ProbeAsync(CancellationToken ct = default)
@@ -218,7 +230,31 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private async Task<byte[]> GetRenditionAsync(Guid sheetId, string kind, RenditionLimits limits, CancellationToken ct)
   {
     string path = SheetsPath + Uri.EscapeDataString(sheetId.ToString()) + "/renditions/" + Uri.EscapeDataString(kind);
+    DateTimeOffset giveUpAt = _timeProvider.GetUtcNow() + RenderingWaitLimit;
 
+    while (true)
+    {
+      RenditionAnswer answer = await TryGetRenditionAsync(path, limits, ct);
+      if (answer.Bytes is not null)
+      {
+        return answer.Bytes;
+      }
+
+      // 503 with Retry-After: the server is rendering it (RENDER-1). Ask again after the wait,
+      // unless that would go past the limit; then the rendition counts as not available.
+      TimeSpan wait = answer.RetryAfter;
+      if (_timeProvider.GetUtcNow() + wait > giveUpAt)
+      {
+        throw new ScriniumApiException(limits.NotAvailableMessage, HttpStatusCode.ServiceUnavailable);
+      }
+
+      await Task.Delay(wait, _timeProvider, ct);
+    }
+  }
+
+  // The rendition's bytes, or how long to wait when the server is rendering it.
+  private async Task<RenditionAnswer> TryGetRenditionAsync(string path, RenditionLimits limits, CancellationToken ct)
+  {
     try
     {
       using (CancellationTokenSource timeout = CreateApiTimeout(ct))
@@ -229,13 +265,18 @@ public sealed class ScriniumApiClient : IScriniumApiClient
           throw new ScriniumApiException(limits.NotAvailableMessage, response.StatusCode);
         }
 
+        if (response.StatusCode == HttpStatusCode.ServiceUnavailable && ReadRetryAfter(response) is TimeSpan retryAfter)
+        {
+          return new RenditionAnswer(null, retryAfter);
+        }
+
         await ThrowIfFailedAsync(response, timeout.Token);
         if (response.Content.Headers.ContentLength > limits.MaxBytes)
         {
           throw new ScriniumApiException(limits.TooLargeMessage, response.StatusCode);
         }
 
-        return await ReadLimitedAsync(response, limits, timeout.Token);
+        return new RenditionAnswer(await ReadLimitedAsync(response, limits, timeout.Token), TimeSpan.Zero);
       }
     }
     catch (HttpRequestException ex)
@@ -246,6 +287,20 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     {
       throw new ScriniumApiException(UnreachableMessage, null, ex);
     }
+  }
+
+  // Retry-After as seconds or as a date; a date in the past means "now". Waits shorter than
+  // MinRenderingWait are raised to it, so a server answering 0 is not asked in a tight loop.
+  private TimeSpan? ReadRetryAfter(HttpResponseMessage response)
+  {
+    RetryConditionHeaderValue? header = response.Headers.RetryAfter;
+    TimeSpan? wait = header?.Delta ?? (header?.Date is DateTimeOffset date ? date - _timeProvider.GetUtcNow() : null);
+    if (wait is null)
+    {
+      return null;
+    }
+
+    return wait.Value < MinRenderingWait ? MinRenderingWait : wait.Value;
   }
 
   /// <summary>

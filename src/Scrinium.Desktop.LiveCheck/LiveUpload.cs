@@ -28,9 +28,22 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
   public static string FileNameFor(string runId) =>
     string.Format(CultureInfo.InvariantCulture, "scrinium-live-{0}-check.pdf", runId);
 
-  /// <summary>A small, obviously synthetic PDF-like file that names the run.</summary>
+  /// <summary>How many pages <see cref="SyntheticPdf"/> has.</summary>
+  public const int PageCount = 3;
+
+  /// <summary>
+  /// A small, valid, obviously synthetic PDF of <see cref="PageCount"/> pages that names the run on every page. Each page has its
+  /// own background color and a large page number (<see cref="Ingestion.Rendering.SyntheticPdf.CreateDocument"/>), so the
+  /// thumbnails differ.
+  /// </summary>
   public static byte[] SyntheticPdf(string runId) =>
-    Encoding.ASCII.GetBytes(string.Format(CultureInfo.InvariantCulture, "%PDF-1.4\n% Scrinium UI live check {0}\n%%EOF\n", runId));
+    Ingestion.Rendering.SyntheticPdf.CreateDocument(Enumerable.Range(1, PageCount)
+      .Select(page => (IReadOnlyList<string>)
+      [
+        string.Format(CultureInfo.InvariantCulture, "Scrinium UI live check {0}", runId),
+        string.Format(CultureInfo.InvariantCulture, "Synthetic page {0}", page),
+      ])
+      .ToList());
 
   /// <summary>
   /// Uploads the run's file, waits until the processing worker reports it <see cref="UploadProcessingState.Ready"/>, reads its

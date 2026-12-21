@@ -6,22 +6,37 @@ using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Infrastructure.Services;
 
-/// <summary>Reads bundles and renditions, deciding access from the bundle's ACL.</summary>
+/// <summary>
+/// Reads bundles and renditions, deciding access from the bundle's ACL. A missing rendition of a page
+/// of a ready file is asked for (<see cref="IRenditionRequestRepository"/>, RENDER-1), and the caller
+/// is told it is being rendered; the API itself never renders.
+/// </summary>
 public sealed class BundleReader : IBundleReader
 {
   private readonly IBundleRepository _bundles;
   private readonly ISheetRepository _sheets;
+  private readonly ISourceFileRepository _sourceFiles;
+  private readonly IRenditionRequestRepository _renditionRequests;
   private readonly IStorageService _storage;
 
   /// <summary>Creates the reader.</summary>
   /// <exception cref="ArgumentNullException">A dependency is null.</exception>
-  public BundleReader(IBundleRepository bundles, ISheetRepository sheets, IStorageService storage)
+  public BundleReader(
+    IBundleRepository bundles,
+    ISheetRepository sheets,
+    ISourceFileRepository sourceFiles,
+    IRenditionRequestRepository renditionRequests,
+    IStorageService storage)
   {
     ArgumentNullException.ThrowIfNull(bundles);
     ArgumentNullException.ThrowIfNull(sheets);
+    ArgumentNullException.ThrowIfNull(sourceFiles);
+    ArgumentNullException.ThrowIfNull(renditionRequests);
     ArgumentNullException.ThrowIfNull(storage);
     _bundles = bundles;
     _sheets = sheets;
+    _sourceFiles = sourceFiles;
+    _renditionRequests = renditionRequests;
     _storage = storage;
   }
 
@@ -55,7 +70,27 @@ public sealed class BundleReader : IBundleReader
 
     string blobKey = RenditionKeys.For(sheet.SourceFileId, sheet.SourceIndex, kind);
     StoredBlob? blob = await _storage.OpenBlobAsync(blobKey, ct);
-    return blob is null ? new RenditionResult.RenditionMissing() : new RenditionResult.Found(blob);
+    if (blob is not null)
+    {
+      return new RenditionResult.Found(blob);
+    }
+
+    return await CanRenderAsync(sheet, kind, ct) ? await RequestAsync(sheet, kind, ct) : new RenditionResult.RenditionMissing();
+  }
+
+  // A page of a ready file that has not failed to render before.
+  private async Task<bool> CanRenderAsync(Sheet sheet, RenditionKind kind, CancellationToken ct)
+  {
+    SourceFile? file = await _sourceFiles.GetByIdAsync(sheet.SourceFileId, ct);
+    return file is { Status: SourceFileStatus.Ready, PageCount: int pageCount }
+      && sheet.SourceIndex < pageCount
+      && !await _renditionRequests.HasFailedAsync(sheet.SourceFileId, sheet.SourceIndex, kind, ct);
+  }
+
+  private async Task<RenditionResult> RequestAsync(Sheet sheet, RenditionKind kind, CancellationToken ct)
+  {
+    await _renditionRequests.AddIfMissingAsync(sheet.SourceFileId, sheet.SourceIndex, kind, ct);
+    return new RenditionResult.Rendering();
   }
 
   // Returns the bundle when its ACL grants one of the caller's tokens, otherwise null.

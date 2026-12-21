@@ -12,15 +12,15 @@ using Scrinium.Desktop.Views;
 namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
-/// UI-9: the upload's result row shows its thumbnail, the facts and a snippet that highlights the run
-/// id, carries an accessible name, and the filter panel's file type and upload date filters keep or
+/// UI-9: the upload's result row shows its thumbnail, the facts and no snippet (pages have no text
+/// until ING-5 and ING-3), carries an accessible name, and the filter panel's file type and upload date filters keep or
 /// drop it on the real server.
 /// </summary>
 public sealed class ResultRowCheck : ILiveCheck
 {
   public string Name => "result-row";
 
-  public string Description => "the row shows thumbnail, facts, highlighted snippet and accessible name; filters keep or drop it";
+  public string Description => "the row shows thumbnail, facts, no snippet (no page text yet) and accessible name; filters keep or drop it";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -42,11 +42,12 @@ public sealed class ResultRowCheck : ILiveCheck
     LiveSession.Expect(item.Detail == expectedDetail, $"The row's facts read '{expectedDetail}' (got '{item.Detail}').");
 
     session.Note("Snippet: " + string.Concat(item.Snippet.Select(p => p.Match ? "[" + p.Text + "]" : p.Text)));
-    LiveSession.Expect(
-      item.Snippet.Any(p => p.Match && p.Text.Contains(upload.RunId, StringComparison.OrdinalIgnoreCase)),
-      "The snippet has a matched part containing the run id.");
+    // ING-1: pages have no extracted text until Tika (ING-5) and OCR (ING-3), so the run id matches only
+    // the file name: the row has no snippet and hides its snippet line. The highlighted snippet itself
+    // is covered by the headless MainWindowTests.
+    LiveSession.Expect(item.Snippet.Count == 0, "The row has no snippet: the run id is only in the file name, and pages have no text yet.");
     SnippetTextBlock snippet = row.GetVisualDescendants().OfType<SnippetTextBlock>().Single();
-    LiveSession.Expect(snippet.IsVisible && snippet.Inlines is { Count: > 0 }, "The row shows the snippet.");
+    LiveSession.Expect(!snippet.IsVisible, "The row hides the empty snippet line.");
 
     string? accessibleName = AutomationProperties.GetName(row);
     session.Note("Accessible name: " + accessibleName);
