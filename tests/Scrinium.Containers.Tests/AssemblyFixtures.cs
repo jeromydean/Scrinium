@@ -5,3 +5,4 @@ using Scrinium.Containers.Tests;
 [assembly: AssemblyFixture(typeof(SolrFixture))]
 [assembly: AssemblyFixture(typeof(SeaweedFsFixture))]
 [assembly: AssemblyFixture(typeof(GotenbergFixture))]
+[assembly: AssemblyFixture(typeof(TikaFixture))]

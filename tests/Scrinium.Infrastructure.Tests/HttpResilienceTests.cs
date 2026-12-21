@@ -143,6 +143,48 @@ public sealed class HttpResilienceTests : IDisposable
   }
 
   [Fact]
+  public async Task GetAsync_ExtractionAttemptHangs_IsCutOffAfter90Seconds()
+  {
+    _handler.Hang = true;
+    HttpClient client = CreateClient(HttpResilience.ExtractionSection);
+
+    await Assert.ThrowsAsync<TimeoutRejectedException>(() => RunWithClockAsync(client.GetAsync("meta", TestContext.Current.CancellationToken)));
+
+    Assert.Equal(TimeSpan.FromSeconds(90), HttpResilience.ExtractionAttemptTimeout);
+    Assert.Equal(TimeSpan.FromSeconds(90), HttpResilience.ExtractionTotalTimeout);
+    Assert.Equal(TimeSpan.FromSeconds(90), _handler.CancelledAfter[0]);
+  }
+
+  [Fact]
+  public async Task SendAsync_ExtractionRetryDisabledAndTikaHangs_IsSentOnceAndCutOffAfter90Seconds()
+  {
+    _handler.Hang = true;
+    HttpClient client = CreateClient(HttpResilience.ExtractionSection);
+    using (HttpRequestMessage request = new(HttpMethod.Put, "tika"))
+    {
+      HttpResilience.DisableRetry(request);
+
+      await Assert.ThrowsAsync<TimeoutRejectedException>(() => RunWithClockAsync(client.SendAsync(request, TestContext.Current.CancellationToken)));
+    }
+
+    Assert.Single(_handler.Attempts);
+    Assert.Equal(TimeSpan.FromSeconds(90), _handler.CancelledAfter[0]);
+  }
+
+  [Fact]
+  public async Task GetAsync_ExtractionSectionOverridesTheAttemptTimeout_UsesTheConfiguredTimeout()
+  {
+    _handler.Hang = true;
+    HttpClient client = CreateClient(
+      HttpResilience.ExtractionSection,
+      new Dictionary<string, string?> { [HttpResilience.ExtractionSection + ":AttemptTimeout:Timeout"] = "00:00:20" });
+
+    await Assert.ThrowsAsync<TimeoutRejectedException>(() => RunWithClockAsync(client.GetAsync("meta", TestContext.Current.CancellationToken)));
+
+    Assert.Equal(TimeSpan.FromSeconds(20), _handler.CancelledAfter[0]);
+  }
+
+  [Fact]
   public async Task GetAsync_SectionOverridesTheRetries_UsesTheConfiguredCount()
   {
     _handler.Answer(HttpStatusCode.ServiceUnavailable);

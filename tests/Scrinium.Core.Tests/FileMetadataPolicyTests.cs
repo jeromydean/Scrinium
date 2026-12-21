@@ -44,6 +44,10 @@ public class FileMetadataPolicyTests
   [InlineData("altitude")]
   [InlineData("exif.GPSLatitude")]
   [InlineData("xmp.location")]
+  [InlineData("geo.lat")]
+  [InlineData("geo.long")]
+  [InlineData("geo.alt")]
+  [InlineData("exif.geo.lat")]
   public void Apply_LocationKey_IsDropped(string key)
   {
     IReadOnlyList<MetadataEntry> result = FileMetadataPolicy.Apply([new(key, "52.37"), new("title", "kept")]);
@@ -54,6 +58,8 @@ public class FileMetadataPolicyTests
   [Theory]
   [InlineData("locations_visited")]
   [InlineData("altitude_unit_note")]
+  [InlineData("geometry")]
+  [InlineData("pdf.geography")]
   public void IsLocationKey_KeyOnlyResemblingLocation_ReturnsFalse(string key)
   {
     Assert.False(FileMetadataPolicy.IsLocationKey(key));

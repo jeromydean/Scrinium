@@ -17,6 +17,7 @@ public static class FileMetadataPolicy
 
   private static readonly HashSet<string> LocationKeys = new(StringComparer.Ordinal)
   {
+    "geo",
     "location",
     "latitude",
     "longitude",
@@ -57,8 +58,8 @@ public static class FileMetadataPolicy
 
   /// <summary>
   /// Returns <c>true</c> for a normalized key that holds location data: any dot-separated part
-  /// that starts with <c>gps</c> or is <c>location</c>, <c>latitude</c>, <c>longitude</c> or
-  /// <c>altitude</c> (so <c>gps.latitude</c> and <c>exif.gpslatitude</c> are both caught).
+  /// that starts with <c>gps</c> or is <c>geo</c>, <c>location</c>, <c>latitude</c>, <c>longitude</c> or
+  /// <c>altitude</c> (so <c>gps.latitude</c>, <c>exif.gpslatitude</c> and Tika's <c>geo.lat</c> are all caught).
   /// </summary>
   public static bool IsLocationKey(string key)
   {

@@ -14,6 +14,7 @@ public sealed class ContainerImagesTests
     Assert.Equal(ContainerImages.Solr, images["solr"]);
     Assert.Equal(ContainerImages.SeaweedFs, images["seaweedfs"]);
     Assert.Equal(ContainerImages.Gotenberg, images["gotenberg"]);
+    Assert.Equal(ContainerImages.Tika, images["tika"]);
   }
 
   [Fact]

@@ -30,9 +30,10 @@ Podman is used when installed, otherwise Docker. On Windows/macOS, if Podman can
 | Solr | http://localhost:8983/solr/ | `http://solr:8983/solr/` | none. Core `scrinium`. |
 | SeaweedFS filer | http://localhost:8888/ | `http://seaweedfs:8888/` | none. Master UI: http://localhost:9333 |
 | Gotenberg | http://localhost:3000/ | `http://gotenberg:3000/` | none. Converts Office and text files to PDF (CONV-1); only the processing worker calls it. |
+| Tika | http://localhost:9998/ | `http://tika:9998/` | none. Reads file metadata and PDF page text (ING-5); only the processing worker calls it. |
 | Keycloak | http://localhost:8180/admin | `http://keycloak:8080` | `admin` / `scrinium-dev-only` |
 
-App settings already match: `Search:Solr:BaseUrl` = `http://localhost:8983/solr/scrinium/`, `Storage:SeaweedFS:BaseUrl` = `http://localhost:8888/`, `Conversion:Gotenberg:BaseUrl` = `http://localhost:3000/` (processing worker).
+App settings already match: `Search:Solr:BaseUrl` = `http://localhost:8983/solr/scrinium/`, `Storage:SeaweedFS:BaseUrl` = `http://localhost:8888/`, `Conversion:Gotenberg:BaseUrl` = `http://localhost:3000/` and `Extraction:Tika:BaseUrl` = `http://localhost:9998/` (processing worker).
 
 Connection string (set in user-secrets by `up.ps1`):
 
@@ -182,9 +183,25 @@ Flags in `docker-compose.yml`:
 
 What Gotenberg answers for each kind of file (measured, not guessed) is in `docs/benchmarks/CONV-1.md`: a password-protected DOCX, XLSX or ODT is a 400 whose text says `password-protected`; a damaged file, and a password-protected legacy DOC or XLS, are a 500 that the processing worker retries. The dev stack has outbound network access, so a document that links a remote image may make LibreOffice fetch it; a deployment must not allow that (OPS item in `PLAN.md`).
 
+## Tika (extraction)
+
+`apache/tika:3.4.0.0-full` (pinned; `ContainerImages.Tika` must equal it) reads each upload's metadata and the text layer of each PDF page (ING-5). The processing worker's `TikaExtractor` calls `PUT meta` (metadata as JSON) and `PUT tika` (page text as XHTML); the API and the Worker never call it. Check it with `curl http://localhost:9998/version`. The pipeline doesn't call it yet (ING-5b); until then uploads keep the mock metadata.
+
+The `-full` image carries Tesseract and its language packs for OCR (ING-3). Every request sends `X-Tika-OCRskipOcr: true` (no OCR) and `X-Tika-Skip-Embedded: true` (attachments in a file are ignored).
+
+Settings are in `docker/tika/tika-config.xml`, mounted read-only at `/tika-config.xml` (the container tests copy in the same file):
+
+| Setting | Why |
+|---|---|
+| `taskTimeoutMillis` 60000 | Tika stops a parse after 60 s. It parses in a forked child process (the default), so a hang or an out-of-memory restarts the child, not the server. The client's timeout (`Http:Resilience:Extraction`, 90 s) is longer, so Tika gives up first. |
+| `forkedJvmArgs` `-Xmx1g` | The child's heap. |
+| `endpoints` `meta`, `tika`, `version` | Only the routes the processing worker calls, plus `/version` for the health check. Every other route answers 404. |
+
+What Tika answers for each kind of file (measured, not guessed) is in `docs/benchmarks/ING-5.md`: a PDF that needs a password, bytes that aren't the declared type, or an empty file are a 422 (the file is stored without metadata or text). A truncated PDF is a 200 with the pages Tika could recover. When a parse times out, Tika drops the connection and restarts its child process; the request fails and the processing worker's stage retries it. Tika picks its parser from the `Content-Type` the client sends, which is the type the API checked. The dev stack has outbound network access; a deployment should give Tika none (OPS item in `PLAN.md`).
+
 ## Container tests
 
-`tests/Scrinium.Containers.Tests` (TEST-2) tests the code only real services can check: the outbox claim (`FOR UPDATE SKIP LOCKED`), the `NOTIFY` trigger and listener, the dead-letter view, retention, the document number sequence and the EF migrations on PostgreSQL; schema setup, indexing, ACL-filtered search, highlighting, deletes and the reset on Solr; blob round trips on SeaweedFS; conversions of Office and text files to PDF on Gotenberg. The tests start their own containers with [Testcontainers](https://dotnet.testcontainers.org/), one per service per run, on random ports, so they run whether the dev stack is up or not and never touch its data.
+`tests/Scrinium.Containers.Tests` (TEST-2) tests the code only real services can check: the outbox claim (`FOR UPDATE SKIP LOCKED`), the `NOTIFY` trigger and listener, the dead-letter view, retention, the document number sequence and the EF migrations on PostgreSQL; schema setup, indexing, ACL-filtered search, highlighting, deletes and the reset on Solr; blob round trips on SeaweedFS; conversions of Office and text files to PDF on Gotenberg; metadata and page text on Tika. The tests start their own containers with [Testcontainers](https://dotnet.testcontainers.org/), one per service per run, on random ports, so they run whether the dev stack is up or not and never touch its data.
 
 ```powershell
 .\docker\container-tests.ps1                          # all of them (about a minute with a warm build)

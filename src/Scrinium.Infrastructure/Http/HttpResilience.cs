@@ -8,7 +8,7 @@ namespace Scrinium.Infrastructure.Http;
 
 /// <summary>
 /// The standard retries, timeouts and circuit breaker for the typed <see cref="HttpClient"/>s that
-/// call Scrinium's internal services (SeaweedFS, Solr, Gotenberg; later Tika, S3).
+/// call Scrinium's internal services (SeaweedFS, Solr, Gotenberg, Tika; later S3).
 /// </summary>
 /// <remarks>
 /// Every request is tried at most 1 + <see cref="MaxRetries"/> times, with exponential backoff and
@@ -27,6 +27,9 @@ public static class HttpResilience
 
   /// <summary>Configuration section of the document converter client (Gotenberg).</summary>
   public const string ConversionSection = "Http:Resilience:Conversion";
+
+  /// <summary>Configuration section of the metadata and page-text extractor client (Tika).</summary>
+  public const string ExtractionSection = "Http:Resilience:Extraction";
 
   /// <summary>Retries after the first attempt.</summary>
   public const int MaxRetries = 3;
@@ -53,12 +56,23 @@ public static class HttpResilience
   /// <summary>Per-attempt timeout of the document converter client.</summary>
   public static readonly TimeSpan ConversionAttemptTimeout = TimeSpan.FromSeconds(150);
 
+  /// <summary>
+  /// Whole-call timeout of the extractor client. Tika stops a parse after 60 s (<c>taskTimeoutMillis</c> in
+  /// <c>docker/tika/tika-config.xml</c>), so its answer comes first. The extractor sends each request once
+  /// (<see cref="DisableRetry"/>), so the two timeouts are the same. The spike measured 0.8 s for a 3.6 MB PDF
+  /// (<c>docs/benchmarks/ING-5.md</c>); two calls fit well inside <c>ProcessingOptions.LeaseDuration</c> (10 minutes).
+  /// </summary>
+  public static readonly TimeSpan ExtractionTotalTimeout = TimeSpan.FromSeconds(90);
+
+  /// <summary>Per-attempt timeout of the extractor client.</summary>
+  public static readonly TimeSpan ExtractionAttemptTimeout = TimeSpan.FromSeconds(90);
+
   private static readonly HttpRequestOptionsKey<bool> NoRetryKey = new("Scrinium.Http.NoRetry");
 
   /// <summary>
   /// Adds the standard resilience handler to a typed or named client. The blob storage section
-  /// (<see cref="StorageSection"/>) and the conversion section (<see cref="ConversionSection"/>) get longer
-  /// timeouts; every other section the default ones.
+  /// (<see cref="StorageSection"/>), the conversion section (<see cref="ConversionSection"/>) and the extraction
+  /// section (<see cref="ExtractionSection"/>) get longer timeouts; every other section the default ones.
   /// </summary>
   /// <param name="builder">The client's builder, from <c>AddHttpClient</c>.</param>
   /// <param name="configuration">The app's configuration.</param>
@@ -113,6 +127,11 @@ public static class HttpResilience
     if (string.Equals(section, ConversionSection, StringComparison.OrdinalIgnoreCase))
     {
       return (ConversionTotalTimeout, ConversionAttemptTimeout);
+    }
+
+    if (string.Equals(section, ExtractionSection, StringComparison.OrdinalIgnoreCase))
+    {
+      return (ExtractionTotalTimeout, ExtractionAttemptTimeout);
     }
 
     return (DefaultTotalTimeout, DefaultAttemptTimeout);

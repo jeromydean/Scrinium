@@ -113,6 +113,24 @@ services:
       timeout: 5s
       retries: 30
 
+  tika:
+    # The -full variant carries Tesseract for OCR (ING-3); ING-5 switches OCR off on every request.
+    image: apache/tika:3.4.0.0-full
+    container_name: scrinium-tika
+    # Reads file metadata and PDF page text (ING-5). Called only by the processing worker
+    # (Extraction:Tika:BaseUrl = http://localhost:9998/). Settings and why: docker/tika/tika-config.xml.
+    command: ["-c", "/tika-config.xml"]
+    ports:
+      - "9998:9998"
+    volumes:
+      - ./docker/tika/tika-config.xml:/tika-config.xml:ro
+    healthcheck:
+      # 127.0.0.1, not localhost: Tika listens on IPv4 only.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9998/version || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.3
     container_name: scrinium-keycloak

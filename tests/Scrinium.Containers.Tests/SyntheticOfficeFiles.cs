@@ -46,6 +46,47 @@ public static class SyntheticOfficeFiles
         """));
   }
 
+  /// <summary>
+  /// A DOCX like <see cref="Docx(IReadOnlyList{string})"/> that also has core properties (<c>docProps/core.xml</c>):
+  /// a title, an author, keywords in one string, and a creation date with a zone (ING-5).
+  /// </summary>
+  public static byte[] Docx(IReadOnlyList<string> pages, string title, string author, string keywords, DateTimeOffset created)
+  {
+    ArgumentNullException.ThrowIfNull(pages);
+    ArgumentNullException.ThrowIfNull(title);
+    ArgumentNullException.ThrowIfNull(author);
+    ArgumentNullException.ThrowIfNull(keywords);
+    StringBuilder body = new();
+    for (int i = 0; i < pages.Count; i++)
+    {
+      if (i > 0)
+      {
+        body.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+      }
+
+      body.Append("<w:p><w:r><w:t>").Append(SecurityElement.Escape(pages[i])).Append("</w:t></w:r></w:p>");
+    }
+
+    string createdText = created.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture);
+    return Zip(
+      ("[Content_Types].xml", $"""
+        {XmlHeader}
+        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>
+        """),
+      ("_rels/.rels", $"""
+        {XmlHeader}
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>
+        """),
+      ("docProps/core.xml", $"""
+        {XmlHeader}
+        <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>{SecurityElement.Escape(title)}</dc:title><dc:creator>{SecurityElement.Escape(author)}</dc:creator><cp:keywords>{SecurityElement.Escape(keywords)}</cp:keywords><dcterms:created xsi:type="dcterms:W3CDTF">{createdText}</dcterms:created></cp:coreProperties>
+        """),
+      ("word/document.xml", $"""
+        {XmlHeader}
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}<w:sectPr/></w:body></w:document>
+        """));
+  }
+
   /// <summary>An XLSX with one worksheet per item, each holding the item's text in cell A1.</summary>
   public static byte[] Xlsx(IReadOnlyList<string> sheets)
   {

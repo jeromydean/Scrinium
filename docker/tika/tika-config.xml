@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Apache Tika server settings for the dev stack (ING-5), mounted read-only at /tika-config.xml.
+  The container tests (TikaFixture) mount the same file. Measurements behind these values:
+  docs/benchmarks/ING-5.md.
+-->
+<properties>
+  <server>
+    <params>
+      <!--
+        Tika parses in a forked child JVM (the default), so a parser that hangs or runs out of memory
+        restarts the child, not the server. A parse that takes longer than this is stopped and the request
+        fails. It must stay below the client's per-attempt timeout (Http:Resilience:Extraction, 90 s).
+      -->
+      <taskTimeoutMillis>60000</taskTimeoutMillis>
+      <forkedJvmArgs>
+        <arg>-Xmx1g</arg>
+      </forkedJvmArgs>
+      <!-- Only the routes the processing worker calls, plus /version for the health check. -->
+      <endpoints>
+        <endpoint>meta</endpoint>
+        <endpoint>tika</endpoint>
+        <endpoint>version</endpoint>
+      </endpoints>
+    </params>
+  </server>
+</properties>
