@@ -2,7 +2,7 @@
 #
 # Usage (from anywhere):
 #   .\docker\up.ps1                    # start (creates .env on first run)
-#   .\docker\up.ps1 -SkipUserSecrets   # don't touch the API/Worker user-secrets
+#   .\docker\up.ps1 -SkipUserSecrets   # don't touch the API/Worker/Processing user-secrets
 #   .\docker\up.ps1 -SkipMigrations    # don't apply the EF Core migrations
 #
 # Idempotent: safe to run again; it only (re)creates containers whose config changed, and applies
@@ -51,15 +51,15 @@ if (-not $SkipMigrations) {
   }
 }
 
-# Point the API and Worker at the dev database via user-secrets (stored outside the repo).
+# Point the API, Worker and processing worker at the dev database via user-secrets (stored outside the repo).
 if (-not $SkipUserSecrets) {
-  foreach ($project in @('src\Scrinium.API', 'src\Scrinium.Worker')) {
+  foreach ($project in @('src\Scrinium.API', 'src\Scrinium.Worker', 'src\Scrinium.Processing')) {
     & dotnet user-secrets set 'ConnectionStrings:DefaultConnection' $connectionString --project (Join-Path $script:RepoRoot $project) | Out-Null
     if ($LASTEXITCODE -ne 0) {
       throw "Setting user-secrets for $project failed."
     }
   }
-  Write-Host 'User-secrets: ConnectionStrings:DefaultConnection set for Scrinium.API and Scrinium.Worker.' -ForegroundColor DarkGray
+  Write-Host 'User-secrets: ConnectionStrings:DefaultConnection set for Scrinium.API, Scrinium.Worker and Scrinium.Processing.' -ForegroundColor DarkGray
 }
 
 Write-Host ''

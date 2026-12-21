@@ -50,6 +50,41 @@ public sealed class SourceFileRepository : ISourceFileRepository
     await _context.SaveChangesAsync(ct);
   }
 
+  public async Task UpdateAsync(SourceFile sourceFile, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sourceFile);
+    _context.SourceFiles.Update(sourceFile);
+    await _context.SaveChangesAsync(ct);
+  }
+
+  public async Task ReplacePageTextsAsync(Identity sourceFileId, IReadOnlyCollection<PageText> pageTexts, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sourceFileId);
+    ArgumentNullException.ThrowIfNull(pageTexts);
+    if (pageTexts.Any(t => t.SourceFileId != sourceFileId))
+    {
+      throw new ArgumentException($"Every page text must belong to source file {sourceFileId}.", nameof(pageTexts));
+    }
+
+    await _context.PageTexts.Where(t => t.SourceFileId == sourceFileId).ExecuteDeleteAsync(ct);
+    await _context.PageTexts.AddRangeAsync(pageTexts, ct);
+    await _context.SaveChangesAsync(ct);
+  }
+
+  public async Task ReplaceMetadataAsync(Identity sourceFileId, IReadOnlyCollection<SourceFileMetadata> metadata, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sourceFileId);
+    ArgumentNullException.ThrowIfNull(metadata);
+    if (metadata.Any(m => m.SourceFileId != sourceFileId))
+    {
+      throw new ArgumentException($"Every metadata pair must belong to source file {sourceFileId}.", nameof(metadata));
+    }
+
+    await _context.SourceFileMetadata.Where(m => m.SourceFileId == sourceFileId).ExecuteDeleteAsync(ct);
+    await _context.SourceFileMetadata.AddRangeAsync(metadata, ct);
+    await _context.SaveChangesAsync(ct);
+  }
+
   public async Task AddPageTextsAsync(IEnumerable<PageText> pageTexts, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(pageTexts);

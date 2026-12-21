@@ -12,6 +12,7 @@ public sealed class LiveUploadTests
   private const string RunId = "0123456789abcdef0123456789abcdef";
   private readonly Mock<IScriniumApiClient> _apiClient = new();
   private readonly Guid _bundleId = Guid.NewGuid();
+  private readonly Guid _jobId = Guid.NewGuid();
   private readonly FakeTimeProvider _time = new();
   private readonly List<string> _uploaded = [];
 
@@ -25,7 +26,8 @@ public sealed class LiveUploadTests
           _uploaded.Add(name + "|" + type + "|" + reader.ReadToEnd());
         }
       })
-      .ReturnsAsync(_bundleId);
+      .ReturnsAsync(new UploadAccepted(_jobId, _bundleId, 10423));
+    AnswerStatuses(new UploadStatus(UploadProcessingState.Ready, null));
     _apiClient.Setup(c => c.GetBundleSheetsAsync(_bundleId, It.IsAny<CancellationToken>()))
       .ReturnsAsync(new BundleSheets(_bundleId, 10423, [new BundleSheet(_bundleId, 1), new BundleSheet(Guid.NewGuid(), 2)]));
     _start = _time.GetUtcNow();
@@ -76,6 +78,45 @@ public sealed class LiveUploadTests
   }
 
   [Fact]
+  public async Task CreateAsync_ProcessedLater_WaitsForReadyBeforeReadingTheBundle()
+  {
+    AnswerStatuses(
+      new UploadStatus(UploadProcessingState.Processing, null),
+      new UploadStatus(UploadProcessingState.Processing, null),
+      new UploadStatus(UploadProcessingState.Ready, null));
+    AnswerSearches(true);
+
+    LiveUpload upload = await RunWithClockAsync(LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken));
+
+    Assert.Equal(2, upload.SheetCount);
+    _apiClient.Verify(c => c.GetUploadStatusAsync(_jobId, It.IsAny<CancellationToken>()), Times.Exactly(3));
+  }
+
+  [Fact]
+  public async Task CreateAsync_ProcessingFailed_FailsWithTheServerError()
+  {
+    AnswerStatuses(new UploadStatus(UploadProcessingState.Failed, "The file has no pages."));
+
+    LiveCheckFailedException ex = await Assert.ThrowsAsync<LiveCheckFailedException>(
+      () => LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken));
+
+    Assert.Contains("The file has no pages.", ex.Message, StringComparison.Ordinal);
+    _apiClient.Verify(c => c.GetBundleSheetsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task CreateAsync_NeverProcessed_FailsAfterTheTimeoutMentioningTheProcessingWorker()
+  {
+    AnswerStatuses(new UploadStatus(UploadProcessingState.Processing, null));
+
+    LiveCheckFailedException ex = await Assert.ThrowsAsync<LiveCheckFailedException>(
+      () => RunWithClockAsync(LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken)));
+
+    Assert.Contains("processing worker", ex.Message, StringComparison.Ordinal);
+    Assert.True(_time.GetUtcNow() - _start >= LiveUpload.ProcessingTimeout);
+  }
+
+  [Fact]
   public async Task CreateAsync_NoSheets_Fails()
   {
     _apiClient.Setup(c => c.GetBundleSheetsAsync(_bundleId, It.IsAny<CancellationToken>()))
@@ -117,6 +158,14 @@ public sealed class LiveUploadTests
 
     Assert.True(call.IsCompleted, "The call did not finish within 2 minutes of fake time.");
     return await call;
+  }
+
+  // Each status call answers the next status; the last one repeats.
+  private void AnswerStatuses(params UploadStatus[] statuses)
+  {
+    int call = 0;
+    _apiClient.Setup(c => c.GetUploadStatusAsync(_jobId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() => statuses[Math.Min(call++, statuses.Length - 1)]);
   }
 
   // Each search answers whether it finds the bundle (one hit per bundle) or only another bundle; the last answer repeats.

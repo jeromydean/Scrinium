@@ -74,10 +74,11 @@ namespace Scrinium.Worker
       string connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
         ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
 
-      builder.Services.AddSingleton(PostgresOutboxSignal.CreateDataSource(connectionString));
+      builder.Services.AddSingleton(PostgresNotifySignal.CreateDataSource(connectionString));
       builder.Services.AddSingleton<OutboxSignalLatch>();
-      builder.Services.AddSingleton<PostgresOutboxSignal>();
-      builder.Services.AddSingleton<IOutboxSignal>(sp => sp.GetRequiredService<PostgresOutboxSignal>());
+      builder.Services.AddSingleton(NotifyChannel.Outbox);
+      builder.Services.AddSingleton<PostgresNotifySignal>();
+      builder.Services.AddSingleton<IOutboxSignal>(sp => sp.GetRequiredService<PostgresNotifySignal>());
       builder.Services.AddHostedService<OutboxSignalListener>();
     }
 
@@ -103,14 +104,14 @@ namespace Scrinium.Worker
         string baseUrl = builder.Configuration.GetValue<string>("Search:Solr:BaseUrl")
           ?? throw new InvalidOperationException("Search:Solr:BaseUrl not configured.");
         client.BaseAddress = BaseAddress.Create(baseUrl);
-      });
+      }).AddScriniumResilience(builder.Configuration, HttpResilience.SearchSection);
 
       builder.Services.AddHttpClient<ISearchSchemaInitializer, SolrSchemaInitializer>(client =>
       {
         string baseUrl = builder.Configuration.GetValue<string>("Search:Solr:BaseUrl")
           ?? throw new InvalidOperationException("Search:Solr:BaseUrl not configured.");
         client.BaseAddress = BaseAddress.Create(baseUrl);
-      });
+      }).AddScriniumResilience(builder.Configuration, HttpResilience.SearchSection);
 
       // 4. Outbox consumers
       builder.Services.AddSingleton(TimeProvider.System);

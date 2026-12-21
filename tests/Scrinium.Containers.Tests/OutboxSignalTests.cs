@@ -6,12 +6,12 @@ using Scrinium.Worker;
 
 namespace Scrinium.Containers.Tests;
 
-// PostgresOutboxSignal run the way the Worker runs it (OutboxSignalListener), against the real
+// PostgresNotifySignal run the way the Worker runs it (OutboxSignalListener), against the real
 // NOTIFY trigger. Fake time drives only the timeouts and the reconnect delay: a wait that returns
 // early can only have been woken by a notification.
 public sealed class OutboxSignalTests
 {
-  private const string ListeningPrefix = "Listening for outbox notifications";
+  private const string ListeningPrefix = "Listening for notifications on scrinium_outbox";
   private const string ReconnectedPrefix = "Reconnected;";
   private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(30);
   private static readonly TimeSpan WakeLimit = TimeSpan.FromSeconds(5);
@@ -27,7 +27,7 @@ public sealed class OutboxSignalTests
 
   private readonly PostgresFixture _postgres;
   private readonly FakeTimeProvider _time = new(Now);
-  private readonly RecordingLogger<PostgresOutboxSignal> _logger = new();
+  private readonly RecordingLogger<PostgresNotifySignal> _logger = new();
   private readonly string _applicationName = "listener-" + Guid.NewGuid().ToString("N")[..12];
 
   public OutboxSignalTests(PostgresFixture postgres)
@@ -40,9 +40,9 @@ public sealed class OutboxSignalTests
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
-    await using (NpgsqlDataSource dataSource = PostgresOutboxSignal.CreateDataSource(ListenerConnectionString(database)))
+    await using (NpgsqlDataSource dataSource = PostgresNotifySignal.CreateDataSource(ListenerConnectionString(database)))
     {
-      PostgresOutboxSignal signal = new(dataSource, new OutboxSignalLatch(_time), _time, _logger);
+      PostgresNotifySignal signal = new(NotifyChannel.Outbox, dataSource, new OutboxSignalLatch(_time), _time, _logger);
       using (OutboxSignalListener listener = new(signal))
       {
         await StartListeningAsync(listener, signal, ListeningPrefix, ct);
@@ -64,9 +64,9 @@ public sealed class OutboxSignalTests
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
-    await using (NpgsqlDataSource dataSource = PostgresOutboxSignal.CreateDataSource(ListenerConnectionString(database)))
+    await using (NpgsqlDataSource dataSource = PostgresNotifySignal.CreateDataSource(ListenerConnectionString(database)))
     {
-      PostgresOutboxSignal signal = new(dataSource, new OutboxSignalLatch(_time), _time, _logger);
+      PostgresNotifySignal signal = new(NotifyChannel.Outbox, dataSource, new OutboxSignalLatch(_time), _time, _logger);
       using (OutboxSignalListener listener = new(signal))
       {
         await StartListeningAsync(listener, signal, ListeningPrefix, ct);
@@ -87,9 +87,9 @@ public sealed class OutboxSignalTests
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
-    await using (NpgsqlDataSource dataSource = PostgresOutboxSignal.CreateDataSource(ListenerConnectionString(database)))
+    await using (NpgsqlDataSource dataSource = PostgresNotifySignal.CreateDataSource(ListenerConnectionString(database)))
     {
-      PostgresOutboxSignal signal = new(dataSource, new OutboxSignalLatch(_time), _time, _logger);
+      PostgresNotifySignal signal = new(NotifyChannel.Outbox, dataSource, new OutboxSignalLatch(_time), _time, _logger);
       using (OutboxSignalListener listener = new(signal))
       {
         await StartListeningAsync(listener, signal, ListeningPrefix, ct);
@@ -102,7 +102,7 @@ public sealed class OutboxSignalTests
         bool reconnected = await Poll.UntilAsync(
           () =>
           {
-            _time.Advance(PostgresOutboxSignal.ReconnectDelay);
+            _time.Advance(PostgresNotifySignal.ReconnectDelay);
             return Task.FromResult(_logger.HasLogged(ReconnectedPrefix));
           },
           TimeSpan.FromSeconds(30),
@@ -122,7 +122,7 @@ public sealed class OutboxSignalTests
 
   // Starts the listener, waits for it to log that it listens, then takes the "look now" signal it
   // sets after connecting, so the next wait starts clean.
-  private async Task StartListeningAsync(OutboxSignalListener listener, PostgresOutboxSignal signal, string logPrefix, CancellationToken ct)
+  private async Task StartListeningAsync(OutboxSignalListener listener, PostgresNotifySignal signal, string logPrefix, CancellationToken ct)
   {
     await listener.StartAsync(ct);
     bool listening = await Poll.UntilAsync(() => Task.FromResult(_logger.HasLogged(logPrefix)), TimeSpan.FromSeconds(30), ct);
@@ -130,7 +130,7 @@ public sealed class OutboxSignalTests
     await DrainAsync(signal, ct);
   }
 
-  private static async Task DrainAsync(PostgresOutboxSignal signal, CancellationToken ct)
+  private static async Task DrainAsync(PostgresNotifySignal signal, CancellationToken ct)
   {
     bool drained = await Poll.UntilAsync(() => signal.WaitAsync(TimeSpan.Zero, ct), WakeLimit, ct);
     Assert.True(drained, "The listener did not signal after connecting.");

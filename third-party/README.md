@@ -7,7 +7,7 @@ licenses require us to pass on.
 - `licenses/` has one file per component (or per family of packages with the
   same license and copyright holder).
 - The whole folder is copied into the build and publish output of the programs we
-  distribute (`Scrinium.API`, `Scrinium.Worker`, `Scrinium.Desktop`) as
+  distribute (`Scrinium.API`, `Scrinium.Worker`, `Scrinium.Processing`, `Scrinium.Desktop`) as
   `third-party/`, so the notices travel with the binaries. Nearly every license
   below (MIT, BSD, Apache-2.0, PostgreSQL) requires this when binaries are given
   to anyone else.
@@ -57,12 +57,20 @@ Apache `NOTICE` file, so Apache-2.0 §4(d) adds nothing.
 | Mono.TextTemplating (same) | 3.0.0 | MIT | `mono-texttemplating.txt` |
 | Newtonsoft.Json (same) | 13.0.x | MIT | `newtonsoft-json.md` |
 | Humanizer.Core (same) | 2.14.1 | MIT | `humanizer.txt` |
+| Microsoft.Extensions.Http.Resilience and its Microsoft.Extensions.* dependencies (ARCH-3c), System.Threading.RateLimiting | 10.11.1, 8.0.0 | MIT | `dotnet.txt` |
+| Polly.Core, Polly.Extensions, Polly.RateLimiting (via Microsoft.Extensions.Http.Resilience) | 8.4.2 | BSD-3-Clause | `polly.txt` |
 
 ## Shipped with Scrinium.Worker
 
-Microsoft.Extensions.* and System.Diagnostics.EventLog (MIT, `dotnet.txt`,
-`dotnet-runtime-10.0-third-party-notices.txt`), Entity Framework Core (MIT) and
-Npgsql (PostgreSQL, `npgsql.txt`).
+Microsoft.Extensions.* (including Microsoft.Extensions.Http.Resilience 10.11.1)
+and System.Diagnostics.EventLog (MIT, `dotnet.txt`,
+`dotnet-runtime-10.0-third-party-notices.txt`), Entity Framework Core (MIT),
+Npgsql (PostgreSQL, `npgsql.txt`) and Polly 8.4.2 (BSD-3-Clause, `polly.txt`).
+
+## Shipped with Scrinium.Processing
+
+The same as Scrinium.Worker (ARCH-3): Microsoft.Extensions.*, Entity Framework
+Core, Npgsql and Polly.
 
 ## Used but not distributed
 

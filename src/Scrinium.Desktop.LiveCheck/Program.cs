@@ -22,7 +22,7 @@ namespace Scrinium.Desktop.LiveCheck;
 internal static class Program
 {
   // Add a new check here (one per UI behavior; see Checks/).
-  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new SessionRenewalCheck()];
+  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new SessionRenewalCheck(), new UploadProcessingCheck()];
 
   // The Keycloak client get-dev-token.ps1 gets tokens from; a refresh must use the client that issued the token.
   private const string DevClientId = "scrinium-dev";

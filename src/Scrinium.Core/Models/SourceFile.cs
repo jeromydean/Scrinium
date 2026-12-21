@@ -38,13 +38,38 @@ public sealed class SourceFile
   /// <summary>The number of pages or frames, or <c>null</c> when the format has no fixed pages.</summary>
   public int? PageCount { get; private set; }
 
+  /// <summary>
+  /// Where processing of the file stands. Sheets are only made from a <see cref="SourceFileStatus.Ready"/>
+  /// file; while it is <see cref="SourceFileStatus.Pending"/>, <see cref="PageCount"/> may not be known yet.
+  /// </summary>
+  public SourceFileStatus Status { get; private set; }
+
   /// <summary>The original this file was converted from, or <c>null</c> when this is an original upload.</summary>
   public Identity? ConvertedFromId { get; private set; }
 
   /// <summary><c>true</c> when this file is a PDF conversion of another source file.</summary>
   public bool IsConversion => ConvertedFromId is not null;
 
-  /// <summary>Creates the record of an original upload.</summary>
+  /// <summary>
+  /// Creates the record of a just-uploaded original that still has to be processed: it is
+  /// <see cref="SourceFileStatus.Pending"/> and its page count is not known yet.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+  /// <exception cref="ArgumentException">A text argument is blank or <paramref name="contentHash"/> is not a SHA-256 hex string.</exception>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="sizeBytes"/> is negative.</exception>
+  public static SourceFile CreateOriginal(Identity id, string blobKey, string fileName, string contentType, long sizeBytes, string contentHash)
+  {
+    ArgumentNullException.ThrowIfNull(id);
+    ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
+
+    return Create(id, blobKey, fileName, contentType, sizeBytes, contentHash, pageCount: null, convertedFromId: null, SourceFileStatus.Pending);
+  }
+
+  /// <summary>
+  /// Creates the record of an original whose pages are already known, so it is
+  /// <see cref="SourceFileStatus.Ready"/> at once. <paramref name="pageCount"/> is <c>null</c> for a
+  /// format without fixed pages.
+  /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
   /// <exception cref="ArgumentException">A text argument is blank or <paramref name="contentHash"/> is not a SHA-256 hex string.</exception>
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="sizeBytes"/> or <paramref name="pageCount"/> is out of range.</exception>
@@ -53,7 +78,7 @@ public sealed class SourceFile
     ArgumentNullException.ThrowIfNull(id);
     ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
 
-    return Create(id, blobKey, fileName, contentType, sizeBytes, contentHash, pageCount, convertedFromId: null);
+    return Create(id, blobKey, fileName, contentType, sizeBytes, contentHash, pageCount, convertedFromId: null, SourceFileStatus.Ready);
   }
 
   /// <summary>Creates the record of a PDF conversion of <paramref name="original"/>.</summary>
@@ -70,10 +95,44 @@ public sealed class SourceFile
       throw new ArgumentException("A conversion must be made from an original upload.", nameof(original));
     }
 
-    return Create(id, blobKey, original.FileName, ContentTypes.Pdf, sizeBytes, contentHash, pageCount, original.Id);
+    return Create(id, blobKey, original.FileName, ContentTypes.Pdf, sizeBytes, contentHash, pageCount, original.Id, SourceFileStatus.Ready);
   }
 
-  private static SourceFile Create(Identity id, string blobKey, string fileName, string contentType, long sizeBytes, string contentHash, int? pageCount, Identity? convertedFromId)
+  /// <summary>Records how many pages or frames the split stage found. May be called again by a retried split.</summary>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="pageCount"/> is below 1.</exception>
+  /// <exception cref="InvalidOperationException">The file is not <see cref="SourceFileStatus.Pending"/>.</exception>
+  public void MarkSplit(int pageCount)
+  {
+    ArgumentOutOfRangeException.ThrowIfLessThan(pageCount, 1);
+    EnsurePending();
+    PageCount = pageCount;
+  }
+
+  /// <summary>Records that processing finished: sheets can now be made from the file.</summary>
+  /// <exception cref="InvalidOperationException">The file is not <see cref="SourceFileStatus.Pending"/>.</exception>
+  public void MarkReady()
+  {
+    EnsurePending();
+    Status = SourceFileStatus.Ready;
+  }
+
+  /// <summary>Records that processing gave up on the file.</summary>
+  /// <exception cref="InvalidOperationException">The file is not <see cref="SourceFileStatus.Pending"/>.</exception>
+  public void MarkFailed()
+  {
+    EnsurePending();
+    Status = SourceFileStatus.Failed;
+  }
+
+  private void EnsurePending()
+  {
+    if (Status != SourceFileStatus.Pending)
+    {
+      throw new InvalidOperationException($"Source file {Id} is {Status}, not {SourceFileStatus.Pending}.");
+    }
+  }
+
+  private static SourceFile Create(Identity id, string blobKey, string fileName, string contentType, long sizeBytes, string contentHash, int? pageCount, Identity? convertedFromId, SourceFileStatus status)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(blobKey);
     ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
@@ -99,6 +158,7 @@ public sealed class SourceFile
       ContentHash = contentHash,
       PageCount = pageCount,
       ConvertedFromId = convertedFromId,
+      Status = status,
     };
   }
 }

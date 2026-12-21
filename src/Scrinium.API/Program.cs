@@ -10,7 +10,6 @@ using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Search.Solr;
 using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Storage.SeaweedFS;
-using Scrinium.Ingestion;
 
 namespace Scrinium.API
 {
@@ -42,6 +41,7 @@ namespace Scrinium.API
       builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
       builder.Services.AddScoped<IAclRepository, AclRepository>();
       builder.Services.AddScoped<IDocumentNumberAllocator, PostgresDocumentNumberAllocator>();
+      builder.Services.AddScoped<IIngestionJobRepository, IngestionJobRepository>();
 
       // 3. Storage - SeaweedFS
       builder.Services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>
@@ -49,7 +49,7 @@ namespace Scrinium.API
         string baseUrl = builder.Configuration.GetValue<string>("Storage:SeaweedFS:BaseUrl")
           ?? throw new InvalidOperationException("Storage:SeaweedFS:BaseUrl not configured.");
         client.BaseAddress = BaseAddress.Create(baseUrl);
-      });
+      }).AddScriniumResilience(builder.Configuration, HttpResilience.StorageSection);
 
       // 4. Search - Solr
       builder.Services.AddHttpClient<ISearchService, SolrSearchService>(client =>
@@ -57,14 +57,10 @@ namespace Scrinium.API
         string baseUrl = builder.Configuration.GetValue<string>("Search:Solr:BaseUrl")
           ?? throw new InvalidOperationException("Search:Solr:BaseUrl not configured.");
         client.BaseAddress = BaseAddress.Create(baseUrl);
-      });
+      }).AddScriniumResilience(builder.Configuration, HttpResilience.SearchSection);
 
-      // 5. Ingestion
-      // TODO: MockDocumentSplitter fakes two pages per upload; replace with a real PDF splitter (see PLAN.md).
-      builder.Services.AddScoped<IDocumentSplitter, MockDocumentSplitter>();
-      // TODO: MockFileMetadataExtractor returns synthetic metadata; replace with the Tika extractor (ING-5).
-      builder.Services.AddScoped<IFileMetadataExtractor, MockFileMetadataExtractor>();
-
+      // 5. Ingestion: the API only accepts uploads; the processing worker (src/Scrinium.Processing)
+      // splits, renders and extracts them, so no rendering code runs in the API (ARCH-3).
       builder.Services.AddSingleton(TimeProvider.System);
       builder.Services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
       builder.Services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();

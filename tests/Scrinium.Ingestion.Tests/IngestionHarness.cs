@@ -1,0 +1,137 @@
+using System.Text;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using Scrinium.Core.Ingestion;
+using Scrinium.Core.Interfaces;
+using Scrinium.Core.Models;
+using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Persistence;
+using Scrinium.Infrastructure.Persistence.Repositories;
+using Scrinium.Infrastructure.Services;
+using Scrinium.Infrastructure.Services.Processing;
+
+namespace Scrinium.Ingestion.Tests;
+
+/// <summary>
+/// The upload service and the processing pipeline over one in-memory SQLite database, with in-memory
+/// storage, sequential ids, counting document numbers and fake time.
+/// </summary>
+public sealed class IngestionHarness : IDisposable
+{
+  /// <summary>The worker id the pipeline claims jobs as.</summary>
+  public const string Worker = "test-worker";
+
+  /// <summary>The default uploader.</summary>
+  public const string Uploader = "alice";
+
+  /// <summary>The default caller tokens.</summary>
+  public static readonly string[] CallerTokens = ["user_alice"];
+
+  /// <summary>The fake time the harness starts at.</summary>
+  public static readonly DateTimeOffset Start = new(2026, 12, 19, 14, 0, 0, TimeSpan.Zero);
+
+  private readonly SqliteTestDatabase _database = new();
+  private int _fileCounter;
+
+  public IngestionHarness()
+  {
+    Upload = CreateUploadService(Storage);
+  }
+
+  public ScriniumDbContext Db => _database.Context;
+
+  public InMemoryStorage Storage { get; } = new();
+
+  public CountingDocumentNumberAllocator Numbers { get; } = new(first: 10423);
+
+  public FakeTimeProvider Time { get; } = new(Start);
+
+  public SequentialIdGenerator Ids { get; } = new();
+
+  public RecordingLogger<IngestionPipeline> PipelineLogger { get; } = new();
+
+  public DocumentIngestionService Upload { get; }
+
+  public IngestionJobRepository Jobs => new(Db, Time);
+
+  /// <summary>Makes an upload service with the given storage and, optionally, another number allocator.</summary>
+  public DocumentIngestionService CreateUploadService(IStorageService storage, IDocumentNumberAllocator? numbers = null) =>
+    new(
+      Db,
+      storage,
+      new BundleRepository(Db),
+      new SourceFileRepository(Db),
+      new OutboxRepository(Db, Ids, Time),
+      new AclRepository(Db, Ids),
+      Jobs,
+      numbers ?? Numbers,
+      Ids,
+      Time,
+      NullLogger<DocumentIngestionService>.Instance);
+
+  /// <summary>Makes a pipeline with the mock splitter and extractor unless others are given.</summary>
+  public IngestionPipeline CreatePipeline(IDocumentSplitter? splitter = null, IFileMetadataExtractor? extractor = null, IStorageService? storage = null, int maxAttempts = IngestionRetry.MaxAttempts)
+  {
+    IOptions<ProcessingOptions> options = Options.Create(new ProcessingOptions { MaxAttempts = maxAttempts });
+    IStorageService blobs = storage ?? Storage;
+    SourceFileRepository sourceFiles = new(Db);
+    BundleRepository bundles = new(Db);
+    SheetRepository sheets = new(Db);
+    OutboxRepository outbox = new(Db, Ids, Time);
+    IngestionJobRepository jobs = Jobs;
+    return new IngestionPipeline(
+      Db,
+      jobs,
+      sourceFiles,
+      bundles,
+      sheets,
+      outbox,
+      new SplitStage(Db, blobs, sourceFiles, jobs, splitter ?? new MockDocumentSplitter(), options),
+      new ExtractStage(Db, blobs, sourceFiles, jobs, extractor ?? new MockFileMetadataExtractor(), options, NullLogger<ExtractStage>.Instance),
+      new AttachStage(Db, sourceFiles, bundles, sheets, outbox, jobs, Ids, Time, options),
+      Ids,
+      Time,
+      options,
+      PipelineLogger);
+  }
+
+  /// <summary>Uploads a file; different content per call by default, so uploads are not de-duplicated by accident.</summary>
+  public async Task<IngestionAccepted> UploadAsync(string fileName, Identity? bundleId = null, string[]? tokens = null, byte[]? content = null, string uploadedBy = Uploader)
+  {
+    content ??= Encoding.UTF8.GetBytes("%PDF-1.4 file " + Interlocked.Increment(ref _fileCounter));
+    using (MemoryStream stream = new(content))
+    {
+      return await Upload.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, tokens ?? CallerTokens, uploadedBy, TestContext.Current.CancellationToken);
+    }
+  }
+
+  /// <summary>Claims and runs due jobs until none is due.</summary>
+  /// <returns>How many claims were made.</returns>
+  public async Task<int> ProcessAllAsync(IngestionPipeline? pipeline = null)
+  {
+    IngestionPipeline runner = pipeline ?? CreatePipeline();
+    int claims = 0;
+    while (await runner.ProcessNextAsync(Worker, TestContext.Current.CancellationToken))
+    {
+      claims++;
+      if (claims > 100)
+      {
+        throw new InvalidOperationException("The pipeline keeps claiming jobs.");
+      }
+    }
+
+    Db.ChangeTracker.Clear();
+    return claims;
+  }
+
+  /// <summary>Uploads and processes a file; returns the bundle id.</summary>
+  public async Task<Identity> IngestAsync(string fileName, Identity? bundleId = null, string[]? tokens = null, byte[]? content = null, string uploadedBy = Uploader)
+  {
+    IngestionAccepted accepted = await UploadAsync(fileName, bundleId, tokens, content, uploadedBy);
+    await ProcessAllAsync();
+    return accepted.BundleId;
+  }
+
+  public void Dispose() => _database.Dispose();
+}

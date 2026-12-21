@@ -5,16 +5,14 @@ using Scrinium.Core.Interfaces;
 namespace Scrinium.Infrastructure.Outbox;
 
 /// <summary>
-/// Signals new outbox deliveries through PostgreSQL <c>LISTEN/NOTIFY</c>: a trigger on
-/// <c>OutboxDeliveries</c> notifies <see cref="Channel"/>, and <see cref="ListenAsync"/> holds one
-/// dedicated connection listening on it. When that connection drops it logs a warning and reconnects;
-/// until it is back, waits simply run to their timeout, so the Worker falls back to polling.
+/// Signals new work through PostgreSQL <c>LISTEN/NOTIFY</c>: a trigger notifies a channel
+/// (<see cref="NotifyChannel.Outbox"/> on <c>OutboxDeliveries</c>, <see cref="NotifyChannel.Ingestion"/> on
+/// <c>IngestionJobs</c>), and <see cref="ListenAsync"/> holds one dedicated connection listening on it.
+/// When that connection drops it logs a warning and reconnects; until it is back, waits simply run to
+/// their timeout, so the Worker or processing worker falls back to polling.
 /// </summary>
-public sealed partial class PostgresOutboxSignal : IOutboxSignal
+public sealed partial class PostgresNotifySignal : IOutboxSignal
 {
-  /// <summary>The notification channel the <c>OutboxDeliveries</c> insert trigger notifies.</summary>
-  public const string Channel = "scrinium_outbox";
-
   /// <summary>How long to wait before connecting again after the connection failed.</summary>
   public static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(5);
 
@@ -22,25 +20,25 @@ public sealed partial class PostgresOutboxSignal : IOutboxSignal
   // while it is only waiting for notifications.
   private const int KeepAliveSeconds = 30;
 
-  private const string ListenSql = """
-    LISTEN scrinium_outbox
-    """;
-
+  private readonly NotifyChannel _channel;
   private readonly NpgsqlDataSource _dataSource;
   private readonly OutboxSignalLatch _latch;
   private readonly TimeProvider _timeProvider;
-  private readonly ILogger<PostgresOutboxSignal> _logger;
+  private readonly ILogger<PostgresNotifySignal> _logger;
 
-  public PostgresOutboxSignal(
+  public PostgresNotifySignal(
+    NotifyChannel channel,
     NpgsqlDataSource dataSource,
     OutboxSignalLatch latch,
     TimeProvider timeProvider,
-    ILogger<PostgresOutboxSignal> logger)
+    ILogger<PostgresNotifySignal> logger)
   {
+    ArgumentNullException.ThrowIfNull(channel);
     ArgumentNullException.ThrowIfNull(dataSource);
     ArgumentNullException.ThrowIfNull(latch);
     ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(logger);
+    _channel = channel;
     _dataSource = dataSource;
     _latch = latch;
     _timeProvider = timeProvider;
@@ -60,6 +58,9 @@ public sealed partial class PostgresOutboxSignal : IOutboxSignal
     return builder.Build();
   }
 
+  /// <summary>The channel this signal listens on.</summary>
+  public NotifyChannel Channel => _channel;
+
   /// <inheritdoc />
   public Task<bool> WaitAsync(TimeSpan timeout, CancellationToken ct) => _latch.WaitAsync(timeout, ct);
 
@@ -75,24 +76,24 @@ public sealed partial class PostgresOutboxSignal : IOutboxSignal
         await using (NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(ct))
         {
           connection.Notification += OnNotification;
-          await using (NpgsqlCommand listen = new(ListenSql, connection))
+          await using (NpgsqlCommand listen = new(_channel.ListenSql, connection))
           {
             await listen.ExecuteNonQueryAsync(ct);
           }
 
           if (connectedBefore)
           {
-            LogReconnected(_logger, Channel);
+            LogReconnected(_logger, _channel.Name);
           }
           else
           {
-            LogListening(_logger, Channel);
+            LogListening(_logger, _channel.Name);
           }
 
           connectedBefore = true;
           lost = false;
 
-          // Deliveries written while nobody was listening sent no notification we saw: look now.
+          // Work written while nobody was listening sent no notification we saw: look now.
           _latch.Set();
 
           while (true)
@@ -109,7 +110,7 @@ public sealed partial class PostgresOutboxSignal : IOutboxSignal
       {
         if (!lost)
         {
-          LogConnectionLost(_logger, ex, Channel, ReconnectDelay);
+          LogConnectionLost(_logger, ex, _channel.Name, ReconnectDelay);
         }
         else
         {
@@ -132,15 +133,15 @@ public sealed partial class PostgresOutboxSignal : IOutboxSignal
 
   private void OnNotification(object sender, NpgsqlNotificationEventArgs e) => _latch.Set();
 
-  [LoggerMessage(Level = LogLevel.Information, Message = "Listening for outbox notifications on {Channel}")]
+  [LoggerMessage(Level = LogLevel.Information, Message = "Listening for notifications on {Channel}")]
   private static partial void LogListening(ILogger logger, string channel);
 
-  [LoggerMessage(Level = LogLevel.Information, Message = "Reconnected; listening for outbox notifications on {Channel} again")]
+  [LoggerMessage(Level = LogLevel.Information, Message = "Reconnected; listening for notifications on {Channel} again")]
   private static partial void LogReconnected(ILogger logger, string channel);
 
-  [LoggerMessage(Level = LogLevel.Warning, Message = "Lost the outbox notification connection ({Channel}); polling until it is back, retrying every {Delay}")]
+  [LoggerMessage(Level = LogLevel.Warning, Message = "Lost the notification connection ({Channel}); polling until it is back, retrying every {Delay}")]
   private static partial void LogConnectionLost(ILogger logger, Exception exception, string channel, TimeSpan delay);
 
-  [LoggerMessage(Level = LogLevel.Debug, Message = "Outbox notification connection still down: {Error}")]
+  [LoggerMessage(Level = LogLevel.Debug, Message = "Notification connection still down: {Error}")]
   private static partial void LogReconnectFailed(ILogger logger, string error);
 }

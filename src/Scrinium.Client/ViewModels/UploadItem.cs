@@ -28,10 +28,10 @@ public sealed partial class UploadItem : ObservableObject
   /// <summary><see cref="State"/> as a word for the list.</summary>
   public string StateText => Describe(State);
 
-  /// <summary><c>true</c> while the file is waiting or uploading.</summary>
-  public bool IsActive => State is UploadState.Waiting or UploadState.Uploading;
+  /// <summary><c>true</c> while the file is waiting, uploading or being processed.</summary>
+  public bool IsActive => State is UploadState.Waiting or UploadState.Uploading or UploadState.Processing;
 
-  /// <summary><c>true</c> once the API has accepted the file.</summary>
+  /// <summary><c>true</c> once the API has made the file's sheets.</summary>
   public bool IsDone => State == UploadState.Done;
 
   /// <summary><c>true</c> when the upload failed.</summary>
@@ -42,6 +42,7 @@ public sealed partial class UploadItem : ObservableObject
   {
     UploadState.Waiting => "Waiting",
     UploadState.Uploading => "Uploading...",
+    UploadState.Processing => "Processing...",
     UploadState.Done => "Done",
     UploadState.Failed => "Failed",
     _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Unknown upload state."),

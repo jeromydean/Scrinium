@@ -3,12 +3,12 @@ using Scrinium.Infrastructure.Outbox;
 
 namespace Scrinium.Worker;
 
-/// <summary>Runs <see cref="PostgresOutboxSignal.ListenAsync"/> for as long as the Worker runs.</summary>
+/// <summary>Runs <see cref="PostgresNotifySignal.ListenAsync"/> for as long as the Worker runs.</summary>
 public sealed class OutboxSignalListener : BackgroundService
 {
-  private readonly PostgresOutboxSignal _signal;
+  private readonly PostgresNotifySignal _signal;
 
-  public OutboxSignalListener(PostgresOutboxSignal signal)
+  public OutboxSignalListener(PostgresNotifySignal signal)
   {
     ArgumentNullException.ThrowIfNull(signal);
     _signal = signal;

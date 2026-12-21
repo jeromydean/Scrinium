@@ -44,7 +44,7 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
 
     HttpResponseMessage response = await PostPdfAsync(token);
 
-    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
     Identity bundleId = await ReadBundleIdAsync(response);
     using (ScriniumDbContext db = _factory.CreateDbContext())
     {
@@ -59,21 +59,19 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
   }
 
   [Fact]
-  public async Task Upload_DevUserToken_RecordsTheSubjectAsUploaderOnEverySheet()
+  public async Task Upload_DevUserToken_RecordsTheSubjectAsUploaderOfTheJobAndCreatorOfTheBundle()
   {
     string token = TestTokens.Create(_factory.SigningKey, TestTokens.DevUserClaims());
 
     HttpResponseMessage response = await PostPdfAsync(token);
 
-    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
     Identity bundleId = await ReadBundleIdAsync(response);
     using (ScriniumDbContext db = _factory.CreateDbContext())
     {
-      List<Sheet> sheets = await db.Sheets
-        .Where(s => s.BundleId == bundleId)
-        .ToListAsync(TestContext.Current.CancellationToken);
-      Assert.NotEmpty(sheets);
-      Assert.All(sheets, s => Assert.Equal(TestTokens.DevUserSubject, s.UploadedBy));
+      // The sheets come later, from the processing worker; they copy the job's uploader.
+      IngestionJob job = await db.IngestionJobs.SingleAsync(j => j.BundleId == bundleId, TestContext.Current.CancellationToken);
+      Assert.Equal(TestTokens.DevUserSubject, job.UploadedBy);
       Bundle bundle = await db.Bundles.SingleAsync(b => b.Id == bundleId, TestContext.Current.CancellationToken);
       Assert.Equal(TestTokens.DevUserSubject, bundle.CreatedBy);
     }
@@ -85,12 +83,12 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
     Dictionary<string, object> claims = TestTokens.DevUserClaims();
     claims.Remove("sub");
     string token = TestTokens.Create(_factory.SigningKey, claims);
-    int sheetsBefore = await CountSheetsAsync();
+    int jobsBefore = await CountJobsAsync();
 
     HttpResponseMessage response = await PostPdfAsync(token);
 
     Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-    Assert.Equal(sheetsBefore, await CountSheetsAsync());
+    Assert.Equal(jobsBefore, await CountJobsAsync());
   }
 
   [Fact]
@@ -161,11 +159,11 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
     }
   }
 
-  private async Task<int> CountSheetsAsync()
+  private async Task<int> CountJobsAsync()
   {
     using (ScriniumDbContext db = _factory.CreateDbContext())
     {
-      return await db.Sheets.CountAsync(TestContext.Current.CancellationToken);
+      return await db.IngestionJobs.CountAsync(TestContext.Current.CancellationToken);
     }
   }
 
@@ -173,8 +171,7 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
   {
     using (JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()))
     {
-      // Identity is a record, so the response carries it as { "value": "<guid>" }.
-      return Identity.FromGuid(body.RootElement.GetProperty("bundleId").GetProperty("value").GetGuid());
+      return Identity.FromGuid(body.RootElement.GetProperty("bundleId").GetGuid());
     }
   }
 }

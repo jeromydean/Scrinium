@@ -1,3 +1,5 @@
+using System.Net;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Client.Api;
 using Scrinium.Client.Uploads;
@@ -7,18 +9,21 @@ namespace Scrinium.Client.Tests;
 
 public class UploadViewModelTests
 {
+  private readonly FakeTimeProvider _time = new();
+
   [Fact]
   public async Task PickAndUploadCommand_PickedFiles_UploadInOrder()
   {
     List<string> sent = [];
-    Mock<IScriniumApiClient> apiClient = new();
+    Mock<IScriniumApiClient> apiClient = ApiClient();
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
       .Callback((Stream _, string name, string type, CancellationToken _) => sent.Add($"{name} {type}"))
-      .ReturnsAsync(Guid.NewGuid());
+      .ReturnsAsync(Accepted());
     Mock<IFilePicker> picker = Picker(Source("Invoice.pdf"), Source("scan.PNG"), Source("photo.jpeg"));
-    UploadViewModel viewModel = new(apiClient.Object, picker.Object);
+    UploadViewModel viewModel = new(apiClient.Object, picker.Object, _time);
 
     await viewModel.PickAndUploadCommand.ExecuteAsync(null);
+    PollOnce();
 
     Assert.Equal(["Invoice.pdf application/pdf", "scan.PNG image/png", "photo.jpeg image/jpeg"], sent);
     Assert.Equal(["Invoice.pdf", "scan.PNG", "photo.jpeg"], viewModel.Uploads.Select(u => u.FileName));
@@ -33,7 +38,7 @@ public class UploadViewModelTests
   public async Task PickAndUploadCommand_File_SendsItsBytes()
   {
     byte[]? received = null;
-    Mock<IScriniumApiClient> apiClient = new();
+    Mock<IScriniumApiClient> apiClient = ApiClient();
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
       .Callback((Stream content, string _, string _, CancellationToken _) =>
       {
@@ -43,8 +48,8 @@ public class UploadViewModelTests
           received = copy.ToArray();
         }
       })
-      .ReturnsAsync(Guid.NewGuid());
-    UploadViewModel viewModel = new(apiClient.Object, Picker(new InMemoryUploadSource("a.pdf", [1, 2, 3])).Object);
+      .ReturnsAsync(Accepted());
+    UploadViewModel viewModel = new(apiClient.Object, Picker(new InMemoryUploadSource("a.pdf", [1, 2, 3])).Object, _time);
 
     await viewModel.PickAndUploadCommand.ExecuteAsync(null);
 
@@ -54,8 +59,8 @@ public class UploadViewModelTests
   [Fact]
   public async Task PickAndUploadCommand_PickerCancelled_UploadsNothing()
   {
-    Mock<IScriniumApiClient> apiClient = new();
-    UploadViewModel viewModel = new(apiClient.Object, Picker().Object);
+    Mock<IScriniumApiClient> apiClient = ApiClient();
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
 
     await viewModel.PickAndUploadCommand.ExecuteAsync(null);
 
@@ -70,9 +75,9 @@ public class UploadViewModelTests
   [InlineData("huge.tif", (50L * 1024 * 1024) + 1, "The file is larger than 50 MB.")]
   public async Task UploadFilesCommand_FileFailsTheCheck_IsFailedAndNeverSent(string name, long length, string expected)
   {
-    Mock<IScriniumApiClient> apiClient = new();
+    Mock<IScriniumApiClient> apiClient = ApiClient();
     InMemoryUploadSource source = new(name, [1], length);
-    UploadViewModel viewModel = new(apiClient.Object, Picker().Object);
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
 
     await viewModel.UploadFilesCommand.ExecuteAsync(new IUploadSource[] { source });
 
@@ -86,14 +91,15 @@ public class UploadViewModelTests
   [Fact]
   public async Task UploadFilesCommand_ApiErrorOnOneFile_MarksOnlyThatFileAndUploadsTheNext()
   {
-    Mock<IScriniumApiClient> apiClient = new();
+    Mock<IScriniumApiClient> apiClient = ApiClient();
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), "bad.pdf", It.IsAny<string>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("File size exceeds the limit of 50MB."));
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), "good.pdf", It.IsAny<string>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync(Guid.NewGuid());
-    UploadViewModel viewModel = new(apiClient.Object, Picker().Object);
+      .ReturnsAsync(Accepted());
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
 
     await viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("bad.pdf"), Source("good.pdf") });
+    PollOnce();
 
     Assert.Collection(
       viewModel.Uploads,
@@ -104,12 +110,13 @@ public class UploadViewModelTests
   [Fact]
   public async Task UploadFilesCommand_FileCannotBeOpened_IsFailedAndTheNextStillUploads()
   {
-    Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
+    Mock<IScriniumApiClient> apiClient = ApiClient();
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Accepted());
     InMemoryUploadSource locked = new("locked.pdf", [1]) { OpenFailure = new IOException("in use") };
-    UploadViewModel viewModel = new(apiClient.Object, Picker().Object);
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
 
     await viewModel.UploadFilesCommand.ExecuteAsync(new IUploadSource[] { locked, Source("ok.png") });
+    PollOnce();
 
     Assert.Collection(
       viewModel.Uploads,
@@ -118,13 +125,13 @@ public class UploadViewModelTests
   }
 
   [Fact]
-  public async Task UploadFilesCommand_SuccessfulFile_GoesWaitingUploadingDone()
+  public async Task UploadFilesCommand_SuccessfulFile_GoesWaitingUploadingProcessingDone()
   {
-    TaskCompletionSource<Guid> first = new();
-    Mock<IScriniumApiClient> apiClient = new();
+    TaskCompletionSource<UploadAccepted> first = new();
+    Mock<IScriniumApiClient> apiClient = ApiClient();
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), "one.pdf", It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(first.Task);
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), "two.pdf", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
-    UploadViewModel viewModel = new(apiClient.Object, Picker().Object);
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), "two.pdf", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Accepted());
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
 
     Task running = viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("one.pdf"), Source("two.pdf") });
     UploadItem one = viewModel.Uploads[0];
@@ -142,26 +149,27 @@ public class UploadViewModelTests
     Assert.Equal("Uploading...", one.StateText);
     Assert.Null(one.Message);
     Assert.Equal(UploadState.Waiting, two.State);
-    first.SetResult(Guid.NewGuid());
+    first.SetResult(Accepted());
     await running;
+    PollOnce();
 
     Assert.Equal(UploadState.Done, one.State);
-    Assert.Equal([UploadState.Waiting, UploadState.Uploading, UploadState.Done], twoStates);
+    Assert.Equal([UploadState.Waiting, UploadState.Uploading, UploadState.Processing, UploadState.Done], twoStates);
   }
 
   [Fact]
   public async Task IsUploading_DuringTheRun_IsTrueThenFalse()
   {
-    TaskCompletionSource<Guid> pending = new();
-    Mock<IScriniumApiClient> apiClient = new();
+    TaskCompletionSource<UploadAccepted> pending = new();
+    Mock<IScriniumApiClient> apiClient = ApiClient();
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(pending.Task);
-    UploadViewModel viewModel = new(apiClient.Object, Picker(Source("a.pdf")).Object);
+    UploadViewModel viewModel = new(apiClient.Object, Picker(Source("a.pdf")).Object, _time);
     Assert.False(viewModel.IsUploading);
 
     Task running = viewModel.PickAndUploadCommand.ExecuteAsync(null);
 
     Assert.True(viewModel.IsUploading);
-    pending.SetResult(Guid.NewGuid());
+    pending.SetResult(Accepted());
     await running;
     Assert.False(viewModel.IsUploading);
   }
@@ -169,13 +177,13 @@ public class UploadViewModelTests
   [Fact]
   public async Task UploadFilesCommand_DropWhilePickedFilesUpload_WaitsForThemInsteadOfRunningInParallel()
   {
-    TaskCompletionSource<Guid> picked = new();
+    TaskCompletionSource<UploadAccepted> picked = new();
     List<string> started = [];
-    Mock<IScriniumApiClient> apiClient = new();
+    Mock<IScriniumApiClient> apiClient = ApiClient();
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
       .Callback((Stream _, string name, string _, CancellationToken _) => started.Add(name))
-      .Returns((Stream _, string name, string _, CancellationToken _) => name == "picked.pdf" ? picked.Task : Task.FromResult(Guid.NewGuid()));
-    UploadViewModel viewModel = new(apiClient.Object, Picker(Source("picked.pdf")).Object);
+      .Returns((Stream _, string name, string _, CancellationToken _) => name == "picked.pdf" ? picked.Task : Task.FromResult(Accepted()));
+    UploadViewModel viewModel = new(apiClient.Object, Picker(Source("picked.pdf")).Object, _time);
 
     Task picking = viewModel.PickAndUploadCommand.ExecuteAsync(null);
     Task dropping = viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("dropped.png") });
@@ -183,8 +191,9 @@ public class UploadViewModelTests
     Assert.Equal(["picked.pdf"], started);
     Assert.Equal(UploadState.Waiting, viewModel.Uploads[1].State);
     Assert.True(viewModel.IsUploading);
-    picked.SetResult(Guid.NewGuid());
+    picked.SetResult(Accepted());
     await Task.WhenAll(picking, dropping);
+    PollOnce();
     Assert.Equal(["picked.pdf", "dropped.png"], started);
     Assert.All(viewModel.Uploads, u => Assert.Equal(UploadState.Done, u.State));
     Assert.False(viewModel.IsUploading);
@@ -193,7 +202,7 @@ public class UploadViewModelTests
   [Fact]
   public async Task UploadFilesCommand_NullOrEmpty_DoesNothing()
   {
-    UploadViewModel viewModel = new(new Mock<IScriniumApiClient>().Object, Picker().Object);
+    UploadViewModel viewModel = new(new Mock<IScriniumApiClient>().Object, Picker().Object, _time);
 
     await viewModel.UploadFilesCommand.ExecuteAsync(null);
     await viewModel.UploadFilesCommand.ExecuteAsync(Array.Empty<IUploadSource>());
@@ -205,14 +214,14 @@ public class UploadViewModelTests
   [Fact]
   public async Task PickAndUploadCommand_CancelledDuringAnUpload_MarksTheRestCancelled()
   {
-    Mock<IScriniumApiClient> apiClient = new();
+    Mock<IScriniumApiClient> apiClient = ApiClient();
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
       .Returns(async (Stream _, string _, string _, CancellationToken ct) =>
       {
         await Task.Delay(Timeout.Infinite, ct);
-        return Guid.Empty;
+        return Accepted();
       });
-    UploadViewModel viewModel = new(apiClient.Object, Picker(Source("a.pdf"), Source("b.pdf")).Object);
+    UploadViewModel viewModel = new(apiClient.Object, Picker(Source("a.pdf"), Source("b.pdf")).Object, _time);
 
     Task running = viewModel.PickAndUploadCommand.ExecuteAsync(null);
     viewModel.PickAndUploadCommand.Cancel();
@@ -225,6 +234,7 @@ public class UploadViewModelTests
   [Theory]
   [InlineData(UploadState.Waiting, "Waiting")]
   [InlineData(UploadState.Uploading, "Uploading...")]
+  [InlineData(UploadState.Processing, "Processing...")]
   [InlineData(UploadState.Done, "Done")]
   [InlineData(UploadState.Failed, "Failed")]
   public void Describe_State_ReturnsTheWord(UploadState state, string expected)
@@ -235,20 +245,221 @@ public class UploadViewModelTests
   [Fact]
   public void Constructor_NullArguments_ThrowsArgumentNullException()
   {
-    Assert.Throws<ArgumentNullException>(() => new UploadViewModel(null!, Picker().Object)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new UploadViewModel(new Mock<IScriniumApiClient>().Object, null!)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new UploadViewModel(null!, Picker().Object, _time)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new UploadViewModel(new Mock<IScriniumApiClient>().Object, null!, _time)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new UploadViewModel(new Mock<IScriniumApiClient>().Object, Picker().Object, null!)); // null! tests the guard.
   }
 
   [Fact]
   public void IsPaneOpen_NewViewModel_IsOpenAndCanBeCollapsed()
   {
-    UploadViewModel viewModel = new(new Mock<IScriniumApiClient>().Object, new Mock<IFilePicker>().Object);
+    UploadViewModel viewModel = new(new Mock<IScriniumApiClient>().Object, new Mock<IFilePicker>().Object, _time);
     Assert.True(viewModel.IsPaneOpen);
 
     viewModel.IsPaneOpen = false;
 
     Assert.False(viewModel.IsPaneOpen);
   }
+
+  [Fact]
+  public async Task UploadFilesCommand_Accepted_IsProcessingUntilTheServerIsReady()
+  {
+    Guid jobId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = ApiClient(jobId);
+    AnswerStatuses(apiClient, jobId, Status(UploadProcessingState.Processing), Status(UploadProcessingState.Ready));
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
+
+    await viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("a.pdf") });
+    UploadItem item = Assert.Single(viewModel.Uploads);
+
+    Assert.Equal(UploadState.Processing, item.State);
+    Assert.True(item.IsActive);
+    Assert.Null(item.Message);
+    Assert.False(viewModel.IsUploading);
+    PollOnce();
+    Assert.Equal(UploadState.Processing, item.State);
+    PollOnce();
+    Assert.Equal((UploadState.Done, UploadViewModel.UploadedMessage), (item.State, item.Message));
+    apiClient.Verify(c => c.GetUploadStatusAsync(jobId, It.IsAny<CancellationToken>()), Times.Exactly(2));
+  }
+
+  [Theory]
+  [InlineData("The file has no pages.", "The file has no pages.")]
+  [InlineData(null, UploadViewModel.ProcessingFailedMessage)]
+  public async Task UploadFilesCommand_ProcessingFails_IsFailedWithTheServerError(string? error, string expected)
+  {
+    Guid jobId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = ApiClient(jobId);
+    AnswerStatuses(apiClient, jobId, Status(UploadProcessingState.Processing), new UploadStatus(UploadProcessingState.Failed, error));
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
+
+    await viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("a.pdf") });
+    PollOnce();
+    PollOnce();
+
+    UploadItem item = Assert.Single(viewModel.Uploads);
+    Assert.Equal((UploadState.Failed, expected), (item.State, item.Message));
+  }
+
+  [Fact]
+  public async Task UploadFilesCommand_StillProcessing_PollsEverySecondForTenSecondsThenEveryFiveSeconds()
+  {
+    Guid jobId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = ApiClient(jobId);
+    AnswerStatuses(apiClient, jobId, Status(UploadProcessingState.Processing));
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
+
+    await viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("a.pdf") });
+    AdvanceSeconds(10);
+    int afterTenSeconds = StatusCalls(apiClient, jobId);
+    AdvanceSeconds(4);
+    int afterFourteenSeconds = StatusCalls(apiClient, jobId);
+    AdvanceSeconds(1);
+    int afterFifteenSeconds = StatusCalls(apiClient, jobId);
+
+    Assert.Equal(10, afterTenSeconds);
+    Assert.Equal(10, afterFourteenSeconds);
+    Assert.Equal(11, afterFifteenSeconds);
+    Assert.Equal(UploadState.Processing, viewModel.Uploads[0].State);
+  }
+
+  [Theory]
+  [InlineData(HttpStatusCode.InternalServerError)]
+  [InlineData(HttpStatusCode.Unauthorized)]
+  [InlineData(null)]
+  public async Task UploadFilesCommand_TransientErrorWhilePolling_KeepsPolling(HttpStatusCode? statusCode)
+  {
+    Guid jobId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = ApiClient(jobId);
+    apiClient.SetupSequence(c => c.GetUploadStatusAsync(jobId, It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new ScriniumApiException("The API cannot be reached.", statusCode))
+      .ReturnsAsync(Status(UploadProcessingState.Ready));
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
+
+    await viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("a.pdf") });
+    PollOnce();
+    Assert.Equal(UploadState.Processing, viewModel.Uploads[0].State);
+    PollOnce();
+
+    Assert.Equal(UploadState.Done, viewModel.Uploads[0].State);
+  }
+
+  [Fact]
+  public async Task UploadFilesCommand_UploadNotFoundWhilePolling_IsFailedAsNoLongerAvailable()
+  {
+    Guid jobId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = ApiClient(jobId);
+    apiClient.Setup(c => c.GetUploadStatusAsync(jobId, It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new ScriniumApiException("Not found.", HttpStatusCode.NotFound));
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
+
+    await viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("a.pdf") });
+    PollOnce();
+    PollOnce();
+
+    UploadItem item = viewModel.Uploads[0];
+    Assert.Equal((UploadState.Failed, "The upload is no longer available."), (item.State, item.Message));
+    apiClient.Verify(c => c.GetUploadStatusAsync(jobId, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task StopPolling_WhileProcessing_StopsAskingAndShowsTheFileAsUploaded()
+  {
+    Guid jobId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = ApiClient(jobId);
+    AnswerStatuses(apiClient, jobId, Status(UploadProcessingState.Processing));
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
+    await viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("a.pdf") });
+    PollOnce();
+
+    viewModel.StopPolling();
+    await WaitUntilAsync(() => viewModel.Uploads[0].State != UploadState.Processing);
+    _time.Advance(TimeSpan.FromMinutes(1));
+
+    UploadItem item = viewModel.Uploads[0];
+    Assert.Equal((UploadState.Done, UploadViewModel.PollingStoppedMessage), (item.State, item.Message));
+    apiClient.Verify(c => c.GetUploadStatusAsync(jobId, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task StopPolling_ThenANewUpload_PollsTheNewUpload()
+  {
+    Mock<IScriniumApiClient> apiClient = ApiClient();
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
+    viewModel.StopPolling();
+
+    await viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("a.pdf") });
+    PollOnce();
+
+    Assert.Equal((UploadState.Done, UploadViewModel.UploadedMessage), (viewModel.Uploads[0].State, viewModel.Uploads[0].Message));
+  }
+
+  [Fact]
+  public async Task Dispose_WhileProcessing_StopsPolling()
+  {
+    Guid jobId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = ApiClient(jobId);
+    AnswerStatuses(apiClient, jobId, Status(UploadProcessingState.Processing));
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
+    await viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("a.pdf") });
+
+    viewModel.Dispose();
+    await WaitUntilAsync(() => viewModel.Uploads[0].State != UploadState.Processing);
+    _time.Advance(TimeSpan.FromMinutes(1));
+
+    apiClient.Verify(c => c.GetUploadStatusAsync(jobId, It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  // Fires the first poll (or any 1-second poll in the first 10 seconds).
+  private void PollOnce() => _time.Advance(UploadViewModel.FastPollInterval);
+
+  // One second at a time: FakeTimeProvider jumps straight to the end of one Advance, so a delay
+  // started by a timer that fired during it would not fire within it.
+  private void AdvanceSeconds(int seconds)
+  {
+    for (int i = 0; i < seconds; i++)
+    {
+      _time.Advance(TimeSpan.FromSeconds(1));
+    }
+  }
+
+  // A cancelled delay finishes on the thread pool; wait for its continuation without a real clock.
+  private static async Task WaitUntilAsync(Func<bool> condition)
+  {
+    for (int i = 0; i < 10_000 && !condition(); i++)
+    {
+      await Task.Yield();
+    }
+
+    Assert.True(condition(), "The condition did not become true.");
+  }
+
+  private static UploadAccepted Accepted(Guid? jobId = null) => new(jobId ?? Guid.NewGuid(), Guid.NewGuid(), 10423);
+
+  private static UploadStatus Status(UploadProcessingState state) => new(state, null);
+
+  // An API client whose uploads are accepted (as jobId when given) and whose status calls answer Ready.
+  private static Mock<IScriniumApiClient> ApiClient(Guid? jobId = null)
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() => Accepted(jobId));
+
+    apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(Status(UploadProcessingState.Ready));
+    return apiClient;
+  }
+
+  // Each status call answers the next status; the last one repeats.
+  private static void AnswerStatuses(Mock<IScriniumApiClient> apiClient, Guid jobId, params UploadStatus[] statuses)
+  {
+    int call = 0;
+    apiClient.Setup(c => c.GetUploadStatusAsync(jobId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() => statuses[Math.Min(call++, statuses.Length - 1)]);
+  }
+
+  private static int StatusCalls(Mock<IScriniumApiClient> apiClient, Guid jobId) =>
+    apiClient.Invocations.Count(i => i.Method.Name == nameof(IScriniumApiClient.GetUploadStatusAsync) && Equals(i.Arguments[0], jobId));
 
   private static InMemoryUploadSource Source(string name) => new(name, [0x25, 0x50, 0x44, 0x46]);
 

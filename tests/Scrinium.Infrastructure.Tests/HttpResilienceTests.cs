@@ -1,0 +1,247 @@
+using System.Net;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using Polly.Timeout;
+using Scrinium.Infrastructure.Http;
+using Scrinium.Infrastructure.Storage.SeaweedFS;
+
+namespace Scrinium.Infrastructure.Tests;
+
+public sealed class HttpResilienceTests : IDisposable
+{
+  private const string ClientName = "test";
+  private static readonly Uri BaseAddress = new("http://service.test/");
+
+  private readonly FakeTimeProvider _time;
+  private readonly ScriptedHandler _handler;
+
+  public HttpResilienceTests()
+  {
+    _time = new FakeTimeProvider();
+    _handler = new ScriptedHandler(_time);
+  }
+
+  public void Dispose() => _handler.Dispose();
+
+  [Fact]
+  public async Task GetAsync_ServiceUnavailableTwiceThenOk_IsSentThreeTimes()
+  {
+    _handler.Answer(HttpStatusCode.ServiceUnavailable, HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
+    HttpClient client = CreateClient(HttpResilience.SearchSection);
+
+    using (HttpResponseMessage response = await RunWithClockAsync(client.GetAsync("select", TestContext.Current.CancellationToken)))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    Assert.Equal(3, _handler.Attempts.Count);
+  }
+
+  [Fact]
+  public async Task GetAsync_AlwaysUnavailable_GivesUpAfterThreeRetries()
+  {
+    _handler.Answer(HttpStatusCode.ServiceUnavailable);
+    HttpClient client = CreateClient(HttpResilience.SearchSection);
+
+    using (HttpResponseMessage response = await RunWithClockAsync(client.GetAsync("select", TestContext.Current.CancellationToken)))
+    {
+      Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    Assert.Equal(1 + HttpResilience.MaxRetries, _handler.Attempts.Count);
+  }
+
+  [Fact]
+  public async Task GetAsync_BadRequest_IsNotRetried()
+  {
+    _handler.Answer(HttpStatusCode.BadRequest, HttpStatusCode.OK);
+    HttpClient client = CreateClient(HttpResilience.SearchSection);
+
+    using (HttpResponseMessage response = await RunWithClockAsync(client.GetAsync("select", TestContext.Current.CancellationToken)))
+    {
+      Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    Assert.Single(_handler.Attempts);
+  }
+
+  [Fact]
+  public async Task SendAsync_RetryDisabled_IsSentOnceOnServiceUnavailable()
+  {
+    _handler.Answer(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
+    HttpClient client = CreateClient(HttpResilience.StorageSection);
+    using (HttpRequestMessage request = new(HttpMethod.Post, "upload"))
+    {
+      HttpResilience.DisableRetry(request);
+
+      using (HttpResponseMessage response = await RunWithClockAsync(client.SendAsync(request, TestContext.Current.CancellationToken)))
+      {
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+      }
+    }
+
+    Assert.Single(_handler.Attempts);
+  }
+
+  [Theory]
+  [InlineData(HttpResilience.SearchSection, 10)]
+  [InlineData(HttpResilience.StorageSection, 60)]
+  public async Task GetAsync_AttemptHangs_IsCutOffAtTheAttemptTimeout(string section, int attemptSeconds)
+  {
+    _handler.Hang = true;
+    HttpClient client = CreateClient(section);
+
+    await Assert.ThrowsAsync<TimeoutRejectedException>(() => RunWithClockAsync(client.GetAsync("select", TestContext.Current.CancellationToken)));
+
+    Assert.True(_handler.Attempts.Count >= 2, "A timed-out attempt is retried.");
+    Assert.Equal(TimeSpan.FromSeconds(attemptSeconds), _handler.CancelledAfter[0]);
+  }
+
+  [Fact]
+  public async Task GetAsync_SectionOverridesTheRetries_UsesTheConfiguredCount()
+  {
+    _handler.Answer(HttpStatusCode.ServiceUnavailable);
+    HttpClient client = CreateClient(
+      HttpResilience.SearchSection,
+      new Dictionary<string, string?> { [HttpResilience.SearchSection + ":Retry:MaxRetryAttempts"] = "1" });
+
+    using (HttpResponseMessage response = await RunWithClockAsync(client.GetAsync("select", TestContext.Current.CancellationToken)))
+    {
+      Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    Assert.Equal(2, _handler.Attempts.Count);
+  }
+
+  [Fact]
+  public void AddScriniumResilience_SwitchesOffTheHttpClientTimeout()
+  {
+    HttpClient client = CreateClient(HttpResilience.SearchSection);
+
+    Assert.Equal(Timeout.InfiniteTimeSpan, client.Timeout);
+  }
+
+  [Fact]
+  public async Task UploadBlobAsync_ServiceUnavailable_IsSentOnce()
+  {
+    _handler.Answer(HttpStatusCode.ServiceUnavailable, HttpStatusCode.Created);
+    SeaweedFSStorageService storage = new(CreateClient(HttpResilience.StorageSection));
+    using (MemoryStream content = new([1, 2, 3]))
+    {
+      await Assert.ThrowsAsync<HttpRequestException>(
+        () => RunWithClockAsync(storage.UploadBlobAsync(content, "application/pdf", TestContext.Current.CancellationToken)));
+    }
+
+    Assert.Single(_handler.Attempts);
+  }
+
+  [Fact]
+  public async Task PutBlobAsync_ServiceUnavailableThenCreated_IsRetriedWithTheWholeBody()
+  {
+    _handler.Answer(HttpStatusCode.ServiceUnavailable, HttpStatusCode.Created);
+    SeaweedFSStorageService storage = new(CreateClient(HttpResilience.StorageSection));
+    using (MemoryStream content = new([1, 2, 3]))
+    {
+      await RunWithClockAsync(storage.PutBlobAsync("renditions/a/0/page", content, "application/pdf", TestContext.Current.CancellationToken));
+    }
+
+    Assert.Equal(2, _handler.Attempts.Count);
+    Assert.All(_handler.Bodies, b => Assert.Equal([1, 2, 3], b));
+  }
+
+  [Fact]
+  public void AddScriniumResilience_BadArguments_Throw()
+  {
+    IConfiguration configuration = new ConfigurationBuilder().Build();
+    IHttpClientBuilder builder = new ServiceCollection().AddHttpClient(ClientName);
+
+    Assert.Throws<ArgumentNullException>(() => HttpResilience.AddScriniumResilience(null!, configuration, HttpResilience.SearchSection)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => builder.AddScriniumResilience(null!, HttpResilience.SearchSection)); // null! tests the guard.
+    Assert.Throws<ArgumentException>(() => builder.AddScriniumResilience(configuration, " "));
+  }
+
+  private HttpClient CreateClient(string section, Dictionary<string, string?>? settings = null)
+  {
+    IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(settings ?? []).Build();
+    ServiceCollection services = new();
+    services.AddSingleton<TimeProvider>(_time);
+    services.AddHttpClient(ClientName, c => c.BaseAddress = BaseAddress)
+      .ConfigurePrimaryHttpMessageHandler(() => _handler)
+      .AddScriniumResilience(configuration, section);
+    return services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
+  }
+
+  // Moves the fake clock a second at a time until the call finishes (at most 10 minutes of fake time).
+  private async Task<T> RunWithClockAsync<T>(Task<T> call)
+  {
+    await RunWithClockAsync((Task)call);
+    return await call;
+  }
+
+  private async Task RunWithClockAsync(Task call)
+  {
+    for (int i = 0; i < 600 && !call.IsCompleted; i++)
+    {
+      for (int j = 0; j < 20 && !call.IsCompleted; j++)
+      {
+        await Task.Yield();
+      }
+
+      _time.Advance(TimeSpan.FromSeconds(1));
+    }
+
+    Assert.True(call.IsCompleted, "The call did not finish within 10 minutes of fake time.");
+    await call;
+  }
+
+  // Answers each attempt with the next status code (the last one repeats), or hangs until cancelled.
+  private sealed class ScriptedHandler(FakeTimeProvider clock) : HttpMessageHandler
+  {
+    private readonly Queue<HttpStatusCode> _answers = new();
+    private HttpStatusCode _last = HttpStatusCode.OK;
+
+    public bool Hang { get; set; }
+
+    public List<HttpMethod> Attempts { get; } = [];
+
+    public List<byte[]> Bodies { get; } = [];
+
+    public List<TimeSpan> CancelledAfter { get; } = [];
+
+    public void Answer(params HttpStatusCode[] statusCodes)
+    {
+      foreach (HttpStatusCode statusCode in statusCodes)
+      {
+        _answers.Enqueue(statusCode);
+      }
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+      Attempts.Add(request.Method);
+      if (request.Content is not null)
+      {
+        Bodies.Add(await request.Content.ReadAsByteArrayAsync(cancellationToken));
+      }
+
+      if (Hang)
+      {
+        DateTimeOffset started = clock.GetUtcNow();
+        // Continues inside the fake clock's Advance, so the retry's delay starts at the fake time of the cut-off.
+        TaskCompletionSource cancelled = new();
+        using (cancellationToken.Register(() => cancelled.TrySetResult()))
+        {
+          await cancelled.Task;
+        }
+
+        CancelledAfter.Add(clock.GetUtcNow() - started);
+        cancellationToken.ThrowIfCancellationRequested();
+      }
+
+      HttpStatusCode statusCode = _answers.Count > 0 ? _answers.Dequeue() : _last;
+      _last = statusCode;
+      return new HttpResponseMessage(statusCode) { RequestMessage = request };
+    }
+  }
+}

@@ -278,6 +278,7 @@ public sealed class RepositoryTests
         new SheetRepository(context),
         aclRepository,
         new OutboxRepository(context, ids, _time),
+        new IngestionJobRepository(context, _time),
         new PostgresDocumentNumberAllocator(context),
         ids,
         _time);

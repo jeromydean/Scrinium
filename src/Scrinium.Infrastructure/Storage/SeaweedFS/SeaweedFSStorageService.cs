@@ -2,10 +2,15 @@ using System.Net;
 using System.Net.Http.Headers;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
+using Scrinium.Infrastructure.Http;
 
 namespace Scrinium.Infrastructure.Storage.SeaweedFS;
 
 /// <summary>Stores blobs through the SeaweedFS filer's HTTP API, under <c>/filer/files/&lt;key&gt;</c>.</summary>
+/// <remarks>
+/// Retries come from the client's resilience handler (<see cref="HttpResilience"/>). The upload of an
+/// original (<see cref="UploadBlobAsync"/>) and any write whose stream can't be rewound are tried once.
+/// </remarks>
 public sealed class SeaweedFSStorageService : IStorageService
 {
   private const string FilesPath = "/filer/files/";
@@ -21,17 +26,27 @@ public sealed class SeaweedFSStorageService : IStorageService
   public async Task<string> UploadBlobAsync(Stream stream, string contentType, CancellationToken ct = default)
   {
     string blobKey = Guid.NewGuid().ToString();
-    await PutBlobAsync(blobKey, stream, contentType, ct);
+    // Not retried (ARCH-3 decision 7): the upload request is the client's to retry; only the timeouts apply.
+    await PutAsync(blobKey, stream, contentType, allowRetry: false, ct);
     return blobKey;
   }
 
-  public async Task PutBlobAsync(string blobKey, Stream stream, string contentType, CancellationToken ct = default)
+  public Task PutBlobAsync(string blobKey, Stream stream, string contentType, CancellationToken ct = default) =>
+    PutAsync(blobKey, stream, contentType, allowRetry: true, ct);
+
+  private async Task PutAsync(string blobKey, Stream stream, string contentType, bool allowRetry, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(stream);
     ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
 
     using (HttpRequestMessage request = new(HttpMethod.Put, BlobPath(blobKey)))
     {
+      // StreamContent rewinds a seekable stream before each attempt; any other stream can be sent only once.
+      if (!allowRetry || !stream.CanSeek)
+      {
+        HttpResilience.DisableRetry(request);
+      }
+
       request.Content = new StreamContent(stream);
       request.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
 

@@ -8,6 +8,7 @@ public sealed class UploadItemTests
   [Theory]
   [InlineData(UploadState.Waiting, true, false, false)]
   [InlineData(UploadState.Uploading, true, false, false)]
+  [InlineData(UploadState.Processing, true, false, false)]
   [InlineData(UploadState.Done, false, true, false)]
   [InlineData(UploadState.Failed, false, false, true)]
   public void State_Each_SetsTheIconFlags(UploadState state, bool active, bool done, bool failed)

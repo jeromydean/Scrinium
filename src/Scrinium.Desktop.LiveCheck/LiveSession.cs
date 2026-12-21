@@ -196,13 +196,14 @@ public sealed class LiveSession
       ct);
   }
 
-  /// <summary>Searches for the upload, double-clicks its root sheet's row and waits for the first page.</summary>
+  /// <summary>Searches for the upload, double-clicks its bundle's row and waits for the first page.</summary>
   /// <exception cref="LiveCheckFailedException">The viewer doesn't open or the page doesn't load.</exception>
   public async Task OpenUploadAsync(CancellationToken ct)
   {
     await SearchForUploadAsync(ct);
-    int row = ViewModel.Search.Results.ToList().FindIndex(r => r.SheetId == Upload.BundleId);
-    Expect(row >= 0, "The results don't include the upload's root sheet.");
+    // Since ARCH-2 a bundle's id is its own, not its first sheet's: match the row by bundle.
+    int row = ViewModel.Search.Results.ToList().FindIndex(r => r.BundleId == Upload.BundleId);
+    Expect(row >= 0, "The results don't include the upload's bundle.");
     ListBox results = Find<ListBox>("ResultsList");
     Dispatcher.UIThread.RunJobs();
     Control rowControl = results.ContainerFromIndex(row)

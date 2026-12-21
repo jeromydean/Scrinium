@@ -6,8 +6,7 @@ namespace Scrinium.Client.Tests;
 public class ScriniumApiClientTests
 {
   private const string EmptyPage = """{"total":0,"offset":0,"limit":50,"hits":[]}""";
-  private const string BundleIdAsObject = """{"bundleId":{"value":"44444444-4444-4444-4444-444444444444"}}""";
-  private const string BundleIdAsString = """{"bundleId":"44444444-4444-4444-4444-444444444444"}""";
+  private const string AcceptedJson = """{"jobId":"33333333-3333-3333-3333-333333333333","bundleId":"44444444-4444-4444-4444-444444444444","documentNumber":10423}""";
 
   private const string BundleJson = """
     {"bundleId":"55555555-5555-5555-5555-555555555555","documentNumber":10423,"sheets":[
@@ -210,7 +209,7 @@ public class ScriniumApiClientTests
   [Fact]
   public async Task UploadAsync_File_PostsAMultipartFilePartWithNameAndContentType()
   {
-    RecordingHttpMessageHandler handler = new(BundleIdAsObject);
+    RecordingHttpMessageHandler handler = new(AcceptedJson);
     using (MemoryStream content = new("%PDF-1.4 synthetic"u8.ToArray()))
     {
       await CreateClient(handler).UploadAsync(content, "Invoice.pdf", "application/pdf", TestContext.Current.CancellationToken);
@@ -227,33 +226,97 @@ public class ScriniumApiClientTests
     Assert.Equal("%PDF-1.4 synthetic", part.Body);
   }
 
-  [Theory]
-  [InlineData(BundleIdAsObject)]
-  [InlineData(BundleIdAsString)]
-  public async Task UploadAsync_BundleIdInEitherShape_ReturnsTheId(string body)
+  [Fact]
+  public async Task UploadAsync_AcceptedAnswer_ReturnsTheJobBundleAndDocumentNumber()
   {
     using (MemoryStream content = new([1, 2, 3]))
     {
-      Guid id = await CreateClient(new RecordingHttpMessageHandler(body)).UploadAsync(content, "a.png", "image/png", TestContext.Current.CancellationToken);
+      RecordingHttpMessageHandler handler = new(AcceptedJson, HttpStatusCode.Accepted);
 
-      Assert.Equal(Guid.Parse("44444444-4444-4444-4444-444444444444"), id);
+      UploadAccepted accepted = await CreateClient(handler).UploadAsync(content, "a.png", "image/png", TestContext.Current.CancellationToken);
+
+      Assert.Equal(
+        new UploadAccepted(Guid.Parse("33333333-3333-3333-3333-333333333333"), Guid.Parse("44444444-4444-4444-4444-444444444444"), 10423),
+        accepted);
     }
   }
 
   [Theory]
   [InlineData("{}")]
-  [InlineData("{\"bundleId\":{\"value\":\"not-a-guid\"}}")]
-  [InlineData("{\"bundleId\":{}}")]
-  [InlineData("{\"bundleId\":42}")]
+  [InlineData("""{"bundleId":"44444444-4444-4444-4444-444444444444","documentNumber":1}""")]
+  [InlineData("""{"jobId":"33333333-3333-3333-3333-333333333333","documentNumber":1}""")]
+  [InlineData("""{"jobId":"33333333-3333-3333-3333-333333333333","bundleId":"44444444-4444-4444-4444-444444444444"}""")]
+  [InlineData("""{"jobId":"not-a-guid","bundleId":"44444444-4444-4444-4444-444444444444","documentNumber":1}""")]
+  [InlineData("""{"jobId":"33333333-3333-3333-3333-333333333333","bundleId":{"value":"44444444-4444-4444-4444-444444444444"},"documentNumber":1}""")]
+  [InlineData("""{"jobId":"33333333-3333-3333-3333-333333333333","bundleId":"44444444-4444-4444-4444-444444444444","documentNumber":0}""")]
+  [InlineData("""{"jobId":"33333333-3333-3333-3333-333333333333","bundleId":"44444444-4444-4444-4444-444444444444","documentNumber":"7"}""")]
   [InlineData("[]")]
   [InlineData("not json")]
-  public void ParseBundleId_NoUsableId_ReturnsNull(string body)
+  public void ParseUploadAccepted_NoUsableAnswer_ReturnsNull(string body)
   {
-    Assert.Null(ScriniumApiClient.ParseBundleId(body));
+    Assert.Null(ScriniumApiClient.ParseUploadAccepted(body));
   }
 
   [Fact]
-  public async Task UploadAsync_AnswerWithoutBundleId_ThrowsScriniumApiException()
+  public async Task GetUploadStatusAsync_JobId_GetsItsStatusPath()
+  {
+    RecordingHttpMessageHandler handler = new("""{"jobId":"33333333-3333-3333-3333-333333333333","state":"Processing","error":null}""");
+
+    await CreateClient(handler).GetUploadStatusAsync(Guid.Parse("33333333-3333-3333-3333-333333333333"), TestContext.Current.CancellationToken);
+
+    (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
+    Assert.Equal(HttpMethod.Get, method);
+    Assert.Equal("http://api.test/api/documents/uploads/33333333-3333-3333-3333-333333333333", uri.AbsoluteUri);
+  }
+
+  [Theory]
+  [InlineData("""{"state":"Processing","error":null}""", UploadProcessingState.Processing, null)]
+  [InlineData("""{"state":"Ready"}""", UploadProcessingState.Ready, null)]
+  [InlineData("""{"state":"Failed","error":"The file has no pages."}""", UploadProcessingState.Failed, "The file has no pages.")]
+  [InlineData("""{"state":"Failed","error":"  "}""", UploadProcessingState.Failed, null)]
+  public async Task GetUploadStatusAsync_Answer_ParsesTheStateAndError(string body, UploadProcessingState state, string? error)
+  {
+    UploadStatus status = await CreateClient(new RecordingHttpMessageHandler(body)).GetUploadStatusAsync(Guid.NewGuid(), TestContext.Current.CancellationToken);
+
+    Assert.Equal(new UploadStatus(state, error), status);
+  }
+
+  [Fact]
+  public async Task GetUploadStatusAsync_NotFound_ThrowsWithTheStatusCode()
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler("""{"detail":"The upload was not found."}""", HttpStatusCode.NotFound));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetUploadStatusAsync(Guid.NewGuid(), TestContext.Current.CancellationToken));
+
+    Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
+  }
+
+  [Theory]
+  [InlineData("{}")]
+  [InlineData("""{"state":"Queued"}""")]
+  [InlineData("""{"state":2}""")]
+  [InlineData("not json")]
+  public async Task GetUploadStatusAsync_UnreadableAnswer_ThrowsScriniumApiException(string body)
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler(body));
+
+    ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetUploadStatusAsync(Guid.NewGuid(), TestContext.Current.CancellationToken));
+
+    Assert.Equal("The API's answer could not be read.", ex.Message);
+  }
+
+  [Fact]
+  public void ParseUploadStatus_LongError_IsCutTo300Characters()
+  {
+    string body = System.Text.Json.JsonSerializer.Serialize(new { state = "Failed", error = new string('x', 400) });
+
+    UploadStatus? status = ScriniumApiClient.ParseUploadStatus(body);
+
+    Assert.Equal(300, status?.Error?.Length);
+  }
+
+  [Fact]
+  public async Task UploadAsync_AnswerWithoutJob_ThrowsScriniumApiException()
   {
     using (MemoryStream content = new([1]))
     {

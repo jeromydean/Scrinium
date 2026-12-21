@@ -22,6 +22,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
   private readonly ISheetRepository _sheetRepository;
   private readonly IAclRepository _aclRepository;
   private readonly IOutboxRepository _outboxRepository;
+  private readonly IIngestionJobRepository _jobRepository;
   private readonly IDocumentNumberAllocator _documentNumberAllocator;
   private readonly IIdGenerator _idGenerator;
   private readonly TimeProvider _timeProvider;
@@ -34,6 +35,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
     ISheetRepository sheetRepository,
     IAclRepository aclRepository,
     IOutboxRepository outboxRepository,
+    IIngestionJobRepository jobRepository,
     IDocumentNumberAllocator documentNumberAllocator,
     IIdGenerator idGenerator,
     TimeProvider timeProvider)
@@ -43,6 +45,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
     ArgumentNullException.ThrowIfNull(sheetRepository);
     ArgumentNullException.ThrowIfNull(aclRepository);
     ArgumentNullException.ThrowIfNull(outboxRepository);
+    ArgumentNullException.ThrowIfNull(jobRepository);
     ArgumentNullException.ThrowIfNull(documentNumberAllocator);
     ArgumentNullException.ThrowIfNull(idGenerator);
     ArgumentNullException.ThrowIfNull(timeProvider);
@@ -52,6 +55,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
     _sheetRepository = sheetRepository;
     _aclRepository = aclRepository;
     _outboxRepository = outboxRepository;
+    _jobRepository = jobRepository;
     _documentNumberAllocator = documentNumberAllocator;
     _idGenerator = idGenerator;
     _timeProvider = timeProvider;
@@ -139,7 +143,8 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
       target.Touch(now);
       await _bundleRepository.UpdateAsync(target, ct);
 
-      if (await _sheetRepository.CountInBundleAsync(source.Id, ct) == 0)
+      // A bundle still waiting for an upload stays, even empty: the upload's Attach stage fills it.
+      if (await _sheetRepository.CountInBundleAsync(source.Id, ct) == 0 && !await _jobRepository.HasUnfinishedForBundleAsync(source.Id, ct: ct))
       {
         // An empty bundle is gone: its ACL rows go with it, and its number is never handed out again.
         await _bundleRepository.DeleteAsync(source, ct);

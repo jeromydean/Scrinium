@@ -1,0 +1,551 @@
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Moq;
+using Scrinium.Core.Constants;
+using Scrinium.Core.Ingestion;
+using Scrinium.Core.Interfaces;
+using Scrinium.Core.Models;
+using Scrinium.Core.Outbox;
+using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Persistence;
+using Scrinium.Infrastructure.Persistence.Repositories;
+using Scrinium.Infrastructure.Services.Processing;
+
+namespace Scrinium.Ingestion.Tests;
+
+// The processing worker's side of ingestion (ARCH-3): uploads accepted by DocumentIngestionService are
+// claimed and run through Split, Extract and Attach over SQLite, with the mock splitter and extractor.
+public sealed class IngestionPipelineTests : IDisposable
+{
+  private const string Uploader = IngestionHarness.Uploader;
+  private static readonly DateTimeOffset Now = IngestionHarness.Start;
+
+  private readonly IngestionHarness _harness = new();
+
+  private ScriniumDbContext Db => _harness.Db;
+
+  [Fact]
+  public async Task ProcessNextAsync_NoJob_ReturnsFalse()
+  {
+    bool claimed = await _harness.CreatePipeline().ProcessNextAsync(IngestionHarness.Worker, TestContext.Current.CancellationToken);
+
+    Assert.False(claimed);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_NewUpload_RunsEveryStageInOneClaimAndFinishesTheJob()
+  {
+    IngestionAccepted accepted = await _harness.UploadAsync("test.pdf");
+
+    int claims = await _harness.ProcessAllAsync();
+
+    Assert.Equal(1, claims);
+    IngestionJob job = await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((accepted.JobId, IngestionStage.Done, 0), (job.Id, job.Stage, job.Attempts));
+    Assert.Null(job.LockedBy);
+    Assert.Null(job.LockedUntil);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_NewUpload_EveryPageBecomesASheetAtSparsePositionsWithTheUploadFacts()
+  {
+    _harness.Time.Advance(TimeSpan.FromMinutes(1));
+    DateTimeOffset uploadedAt = _harness.Time.GetUtcNow();
+    IngestionAccepted accepted = await _harness.UploadAsync("test.pdf");
+    _harness.Time.Advance(TimeSpan.FromMinutes(5));
+
+    await _harness.ProcessAllAsync();
+
+    List<Sheet> sheets = await Db.Sheets.OrderBy(s => s.Position).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([SheetPositions.First, SheetPositions.First + SheetPositions.Step], sheets.Select(s => s.Position));
+    Assert.Equal([0, 1], sheets.Select(s => s.SourceIndex));
+    Assert.All(sheets, s => Assert.Equal((accepted.BundleId, uploadedAt, Uploader), (s.BundleId, s.UploadedAt, s.UploadedBy)));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_NewUpload_WritesOneSheetEventPerSheetAtTheUploadTime()
+  {
+    IngestionAccepted accepted = await _harness.UploadAsync("test.pdf");
+    _harness.Time.Advance(TimeSpan.FromMinutes(5));
+
+    await _harness.ProcessAllAsync();
+
+    List<OutboxMessage> messages = await Db.OutboxMessages.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+    List<Identity> sheetIds = await Db.Sheets.Select(s => s.Id).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Single(messages, m => m.Type == OutboxMessageTypes.BundleIndexed);
+    List<OutboxMessage> sheetEvents = messages.Where(m => m.Type == OutboxMessageTypes.SheetIndexed).ToList();
+    Assert.Equal(sheetIds.Select(id => OutboxPayload.ForSheet(id, accepted.BundleId)).Order(), sheetEvents.Select(m => m.Payload).Order());
+    Assert.All(sheetEvents, m => Assert.Equal(Now.UtcDateTime, m.CreatedAt));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_FileNameWithQuotes_ProducesValidPayloads()
+  {
+    await _harness.IngestAsync("evil\"name\\\".pdf");
+
+    List<OutboxMessage> messages = await Db.OutboxMessages.ToListAsync(TestContext.Current.CancellationToken);
+    Assert.All(messages, m => Assert.True(m.Type == OutboxMessageTypes.BundleIndexed
+      ? OutboxPayload.TryReadEntityId(m.Payload, out _)
+      : OutboxPayload.TryReadSheet(m.Payload, out _)));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_NewUpload_MarksTheFileReadyWithItsPageCount()
+  {
+    await _harness.IngestAsync("test.pdf");
+
+    SourceFile file = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((SourceFileStatus.Ready, (int?)MockDocumentSplitter.PageCount), (file.Status, file.PageCount));
+    Assert.All(await Db.Sheets.ToListAsync(TestContext.Current.CancellationToken), s => Assert.Equal(file.Id, s.SourceFileId));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_NewUpload_PreRendersEveryPageUnderItsRenditionKey()
+  {
+    await _harness.IngestAsync("test.pdf");
+
+    Identity sourceFileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    List<(string Key, string ContentType)> expected = [];
+    for (int sourceIndex = 0; sourceIndex < MockDocumentSplitter.PageCount; sourceIndex++)
+    {
+      // The viewing copy is a single-page PDF; thumbnails and previews are images.
+      expected.Add((RenditionKeys.For(sourceFileId, sourceIndex, RenditionKind.Page), ContentTypes.Pdf));
+      expected.Add((RenditionKeys.For(sourceFileId, sourceIndex, RenditionKind.Preview), ContentTypes.Png));
+      expected.Add((RenditionKeys.For(sourceFileId, sourceIndex, RenditionKind.Thumbnail), ContentTypes.Png));
+    }
+
+    Assert.Equal(expected, _harness.Storage.Puts);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_NewUpload_StoresEachPagesText()
+  {
+    await _harness.IngestAsync("test.pdf");
+
+    Identity sourceFileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.All(texts, t => Assert.Equal(sourceFileId, t.SourceFileId));
+    Assert.Equal(
+      [MockDocumentSplitter.SyntheticText(0, "test.pdf"), MockDocumentSplitter.SyntheticText(1, "test.pdf")],
+      texts.Select(t => t.Text));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_PageWithNullText_StoresNoRowForThatPage()
+  {
+    Mock<IDocumentSplitter> splitter = SplitterReturning([CreatePage(null), CreatePage(string.Empty), CreatePage("Page three")]);
+    await _harness.UploadAsync("scan.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object));
+
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([(1, string.Empty), (2, "Page three")], texts.Select(t => (t.SourceIndex, t.Text)));
+    Assert.Equal(3, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_SplitterGetsTheStoredFile()
+  {
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 split source");
+    byte[]? seen = null;
+    Mock<IDocumentSplitter> splitter = new();
+    splitter
+      .Setup(s => s.SplitDocumentAsync(It.IsAny<Stream>(), "source.pdf", It.IsAny<CancellationToken>()))
+      .Callback((Stream stream, string _, CancellationToken _) => seen = ReadAll(stream))
+      .ReturnsAsync([CreatePage("one")]);
+    await _harness.UploadAsync("source.pdf", content: content);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object));
+
+    Assert.Equal(content, seen);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_NewUpload_StoresTheExtractedMetadataInOrder()
+  {
+    await _harness.IngestAsync("Invoice 7.pdf");
+
+    Identity sourceFileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    List<SourceFileMetadata> rows = await Db.SourceFileMetadata.OrderBy(m => m.Ordinal).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.All(rows, m => Assert.Equal(sourceFileId, m.SourceFileId));
+    Assert.Equal(
+      [
+        (0, "title", "Invoice 7"),
+        (1, "author", MockFileMetadataExtractor.Author),
+        (2, "keyword", "synthetic"),
+        (3, "keyword", "scrinium"),
+        (4, "created", MockFileMetadataExtractor.Created),
+        (5, "creator_app", MockFileMetadataExtractor.CreatorApp),
+        (6, "synthetic", "true"),
+      ],
+      rows.Select(m => (m.Ordinal, m.Key, m.Value)));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_ExtractorOutput_IsFilteredByThePolicyBeforeStoring()
+  {
+    Mock<IFileMetadataExtractor> extractor = ExtractorReturning(
+    [
+      new MetadataEntry("GPSLatitude", "52.37"),
+      new MetadataEntry("Title", "  Report  "),
+      new MetadataEntry("location", "Somewhere"),
+      new MetadataEntry("subject", " "),
+      new MetadataEntry("Page Size", "A4"),
+    ]);
+    await _harness.UploadAsync("report.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(extractor: extractor.Object));
+
+    List<SourceFileMetadata> rows = await Db.SourceFileMetadata.OrderBy(m => m.Ordinal).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([(0, "title", "Report"), (1, "page_size", "A4")], rows.Select(m => (m.Ordinal, m.Key, m.Value)));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_ExtractorGetsTheWholeFileAndItsFacts()
+  {
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 metadata source");
+    byte[]? seen = null;
+    Mock<IFileMetadataExtractor> extractor = new();
+    extractor
+      .Setup(e => e.ExtractAsync(It.IsAny<Stream>(), "facts.pdf", ContentTypes.Pdf, It.IsAny<CancellationToken>()))
+      .Callback((Stream stream, string _, string _, CancellationToken _) => seen = ReadAll(stream))
+      .ReturnsAsync([]);
+    await _harness.UploadAsync("facts.pdf", content: content);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(extractor: extractor.Object));
+
+    Assert.Equal(content, seen);
+    Assert.Equal(0, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_ExtractorThrows_JobCompletesWithoutMetadata()
+  {
+    Mock<IFileMetadataExtractor> extractor = new();
+    extractor
+      .Setup(e => e.ExtractAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new InvalidDataException("corrupt metadata"));
+    IngestionAccepted accepted = await _harness.UploadAsync("broken.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(extractor: extractor.Object));
+
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
+    Assert.True(await Db.Sheets.AnyAsync(s => s.BundleId == accepted.BundleId, TestContext.Current.CancellationToken));
+    Assert.Equal(0, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(MockDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_SameFileTwice_ProcessesItOnceAndAttachesSheetsToBothBundles()
+  {
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 same content");
+    Mock<IFileMetadataExtractor> extractor = ExtractorReturning([new MetadataEntry("title", "first")]);
+    IngestionAccepted first = await _harness.UploadAsync("a.pdf", content: content);
+    _harness.Time.Advance(TimeSpan.FromSeconds(1));
+    IngestionAccepted second = await _harness.UploadAsync("b.pdf", tokens: ["user_bob"], content: content);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(extractor: extractor.Object));
+
+    // The call itself is the behavior: a reused file is never read for metadata again.
+    extractor.Verify(e => e.ExtractAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    Assert.Equal(MockDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(1, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(MockDocumentSplitter.PageCount, await Db.Sheets.CountAsync(s => s.BundleId == first.BundleId, TestContext.Current.CancellationToken));
+    Assert.Equal(MockDocumentSplitter.PageCount, await Db.Sheets.CountAsync(s => s.BundleId == second.BundleId, TestContext.Current.CancellationToken));
+    Assert.All(await Db.PageTexts.ToListAsync(TestContext.Current.CancellationToken), t => Assert.EndsWith("a.pdf.", t.Text, StringComparison.Ordinal));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_Append_ContinuesAfterTheBundlesLastPositionAndRecordsTheChange()
+  {
+    Identity bundleId = await _harness.IngestAsync("first.pdf");
+    _harness.Time.Advance(TimeSpan.FromHours(2));
+
+    await _harness.IngestAsync("second.pdf", bundleId, ["role_other", "user_alice"], uploadedBy: "bob");
+
+    Identity secondFileId = (await Db.SourceFiles.SingleAsync(f => f.FileName == "second.pdf", TestContext.Current.CancellationToken)).Id;
+    List<Sheet> appended = await Db.Sheets.Where(s => s.SourceFileId == secondFileId).OrderBy(s => s.Position).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([3 * SheetPositions.Step, 4 * SheetPositions.Step], appended.Select(s => s.Position));
+    Assert.All(appended, s => Assert.Equal((bundleId, Now.AddHours(2), "bob"), (s.BundleId, s.UploadedAt, s.UploadedBy)));
+    Bundle bundle = await Db.Bundles.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((10423L, Now, Now.AddHours(2)), (bundle.DocumentNumber, bundle.CreatedAt, bundle.UpdatedAt));
+    Assert.Single(await Db.OutboxMessages.Where(m => m.Type == OutboxMessageTypes.BundleIndexed).ToListAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task SplitStage_RunTwice_LeavesOneSetOfPageTexts()
+  {
+    await _harness.UploadAsync("twice.pdf");
+    IngestionJob job = await ClaimAsync();
+    SplitStage split = new(Db, _harness.Storage, new SourceFileRepository(Db), _harness.Jobs, new MockDocumentSplitter(), Options.Create(new ProcessingOptions()));
+
+    Assert.Equal(StageOutcome.Advanced, await split.RunAsync(job, IngestionHarness.Worker, TestContext.Current.CancellationToken));
+    Db.ChangeTracker.Clear();
+    Assert.Equal(StageOutcome.Advanced, await split.RunAsync(job, IngestionHarness.Worker, TestContext.Current.CancellationToken));
+
+    Db.ChangeTracker.Clear();
+    Assert.Equal(MockDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task SplitStage_AnotherWorkerTookTheJob_CommitsNothing()
+  {
+    await _harness.UploadAsync("taken.pdf");
+    IngestionJob job = await ClaimAsync();
+    SplitStage split = new(Db, _harness.Storage, new SourceFileRepository(Db), _harness.Jobs, new MockDocumentSplitter(), Options.Create(new ProcessingOptions()));
+
+    StageOutcome outcome = await split.RunAsync(job, "another-worker", TestContext.Current.CancellationToken);
+
+    Assert.Equal(StageOutcome.LeaseLost, outcome);
+    Db.ChangeTracker.Clear();
+    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Null((await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).PageCount);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_TransientSplitterError_RetriesAfterTheBackoff()
+  {
+    Mock<IDocumentSplitter> splitter = new();
+    splitter
+      .SetupSequence(s => s.SplitDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new HttpRequestException("renderer down"))
+      .ReturnsAsync([CreatePage("one")]);
+    IngestionPipeline pipeline = _harness.CreatePipeline(splitter.Object);
+    await _harness.UploadAsync("flaky.pdf");
+
+    await _harness.ProcessAllAsync(pipeline);
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Split, 1, (Now + IngestionRetry.FirstDelay).UtcDateTime), (job.Stage, job.Attempts, job.NotBefore));
+    Assert.Contains("renderer down", job.LastError, StringComparison.Ordinal);
+    Assert.Null(job.LockedBy);
+    Assert.Equal(0, await _harness.ProcessAllAsync(pipeline));
+
+    _harness.Time.Advance(IngestionRetry.FirstDelay);
+    Assert.Equal(1, await _harness.ProcessAllAsync(pipeline));
+
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken)).Stage);
+    Assert.Equal(1, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Contains(_harness.PipelineLogger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("attempt 1", StringComparison.Ordinal));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_SplitterKeepsFailing_FailsAfterMaxAttemptsAndLogsAnError()
+  {
+    Mock<IDocumentSplitter> splitter = new();
+    splitter
+      .Setup(s => s.SplitDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new HttpRequestException("renderer down"));
+    IngestionPipeline pipeline = _harness.CreatePipeline(splitter.Object);
+    await _harness.UploadAsync("broken.pdf");
+
+    for (int attempt = 1; attempt <= IngestionRetry.MaxAttempts; attempt++)
+    {
+      Assert.Equal(1, await _harness.ProcessAllAsync(pipeline));
+      if (attempt < IngestionRetry.MaxAttempts)
+      {
+        _harness.Time.Advance(IngestionRetry.DelayAfter(attempt));
+      }
+    }
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Failed, IngestionRetry.MaxAttempts), (job.Stage, job.Attempts));
+    Assert.Null(job.RejectionReason);
+    Assert.Equal(SourceFileStatus.Failed, (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Status);
+    LogEntry error = Assert.Single(_harness.PipelineLogger.Entries, e => e.Level == LogLevel.Error);
+    Assert.Contains("renderer down", error.Message, StringComparison.Ordinal);
+    _harness.Time.Advance(TimeSpan.FromHours(1));
+    Assert.Equal(0, await _harness.ProcessAllAsync(pipeline));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_NoPages_FailsAtOnceWithTheReasonAndFailsTheFile()
+  {
+    await _harness.UploadAsync("empty.pdf");
+
+    Assert.Equal(1, await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning([]).Object)));
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Failed, "No pages were found in empty.pdf."), (job.Stage, job.RejectionReason));
+    Assert.Equal(SourceFileStatus.Failed, (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Status);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_BlobMissing_FailsAtOnce()
+  {
+    await _harness.UploadAsync("lost.pdf");
+    _harness.Storage.Lose("blob-1");
+
+    await _harness.ProcessAllAsync();
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Failed, "The uploaded file is missing from storage."), (job.Stage, job.RejectionReason));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_FailedNewUpload_DeletesItsEmptyBundleAndWritesABundleEvent()
+  {
+    IngestionAccepted accepted = await _harness.UploadAsync("empty.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning([]).Object));
+
+    Assert.Equal(0, await Db.Bundles.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(0, await Db.Acls.CountAsync(TestContext.Current.CancellationToken));
+    List<string> bundleEvents = await Db.OutboxMessages.Where(m => m.Type == OutboxMessageTypes.BundleIndexed).Select(m => m.Payload).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([OutboxPayload.ForEntity(accepted.BundleId), OutboxPayload.ForEntity(accepted.BundleId)], bundleEvents);
+    Assert.Equal(accepted.BundleId, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).BundleId);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_FailedAppend_LeavesTheBundleAndItsSheets()
+  {
+    Identity bundleId = await _harness.IngestAsync("first.pdf");
+    await _harness.UploadAsync("empty.pdf", bundleId);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning([]).Object));
+
+    Assert.Equal(bundleId, (await Db.Bundles.SingleAsync(TestContext.Current.CancellationToken)).Id);
+    Assert.Equal(MockDocumentSplitter.PageCount, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_FailedUploadWhileAnotherUploadWillFillTheBundle_KeepsTheBundle()
+  {
+    IngestionAccepted first = await _harness.UploadAsync("empty.pdf");
+    _harness.Time.Advance(TimeSpan.FromSeconds(1));
+    await _harness.UploadAsync("good.pdf", first.BundleId);
+    Mock<IDocumentSplitter> splitter = new();
+    splitter
+      .SetupSequence(s => s.SplitDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync([])
+      .ReturnsAsync([CreatePage("one")]);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object));
+
+    Assert.Equal(first.BundleId, (await Db.Bundles.SingleAsync(TestContext.Current.CancellationToken)).Id);
+    Assert.Equal(1, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_FileStillPendingForAnotherJob_WaitsWithoutCountingAnAttemptThenAttaches()
+  {
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 shared");
+    Mock<IDocumentSplitter> splitter = new();
+    splitter
+      .SetupSequence(s => s.SplitDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new HttpRequestException("renderer down"))
+      .ReturnsAsync([CreatePage("one")]);
+    IngestionPipeline pipeline = _harness.CreatePipeline(splitter.Object);
+    await _harness.UploadAsync("a.pdf", content: content);
+    _harness.Time.Advance(TimeSpan.FromSeconds(1));
+    IngestionAccepted second = await _harness.UploadAsync("b.pdf", content: content);
+
+    // The owner fails once and waits 10 s; the second job finds the file pending and waits 5 s.
+    Assert.Equal(2, await _harness.ProcessAllAsync(pipeline));
+
+    IngestionJob waiting = await Db.IngestionJobs.AsNoTracking().SingleAsync(j => j.Id == second.JobId, TestContext.Current.CancellationToken);
+    DateTime now = _harness.Time.GetUtcNow().UtcDateTime;
+    Assert.Equal((IngestionStage.Attach, 0, now + IngestionRetry.WaitForSourceFile), (waiting.Stage, waiting.Attempts, waiting.NotBefore));
+    Assert.Null(waiting.LockedBy);
+
+    // The owner retries and finishes; the waiting job looks again once its wait is over.
+    _harness.Time.Advance(IngestionRetry.FirstDelay);
+    await _harness.ProcessAllAsync(pipeline);
+    _harness.Time.Advance(IngestionRetry.WaitForSourceFile);
+    await _harness.ProcessAllAsync(pipeline);
+
+    Assert.All(await Db.IngestionJobs.ToListAsync(TestContext.Current.CancellationToken), j => Assert.Equal(IngestionStage.Done, j.Stage));
+    Assert.Equal(1, await Db.Sheets.CountAsync(s => s.BundleId == second.BundleId, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_FileFailedForAnotherJob_FailsTheWaitingJob()
+  {
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 shared and empty");
+    await _harness.UploadAsync("a.pdf", content: content);
+    _harness.Time.Advance(TimeSpan.FromSeconds(1));
+    IngestionAccepted second = await _harness.UploadAsync("b.pdf", content: content);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning([]).Object));
+
+    IngestionJob waiting = await Db.IngestionJobs.AsNoTracking().SingleAsync(j => j.Id == second.JobId, TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Failed, "The file could not be processed."), (waiting.Stage, waiting.RejectionReason));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_TargetBundleDeletedMeanwhile_FailsTheJob()
+  {
+    IngestionAccepted accepted = await _harness.UploadAsync("orphan.pdf");
+    BundleRepository bundles = new(Db);
+    Bundle bundle = await bundles.GetByIdAsync(accepted.BundleId, TestContext.Current.CancellationToken) ?? throw new InvalidOperationException("No bundle.");
+    await bundles.DeleteAsync(bundle, TestContext.Current.CancellationToken);
+    Db.ChangeTracker.Clear();
+
+    await _harness.ProcessAllAsync();
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(IngestionStage.Failed, job.Stage);
+    Assert.Equal("The document this upload was added to no longer exists.", job.RejectionReason);
+    Assert.Equal(0, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_RenditionPutFails_RetriesTheSplitAndOverwritesTheRenditions()
+  {
+    _harness.Storage.PutFailures.Enqueue(new HttpRequestException("storage down"));
+    await _harness.UploadAsync("retry.pdf");
+
+    await _harness.ProcessAllAsync();
+    _harness.Time.Advance(IngestionRetry.FirstDelay);
+    await _harness.ProcessAllAsync();
+
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
+    Identity fileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    Assert.Contains(RenditionKeys.For(fileId, 1, RenditionKind.Thumbnail), _harness.Storage.Keys);
+    Assert.Equal(MockDocumentSplitter.PageCount, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  public void Dispose() => _harness.Dispose();
+
+  private async Task<IngestionJob> ClaimAsync() =>
+    await _harness.Jobs.ClaimAsync(IngestionHarness.Worker, TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken)
+      ?? throw new InvalidOperationException("No job to claim.");
+
+  private static Mock<IDocumentSplitter> SplitterReturning(IReadOnlyList<PageRenditions> pages)
+  {
+    Mock<IDocumentSplitter> splitter = new();
+    splitter
+      .Setup(s => s.SplitDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(pages);
+    return splitter;
+  }
+
+  private static Mock<IFileMetadataExtractor> ExtractorReturning(IReadOnlyList<MetadataEntry> entries)
+  {
+    Mock<IFileMetadataExtractor> extractor = new();
+    extractor
+      .Setup(e => e.ExtractAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(entries);
+    return extractor;
+  }
+
+  private static PageRenditions CreatePage(string? text) =>
+    new(
+      ".png",
+      _ => Task.FromResult<Stream>(new MemoryStream([1])),
+      _ => Task.FromResult<Stream>(new MemoryStream([2])),
+      _ => Task.FromResult<Stream>(new MemoryStream([3])),
+      text);
+
+  private static byte[] ReadAll(Stream stream)
+  {
+    using (MemoryStream copy = new())
+    {
+      stream.CopyTo(copy);
+      return copy.ToArray();
+    }
+  }
+}

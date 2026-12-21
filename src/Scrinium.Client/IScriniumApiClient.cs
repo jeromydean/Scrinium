@@ -19,15 +19,25 @@ public interface IScriniumApiClient
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
   Task<SearchPage> SearchAsync(string query, SearchFilters filters, int offset, int limit, CancellationToken ct = default);
 
-  /// <summary>Uploads one file as a new bundle.</summary>
+  /// <summary>Uploads one file as a new bundle. The server stores it and makes its sheets afterwards.</summary>
   /// <param name="content">The file's bytes.</param>
   /// <param name="fileName">The file's name, e.g. <c>Invoice.pdf</c>.</param>
   /// <param name="contentType">The file's media type, e.g. <c>application/pdf</c>.</param>
   /// <param name="ct">Cancels the call.</param>
-  /// <returns>The id of the new bundle.</returns>
+  /// <returns>The upload's job, the new bundle and its document number.</returns>
   /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
-  Task<Guid> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default);
+  Task<UploadAccepted> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default);
+
+  /// <summary>Returns how far the server is with an accepted upload.</summary>
+  /// <param name="jobId">The upload's job, from <see cref="UploadAccepted.JobId"/>.</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <exception cref="ScriniumApiException">
+  /// The call failed; the message can be shown to the user. Its status code is
+  /// <see cref="System.Net.HttpStatusCode.NotFound"/> when the upload is unknown or no longer visible to the user.
+  /// </exception>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+  Task<UploadStatus> GetUploadStatusAsync(Guid jobId, CancellationToken ct = default);
 
   /// <summary>Returns a bundle's sheets, the root first, then its children by sequence number.</summary>
   /// <param name="bundleId">The bundle (its root sheet's id).</param>

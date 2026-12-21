@@ -8,6 +8,7 @@
     <Project Path="src/Scrinium.DocumentGenerator/Scrinium.DocumentGenerator.csproj" />
     <Project Path="src/Scrinium.Infrastructure/Scrinium.Infrastructure.csproj" />
     <Project Path="src/Scrinium.Ingestion/Scrinium.Ingestion.csproj" />
+    <Project Path="src/Scrinium.Processing/Scrinium.Processing.csproj" />
     <Project Path="src/Scrinium.Worker/Scrinium.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">

@@ -17,6 +17,7 @@ public class ScriniumDbContext : DbContext
   public DbSet<Acl> Acls => Set<Acl>();
   public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
   public DbSet<OutboxDelivery> OutboxDeliveries => Set<OutboxDelivery>();
+  public DbSet<IngestionJob> IngestionJobs => Set<IngestionJob>();
 
   public ScriniumDbContext(DbContextOptions<ScriniumDbContext> options) : base(options)
   {
@@ -29,6 +30,14 @@ public class ScriniumDbContext : DbContext
   private const string PendingDeliveryFilter = """
     "ProcessedAt" IS NULL
     """;
+
+  // Same SQL on PostgreSQL and SQLite. The stage names are IngestionStage.Done and IngestionStage.Failed.
+  private const string UnfinishedJobFilter = """
+    "Stage" NOT IN ('Done', 'Failed')
+    """;
+
+  /// <summary>The stored length of status and stage names.</summary>
+  private const int StateNameLength = 20;
 
   protected override void OnModelCreating(ModelBuilder modelBuilder)
   {
@@ -47,6 +56,7 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.FileName).IsRequired().HasMaxLength(SourceFile.MaxFileNameLength);
       entity.Property(e => e.ContentType).IsRequired().HasMaxLength(255);
       entity.Property(e => e.ContentHash).IsRequired().HasMaxLength(SourceFile.ContentHashLength);
+      entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(StateNameLength);
 
       // A conversion points at its original; an original cannot be deleted while a conversion exists.
       entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.ConvertedFromId).OnDelete(DeleteBehavior.Restrict);
@@ -159,6 +169,28 @@ public class ScriniumDbContext : DbContext
 
       // The claim scans one consumer's pending deliveries, oldest first.
       entity.HasIndex(e => new { e.Consumer, e.CreatedAt }).HasFilter(PendingDeliveryFilter);
+    });
+
+    modelBuilder.Entity<IngestionJob>(entity =>
+    {
+      entity.HasKey(e => e.Id);
+      entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.BundleId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.UploadedBy).IsRequired().HasMaxLength(IngestionJob.MaxUploadedByLength);
+      entity.Property(e => e.Stage).HasConversion<string>().HasMaxLength(StateNameLength);
+      entity.Property(e => e.LockedBy).HasMaxLength(IngestionJob.MaxLockedByLength);
+      entity.Property(e => e.LastError).HasMaxLength(IngestionJob.MaxErrorLength);
+      entity.Property(e => e.RejectionReason).HasMaxLength(IngestionJob.MaxRejectionReasonLength);
+
+      // A source file cannot be deleted while a job refers to it. BundleId has no foreign key on purpose:
+      // a job outlives a bundle deleted while it waited, and then fails with a clear error.
+      entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.SourceFileId).OnDelete(DeleteBehavior.Restrict);
+
+      // The claim scans unfinished jobs by when they are due.
+      entity.HasIndex(e => e.NotBefore).HasFilter(UnfinishedJobFilter);
+      entity.HasIndex(e => e.SourceFileId);
+      entity.HasIndex(e => e.BundleId);
     });
   }
 }

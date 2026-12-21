@@ -20,7 +20,8 @@ public interface ISheetHierarchyService
 
   /// <summary>
   /// Moves a sheet to the end of another bundle; from then on that bundle's ACL decides its access. A
-  /// bundle left without sheets is deleted, with its ACL rows; its document number is retired.
+  /// bundle left without sheets is deleted, with its ACL rows; its document number is retired. A bundle an
+  /// unfinished upload will still add sheets to is kept, even when empty.
   /// </summary>
   /// <param name="sheetId">The sheet to move.</param>
   /// <param name="targetBundleId">The bundle to append the sheet to.</param>

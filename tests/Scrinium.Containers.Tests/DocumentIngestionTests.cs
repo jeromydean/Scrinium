@@ -1,8 +1,8 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
@@ -13,12 +13,14 @@ using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Services;
+using Scrinium.Infrastructure.Services.Processing;
 using Scrinium.Ingestion;
 
 namespace Scrinium.Containers.Tests;
 
-// The whole ingestion transaction on PostgreSQL, with the document number from the real sequence.
-// Storage is faked; the SQLite DocumentIngestionIntegrationTests cover the ingestion rules.
+// The upload and the processing pipeline on PostgreSQL, with the document number from the real sequence
+// and the real job claim. Storage is in memory; the SQLite DocumentIngestionIntegrationTests and
+// IngestionPipelineTests cover the ingestion rules.
 public sealed class DocumentIngestionTests
 {
   private static readonly string[] Tokens = ["user_test-a", "role_test"];
@@ -30,15 +32,11 @@ public sealed class DocumentIngestionTests
 
   private readonly PostgresFixture _postgres;
   private readonly FakeTimeProvider _time = new(Now);
-  private readonly Mock<IStorageService> _storage = new();
-  private int _blobCounter;
+  private readonly InMemoryStorage _storage = new();
 
   public DocumentIngestionTests(PostgresFixture postgres)
   {
     _postgres = postgres;
-    _storage
-      .Setup(s => s.UploadBlobAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync(() => "blob-" + Interlocked.Increment(ref _blobCounter));
   }
 
   [ContainerFact]
@@ -51,6 +49,7 @@ public sealed class DocumentIngestionTests
 
     await using (ScriniumDbContext context = database.CreateContext())
     {
+      Assert.All(await context.IngestionJobs.AsNoTracking().Where(j => j.BundleId == bundleId).ToListAsync(ct), j => Assert.Equal(IngestionStage.Done, j.Stage));
       Bundle bundle = await context.Bundles.AsNoTracking().SingleAsync(b => b.Id == bundleId, ct);
       Assert.Equal(await PostgresScalar.QueryAsync(database, LastNumberSql, ct), bundle.DocumentNumber);
       Assert.Equal(("test-uploader", Now), (bundle.CreatedBy, bundle.CreatedAt));
@@ -62,7 +61,7 @@ public sealed class DocumentIngestionTests
 
       SourceFile source = await context.SourceFiles.AsNoTracking().SingleAsync(f => f.Id == sheets[0].SourceFileId, ct);
       Assert.Equal("Synthetic Document 1.pdf", source.FileName);
-      Assert.Equal(MockDocumentSplitter.PageCount, source.PageCount);
+      Assert.Equal((SourceFileStatus.Ready, (int?)MockDocumentSplitter.PageCount), (source.Status, source.PageCount));
 
       List<string> aclTokens = await context.Acls.AsNoTracking().Where(a => a.ResourceId == bundleId).Select(a => a.PrincipalToken).ToListAsync(ct);
       Assert.Equal(Tokens.Order(), aclTokens.Order());
@@ -87,16 +86,21 @@ public sealed class DocumentIngestionTests
   }
 
   [ContainerFact]
-  public async Task IngestDocumentAsync_ConcurrentAppendsToOneBundle_AllSucceedWithDistinctPositions()
+  public async Task ProcessNextAsync_ConcurrentAppendsToOneBundle_AllSucceedWithDistinctPositions()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
     Identity bundleId = await IngestAsync(database, null, "Synthetic Document 1.pdf", ct);
     const int Appends = 4;
 
-    // Each append uses its own connection; without the bundle row lock two of them would read the same
-    // next position and one would fail on the unique (BundleId, Position) index.
-    await Task.WhenAll(Enumerable.Range(0, Appends).Select(i => IngestAsync(database, bundleId, $"Synthetic Append {i}.pdf", ct)));
+    for (int i = 0; i < Appends; i++)
+    {
+      await UploadAsync(database, bundleId, $"Synthetic Append {i}.pdf", ct);
+    }
+
+    // Each worker claims jobs on its own connection; without the bundle row lock two Attach stages would
+    // read the same next position and one would fail on the unique (BundleId, Position) index.
+    await Task.WhenAll(Enumerable.Range(0, Appends).Select(i => ProcessAllAsync(database, $"worker-{i}", ct)));
 
     await using (ScriniumDbContext context = database.CreateContext())
     {
@@ -108,30 +112,69 @@ public sealed class DocumentIngestionTests
 
   private async Task<Identity> IngestAsync(PostgresTestDatabase database, Identity? bundleId, string fileName, CancellationToken ct)
   {
+    IngestionAccepted accepted = await UploadAsync(database, bundleId, fileName, ct);
+    await ProcessAllAsync(database, "worker", ct);
+    return accepted.BundleId;
+  }
+
+  private async Task<IngestionAccepted> UploadAsync(PostgresTestDatabase database, Identity? bundleId, string fileName, CancellationToken ct)
+  {
     await using (ScriniumDbContext context = database.CreateContext())
     using (MemoryStream file = new(Encoding.UTF8.GetBytes("%PDF-1.4 " + fileName + " " + Guid.NewGuid())))
     {
-      return await CreateService(context).IngestDocumentAsync(file, fileName, ContentTypes.Pdf, bundleId, Tokens, "test-uploader", ct);
+      UuidV7IdGenerator ids = new(_time);
+      DocumentIngestionService service = new(
+        context,
+        _storage,
+        new BundleRepository(context),
+        new SourceFileRepository(context),
+        new OutboxRepository(context, ids, _time),
+        new AclRepository(context, ids),
+        new IngestionJobRepository(context, _time),
+        new PostgresDocumentNumberAllocator(context),
+        ids,
+        _time,
+        NullLogger<DocumentIngestionService>.Instance);
+      return await service.IngestDocumentAsync(file, fileName, ContentTypes.Pdf, bundleId, Tokens, "test-uploader", ct);
     }
   }
 
-  private DocumentIngestionService CreateService(ScriniumDbContext context)
+  private async Task ProcessAllAsync(PostgresTestDatabase database, string worker, CancellationToken ct)
+  {
+    while (true)
+    {
+      await using (ScriniumDbContext context = database.CreateContext())
+      {
+        if (!await CreatePipeline(context).ProcessNextAsync(worker, ct))
+        {
+          return;
+        }
+      }
+    }
+  }
+
+  private IngestionPipeline CreatePipeline(ScriniumDbContext context)
   {
     UuidV7IdGenerator ids = new(_time);
-    AclRepository aclRepository = new(context, ids);
-    return new DocumentIngestionService(
+    IOptions<ProcessingOptions> options = Options.Create(new ProcessingOptions());
+    SourceFileRepository sourceFiles = new(context);
+    BundleRepository bundles = new(context);
+    SheetRepository sheets = new(context);
+    OutboxRepository outbox = new(context, ids, _time);
+    IngestionJobRepository jobs = new(context, _time);
+    return new IngestionPipeline(
       context,
-      _storage.Object,
-      new BundleRepository(context),
-      new SheetRepository(context),
-      new SourceFileRepository(context),
-      new OutboxRepository(context, ids, _time),
-      aclRepository,
-      new MockDocumentSplitter(),
-      new MockFileMetadataExtractor(),
-      new PostgresDocumentNumberAllocator(context),
+      jobs,
+      sourceFiles,
+      bundles,
+      sheets,
+      outbox,
+      new SplitStage(context, _storage, sourceFiles, jobs, new MockDocumentSplitter(), options),
+      new ExtractStage(context, _storage, sourceFiles, jobs, new MockFileMetadataExtractor(), options, NullLogger<ExtractStage>.Instance),
+      new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, _time, options),
       ids,
       _time,
-      NullLogger<DocumentIngestionService>.Instance);
+      options,
+      NullLogger<IngestionPipeline>.Instance);
   }
 }

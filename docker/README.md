@@ -1,6 +1,6 @@
 # Local dev stack (Podman or Docker)
 
-Everything Scrinium needs to run locally, in containers. The API and Worker run on your machine with `dotnet run` (or your IDE) and talk to these services.
+Everything Scrinium needs to run locally, in containers. The API, the Worker and the processing worker run on your machine with `dotnet run` (or your IDE) and talk to these services.
 
 ## Quick start
 
@@ -13,8 +13,8 @@ Everything Scrinium needs to run locally, in containers. The API and Worker run 
 
 1. Creates `.env` from `.env.example` on first run (dev-only defaults; `.env` is gitignored).
 2. Starts the containers and waits for every health check.
-3. Applies the EF Core migrations the database doesn't have yet (`dotnet dotnet-ef database update`; nothing on an up-to-date database). This builds the API first, so stop the API and Worker before running `up.ps1`, or skip this with `-SkipMigrations`.
-4. Stores the dev connection string in the API and Worker **user-secrets** (outside the repo). Skip this with `-SkipUserSecrets`.
+3. Applies the EF Core migrations the database doesn't have yet (`dotnet dotnet-ef database update`; nothing on an up-to-date database). This builds the API first, so stop the API and both workers before running `up.ps1`, or skip this with `-SkipMigrations`.
+4. Stores the dev connection string in the API, Worker and processing worker (`src\Scrinium.Processing`) **user-secrets** (outside the repo). Skip this with `-SkipUserSecrets`.
 5. Prints the URLs below.
 
 Keycloak imports the dev realm by itself on its first start, so after `.\docker\down.ps1 -Volumes` one `up.ps1` brings back the users, the clients and the database schema. The data (documents, the search index) stays empty.
@@ -87,17 +87,18 @@ podman compose restart keycloak
 
 ## End-to-end smoke test
 
-Checks the whole path: upload through the API, outbox, Worker, Solr index and its access filter.
+Checks the whole path: upload through the API (202 Accepted), the processing worker, outbox, Worker, Solr index and its access filter.
 
 ```powershell
 .\docker\up.ps1                                                # also applies the migrations
 dotnet run --project src\Scrinium.API --launch-profile http   # terminal 2
 dotnet run --project src\Scrinium.Worker                       # terminal 3
+dotnet run --project src\Scrinium.Processing                   # terminal 4
 .\docker\e2e-smoke.ps1                                         # -User devadmin, -ApiUrl, -TimeoutSeconds
 .\docker\ui-live-check.ps1                                     # the desktop window against the API; -Only <check>, -Output <dir>
 ```
 
-It uploads a unique PDF as `devuser` (so de-duplication never reuses an earlier file), waits for the Worker, then checks that Solr returns every sheet of the new bundle for the user's tokens and none for an unrelated token, and that the outbox has no unprocessed messages. Exit code 0 means every check passed.
+It uploads a unique PDF as `devuser` (so de-duplication never reuses an earlier file), polls `GET /api/documents/uploads/{jobId}` until the processing worker reports `Ready`, waits for the Worker, then checks that Solr returns every sheet of the new bundle for the user's tokens and none for an unrelated token, and that the outbox has no unprocessed messages. Exit code 0 means every check passed.
 
 ## Rebuilding the search index
 
@@ -141,6 +142,29 @@ podman exec scrinium-postgres psql -U scrinium -d scrinium -c "select * from out
 ```
 
 There is no retry command yet; after fixing the cause, `rebuild-search-index` re-indexes everything.
+
+## Processing worker and ingestion jobs
+
+An upload (ARCH-3) stores the file and answers `202 Accepted` with a `jobId`; the sheets come later. `src/Scrinium.Processing` claims the `IngestionJobs` rows with a lease (`FOR UPDATE SKIP LOCKED`, like the outbox) and runs each through its stages: **Split** (page images and text), **Extract** (file metadata), **Attach** (sheets added to the bundle, `SheetIndexed` events written), then **Done**. `GET /api/documents/uploads/{jobId}` reports `Processing`, `Ready` or `Failed`. It wakes on a PostgreSQL notification (channel `scrinium_ingestion`, sent by a trigger when a job is added or rescheduled) and otherwise polls every `PollInterval`.
+
+A stage that throws is retried after 10 s, 20 s, 40 s… (at most 5 minutes) until `MaxAttempts`; then the job is `Failed`. A file that can't be read (no pages, missing blob) fails at once. When the only upload into a new document fails, that empty document is deleted.
+
+Settings (section `Processing`):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `Processing:Concurrency` | `1` | Jobs one processing worker runs at the same time. |
+| `Processing:LeaseDuration` | `00:10:00` | How long a claim is held. A worker that dies leaves its jobs until the lease runs out; then another takes them. |
+| `Processing:PollInterval` | `00:00:05` | Longest wait between claims when no notification arrives. |
+| `Processing:MaxAttempts` | `5` | Attempts before a job is `Failed`. |
+
+Calls to SeaweedFS and Solr from the API, the Worker and the processing worker are retried 3 times with backoff on network errors, timeouts and 5xx (ARCH-3c), with a per-attempt and per-call timeout (Solr 10 s / 30 s, blobs 60 s / 120 s). Change them under `Http:Resilience:Search` and `Http:Resilience:Storage`, e.g. `Http__Resilience__Search__AttemptTimeout__Timeout=00:00:20`.
+
+Several processing workers can run against the same database. See the queue with:
+
+```powershell
+podman exec scrinium-postgres psql -U scrinium -d scrinium -c "select * from ingestion_queue"
+```
 
 ## Container tests
 
@@ -194,7 +218,7 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 | `up.ps1` / `down.ps1` | Start (with migrations and user-secrets) / stop (`-Volumes` wipes data) |
 | `get-dev-token.ps1` | Dev access token from Keycloak |
 | `e2e-smoke.ps1` | End-to-end smoke test (upload -> Worker -> Solr access filter, outbox drained) |
-| `ui-live-check.ps1` | UI live check (TEST-4): uploads a document, then drives the real desktop window headless against the API (clicks, keys, screenshots). Same prerequisites as `e2e-smoke.ps1` |
+| `ui-live-check.ps1` | UI live check (TEST-4): uploads a document, waits until it is processed, then drives the real desktop window headless against the API (clicks, keys, screenshots). Same prerequisites as `e2e-smoke.ps1` |
 | `postgres/init/` | First-start SQL (creates the `keycloak` database) |
 | `pgadmin/servers.json` | Preconfigured pgAdmin server |
 | `keycloak/import/` | Realm, roles, users, clients |

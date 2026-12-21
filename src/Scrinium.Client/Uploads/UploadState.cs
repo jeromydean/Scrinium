@@ -9,9 +9,12 @@ public enum UploadState
   /// <summary>Being sent.</summary>
   Uploading,
 
-  /// <summary>The API accepted it.</summary>
+  /// <summary>The API accepted it and is making its sheets.</summary>
+  Processing,
+
+  /// <summary>The API accepted it and its sheets are in the bundle.</summary>
   Done,
 
-  /// <summary>It was refused before sending, or the API answered with an error.</summary>
+  /// <summary>It was refused before sending, the API answered with an error, or processing failed.</summary>
   Failed,
 }

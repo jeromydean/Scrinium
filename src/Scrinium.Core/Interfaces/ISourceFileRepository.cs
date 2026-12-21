@@ -22,6 +22,26 @@ public interface ISourceFileRepository
   /// <summary>Adds a source file. Saves immediately.</summary>
   Task AddAsync(SourceFile sourceFile, CancellationToken ct = default);
 
+  /// <summary>Saves changes to a source file read through this repository (its status and page count).</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="sourceFile"/> is null.</exception>
+  Task UpdateAsync(SourceFile sourceFile, CancellationToken ct = default);
+
+  /// <summary>
+  /// Replaces every page text of a source file with <paramref name="pageTexts"/>, so a retried split
+  /// leaves one set. Saves immediately.
+  /// </summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  /// <exception cref="ArgumentException">A page text belongs to another file.</exception>
+  Task ReplacePageTextsAsync(Identity sourceFileId, IReadOnlyCollection<PageText> pageTexts, CancellationToken ct = default);
+
+  /// <summary>
+  /// Replaces every metadata pair of a source file with <paramref name="metadata"/>, so a retried
+  /// extraction leaves one set. Saves immediately.
+  /// </summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  /// <exception cref="ArgumentException">A pair belongs to another file.</exception>
+  Task ReplaceMetadataAsync(Identity sourceFileId, IReadOnlyCollection<SourceFileMetadata> metadata, CancellationToken ct = default);
+
   /// <summary>Adds the text of some pages. Saves immediately.</summary>
   Task AddPageTextsAsync(IEnumerable<PageText> pageTexts, CancellationToken ct = default);
 

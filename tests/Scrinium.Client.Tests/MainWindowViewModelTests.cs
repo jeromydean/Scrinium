@@ -83,7 +83,7 @@ public class MainWindowViewModelTests
     IScriniumApiClient api = new Mock<IScriniumApiClient>().Object;
     AuthenticationService auth = CreateAuthentication(new Mock<ISignInFlow>());
     SearchViewModel search = new(api, TimeProvider.System);
-    UploadViewModel upload = new(api, new Mock<IFilePicker>().Object);
+    UploadViewModel upload = new(api, new Mock<IFilePicker>().Object, TimeProvider.System);
     using (ViewerViewModel viewer = new(api))
     {
       Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, viewer)); // null! tests the guard.
@@ -177,7 +177,10 @@ public class MainWindowViewModelTests
   public async Task SignOutCommand_AfterASearch_ClearsTheResultsAndKeepsTheUploads()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
+    apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new UploadStatus(UploadProcessingState.Processing, null));
     MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
     await viewModel.SignInCommand.ExecuteAsync(null);
     await viewModel.Upload.UploadFilesCommand.ExecuteAsync(new IUploadSource[] { new InMemoryUploadSource("a.pdf", [1]) });
@@ -189,6 +192,30 @@ public class MainWindowViewModelTests
     Assert.Equal(string.Empty, viewModel.Search.Query);
     Assert.Null(viewModel.Search.ResultSummary);
     Assert.Single(viewModel.Upload.Uploads);
+  }
+
+  [Fact]
+  public async Task SignOutCommand_FileStillProcessing_StopsPollingIt()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
+    apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new UploadStatus(UploadProcessingState.Processing, null));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await viewModel.Upload.UploadFilesCommand.ExecuteAsync(new IUploadSource[] { new InMemoryUploadSource("a.pdf", [1]) });
+    UploadItem item = Assert.Single(viewModel.Upload.Uploads);
+    Assert.Equal(UploadState.Processing, item.State);
+
+    await viewModel.SignOutCommand.ExecuteAsync(null);
+    // The cancelled delay finishes on the thread pool.
+    for (int i = 0; i < 10_000 && item.State == UploadState.Processing; i++)
+    {
+      await Task.Yield();
+    }
+
+    Assert.Equal((UploadState.Done, UploadViewModel.PollingStoppedMessage), (item.State, item.Message));
   }
 
   [Fact]
@@ -487,7 +514,7 @@ public class MainWindowViewModelTests
       authentication,
       Options,
       new SearchViewModel(apiClient.Object, TimeProvider.System),
-      new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object),
+      new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System),
       new ViewerViewModel(apiClient.Object));
   }
 }

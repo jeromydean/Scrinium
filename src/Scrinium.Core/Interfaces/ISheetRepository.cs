@@ -32,6 +32,10 @@ public interface ISheetRepository
   /// <summary>Adds a sheet. Saves immediately.</summary>
   Task AddAsync(Sheet sheet, CancellationToken ct = default);
 
+  /// <summary>Adds sheets with one save, so a long document costs one round trip.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="sheets"/> is null.</exception>
+  Task AddRangeAsync(IReadOnlyCollection<Sheet> sheets, CancellationToken ct = default);
+
   /// <summary>Saves changes to a tracked sheet.</summary>
   Task UpdateAsync(Sheet sheet, CancellationToken ct = default);
 }

@@ -36,7 +36,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     _aclRepository = new AclRepository(Db, _ids);
     _bundleRepository = new BundleRepository(Db);
     _sheetRepository = new SheetRepository(Db);
-    _service = new SheetHierarchyService(Db, _bundleRepository, _sheetRepository, _aclRepository, new OutboxRepository(Db, _ids, _time), _numbers, _ids, _time);
+    _service = new SheetHierarchyService(Db, _bundleRepository, _sheetRepository, _aclRepository, new OutboxRepository(Db, _ids, _time), new IngestionJobRepository(Db, _time), _numbers, _ids, _time);
     _sourceFile = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), 10);
     Db.SourceFiles.Add(_sourceFile);
     Db.SaveChanges();
@@ -203,6 +203,24 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     List<OutboxMessage> messages = await Db.OutboxMessages.OrderBy(m => m.Id).ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal([OutboxMessageTypes.BundleIndexed, OutboxMessageTypes.SheetIndexed], messages.Select(m => m.Type));
     Assert.Equal(OutboxPayload.ForEntity(source.Id), messages[0].Payload);
+  }
+
+  [Fact]
+  public async Task MoveToBundleAsync_LastSheetOfABundleAnUploadWillStillFill_KeepsThatBundle()
+  {
+    (Bundle source, List<Sheet> sourceSheets) = await AddBundleAsync(1, "user_alice");
+    (Bundle target, _) = await AddBundleAsync(1, "user_alice");
+    await new IngestionJobRepository(Db, _time).AddAsync(
+      IngestionJob.Create(_ids.NewId(), _sourceFile.Id, source.Id, ownsSourceFile: false, UploadedAt, Uploader),
+      TestContext.Current.CancellationToken);
+
+    await _service.MoveToBundleAsync(sourceSheets[0].Id, target.Id, AliceTokens, TestContext.Current.CancellationToken);
+
+    Db.ChangeTracker.Clear();
+    Bundle kept = await Db.Bundles.SingleAsync(b => b.Id == source.Id, TestContext.Current.CancellationToken);
+    Assert.Equal(MovedAt, kept.UpdatedAt);
+    Assert.Equal(["user_alice"], await _aclRepository.GetTokensForResourceAsync(source.Id, TestContext.Current.CancellationToken));
+    Assert.Equal([OutboxMessageTypes.SheetIndexed], await Db.OutboxMessages.Select(m => m.Type).ToListAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]

@@ -1,0 +1,124 @@
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Options;
+using Scrinium.Core.Constants;
+using Scrinium.Core.Ingestion;
+using Scrinium.Core.Interfaces;
+using Scrinium.Core.Models;
+using Scrinium.Core.Outbox;
+using Scrinium.Infrastructure.Persistence;
+
+namespace Scrinium.Infrastructure.Services.Processing;
+
+/// <summary>
+/// The <see cref="IngestionStage.Attach"/> stage: once the file is ready, appends one sheet per page to
+/// the bundle and writes one <c>SheetIndexed</c> event per sheet, in one transaction that holds the
+/// bundle's lock (so concurrent appends take turns). A job whose file another job is still processing
+/// waits without counting an attempt.
+/// </summary>
+public sealed class AttachStage
+{
+  private readonly ScriniumDbContext _dbContext;
+  private readonly ISourceFileRepository _sourceFiles;
+  private readonly IBundleRepository _bundles;
+  private readonly ISheetRepository _sheets;
+  private readonly IOutboxRepository _outbox;
+  private readonly IIngestionJobRepository _jobs;
+  private readonly IIdGenerator _idGenerator;
+  private readonly TimeProvider _timeProvider;
+  private readonly ProcessingOptions _options;
+
+  /// <summary>Creates the stage.</summary>
+  /// <exception cref="ArgumentNullException">A dependency is null.</exception>
+  public AttachStage(
+    ScriniumDbContext dbContext,
+    ISourceFileRepository sourceFiles,
+    IBundleRepository bundles,
+    ISheetRepository sheets,
+    IOutboxRepository outbox,
+    IIngestionJobRepository jobs,
+    IIdGenerator idGenerator,
+    TimeProvider timeProvider,
+    IOptions<ProcessingOptions> options)
+  {
+    ArgumentNullException.ThrowIfNull(dbContext);
+    ArgumentNullException.ThrowIfNull(sourceFiles);
+    ArgumentNullException.ThrowIfNull(bundles);
+    ArgumentNullException.ThrowIfNull(sheets);
+    ArgumentNullException.ThrowIfNull(outbox);
+    ArgumentNullException.ThrowIfNull(jobs);
+    ArgumentNullException.ThrowIfNull(idGenerator);
+    ArgumentNullException.ThrowIfNull(timeProvider);
+    ArgumentNullException.ThrowIfNull(options);
+    _dbContext = dbContext;
+    _sourceFiles = sourceFiles;
+    _bundles = bundles;
+    _sheets = sheets;
+    _outbox = outbox;
+    _jobs = jobs;
+    _idGenerator = idGenerator;
+    _timeProvider = timeProvider;
+    _options = options.Value;
+  }
+
+  /// <summary>Runs the stage for a job this worker holds.</summary>
+  /// <exception cref="IngestionRejectedException">The file failed, has no pages, or the bundle no longer exists.</exception>
+  public async Task<StageOutcome> RunAsync(IngestionJob job, string worker, CancellationToken ct)
+  {
+    ArgumentNullException.ThrowIfNull(job);
+    ArgumentException.ThrowIfNullOrWhiteSpace(worker);
+
+    SourceFile file = await _sourceFiles.GetByIdAsync(job.SourceFileId, ct)
+      ?? throw new IngestionRejectedException("The uploaded file no longer exists.");
+
+    switch (file.Status)
+    {
+      case SourceFileStatus.Pending when !job.OwnsSourceFile:
+        // Another upload of the same file is still processing it: look again shortly.
+        DateTime due = _timeProvider.GetUtcNow().UtcDateTime + IngestionRetry.WaitForSourceFile;
+        return await _jobs.DeferAsync(job.Id, worker, due, ct) ? StageOutcome.Deferred : StageOutcome.LeaseLost;
+      case SourceFileStatus.Pending:
+        throw new InvalidOperationException($"Source file {file.Id} is still pending after its own job processed it.");
+      case SourceFileStatus.Failed:
+        throw new IngestionRejectedException("The file could not be processed.");
+    }
+
+    int pageCount = file.PageCount ?? throw new IngestionRejectedException("The file has no pages.");
+
+    using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
+    {
+      Bundle bundle = await _bundles.GetByIdAsync(job.BundleId, ct)
+        ?? throw new IngestionRejectedException("The document this upload was added to no longer exists.");
+
+      // Another upload or move into this bundle waits here until this transaction ends.
+      await _bundles.LockAsync(bundle.Id, ct);
+      long position = await _bundles.GetNextPositionAsync(bundle.Id, ct);
+
+      List<Sheet> sheets = new(pageCount);
+      List<OutboxMessage> messages = new(pageCount);
+      for (int sourceIndex = 0; sourceIndex < pageCount; sourceIndex++)
+      {
+        Sheet sheet = Sheet.Create(_idGenerator.NewId(), bundle.Id, position, file.Id, sourceIndex, job.UploadedAt, job.UploadedBy);
+        sheets.Add(sheet);
+
+        // The event carries the upload's own instant, like the sheet it describes.
+        messages.Add(new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(sheet.Id, bundle.Id), job.UploadedAt.UtcDateTime));
+        position = SheetPositions.After(position);
+      }
+
+      await _sheets.AddRangeAsync(sheets, ct);
+      await _outbox.AddRangeAsync(messages, ct);
+
+      bundle.Touch(_timeProvider.GetUtcNow());
+      await _bundles.UpdateAsync(bundle, ct);
+
+      if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStages.Next(IngestionStage.Attach), _options.LeaseDuration, ct))
+      {
+        await transaction.RollbackAsync(CancellationToken.None);
+        return StageOutcome.LeaseLost;
+      }
+
+      await transaction.CommitAsync(ct);
+      return StageOutcome.Advanced;
+    }
+  }
+}

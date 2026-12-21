@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Scrinium.Client.Api;
@@ -8,12 +9,33 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// Uploads files chosen in the file picker or dropped on the window, one after another, and lists
-/// each file's result.
+/// each file's result. After the API accepts a file it asks how processing goes (every
+/// <see cref="FastPollInterval"/> for the first <see cref="FastPollPeriod"/>, then every
+/// <see cref="SlowPollInterval"/>) until the sheets are made or processing failed; the next file
+/// is sent meanwhile.
 /// </summary>
-public sealed partial class UploadViewModel : ObservableObject
+public sealed partial class UploadViewModel : ObservableObject, IDisposable
 {
-  /// <summary>Shown for a file the API accepted.</summary>
+  /// <summary>Shown for a file whose sheets the API has made.</summary>
   public const string UploadedMessage = "Uploaded. It appears in search once it has been indexed.";
+
+  /// <summary>Shown when processing failed and the server gave no reason.</summary>
+  public const string ProcessingFailedMessage = "Processing failed.";
+
+  /// <summary>Shown when the server no longer knows the upload, or the user may no longer see it (404).</summary>
+  public const string NoLongerAvailableMessage = "The upload is no longer available.";
+
+  /// <summary>Shown for a file still being processed when the user signed out.</summary>
+  public const string PollingStoppedMessage = "Uploaded. Processing goes on after sign-out; it appears in search once it is done.";
+
+  /// <summary>How often processing is checked at first.</summary>
+  public static readonly TimeSpan FastPollInterval = TimeSpan.FromSeconds(1);
+
+  /// <summary>How long after the upload processing is checked every <see cref="FastPollInterval"/>.</summary>
+  public static readonly TimeSpan FastPollPeriod = TimeSpan.FromSeconds(10);
+
+  /// <summary>How often processing is checked after <see cref="FastPollPeriod"/>.</summary>
+  public static readonly TimeSpan SlowPollInterval = TimeSpan.FromSeconds(5);
 
   /// <summary>Shown for a file that couldn't be opened.</summary>
   public const string UnreadableMessage = "The file can't be read.";
@@ -23,18 +45,24 @@ public sealed partial class UploadViewModel : ObservableObject
 
   private readonly IScriniumApiClient _apiClient;
   private readonly IFilePicker _filePicker;
+  private readonly TimeProvider _timeProvider;
+
+  // Cancelled by StopPolling (sign-out); replaced so later uploads poll again.
+  private CancellationTokenSource _polling = new();
 
   // Each batch waits for the one before it, so files never upload in parallel, even when a drop
   // arrives while picked files are still uploading.
   private Task _lastBatch = Task.CompletedTask;
   private int _runningBatches;
 
-  public UploadViewModel(IScriniumApiClient apiClient, IFilePicker filePicker)
+  public UploadViewModel(IScriniumApiClient apiClient, IFilePicker filePicker, TimeProvider timeProvider)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(filePicker);
+    ArgumentNullException.ThrowIfNull(timeProvider);
     _apiClient = apiClient;
     _filePicker = filePicker;
+    _timeProvider = timeProvider;
     Uploads.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasUploads));
   }
 
@@ -51,6 +79,25 @@ public sealed partial class UploadViewModel : ObservableObject
   /// <summary>Whether the uploads pane is open. It starts open; the user can collapse it.</summary>
   [ObservableProperty]
   public partial bool IsPaneOpen { get; set; } = true;
+
+  /// <summary>
+  /// Stops checking files that are still being processed (on sign-out). They are shown as uploaded
+  /// with <see cref="PollingStoppedMessage"/>; the server goes on processing them.
+  /// </summary>
+  public void StopPolling()
+  {
+    CancellationTokenSource stopped = _polling;
+    _polling = new CancellationTokenSource();
+    stopped.Cancel();
+    stopped.Dispose();
+  }
+
+  /// <summary>Stops checking files that are still being processed (the window closed).</summary>
+  public void Dispose()
+  {
+    _polling.Cancel();
+    _polling.Dispose();
+  }
 
   [RelayCommand]
   private async Task PickAndUploadAsync(CancellationToken ct)
@@ -130,13 +177,15 @@ public sealed partial class UploadViewModel : ObservableObject
     item.State = UploadState.Uploading;
     try
     {
+      UploadAccepted accepted;
       using (Stream content = await source.OpenReadAsync(ct))
       {
-        await _apiClient.UploadAsync(content, source.Name, check.ContentType, ct);
+        accepted = await _apiClient.UploadAsync(content, source.Name, check.ContentType, ct);
       }
 
-      item.Message = UploadedMessage;
-      item.State = UploadState.Done;
+      item.State = UploadState.Processing;
+      // Not awaited: the next file is sent while this one is processed. Never faults.
+      _ = PollAsync(item, accepted.JobId, _polling.Token);
     }
     catch (ScriniumApiException ex)
     {
@@ -149,6 +198,53 @@ public sealed partial class UploadViewModel : ObservableObject
     catch (UnauthorizedAccessException)
     {
       Fail(item, UnreadableMessage);
+    }
+  }
+
+  private async Task PollAsync(UploadItem item, Guid jobId, CancellationToken ct)
+  {
+    long started = _timeProvider.GetTimestamp();
+    try
+    {
+      while (true)
+      {
+        TimeSpan interval = _timeProvider.GetElapsedTime(started) < FastPollPeriod ? FastPollInterval : SlowPollInterval;
+        await Task.Delay(interval, _timeProvider, ct);
+
+        UploadStatus status;
+        try
+        {
+          status = await _apiClient.GetUploadStatusAsync(jobId, ct);
+        }
+        catch (ScriniumApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+          Fail(item, NoLongerAvailableMessage);
+          return;
+        }
+        catch (ScriniumApiException)
+        {
+          // Unreachable, a timeout or a server error: ask again at the next interval.
+          continue;
+        }
+
+        switch (status.State)
+        {
+          case UploadProcessingState.Ready:
+            item.Message = UploadedMessage;
+            item.State = UploadState.Done;
+            return;
+          case UploadProcessingState.Failed:
+            Fail(item, status.Error ?? ProcessingFailedMessage);
+            return;
+          default:
+            break;
+        }
+      }
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+    {
+      item.Message = PollingStoppedMessage;
+      item.State = UploadState.Done;
     }
   }
 

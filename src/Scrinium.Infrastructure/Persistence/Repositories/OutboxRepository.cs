@@ -49,6 +49,13 @@ public sealed class OutboxRepository : IOutboxRepository
     await _dbContext.SaveChangesAsync(ct);
   }
 
+  public async Task AddRangeAsync(IReadOnlyCollection<OutboxMessage> messages, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(messages);
+    await _dbContext.OutboxMessages.AddRangeAsync(messages, ct);
+    await _dbContext.SaveChangesAsync(ct);
+  }
+
   public async Task<int> AddIndexMessagesForAllAsync(int batchSize, CancellationToken ct = default)
   {
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);

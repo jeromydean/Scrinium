@@ -11,12 +11,12 @@ using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Search.Solr;
 using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Storage.SeaweedFS;
-using Scrinium.Ingestion;
 
 namespace Scrinium.DocumentGenerator;
 
 /// <summary>
-/// Stress-test console: ingests synthetic documents against a running local stack.
+/// Stress-test console: uploads synthetic documents against a running local stack. The processing
+/// worker (src/Scrinium.Processing) turns them into sheets.
 /// Requires the <c>ConnectionStrings__DefaultConnection</c> environment variable
 /// (the connection string is a secret and is not stored in the repository).
 /// </summary>
@@ -44,14 +44,14 @@ internal static class Program
     services.AddDbContext<ScriniumDbContext>(options => options.UseNpgsql(connectionString));
 
     services.AddScoped<IAclRepository, AclRepository>();
+    services.AddScoped<IBundleRepository, BundleRepository>();
+    services.AddScoped<IIngestionJobRepository, IngestionJobRepository>();
     services.AddScoped<ISheetRepository, SheetRepository>();
     services.AddScoped<ISourceFileRepository, SourceFileRepository>();
     services.AddScoped<IOutboxRepository, OutboxRepository>();
     services.AddScoped<IDocumentNumberAllocator, PostgresDocumentNumberAllocator>();
     services.AddSingleton(TimeProvider.System);
     services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
-    services.AddScoped<IDocumentSplitter, MockDocumentSplitter>();
-    services.AddScoped<IFileMetadataExtractor, MockFileMetadataExtractor>();
     services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
 
     services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>
@@ -89,7 +89,7 @@ internal static class Program
           using (MemoryStream stream = new(Encoding.UTF8.GetBytes("%PDF-1.4 simulated content " + fileName)))
           {
             // The first document creates the bundle; the rest are appended to it.
-            bundleId = await ingestionService.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, GeneratorTokens, GeneratorUploader);
+            bundleId = (await ingestionService.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, GeneratorTokens, GeneratorUploader)).BundleId;
           }
 
           Console.WriteLine($"  Document {d + 1}/{docsPerBundle} ingested into {bundleId}");

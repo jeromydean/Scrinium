@@ -22,7 +22,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Scrinium.Core\Scrinium.Core.csproj" />
     <ProjectReference Include="..\Scrinium.Infrastructure\Scrinium.Infrastructure.csproj" />
-    <ProjectReference Include="..\Scrinium.Ingestion\Scrinium.Ingestion.csproj" />
   </ItemGroup>
 
   <!-- Third-party license and notice texts ship with the binaries (third-party/README.md). -->

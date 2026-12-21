@@ -9,6 +9,10 @@ public interface IOutboxRepository
   /// <summary>Saves an event together with its deliveries.</summary>
   Task AddAsync(OutboxMessage message, CancellationToken ct = default);
 
+  /// <summary>Saves several events and their deliveries with one save.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="messages"/> is null.</exception>
+  Task AddRangeAsync(IReadOnlyCollection<OutboxMessage> messages, CancellationToken ct = default);
+
   /// <summary>
   /// Queues a <c>BundleIndexed</c> message for every bundle and a <c>SheetIndexed</c> message for every
   /// sheet, saving <paramref name="batchSize"/> messages per transaction. Used by the search index rebuild.

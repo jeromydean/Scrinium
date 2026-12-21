@@ -22,6 +22,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string ProbePath = "api/search?limit=1";
   private const string SearchPath = "api/search";
   private const string UploadPath = "api/documents/upload";
+  private const string UploadStatusPath = "api/documents/uploads/";
   private const string BundlesPath = "api/bundles/";
   private const string SheetsPath = "api/sheets/";
   private const int MaxServerMessageLength = 300;
@@ -121,7 +122,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   }
 
   /// <remarks><paramref name="content"/> is read to its end and disposed with the request.</remarks>
-  public async Task<Guid> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default)
+  public async Task<UploadAccepted> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(content);
     ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
@@ -140,8 +141,32 @@ public sealed class ScriniumApiClient : IScriniumApiClient
         {
           await ThrowIfFailedAsync(response, ct);
           string body = await response.Content.ReadAsStringAsync(ct);
-          return ParseBundleId(body) ?? throw new ScriniumApiException(UnreadableMessage, response.StatusCode);
+          return ParseUploadAccepted(body) ?? throw new ScriniumApiException(UnreadableMessage, response.StatusCode);
         }
+      }
+    }
+    catch (HttpRequestException ex)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+    catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+  }
+
+  public async Task<UploadStatus> GetUploadStatusAsync(Guid jobId, CancellationToken ct = default)
+  {
+    string path = UploadStatusPath + Uri.EscapeDataString(jobId.ToString());
+
+    try
+    {
+      using (CancellationTokenSource timeout = CreateApiTimeout(ct))
+      using (HttpResponseMessage response = await _httpClient.GetAsync(path, timeout.Token))
+      {
+        await ThrowIfFailedAsync(response, timeout.Token);
+        string body = await response.Content.ReadAsStringAsync(timeout.Token);
+        return ParseUploadStatus(body) ?? throw new ScriniumApiException(UnreadableMessage, response.StatusCode);
       }
     }
     catch (HttpRequestException ex)
@@ -224,12 +249,11 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   }
 
   /// <summary>
-  /// Reads the new bundle's id from the upload answer: <c>{"bundleId": {"value": "&lt;guid&gt;"}}</c>
-  /// or <c>{"bundleId": "&lt;guid&gt;"}</c>.
+  /// Reads the upload answer: <c>{"jobId": "&lt;guid&gt;", "bundleId": "&lt;guid&gt;", "documentNumber": 10423}</c>.
   /// </summary>
   /// <param name="json">The response body.</param>
-  /// <returns>The id, or <c>null</c> when the body has none.</returns>
-  public static Guid? ParseBundleId(string json)
+  /// <returns>The answer, or <c>null</c> when a field is missing or not valid (a number below 1).</returns>
+  public static UploadAccepted? ParseUploadAccepted(string json)
   {
     ArgumentNullException.ThrowIfNull(json);
 
@@ -237,19 +261,64 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     {
       using (JsonDocument document = JsonDocument.Parse(json))
       {
-        if (document.RootElement.ValueKind != JsonValueKind.Object
-          || !document.RootElement.TryGetProperty("bundleId", out JsonElement bundleId))
+        JsonElement root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object
+          || ReadGuid(root, "jobId") is not { } jobId
+          || ReadGuid(root, "bundleId") is not { } bundleId
+          || !root.TryGetProperty("documentNumber", out JsonElement number)
+          || number.ValueKind != JsonValueKind.Number
+          || !number.TryGetInt64(out long documentNumber)
+          || documentNumber < 1)
         {
           return null;
         }
 
-        JsonElement value = bundleId;
-        if (bundleId.ValueKind == JsonValueKind.Object && !bundleId.TryGetProperty("value", out value))
+        return new UploadAccepted(jobId, bundleId, documentNumber);
+      }
+    }
+    catch (JsonException)
+    {
+      return null;
+    }
+  }
+
+  /// <summary>
+  /// Reads an upload's status: <c>{"state": "Processing" | "Ready" | "Failed", "error": "..." | null}</c>.
+  /// </summary>
+  /// <param name="json">The response body.</param>
+  /// <returns>The status, or <c>null</c> when the state is missing or unknown.</returns>
+  public static UploadStatus? ParseUploadStatus(string json)
+  {
+    ArgumentNullException.ThrowIfNull(json);
+
+    try
+    {
+      using (JsonDocument document = JsonDocument.Parse(json))
+      {
+        JsonElement root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object
+          || !root.TryGetProperty("state", out JsonElement stateElement)
+          || stateElement.ValueKind != JsonValueKind.String)
         {
           return null;
         }
 
-        return value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out Guid id) ? id : null;
+        UploadProcessingState? state = stateElement.GetString() switch
+        {
+          "Processing" => UploadProcessingState.Processing,
+          "Ready" => UploadProcessingState.Ready,
+          "Failed" => UploadProcessingState.Failed,
+          _ => null,
+        };
+        if (state is null)
+        {
+          return null;
+        }
+
+        string? error = root.TryGetProperty("error", out JsonElement errorElement) && errorElement.ValueKind == JsonValueKind.String
+          ? Shorten(errorElement.GetString())
+          : null;
+        return new UploadStatus(state.Value, error);
       }
     }
     catch (JsonException)
@@ -347,14 +416,27 @@ public sealed class ScriniumApiClient : IScriniumApiClient
       // Plain text: shown as it is.
     }
 
-    message = message.Trim();
-    if (message.Length == 0)
+    return Shorten(message);
+  }
+
+  // Trims a server sentence and cuts it to MaxServerMessageLength; null when nothing is left.
+  private static string? Shorten(string? message)
+  {
+    string trimmed = message?.Trim() ?? string.Empty;
+    if (trimmed.Length == 0)
     {
       return null;
     }
 
-    return message.Length <= MaxServerMessageLength ? message : message[..MaxServerMessageLength];
+    return trimmed.Length <= MaxServerMessageLength ? trimmed : trimmed[..MaxServerMessageLength];
   }
+
+  private static Guid? ReadGuid(JsonElement root, string name) =>
+    root.TryGetProperty(name, out JsonElement value)
+      && value.ValueKind == JsonValueKind.String
+      && Guid.TryParse(value.GetString(), out Guid id)
+        ? id
+        : null;
 
   private static CancellationTokenSource CreateApiTimeout(CancellationToken ct)
   {

@@ -6,6 +6,7 @@
 #   .\docker\up.ps1
 #   dotnet run --project src\Scrinium.API --launch-profile http
 #   dotnet run --project src\Scrinium.Worker
+#   dotnet run --project src\Scrinium.Processing
 #
 # Usage:
 #   .\docker\ui-live-check.ps1                       # every check, as devuser

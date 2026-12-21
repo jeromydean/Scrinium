@@ -1,11 +1,12 @@
-# End-to-end smoke test (E2E-1): upload a file through the API as a dev user, wait for the Worker
-# to index it, then check Solr's access filter, the page text (TEXT-1), the outbox and the search API
+# End-to-end smoke test (E2E-1): upload a file through the API as a dev user (202, ARCH-3), wait for
+# the processing worker to make its sheets and the Worker to index them, then check Solr's access filter, the page text (TEXT-1), the outbox and the search API
 # (SEARCH-1, TEXT-1, SEARCH-2: one hit per bundle, file facts, snippets, filters).
 #
 # Prerequisites (each in its own terminal):
 #   .\docker\up.ps1
 #   dotnet run --project src\Scrinium.API --launch-profile http
 #   dotnet run --project src\Scrinium.Worker
+#   dotnet run --project src\Scrinium.Processing
 #
 # Usage:
 #   .\docker\e2e-smoke.ps1                         # devuser, API on http://localhost:5233
@@ -111,15 +112,29 @@ finally {
 
 $statusCode = $uploadOutput[-1]
 $body = ($uploadOutput[0..($uploadOutput.Count - 2)] -join "`n")
-Write-Check ($statusCode -eq '200') "Upload returns 200 (got $statusCode)"
-if ($statusCode -ne '200') {
+Write-Check ($statusCode -eq '202') "Upload returns 202 Accepted (got $statusCode)"
+if ($statusCode -ne '202') {
   Write-Host $body
   exit 1
 }
 
-# BundleId is an Identity record, serialized as { "value": "<guid>" }; accept a plain string too.
-$bundle = ($body | ConvertFrom-Json).bundleId
-$bundleId = [string]$(if ($bundle -is [string]) { $bundle } else { $bundle.value })
+$accepted = $body | ConvertFrom-Json
+$bundleId = [string]$accepted.bundleId
+$jobId = [string]$accepted.jobId
+Write-Check ($jobId -match '^[0-9a-f-]{36}$' -and $accepted.documentNumber -gt 0) "The 202 body has a jobId and a documentNumber (got '$jobId', '$($accepted.documentNumber)')"
+
+# ARCH-3: the processing worker turns the upload into sheets; the status endpoint says when it is done.
+$deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+do {
+  $uploadStatus = Invoke-RestMethod -Uri "$ApiUrl/api/documents/uploads/$jobId" -Headers @{ Authorization = "Bearer $token" }
+  if ($uploadStatus.state -ne 'Processing') { break }
+  Start-Sleep -Seconds 1
+} while ((Get-Date) -lt $deadline)
+Write-Check ($uploadStatus.state -eq 'Ready') "GET /api/documents/uploads/{jobId} reaches Ready (got '$($uploadStatus.state)' $($uploadStatus.error))"
+if ($uploadStatus.state -ne 'Ready') {
+  Write-Host 'Is the processing worker running? dotnet run --project src\Scrinium.Processing'
+  exit 1
+}
 $sheetCount = [int](Invoke-Psql "SELECT count(*) FROM ""Sheets"" WHERE ""BundleId"" = '$bundleId';")
 $firstSheetId = Invoke-Psql "SELECT ""Id"" FROM ""Sheets"" WHERE ""BundleId"" = '$bundleId' ORDER BY ""Position"" LIMIT 1;"
 Write-Host "Bundle $bundleId has $sheetCount sheet(s) in PostgreSQL." -ForegroundColor Cyan
@@ -129,7 +144,7 @@ Write-Check ($sheetCount -gt 0) 'The bundle has sheets in PostgreSQL'
 $bundleSheets = Invoke-RestMethod -Uri "$ApiUrl/api/bundles/$bundleId/sheets" -Headers @{ Authorization = "Bearer $token" }
 $documentNumber = $bundleSheets.documentNumber
 Write-Host "Bundle $bundleId is document $documentNumber." -ForegroundColor Cyan
-Write-Check ($documentNumber -is [long] -or $documentNumber -is [int]) "GET /api/bundles/{id}/sheets returns a documentNumber (got '$documentNumber')"
+Write-Check (($documentNumber -is [long] -or $documentNumber -is [int]) -and $documentNumber -eq $accepted.documentNumber) "GET /api/bundles/{id}/sheets returns the documentNumber the upload was given (got '$documentNumber')"
 Write-Check ($null -eq $bundleSheets.PSObject.Properties['name']) 'The bundle sheet list has no name'
 $withUploadFacts = [int](Invoke-Psql "SELECT count(*) FROM ""Sheets"" WHERE ""BundleId"" = '$bundleId' AND ""UploadedAt"" IS NOT NULL AND ""UploadedBy"" = '$($claims.sub)';")
 Write-Check ($withUploadFacts -eq $sheetCount) "Every sheet has UploadedAt and the token's subject as UploadedBy (got $withUploadFacts of $sheetCount)"

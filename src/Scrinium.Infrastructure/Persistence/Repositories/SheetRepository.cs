@@ -96,6 +96,14 @@ public sealed class SheetRepository : ISheetRepository
   }
 
   /// <inheritdoc />
+  public async Task AddRangeAsync(IReadOnlyCollection<Sheet> sheets, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sheets);
+    await _context.Sheets.AddRangeAsync(sheets, ct);
+    await _context.SaveChangesAsync(ct);
+  }
+
+  /// <inheritdoc />
   public async Task UpdateAsync(Sheet sheet, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sheet);

@@ -6,13 +6,16 @@ using Scrinium.Client.Api;
 namespace Scrinium.Desktop.LiveCheck;
 
 /// <summary>The document a live run uploads and then looks at through the window.</summary>
-/// <param name="BundleId">The new bundle (its root sheet's id).</param>
+/// <param name="BundleId">The new bundle.</param>
 /// <param name="DocumentNumber">The new bundle's document number, from the bundle sheet list.</param>
 /// <param name="RunId">A word found in the file name and in every page's text, so a search finds only this upload.</param>
 /// <param name="FileName">The uploaded file's name.</param>
 /// <param name="SheetCount">How many sheets the server made of it.</param>
 public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId, string FileName, int SheetCount)
 {
+  /// <summary>How long the processing worker may take to make the upload's sheets.</summary>
+  public static readonly TimeSpan ProcessingTimeout = TimeSpan.FromSeconds(60);
+
   /// <summary>How long the Worker may take to index the upload.</summary>
   public static readonly TimeSpan IndexTimeout = TimeSpan.FromSeconds(60);
 
@@ -30,15 +33,19 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
     Encoding.ASCII.GetBytes(string.Format(CultureInfo.InvariantCulture, "%PDF-1.4\n% Scrinium UI live check {0}\n%%EOF\n", runId));
 
   /// <summary>
-  /// Uploads the run's file, reads its document number and how many sheets it became, and waits until a search for the run id
-  /// finds the bundle (the Worker has indexed it; search returns one hit per bundle).
+  /// Uploads the run's file, waits until the processing worker reports it <see cref="UploadProcessingState.Ready"/>, reads its
+  /// document number and how many sheets it became, and waits until a search for the run id finds the bundle (the Worker has
+  /// indexed it; search returns one hit per bundle).
   /// </summary>
   /// <param name="apiClient">The signed-in API client.</param>
   /// <param name="runId">A unique word for this run, letters and digits only.</param>
   /// <param name="timeProvider">The clock used for waiting.</param>
   /// <param name="ct">Cancels the upload and the waiting.</param>
   /// <exception cref="ScriniumApiException">An API call failed.</exception>
-  /// <exception cref="LiveCheckFailedException">The upload has no sheets, or was not indexed within <see cref="IndexTimeout"/>.</exception>
+  /// <exception cref="LiveCheckFailedException">
+  /// Processing failed or took longer than <see cref="ProcessingTimeout"/>, the upload has no sheets, or it was not indexed within
+  /// <see cref="IndexTimeout"/>.
+  /// </exception>
   public static async Task<LiveUpload> CreateAsync(IScriniumApiClient apiClient, string runId, TimeProvider timeProvider, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
@@ -46,12 +53,14 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
     ArgumentNullException.ThrowIfNull(timeProvider);
 
     string fileName = FileNameFor(runId);
-    Guid bundleId;
+    UploadAccepted accepted;
     using (MemoryStream content = new(SyntheticPdf(runId)))
     {
-      bundleId = await apiClient.UploadAsync(content, fileName, "application/pdf", ct);
+      accepted = await apiClient.UploadAsync(content, fileName, "application/pdf", ct);
     }
 
+    Guid bundleId = accepted.BundleId;
+    await WaitUntilProcessedAsync(apiClient, accepted, fileName, timeProvider, ct);
     BundleSheets bundle = await apiClient.GetBundleSheetsAsync(bundleId, ct);
     if (bundle.Sheets.Count == 0)
     {
@@ -75,6 +84,41 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
           fileName,
           bundle.DocumentNumber,
           IndexTimeout.TotalSeconds));
+      }
+
+      await Task.Delay(PollInterval, timeProvider, ct);
+    }
+  }
+
+  private static async Task WaitUntilProcessedAsync(
+    IScriniumApiClient apiClient,
+    UploadAccepted accepted,
+    string fileName,
+    TimeProvider timeProvider,
+    CancellationToken ct)
+  {
+    DateTimeOffset deadline = timeProvider.GetUtcNow() + ProcessingTimeout;
+    while (true)
+    {
+      UploadStatus status = await apiClient.GetUploadStatusAsync(accepted.JobId, ct);
+      switch (status.State)
+      {
+        case UploadProcessingState.Ready:
+          return;
+        case UploadProcessingState.Failed:
+          throw new LiveCheckFailedException($"Processing {fileName} (document {accepted.DocumentNumber}) failed: {status.Error}");
+        default:
+          break;
+      }
+
+      if (timeProvider.GetUtcNow() >= deadline)
+      {
+        throw new LiveCheckFailedException(string.Format(
+          CultureInfo.InvariantCulture,
+          "{0} (document {1}) was still processing after {2} s. Is the processing worker running?",
+          fileName,
+          accepted.DocumentNumber,
+          ProcessingTimeout.TotalSeconds));
       }
 
       await Task.Delay(PollInterval, timeProvider, ct);

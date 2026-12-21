@@ -204,13 +204,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
   private Task OpenResultAsync(SearchResultItem? item) =>
     item is null || !IsSignedIn ? Task.CompletedTask : Viewer.OpenAsync(item.BundleId, item.SheetId);
 
-  // The upload list stays: it is a record of this session's uploads.
+  // The upload list stays: it is a record of this session's uploads. Files still being processed
+  // are no longer checked.
   [RelayCommand]
   private async Task SignOutAsync(CancellationToken ct)
   {
     // The session is forgotten before SignOutAsync first waits; the revocation at the identity
     // provider then runs while the window already shows the signed-out state.
     Task signingOut = _authentication.SignOutAsync(ct);
+    Upload.StopPolling();
     RefreshSignedIn();
     Viewer.Close();
     Search.Clear();
@@ -232,6 +234,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   private void ShowSessionEnded()
   {
+    Upload.StopPolling();
     RefreshSignedIn();
     SignInError = SessionEndedMessage;
     CheckApiCommand.Execute(null);

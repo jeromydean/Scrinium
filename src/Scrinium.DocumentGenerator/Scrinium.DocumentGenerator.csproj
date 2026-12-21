@@ -10,7 +10,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Scrinium.Core\Scrinium.Core.csproj" />
     <ProjectReference Include="..\Scrinium.Infrastructure\Scrinium.Infrastructure.csproj" />
-    <ProjectReference Include="..\Scrinium.Ingestion\Scrinium.Ingestion.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.*" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.*" />
   </ItemGroup>

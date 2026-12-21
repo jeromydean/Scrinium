@@ -16,6 +16,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Client;
 using Scrinium.Client.Api;
@@ -422,17 +423,21 @@ public sealed class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), "Invoice.pdf", "application/pdf", It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), "Invoice.pdf", "application/pdf", It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
+    apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Ready, null));
     Mock<IFilePicker> picker = new();
     picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>()))
       .ReturnsAsync([UploadSource("Invoice.pdf"), UploadSource("notes.docx")]);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object);
+    FakeTimeProvider uploadClock = new();
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object, uploadClock);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
 
       Click(window, Find<Button>(window, "UploadButton"));
       await WaitForAsync(() => viewModel.Upload.Uploads.Count == 2 && !viewModel.Upload.IsUploading);
+      uploadClock.Advance(UploadViewModel.FastPollInterval);
+      await WaitForAsync(() => viewModel.Upload.Uploads[0].State == UploadState.Done);
 
       ListBox uploads = Find<ListBox>(window, "UploadsList");
       Assert.Equal(2, uploads.ItemCount);
@@ -453,11 +458,43 @@ public sealed class MainWindowTests
   }
 
   [AvaloniaFact]
+  public async Task UploadsList_FileBeingProcessed_ShowsProcessing()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 0, count: 0);
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
+    apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Processing, null));
+    Mock<IFilePicker> picker = new();
+    picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([UploadSource("Invoice.pdf")]);
+    FakeTimeProvider uploadClock = new();
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object, uploadClock);
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+
+      Click(window, Find<Button>(window, "UploadButton"));
+      await WaitForAsync(() => viewModel.Upload.Uploads.Count == 1 && !viewModel.Upload.IsUploading);
+      uploadClock.Advance(UploadViewModel.FastPollInterval);
+      Dispatcher.UIThread.RunJobs();
+
+      List<string?> texts = TextsIn(Find<ListBox>(window, "UploadsList"));
+      Assert.Contains("Invoice.pdf", texts);
+      Assert.Contains("Processing...", texts);
+      Assert.DoesNotContain("Done", texts);
+      ViewCapture.SavePng(window, "main-window-upload-processing");
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
   public async Task Window_FilesDropped_UploadsTheFilesAndSkipsFolders()
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -469,7 +506,7 @@ public sealed class MainWindowTests
       await WaitForAsync(() => viewModel.Upload.Uploads.Count == 2 && !viewModel.Upload.IsUploading);
 
       Assert.Equal(["scan.png", "fax.tiff"], viewModel.Upload.Uploads.Select(u => u.FileName));
-      Assert.All(viewModel.Upload.Uploads, u => Assert.Equal(UploadState.Done, u.State));
+      Assert.All(viewModel.Upload.Uploads, u => Assert.Equal(UploadState.Processing, u.State));
       apiClient.Verify(c => c.UploadAsync(It.IsAny<Stream>(), "scan.png", "image/png", It.IsAny<CancellationToken>()), Times.Once);
       apiClient.Verify(c => c.UploadAsync(It.IsAny<Stream>(), "fax.tiff", "image/tiff", It.IsAny<CancellationToken>()), Times.Once);
       Assert.Equal(2, Find<ListBox>(window, "UploadsList").ItemCount);
@@ -703,7 +740,7 @@ public sealed class MainWindowTests
       ]));
     byte[] thumbnail = TestImages.Png(Colors.LightSteelBlue, 30, 42);
     apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(thumbnail);
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
     Mock<IFilePicker> picker = new();
     picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([UploadSource("Scan-0001.png")]);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object);
@@ -1317,7 +1354,7 @@ public sealed class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -1536,7 +1573,13 @@ public sealed class MainWindowTests
     return control.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
   }
 
-  private static (MainWindow Window, MainWindowViewModel ViewModel) Show(IScriniumApiClient apiClient, ISignInFlow? signInFlow = null, IFilePicker? filePicker = null)
+  // The upload list polls on uploadClock (a FakeTimeProvider that never moves unless given), so
+  // accepted files stay "Processing..." until a test advances it.
+  private static (MainWindow Window, MainWindowViewModel ViewModel) Show(
+    IScriniumApiClient apiClient,
+    ISignInFlow? signInFlow = null,
+    IFilePicker? filePicker = null,
+    TimeProvider? uploadClock = null)
   {
     AuthenticationService authentication = new(
       signInFlow ?? new Mock<ISignInFlow>().Object,
@@ -1549,7 +1592,7 @@ public sealed class MainWindowTests
       authentication,
       ClientOptions,
       new SearchViewModel(apiClient, TimeProvider.System),
-      new UploadViewModel(apiClient, filePicker ?? new Mock<IFilePicker>().Object),
+      new UploadViewModel(apiClient, filePicker ?? new Mock<IFilePicker>().Object, uploadClock ?? new FakeTimeProvider()),
       new ViewerViewModel(apiClient));
     MainWindow window = new() { DataContext = viewModel };
 

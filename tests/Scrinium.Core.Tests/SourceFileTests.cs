@@ -27,6 +27,72 @@ public class SourceFileTests
   }
 
   [Fact]
+  public void CreateOriginal_WithoutPageCount_IsPendingWithNoPageCount()
+  {
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "scan.pdf", ContentTypes.Pdf, 10, Hash);
+
+    Assert.Equal(SourceFileStatus.Pending, file.Status);
+    Assert.Null(file.PageCount);
+  }
+
+  [Fact]
+  public void CreateOriginal_WithPageCount_IsReady()
+  {
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "scan.pdf", ContentTypes.Pdf, 10, Hash, 3);
+
+    Assert.Equal(SourceFileStatus.Ready, file.Status);
+  }
+
+  [Fact]
+  public void MarkSplit_PendingFile_SetsThePageCountAndMayBeRepeated()
+  {
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "scan.pdf", ContentTypes.Pdf, 10, Hash);
+
+    file.MarkSplit(4);
+    file.MarkSplit(2);
+
+    Assert.Equal((2, SourceFileStatus.Pending), (file.PageCount, file.Status));
+  }
+
+  [Fact]
+  public void MarkSplit_ZeroPages_ThrowsArgumentOutOfRangeException()
+  {
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "scan.pdf", ContentTypes.Pdf, 10, Hash);
+
+    Assert.Throws<ArgumentOutOfRangeException>(() => file.MarkSplit(0));
+  }
+
+  [Fact]
+  public void MarkReady_PendingFile_MakesItReady()
+  {
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "scan.pdf", ContentTypes.Pdf, 10, Hash);
+
+    file.MarkReady();
+
+    Assert.Equal(SourceFileStatus.Ready, file.Status);
+  }
+
+  [Fact]
+  public void MarkFailed_PendingFile_MakesItFailed()
+  {
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "scan.pdf", ContentTypes.Pdf, 10, Hash);
+
+    file.MarkFailed();
+
+    Assert.Equal(SourceFileStatus.Failed, file.Status);
+  }
+
+  [Fact]
+  public void StatusChanges_FileNotPending_ThrowInvalidOperationException()
+  {
+    SourceFile ready = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "scan.pdf", ContentTypes.Pdf, 10, Hash, 1);
+
+    Assert.Throws<InvalidOperationException>(ready.MarkReady);
+    Assert.Throws<InvalidOperationException>(ready.MarkFailed);
+    Assert.Throws<InvalidOperationException>(() => ready.MarkSplit(1));
+  }
+
+  [Fact]
   public void CreateOriginal_NoFixedPages_AllowsNullPageCount()
   {
     SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-1", "report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 10, Hash, null);
@@ -87,6 +153,7 @@ public class SourceFileTests
     Assert.Equal(ContentTypes.Pdf, conversion.ContentType);
     Assert.Equal("report.docx", conversion.FileName);
     Assert.Equal(4, conversion.PageCount);
+    Assert.Equal(SourceFileStatus.Ready, conversion.Status);
   }
 
   [Fact]

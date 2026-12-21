@@ -10,7 +10,7 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-      // Wakes listening Workers (PostgresOutboxSignal) when deliveries are written. Once per statement,
+      // Wakes listening Workers (PostgresNotifySignal) when deliveries are written. Once per statement,
       // and PostgreSQL folds identical notifications of one transaction into one, sent at commit.
       migrationBuilder.Sql("""
         CREATE FUNCTION outbox_notify() RETURNS trigger
