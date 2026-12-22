@@ -2,6 +2,15 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-22: SEARCH-9 edismax search box syntax
+
+- [x] **SEARCH-9** ([spec](tasks/SEARCH-9.md), approved 2026-12-21; benchmark [docs/benchmarks/SEARCH-9.md](benchmarks/SEARCH-9.md)) The search box text goes to Solr's edismax parser: `OR`, `-word` / `NOT word`, `"phrase"`, `word*`, parentheses.
+  - Code (2026-12-21, commit `ca7264f`): `SolrMainQuery.Build` (`defType=edismax`, `qf` = the seven search fields plus `doc_number` for one whole number, `uf=-*`, `q.op=AND`, `lowercaseOperators=false`, `tie=0.1`; blank stays `*:*`), used by `SolrSearchService` and the search benchmark; `BuildFieldsQueryWithNumber` removed; 64-word limit in `SearchRequestParser`; OpenAPI description of `q`. Tests: `SolrMainQueryTests`, `SolrSearchServiceTests`, `SearchRequestParserTests`, the benchmark's `QueryTests`, 16 new container tests in `SolrSearchTests` (including the recorded quirks: `*:*` finds what the user may see, a dangling operator finds nothing).
+  - Benchmark (2026-12-22): variant C on the 10M bench index, before (`a791978`) and after, two runs each on a freshly generated index. No slowdown: one- and two-word medians within ±7%, hit counts identical. Lesson: regenerate the bench index before each measured run (the ACL change measurement re-indexes up to 1.6M sheets; back-to-back runs drifted 20–30%).
+  - Follow-ups: UI-15 (desktop syntax hint), SEARCH-10 (expensive forms), SEARCH-11 (dangling operators).
+
+Verified 2026-12-22: build 0 warnings/0 errors; `dotnet test` all passed (Containers 9 passed, 108 skipped); `dotnet format --verify-no-changes` exit 0; `docker/container-tests.ps1` 117 passed.
+
 ## 2026-12-21: ING-3 OCR in the ingestion pipeline, and `text_source`
 
 - [x] **ING-3** ([spec](tasks/ING-3.md), approved 2026-12-21; spike [docs/benchmarks/ING-3.md](benchmarks/ING-3.md)) OCR of pages without a usable text layer, Tesseract through Tika's `ocr` preset.

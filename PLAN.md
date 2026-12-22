@@ -8,14 +8,14 @@ Read **Current focus** at the start of every task, then only the item your task 
 
 _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
-- **Updated:** 2026-12-21
-- **Goal:** SEARCH-9 (the user's pick): search box syntax through Solr's edismax parser. Afterwards resume section 2 (spec SEC-1).
-- **Last done:** SEARCH-9 code and tests. `SolrMainQuery` (edismax: `qf` = search fields, `uf=-*`, `q.op=AND`, `lowercaseOperators=false`, `tie=0.1`; `doc_number` for one whole number), 64-word limit in `SearchRequestParser`, OpenAPI description, 16 new container tests in `SolrSearchTests`. As-built notes at the end of `docs/tasks/SEARCH-9.md`.
-- **Next:** finish SEARCH-9's benchmark (needs a new 10M bench index, see the spec's as-built notes), then mark it done. Then SEARCH-11 (dangling operators) if the user agrees, or spec SEC-1.
+- **Updated:** 2026-12-22
+- **Goal:** resume section 2 (spec SEC-1), unless the user picks SEARCH-11 (dangling operators) first.
+- **Last done:** SEARCH-9 finished: before/after benchmark in `docs/benchmarks/SEARCH-9.md` (no slowdown; every word-query median within ±7%, same as the noise of the unchanged empty search). Moved to `docs/HISTORY.md`.
+- **Next:** ask the user: SEARCH-11 now, or spec SEC-1.
 - **Plan notes (2026-12-21):** new items UI-15 (desktop syntax hint), SEARCH-10 (expensive edismax forms), SEARCH-11 (dangling operators). ARCH-4, OPS-7, UI-14, ING-8, VIEW-2 have no spec yet.
-- **Benchmark:** the 10M bench index is gone. `scrinium-bench-solr` exists again but is empty and stopped (created by SEARCH-9's attempt). `-Phase generate` rebuilds it (~17 GiB). Ask the user before `-Remove`.
+- **Benchmark:** the 10M bench index exists again (container `scrinium-bench-solr`, stopped; volume about 14–20 GiB). **Regenerate it (`-Phase generate`, ~4–5 min) before every measured run:** each run ends by re-indexing up to 1.6M sheets, and back-to-back runs drift 20–30% slower. Ask the user before `-Remove`.
 - **Blockers:** `Microsoft.Bcl.Cryptography` (API) and `System.Security.Cryptography.Pkcs` (Ingestion) pinned to 10.0.16 (NU1903).
-- **Dev stack:** Podman, not Docker. Reset 2026-12-21 for ING-3b; no reset needed for SEARCH-9 (no schema change). A Tika config change needs `podman restart scrinium-tika`.
+- **Dev stack:** Podman, not Docker. Reset 2026-12-21 for ING-3b; SEARCH-9 needed none. A Tika config change needs `podman restart scrinium-tika`.
 - **Watch out:** in Git Bash, pass `MSYS_NO_PATHCONV=1` to `podman run`/`exec` with container paths. `container-tests.ps1` hides assertion messages (`-v q`); to see them, set its environment variables and run `dotnet test` with `--logger "console;verbosity=normal"`. A scan stays `Processing` until every page is OCR'd (ING-7). ISSUE-12, ISSUE-10.
 
 ## Non-goals (don't build these)
@@ -65,7 +65,6 @@ Reprioritized 2026-12-17 with the user to come first; on 2026-12-20 the user mov
 - [ ] **UI-8** *(maybe; decide after everything else is built)* Keep the desktop session across restarts. Needs a package decision (`System.Security.Cryptography.ProtectedData` for DPAPI, not pre-approved; libsecret on Linux) and a choice between storing the normal refresh token, which lives only as long as the Keycloak session (2 h idle), and `offline_access` tokens, which last for weeks.
 
 ### 5. Search
-- [ ] **SEARCH-9** Search box syntax through Solr's edismax parser: `OR`, `-word`, phrases, `word*`, parentheses (decided with the user 2026-12-21, ARCHITECTURE "Search input"). Spec: [docs/tasks/SEARCH-9.md](docs/tasks/SEARCH-9.md). (implemented, unverified: code, unit and container tests pass; the before/after benchmark is still open because the 10M bench index is gone, see the spec's as-built notes.)
 - [ ] **SEARCH-10** Measure the expensive forms edismax now accepts (leading wildcards `*voice`, fuzzy `word~`, regular expressions if accepted) on the 10M bench index, and limit them if a search takes seconds (e.g. reject them in the API, `ReversedWildcardFilterFactory`, or `timeAllowed`). Added by SEARCH-9. Needs a spec.
 - [ ] **SEARCH-11** Dangling operators (`invoice OR`, `AND acme`) make an edismax search match nothing instead of acting like the other words (found by SEARCH-9's container test `SearchSheetsAsync_DanglingOperator_FindsNothing`). Decide whether the API trims an operator with nothing on one side before sending `q`. Small; needs the user's go-ahead (SEARCH-9 sends the text as typed on purpose).
 - [ ] **SEARCH-4** Facet counts and filtering in the Carvana style (multi-select facets that keep showing the other options' counts). Approach is already decided in `docs/ARCHITECTURE.md` "Search and metadata model" (JSON Facet API over all matching sheets, collapse and own filter excluded, `unique(bundle_id)` counts). Needs SEARCH-2; needs a spec. `unique(bundle_id)` is exact only on one shard: once sharded, accept approximate counts (`hll`) or count bundle documents.

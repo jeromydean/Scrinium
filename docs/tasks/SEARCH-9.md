@@ -1,6 +1,6 @@
 # SEARCH-9: Search box syntax through Solr's edismax parser
 
-**PLAN item:** Roadmap §5 "Search", SEARCH-9. **Status:** implemented 2026-12-21 except the benchmark (see "As built"). Approved by the user 2026-12-21: open question 1 → separate item UI-15; question 2 → 64 words.
+**PLAN item:** Roadmap §5 "Search", SEARCH-9. **Status:** done 2026-12-22 (code 2026-12-21, benchmark 2026-12-22; see "As built"). Approved by the user 2026-12-21: open question 1 → separate item UI-15; question 2 → 64 words.
 
 **Goal:** The search box text goes to Solr's edismax parser instead of being escaped word by word, so users get `OR`, `-word` / `NOT word`, `"exact phrase"`, `word*` and parentheses. Today `invoice OR receipt` looks for the three words `invoice`, `or` and `receipt`.
 
@@ -102,4 +102,4 @@ Copy `SolrSearchService`/`SolrSearchServiceTests` for the HTTP part and `SolrSea
     - `*:*` matches everything the user may see, like a blank search (`SearchSheetsAsync_MatchAllSyntax_FindsEverythingTheUserMaySeeLikeABlankSearch`). The access filter still applies.
     - a dangling operator (`invoice OR`, `AND acme`) matches nothing instead of being searched as text (`SearchSheetsAsync_DanglingOperator_FindsNothing`). Follow-up SEARCH-11.
     - `acme invoice OR receipt` finds `acme memo` too (`SearchSheetsAsync_OrWithoutParentheses_MakesBothSidesOptionalNextToTheRequiredWord`), as the spec predicted
-- **Benchmark: not done.** The bench index (container and volume `scrinium-bench-solr`, 10M sheets) no longer existed when this task started. `search-benchmark.ps1 -Phase run` created a new, empty container and volume and stopped with "The core holds no generated data". The container is stopped; the empty volume is still there. To finish: `.\docker\search-benchmark.ps1 -Phase generate` (about 17 GiB on disk), then compare variant C before and after with `-Phase run -NoBuild -- --variants C --load-seconds 0 --report <file>`. Run "before" from a `git archive` of the commit before SEARCH-9, so `docs/benchmarks/SEARCH-7.md` isn't overwritten.
+- **Benchmark (2026-12-22, [docs/benchmarks/SEARCH-9.md](../benchmarks/SEARCH-9.md)):** no slowdown. Variant C, four runs (before, after, before, after), each on a freshly generated 10M index; every one- and two-word median is within ±7% of before, the same spread as the unchanged empty search, and hit counts are identical. The index must be regenerated before each run: every run ends by re-indexing up to 1.6M sheets (the ACL change measurement), and runs back to back on one index drifted 20–30% slower. "Before" ran from a `git archive` of `a791978`, so `docs/benchmarks/SEARCH-7.md` was not touched.
