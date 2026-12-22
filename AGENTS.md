@@ -210,6 +210,7 @@ Resolve conflicts only when the user asks.
   - `PDFtoImage` (with `SkiaSharp` and the `bblanchon.PDFium.*` natives), `PDFsharp`, `SkiaSharp` and `BitMiracle.LibTiff.NET` in the processing worker (ING-1) and the bundle PDF assembler (ASM-2), never in the API
   - the CycloneDX .NET tool as a local tool in `dotnet-tools.json` (OPS-2)
   - `Bogus` (pinned, 35.6.5) in `Scrinium.DocumentGenerator` and `tests/Scrinium.DocumentGenerator.Tests` only, for the sample document set (TEST-5; approved by the user 2026-12-22)
+  - `Dock.Avalonia` (with the packages it needs for its theme and model, pinned) in `Scrinium.Desktop` only, for docked tabs, split panes and floating windows (DOCK-1; approved by the user 2026-12-22)
 
   Approved 2026-12-20 in the architecture review; setup notes and licenses are in `docs/ARCHITECTURE_REVIEW.md` "Package approvals". Pin their versions when adding them and add their notices to `third-party/`.
 
@@ -230,7 +231,7 @@ Resolve conflicts only when the user asks.
 
 `PLAN.md` is the project's only working memory. Don't create other memory or context files.
 
-- **"Implement <ID>"** (e.g. `implement DOC-1`): find the ID in `PLAN.md`. If it links a spec in `docs/tasks/`, follow that spec exactly; it is your task. If there is no spec, write `docs/tasks/<ID>.md` from `docs/TASK_TEMPLATE.md`, then stop and ask the user to review it before writing any code. Never start an item marked *(user)*.
+- **"Implement <ID>"** (e.g. `implement DOC-1`): find the ID in `PLAN.md`. A POC milestone (`implement POC-1`) has one spec, `docs/tasks/POC-<n>.md`, covering all its items; an item inside a milestone is built through that spec, not one of its own. If it links a spec in `docs/tasks/`, follow that spec exactly; it is your task. If there is no spec, write `docs/tasks/<ID>.md` from `docs/TASK_TEMPLATE.md`, then stop and ask the user to review it before writing any code. Never start an item marked *(user)*.
 - **Start:** read the **Current focus** block at the top of `PLAN.md`, then only the roadmap item your task touches. Read `docs/ARCHITECTURE.md`, `docs/HISTORY.md` or `INGESTION.md` only when the task needs them.
 - **End:** overwrite **Current focus** (max 15 lines: updated date, goal, last done, next, blockers, key files, watch out). Replace it; never append to it.
 - **Finished items:** move `- [x]` items out of `PLAN.md` into `docs/HISTORY.md` under a dated heading, newest first. `PLAN.md` keeps open items only.
