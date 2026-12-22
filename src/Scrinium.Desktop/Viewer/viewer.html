@@ -2,6 +2,8 @@
 <!--
   Scrinium page viewer (UI-3). Loaded from the app's files into Avalonia.Controls.WebView. It has no
   network access: the app sends pdf.js's source and each page's PDF bytes through InvokeScript.
+  UI-18 / VIEW-2: the .textLayer rules are pdf.js 6.5.438's text layer rules from web/pdf_viewer.css
+  (see pdfjs/VERSION), including the data-main-rotation rules; .mark and .ocrTint are Scrinium's.
 -->
 <html lang="en">
 <head>
@@ -9,14 +11,39 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; img-src blob: data:; font-src blob: data:; style-src 'unsafe-inline'">
   <title>Scrinium page viewer</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #e6e6e6; font-family: "Segoe UI", sans-serif; overflow-y: auto; overflow-x: hidden; }
-    #page { display: block; margin: 0 auto; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+    html { scrollbar-gutter: stable; }
+    html, body { margin: 0; height: 100%; background: #e6e6e6; font-family: "Segoe UI", sans-serif; overflow: auto; }
+    #page { position: relative; display: block; margin: 0 auto; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+    #canvas { display: block; }
     #message { display: none; padding: 24px; text-align: center; color: #444; }
+
+    /* pdf.js 6.5.438 web/pdf_viewer.css: the text layer. */
+    .textLayer { position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1; line-height: 1;
+      text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 0;
+      --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+      --min-font-size-inv: calc(1 / var(--min-font-size)); }
+    .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+    .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1;
+      --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg;
+      transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+    .textLayer span.markedContent { top: 0; height: 0; }
+    .textLayer span[role="img"] { user-select: none; cursor: default; }
+    .textLayer ::selection { background: rgba(0, 0, 255, 0.25); }
+    .textLayer br::selection { background: transparent; }
+    .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+    [data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+    [data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+    [data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+
+    /* Scrinium: find's marks (UI-18) and Show OCR text (VIEW-2). */
+    .textLayer span.mark, .textLayer .markedContent span.mark { position: static; font-size: inherit; transform: none;
+      margin: -1px; padding: 1px; border-radius: 2px; background: rgba(255, 196, 0, 0.5); }
+    body.ocrTint .textLayer > span:not(.markedContent) { background: rgba(37, 99, 235, 0.16); outline: 1px solid rgba(37, 99, 235, 0.45); }
   </style>
   <script src="viewer.js"></script>
 </head>
 <body>
-  <canvas id="page"></canvas>
+  <div id="page"><canvas id="canvas"></canvas><div id="text" class="textLayer"></div></div>
   <div id="message"></div>
 </body>
 </html>

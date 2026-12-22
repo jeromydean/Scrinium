@@ -70,6 +70,8 @@ public sealed class SplitStage
         throw new IngestionRejectedException($"No pages were found in {file.FileName}.");
       }
 
+      // No OCR text layer here: a file being split has no OCR words yet (the Ocr stage runs after Split, and a job that
+      // reuses a file never splits it again). Renditions rendered later go through OcrLayeredPages (VIEW-2).
       await RenditionStore.PutAsync(_storage, file.Id, rendered.Pages, RenderRequest.AtUpload.Kinds, ct);
     }
 

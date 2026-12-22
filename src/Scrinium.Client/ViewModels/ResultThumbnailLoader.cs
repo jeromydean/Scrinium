@@ -4,7 +4,8 @@ using Scrinium.Client.Viewing;
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>
-/// Fetches result thumbnails only for rows on screen (UI-10). The view reports rows as they appear
+/// Fetches thumbnails only for rows on screen (UI-10): the result rows, and the page strip of an
+/// open document (UI-18). The view reports rows as they appear
 /// (<see cref="Show"/>) and disappear (<see cref="Hide"/>). The most recently shown row is fetched
 /// first, so a fast scroll loads where the user stopped; at most <see cref="Concurrency"/> fetches
 /// run at once. A row hidden before its fetch starts is skipped, one hidden during its fetch is
@@ -24,11 +25,11 @@ public sealed class ResultThumbnailLoader : IDisposable
   private readonly PageCache _cache = new(CacheCapacity);
 
   // Rows on screen, and those waiting for a fetch (the last one is fetched next).
-  private readonly HashSet<SearchResultItem> _shown = new(ReferenceEqualityComparer.Instance);
-  private readonly List<SearchResultItem> _waiting = new();
+  private readonly HashSet<IThumbnailTarget> _shown = new(ReferenceEqualityComparer.Instance);
+  private readonly List<IThumbnailTarget> _waiting = new();
 
   // Fetches on their way, each with its own cancellation (hiding the row cancels it).
-  private readonly Dictionary<SearchResultItem, CancellationTokenSource> _running = new(ReferenceEqualityComparer.Instance);
+  private readonly Dictionary<IThumbnailTarget, CancellationTokenSource> _running = new(ReferenceEqualityComparer.Instance);
   private readonly List<Task> _tasks = new();
 
   private CancellationTokenSource _resetCancellation = new();
@@ -58,7 +59,7 @@ public sealed class ResultThumbnailLoader : IDisposable
   /// in this search isn't fetched again.
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="item"/> is null.</exception>
-  public void Show(SearchResultItem item)
+  public void Show(IThumbnailTarget item)
   {
     ArgumentNullException.ThrowIfNull(item);
     lock (_gate)
@@ -70,7 +71,7 @@ public sealed class ResultThumbnailLoader : IDisposable
 
       if (_cache.TryGet(item.SheetId, out byte[] image))
       {
-        item.Image = image;
+        item.SetImage(image);
         return;
       }
 
@@ -87,7 +88,7 @@ public sealed class ResultThumbnailLoader : IDisposable
 
   /// <summary>A row left the screen: drops its waiting fetch, cancels a running one, and lets go of its image.</summary>
   /// <exception cref="ArgumentNullException"><paramref name="item"/> is null.</exception>
-  public void Hide(SearchResultItem item)
+  public void Hide(IThumbnailTarget item)
   {
     ArgumentNullException.ThrowIfNull(item);
     lock (_gate)
@@ -103,7 +104,7 @@ public sealed class ResultThumbnailLoader : IDisposable
         cancellation.Cancel();
       }
 
-      item.Image = null;
+      item.SetImage(null);
     }
   }
 
@@ -180,7 +181,7 @@ public sealed class ResultThumbnailLoader : IDisposable
   {
     while (_running.Count < Concurrency && _waiting.Count > 0)
     {
-      SearchResultItem item = _waiting[^1];
+      IThumbnailTarget item = _waiting[^1];
       _waiting.RemoveAt(_waiting.Count - 1);
       CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_resetCancellation.Token);
       _running[item] = cancellation;
@@ -188,7 +189,7 @@ public sealed class ResultThumbnailLoader : IDisposable
     }
   }
 
-  private async Task FetchAsync(SearchResultItem item, CancellationTokenSource cancellation)
+  private async Task FetchAsync(IThumbnailTarget item, CancellationTokenSource cancellation)
   {
     // Runs under the caller's lock until the first await; Lock is reentrant, so a fetch that
     // completes at once (a cached HTTP answer, a test fake) can finish and start the next one.
@@ -202,7 +203,7 @@ public sealed class ResultThumbnailLoader : IDisposable
           _cache.Add(item.SheetId, image);
           if (_shown.Contains(item))
           {
-            item.Image = image;
+            item.SetImage(image);
           }
         }
       }
@@ -212,7 +213,7 @@ public sealed class ResultThumbnailLoader : IDisposable
       // Not retried in this search; the row keeps its placeholder, and the search itself didn't fail.
       if (!cancellation.IsCancellationRequested)
       {
-        item.HasFailed = true;
+        item.MarkFailed();
       }
     }
     catch (OperationCanceledException) when (cancellation.IsCancellationRequested)

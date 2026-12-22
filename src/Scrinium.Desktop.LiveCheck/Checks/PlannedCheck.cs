@@ -44,7 +44,7 @@ public sealed class PlannedCheck : ILiveCheck
     session.Click(selectBox);
     await session.WaitForAsync(() => session.ViewModel.Search.Preview.IsOpen && !session.ViewModel.Search.Preview.IsLoading, "the preview to open", ct);
     LiveSession.Expect(selectBox.IsChecked != true, "The planned check box stays unticked.");
-    ExpectPlanned(session.Find<Control>("PreviewTabHits"), PlannedFeatures.HitsTab);
+    ExpectPlanned(session.Find<Control>("PreviewTabDetails"), PlannedFeatures.DetailsTab);
     ExpectPlanned(session.Find<Control>("PreviewOpenBesideButton"), PlannedFeatures.OpenBeside);
 
     // A real hover opens a disabled part's tooltip (ToolTip.ShowOnDisabled).
@@ -61,9 +61,8 @@ public sealed class PlannedCheck : ILiveCheck
     ToolTip.SetIsOpen(saveSearch, false);
 
     await session.OpenUploadAsync(ct);
-    ExpectPlanned(session.Find<Control>("ZoomInButton"), PlannedFeatures.ZoomIn);
-    ExpectPlanned(session.Find<Control>("FindInDocumentBox"), PlannedFeatures.FindInDocument);
     ExpectPlanned(session.Find<Control>("DownloadButton"), PlannedFeatures.Download);
+    ExpectPlanned(session.Find<Control>("DetailsPanelButton"), PlannedFeatures.DetailsPanel);
     session.SaveScreenshot("planned-viewer-light");
   }
 

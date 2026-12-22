@@ -4,3 +4,4 @@ SHA-256 of the zip: fcbe9ba21d9911843e3502adc178a7f549a524a4055f887bedc942e5490c
 Files taken from the zip unchanged: build/pdf.mjs, build/pdf.worker.mjs, LICENSE (Apache License 2.0).
 Folders taken from the zip unchanged (VIEW-1), with their licence files: web/wasm -> wasm/, web/standard_fonts -> standard_fonts/, web/cmaps -> cmaps/.
 Removed from standard_fonts/ (LIC-1): LiberationSans-Regular.ttf, -Bold.ttf, -Italic.ttf, -BoldItalic.ttf and LICENSE_LIBERATION (GPL-2.0). pdf.js never loads them here (useSystemFonts on, XFA off).
+Text layer CSS (UI-18, VIEW-2): viewer.html carries the text layer rules of this release's web/pdf_viewer.css (.textLayer, its spans, ::selection, .endOfContent and the [data-main-rotation] rules), written out by hand rather than copied from the zip. They were checked against pdf.js's TextLayer in the VIEW-2 spike (docs/benchmarks/VIEW-2.md): 0.96 to 0.99 coverage of the OCR word boxes, also on /Rotate pages.

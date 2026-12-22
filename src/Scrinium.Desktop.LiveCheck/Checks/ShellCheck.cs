@@ -7,18 +7,18 @@ using Avalonia.Threading;
 namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
-/// UI-16: the shell. Search is the rail's active entry and the other areas are disabled ("coming
-/// soon"), so clicking one changes nothing; Ctrl+K moves the focus to the search box from the results
+/// UI-16: the shell. Search is the rail's active entry, Open is enabled only while a document is open
+/// (UI-18), and the other areas are disabled ("coming soon"), so clicking one changes nothing; Ctrl+K moves the focus to the search box from the results
 /// and from the viewer; the status bar names the API host. Saves the shell in the light and the dark
 /// theme with results showing, to compare with design/ui-revamp/02-search-*.png.
 /// </summary>
 public sealed class ShellCheck : ILiveCheck
 {
-  private static readonly string[] ComingSoon = ["RailHome", "RailOpen", "RailSaved", "RailTags", "RailInbox", "RailProcessing", "RailAudit", "RailAdmin"];
+  private static readonly string[] ComingSoon = ["RailHome", "RailSaved", "RailTags", "RailInbox", "RailProcessing", "RailAudit", "RailAdmin"];
 
   public string Name => "shell";
 
-  public string Description => "rail (Search active, the rest coming soon), Ctrl+K from results and viewer, status bar; light and dark shell screenshots";
+  public string Description => "rail (Search active, Open only with a document open, the rest coming soon), Ctrl+K from results and viewer, status bar; light and dark shell screenshots";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -26,6 +26,8 @@ public sealed class ShellCheck : ILiveCheck
 
     Button search = session.Find<Button>("RailSearch");
     LiveSession.Expect(search.IsEffectivelyEnabled && search.Classes.Contains("active"), "Search is the rail's active entry.");
+    Button open = session.Find<Button>("RailOpen");
+    LiveSession.Expect(open.IsEffectivelyEnabled == session.ViewModel.Documents.HasDocuments, "Open is enabled only while a document is open.");
     foreach (string name in ComingSoon)
     {
       Button entry = session.Find<Button>(name);

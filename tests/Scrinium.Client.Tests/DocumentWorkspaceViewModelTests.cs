@@ -47,6 +47,32 @@ public sealed class DocumentWorkspaceViewModelTests
     Assert.Contains(nameof(DocumentWorkspaceViewModel.ActiveDocument), changed);
     Assert.Contains(nameof(DocumentWorkspaceViewModel.IsSearchActive), changed);
     Assert.Contains(nameof(DocumentWorkspaceViewModel.HasDocuments), changed);
+    Assert.Contains(nameof(DocumentWorkspaceViewModel.DocumentCount), changed);
+    Assert.Equal(1, _workspace.DocumentCount);
+  }
+
+  [Fact]
+  public async Task DocumentCount_OpenAndClose_CountsTheOpenDocuments()
+  {
+    await OpenThreeAsync();
+    Assert.Equal(3, _workspace.DocumentCount);
+
+    _workspace.Close(_workspace.Documents[0]);
+
+    Assert.Equal(2, _workspace.DocumentCount);
+  }
+
+  [Fact]
+  public async Task OpenAsync_WithAFindQuery_PassesItToTheDocument()
+  {
+    List<Guid> sheets = Bundle(10423, 3);
+    _apiClient.Setup(c => c.FindInDocumentAsync("harbor", 10423, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SearchPage(0, 0, 1, []));
+
+    await _workspace.OpenAsync(sheets[0], sheets[1], "harbor");
+
+    Assert.Equal("harbor", Assert.Single(_workspace.Documents).FindText);
+    _apiClient.Verify(c => c.FindInDocumentAsync("harbor", 10423, It.IsAny<CancellationToken>()), Times.Once);
   }
 
   [Fact]

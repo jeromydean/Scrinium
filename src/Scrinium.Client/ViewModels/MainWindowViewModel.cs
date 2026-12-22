@@ -215,16 +215,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
     await Search.SearchCommand.ExecuteAsync(null);
   }
 
-  /// <summary>Opens a search result's bundle in a document tab at the result's sheet, and activates it.</summary>
+  /// <summary>
+  /// Opens a search result's bundle in a document tab at the result's sheet, and activates it. Find
+  /// in the document starts with the search's query (UI-18).
+  /// </summary>
   [RelayCommand(AllowConcurrentExecutions = true)]
   private Task OpenResultAsync(SearchResultItem? item) =>
-    item is null || !IsSignedIn ? Task.CompletedTask : Documents.OpenAsync(item.BundleId, item.SheetId);
+    item is null || !IsSignedIn ? Task.CompletedTask : Documents.OpenAsync(item.BundleId, item.SheetId, Search.AnsweredQuery);
+
+  /// <summary>Opens a result's bundle at one of its matching pages (a page number in the row, UI-18).</summary>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task OpenMatchingPageAsync(MatchingPageLink? link) =>
+    link is null || !IsSignedIn ? Task.CompletedTask : Documents.OpenAsync(link.BundleId, link.SheetId, Search.AnsweredQuery);
 
   /// <summary>Opens the previewed bundle in a document tab at the page the preview shows, and activates it.</summary>
   [RelayCommand(AllowConcurrentExecutions = true)]
   private Task OpenPreviewAsync() =>
     IsSignedIn && Search.Preview.BundleId is Guid bundleId && Search.Preview.CurrentSheetId is Guid sheetId
-      ? Documents.OpenAsync(bundleId, sheetId)
+      ? Documents.OpenAsync(bundleId, sheetId, Search.AnsweredQuery)
       : Task.CompletedTask;
 
   // The upload list stays: it is a record of this session's uploads. Files still being processed

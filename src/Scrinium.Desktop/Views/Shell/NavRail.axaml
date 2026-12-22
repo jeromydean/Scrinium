@@ -1,12 +1,15 @@
-<!-- UI-16: the navigation rail, dark in both themes. It shows the final layout; only Search is built,
-     so the other areas are planned parts (UI-28): disabled, with a tooltip naming their PLAN items.
-     No badges yet. -->
+<!-- UI-16: the navigation rail, dark in both themes. It shows the final layout; Search and Open are
+     built (UI-18: Search activates the search tab, Open the last active document, with the number of
+     open documents as a badge), so the other areas are planned parts (UI-28): disabled, with a
+     tooltip naming their PLAN items. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              xmlns:views="using:Scrinium.Desktop.Views"
              xmlns:planned="using:Scrinium.Client.Planned"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
              x:Class="Scrinium.Desktop.Views.Shell.NavRail"
+             x:DataType="vm:MainWindowViewModel"
              Width="76">
   <Border Background="{DynamicResource ScRailBrush}">
     <DockPanel Margin="6,10">
@@ -24,11 +27,24 @@
         <Button x:Name="RailHome" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Home}">
           <StackPanel><mi:MaterialIcon Kind="ViewDashboardOutline" /><TextBlock Text="Home" /></StackPanel>
         </Button>
-        <Button x:Name="RailSearch" Classes="rail active" ToolTip.Tip="Search" AutomationProperties.Name="Search">
+        <Button x:Name="RailSearch" Classes="rail" Classes.active="{Binding Documents.IsSearchActive}"
+                Command="{Binding Documents.ActivateSearchCommand}"
+                ToolTip.Tip="Search" AutomationProperties.Name="Search">
           <StackPanel><mi:MaterialIcon Kind="Magnify" /><TextBlock Text="Search" /></StackPanel>
         </Button>
-        <Button x:Name="RailOpen" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.OpenDocuments}">
-          <StackPanel><mi:MaterialIcon Kind="FileDocumentMultipleOutline" /><TextBlock Text="Open" /></StackPanel>
+        <Button x:Name="RailOpen" Classes="rail" Classes.active="{Binding !Documents.IsSearchActive}"
+                Command="{Binding Documents.ActivateLastDocumentCommand}"
+                IsEnabled="{Binding Documents.HasDocuments}"
+                ToolTip.Tip="Open documents" ToolTip.ShowOnDisabled="True"
+                AutomationProperties.Name="Open documents">
+          <Panel>
+            <StackPanel><mi:MaterialIcon Kind="FileDocumentMultipleOutline" /><TextBlock Text="Open" /></StackPanel>
+            <Border x:Name="RailOpenBadge" Classes="badge"
+                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,8,0"
+                    IsVisible="{Binding Documents.HasDocuments}">
+              <TextBlock Text="{Binding Documents.DocumentCount}" />
+            </Border>
+          </Panel>
         </Button>
         <Button x:Name="RailSaved" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Saved}">
           <StackPanel><mi:MaterialIcon Kind="StarOutline" /><TextBlock Text="Saved" /></StackPanel>

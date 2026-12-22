@@ -14,6 +14,11 @@
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Tesseract's glyphless font (Apache-2.0, third-party/licenses/tesseract-glyphless-font.txt), for the invisible OCR text layer (VIEW-2). -->
+    <EmbeddedResource Include="Rendering\GlyphLessFont.ttf" LogicalName="Scrinium.Ingestion.Rendering.GlyphLessFont.ttf" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

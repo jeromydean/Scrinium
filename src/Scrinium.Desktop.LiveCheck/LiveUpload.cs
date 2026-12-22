@@ -94,6 +94,34 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
         ])
       .ToList();
 
+  /// <summary>The pages (1-based) of <see cref="SyntheticPdfWithFindWord"/> that hold <see cref="FindWordFor"/>.</summary>
+  public static readonly IReadOnlyList<int> FindWordPages = [1, 3];
+
+  /// <summary>
+  /// The word <see cref="SyntheticPdfWithFindWord"/> puts on pages 1 and 3 only (UI-18): the run id behind a prefix, so it is one
+  /// token of its own that neither the file name nor page 2 contains.
+  /// </summary>
+  public static string FindWordFor(string runId) => "findword" + runId;
+
+  /// <summary>
+  /// Like <see cref="SyntheticPdf"/> (<see cref="PageCount"/> pages, each naming the run), but the pages in <see cref="FindWordPages"/>
+  /// also hold <see cref="FindWordFor"/> in their text layer, so a search lists those pages and find in the document moves between them.
+  /// </summary>
+  public static byte[] SyntheticPdfWithFindWord(string runId) =>
+    Ingestion.Rendering.SyntheticPdf.CreateDocument(PageLinesWithFindWord(runId));
+
+  /// <summary>The text lines of each page of <see cref="SyntheticPdfWithFindWord"/>.</summary>
+  public static IReadOnlyList<IReadOnlyList<string>> PageLinesWithFindWord(string runId) =>
+    Enumerable.Range(1, PageCount)
+      .Select(page => (IReadOnlyList<string>)
+      [
+        string.Format(CultureInfo.InvariantCulture, "Scrinium UI live check {0}", runId),
+        FindWordPages.Contains(page)
+          ? string.Format(CultureInfo.InvariantCulture, "Page {0} holds the word {1}", page, FindWordFor(runId))
+          : string.Format(CultureInfo.InvariantCulture, "Synthetic page {0}", page),
+      ])
+      .ToList();
+
   /// <summary>
   /// Uploads the run's PDF, waits until the processing worker reports it <see cref="UploadProcessingState.Ready"/>, reads its
   /// document number and how many sheets it became, and waits until a search for the run id finds the bundle (the Worker has

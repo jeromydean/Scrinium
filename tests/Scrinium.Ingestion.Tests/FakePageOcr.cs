@@ -1,10 +1,11 @@
 using System.Globalization;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 
 namespace Scrinium.Ingestion.Tests;
 
 /// <summary>
-/// OCR for pipeline tests: each page reads as <see cref="TextOf"/> of the page bytes it was given (the fake
+/// OCR for pipeline tests: each page reads as words whose text is <see cref="TextOf"/> of the page bytes it was given (the fake
 /// splitter's page PDF is <c>[2, index]</c>). It records the bytes of every call, and can advance a fake clock
 /// per page, so tests can make a long scan cross batch boundaries.
 /// </summary>
@@ -24,7 +25,7 @@ public sealed class FakePageOcr : IPageOcr
   public static string TextOfPage(int sourceIndex) => TextOf([2, (byte)sourceIndex]);
 
   /// <inheritdoc />
-  public Task<string?> RecognizeAsync(Stream page, CancellationToken ct = default)
+  public Task<OcrPage?> RecognizeAsync(Stream page, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(page);
     byte[] content;
@@ -36,6 +37,6 @@ public sealed class FakePageOcr : IPageOcr
 
     Calls.Add(content);
     BeforeEach?.Invoke(Calls.Count - 1);
-    return Task.FromResult<string?>(TextOf(content));
+    return Task.FromResult<OcrPage?>(OcrPages.Of(TextOf(content)));
   }
 }

@@ -39,6 +39,9 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
   /// <summary><c>true</c> while at least one document is open.</summary>
   public bool HasDocuments => Documents.Count > 0;
 
+  /// <summary>How many documents are open (the rail's Open badge, UI-18).</summary>
+  public int DocumentCount => Documents.Count;
+
   /// <summary>The last active document that is still open, or <c>null</c> when none is open.</summary>
   public DocumentViewModel? LastActiveDocument =>
     _lastActiveDocument is not null && Documents.Contains(_lastActiveDocument)
@@ -51,8 +54,9 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
   /// </summary>
   /// <param name="bundleId">The bundle.</param>
   /// <param name="sheetId">The sheet to show.</param>
+  /// <param name="findQuery">The search it is opened from, for find in the document; <c>null</c> for none.</param>
   /// <returns>A task that completes when the page is shown (see <see cref="DocumentViewModel.OpenAsync"/>).</returns>
-  public Task OpenAsync(Guid bundleId, Guid sheetId)
+  public Task OpenAsync(Guid bundleId, Guid sheetId, string? findQuery = null)
   {
     DocumentViewModel? document = Documents.FirstOrDefault(d => d.BundleId == bundleId);
     if (document is null)
@@ -60,10 +64,11 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
       document = new DocumentViewModel(_apiClient, bundleId);
       Documents.Add(document);
       OnPropertyChanged(nameof(HasDocuments));
+      OnPropertyChanged(nameof(DocumentCount));
     }
 
     Activate(document);
-    return document.OpenAsync(sheetId);
+    return document.OpenAsync(sheetId, findQuery);
   }
 
   /// <summary>
@@ -135,6 +140,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     }
 
     OnPropertyChanged(nameof(HasDocuments));
+    OnPropertyChanged(nameof(DocumentCount));
     if (!wasActive)
     {
       return;

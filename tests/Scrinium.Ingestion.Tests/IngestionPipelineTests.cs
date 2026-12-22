@@ -214,7 +214,7 @@ public sealed class IngestionPipelineTests : IDisposable
   {
     Mock<IPageTextExtractor> pageTexts = PageTextExtractorReturning(["Total 42 EUR", LongText]);
     Mock<IPageOcr> ocr = new();
-    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ReturnsAsync("T0ta1");
+    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ReturnsAsync(OcrPages.Of("T0ta1"));
     await _harness.UploadAsync("sparse.pdf");
 
     await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object, ocr: ocr.Object));
@@ -228,7 +228,7 @@ public sealed class IngestionPipelineTests : IDisposable
   public async Task ProcessNextAsync_OcrCannotReadAPage_StoresAnEmptyOcrTextAndTheUploadSucceeds()
   {
     Mock<IPageOcr> ocr = new();
-    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
+    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ReturnsAsync((OcrPage?)null);
     await _harness.UploadAsync("damaged.png", contentType: ContentTypes.Png);
 
     await _harness.ProcessAllAsync(_harness.CreatePipeline(ocr: ocr.Object));
@@ -246,7 +246,7 @@ public sealed class IngestionPipelineTests : IDisposable
     ocr
       .SetupSequence(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ExtractionFailedException("Tika answered 415."))
-      .ReturnsAsync("Second page words");
+      .ReturnsAsync(OcrPages.Of("Second page words"));
     await _harness.UploadAsync("odd.png", contentType: ContentTypes.Png);
 
     await _harness.ProcessAllAsync(_harness.CreatePipeline(ocr: ocr.Object));
@@ -263,8 +263,8 @@ public sealed class IngestionPipelineTests : IDisposable
     ocr
       .SetupSequence(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new HttpRequestException("Tika answered 503."))
-      .ReturnsAsync("page one")
-      .ReturnsAsync("page two");
+      .ReturnsAsync(OcrPages.Of("page one"))
+      .ReturnsAsync(OcrPages.Of("page two"));
     IngestionPipeline pipeline = _harness.CreatePipeline(ocr: ocr.Object);
     await _harness.UploadAsync("scan.jpg", contentType: ContentTypes.Jpeg);
 
@@ -856,8 +856,8 @@ public sealed class IngestionPipelineTests : IDisposable
     ocr
       .SetupSequence(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new HttpRequestException("Tika answered 503."))
-      .ReturnsAsync("page one")
-      .ReturnsAsync("page two");
+      .ReturnsAsync(OcrPages.Of("page one"))
+      .ReturnsAsync(OcrPages.Of("page two"));
     _harness.PageTexts.PageCount = 0;
     IngestionPipeline pipeline = _harness.CreatePipeline(ocr: ocr.Object);
     IngestionAccepted first = await _harness.UploadAsync("a.pdf", content: content);
@@ -955,6 +955,146 @@ public sealed class IngestionPipelineTests : IDisposable
       .Setup(e => e.ExtractAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(entries);
     return extractor;
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_ScannedPages_StoreEachPagesWordsAndAPagePdfWithTheTextLayer()
+  {
+    // VIEW-2: a page whose OCR text wins keeps its word boxes and gets them as an invisible layer in its page PDF.
+    await _harness.UploadAsync("scan.jpg", contentType: ContentTypes.Jpeg);
+
+    await _harness.ProcessAllAsync();
+
+    Identity fileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    for (int page = 0; page < FakeDocumentSplitter.PageCount; page++)
+    {
+      OcrPage? words = await ReadWordsAsync(fileId, page);
+      Assert.NotNull(words);
+      Assert.Equal(FakePageOcr.TextOfPage(page), words.Text);
+      Assert.Equal(FakeOcrTextLayerWriter.Layered([2, (byte)page]), await ReadBlobAsync(RenditionKeys.For(fileId, page, RenditionKind.Page)));
+    }
+
+    Assert.Equal([[2, 0], [2, 1]], _harness.LayerWriter.Calls.Select(c => c.PagePdf));
+    Assert.Contains((OcrWordsKeys.For(fileId, 0), OcrWordsJson.ContentType), _harness.Storage.Puts);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_TextLayerWinsOverOcr_StoresNoWordsAndKeepsThePagePdf()
+  {
+    Mock<IPageTextExtractor> pageTexts = PageTextExtractorReturning(["Total 42 EUR", LongText]);
+    Mock<IPageOcr> ocr = new();
+    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ReturnsAsync(OcrPages.Of("T0ta1"));
+    await _harness.UploadAsync("sparse.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object, ocr: ocr.Object));
+
+    Identity fileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    Assert.Null(await ReadWordsAsync(fileId, 0));
+    Assert.Equal([2, 0], await ReadBlobAsync(RenditionKeys.For(fileId, 0, RenditionKind.Page)));
+    Assert.Empty(_harness.LayerWriter.Calls);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_OcrCannotReadAPage_StoresNoWordsForIt()
+  {
+    Mock<IPageOcr> ocr = new();
+    ocr
+      .SetupSequence(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((OcrPage?)null)
+      .ReturnsAsync(OcrPage.Empty);
+    await _harness.UploadAsync("blank.png", contentType: ContentTypes.Png);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(ocr: ocr.Object));
+
+    Identity fileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    Assert.Null(await ReadWordsAsync(fileId, 0));
+    Assert.Null(await ReadWordsAsync(fileId, 1));
+    Assert.Empty(_harness.LayerWriter.Calls);
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_StoreFailsAfterAPagesLayerWasWritten_TheRetryWritesThemAgainOnce()
+  {
+    // Page 0's words and layered page PDF are stored, then storing page 1's words fails before the batch commits: the
+    // retry reads page 0 again (its page PDF now has the layer) and must not add a second layer.
+    _harness.Ocr.BeforeEach = call =>
+    {
+      if (call == 1)
+      {
+        _harness.Storage.PutFailures.Enqueue(new HttpRequestException("The store answered 503."));
+      }
+    };
+    IngestionPipeline pipeline = _harness.CreatePipeline();
+    await _harness.UploadAsync("scan.jpg", contentType: ContentTypes.Jpeg);
+
+    await _harness.ProcessAllAsync(pipeline);
+
+    IngestionJob failed = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Ocr, 1), (failed.Stage, failed.Attempts));
+    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+
+    _harness.Time.Advance(IngestionRetry.FirstDelay);
+    await _harness.ProcessAllAsync(pipeline);
+
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken)).Stage);
+    Identity fileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    Assert.Equal(FakeOcrTextLayerWriter.Layered([2, 0]), await ReadBlobAsync(RenditionKeys.For(fileId, 0, RenditionKind.Page)));
+    Assert.Equal(FakeOcrTextLayerWriter.Layered([2, 1]), await ReadBlobAsync(RenditionKeys.For(fileId, 1, RenditionKind.Page)));
+    Assert.NotNull(await ReadWordsAsync(fileId, 1));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_PagePdfMissingAtOcrAndWordsStored_RendersItAgainWithTheLayer()
+  {
+    // The page PDF is a cache: rendered again at the Ocr stage, it gets the layer of words a previous attempt stored.
+    await _harness.UploadAsync("scan.jpg", contentType: ContentTypes.Jpeg);
+    _harness.Ocr.BeforeEach = call =>
+    {
+      if (call == 1)
+      {
+        throw new HttpRequestException("Tika answered 503.");
+      }
+    };
+    IngestionPipeline pipeline = _harness.CreatePipeline(ocrOptions: new OcrOptions { BatchDuration = TimeSpan.Zero });
+    await _harness.ProcessAllAsync(pipeline);
+    Identity fileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    Assert.NotNull(await ReadWordsAsync(fileId, 0));
+
+    // Page 1 has no words; storing its words for test purposes makes the re-render path show the layer.
+    using (MemoryStream words = new(OcrWordsJson.Serialize(OcrPages.Of("stored before"))))
+    {
+      await _harness.Storage.PutBlobAsync(OcrWordsKeys.For(fileId, 1), words, OcrWordsJson.ContentType, TestContext.Current.CancellationToken);
+    }
+
+    _harness.Storage.Lose(RenditionKeys.For(fileId, 1, RenditionKind.Page));
+    _harness.Ocr.BeforeEach = null;
+    _harness.Time.Advance(IngestionRetry.FirstDelay);
+    await _harness.ProcessAllAsync(pipeline);
+
+    // Rendered again with the stored words' layer, read by OCR as such, then written with the new words (unchanged).
+    Assert.Equal([2, 1, FakeOcrTextLayerWriter.Marker], _harness.Ocr.Calls[^1]);
+    Assert.Equal(FakeOcrTextLayerWriter.Layered([2, 1]), await ReadBlobAsync(RenditionKeys.For(fileId, 1, RenditionKind.Page)));
+  }
+
+  private async Task<OcrPage?> ReadWordsAsync(Identity fileId, int page)
+  {
+    byte[]? stored = await ReadBlobAsync(OcrWordsKeys.For(fileId, page));
+    return stored is null ? null : OcrWordsJson.Deserialize(stored);
+  }
+
+  private async Task<byte[]?> ReadBlobAsync(string key)
+  {
+    StoredBlob? blob = await _harness.Storage.OpenBlobAsync(key, TestContext.Current.CancellationToken);
+    if (blob is null)
+    {
+      return null;
+    }
+
+    using (Stream content = blob.Content)
+    {
+      return ReadAll(content);
+    }
   }
 
   private static Mock<IPageTextExtractor> PageTextExtractorReturning(IReadOnlyList<string>? texts)

@@ -97,6 +97,8 @@ public static class Program
     builder.Services.AddSingleton(RenderCommandLine.ForCurrentProcess());
     builder.Services.AddSingleton<IRenderProcessRunner, ProcessRenderRunner>();
     builder.Services.AddScoped<IDocumentSplitter, OutOfProcessDocumentSplitter>();
+    // The invisible OCR text layer in page PDFs (VIEW-2): PDFsharp on the worker's own page PDFs, not untrusted files.
+    builder.Services.AddSingleton<IOcrTextLayerWriter, OcrTextLayerWriter>();
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
     builder.Services.Configure<ProcessingOptions>(builder.Configuration.GetSection(ProcessingOptions.SectionName));

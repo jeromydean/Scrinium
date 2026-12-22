@@ -152,6 +152,53 @@ public class ScriniumApiClientTests
       Assert.Single(handler.Requests).Uri.AbsoluteUri);
   }
 
+  [Fact]
+  public async Task FindInDocumentAsync_Always_AsksForOneHitWithAThousandPagesFilteredToTheDocument()
+  {
+    RecordingHttpMessageHandler handler = new(EmptyPage);
+
+    await CreateClient(handler).FindInDocumentAsync("harbor \"main st\"", 10423, TestContext.Current.CancellationToken);
+
+    (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
+    Assert.Equal(HttpMethod.Get, method);
+    Assert.Equal(
+      "http://api.test/api/search?q=harbor%20%22main%20st%22&offset=0&limit=1&pages=1000&documentNumber=10423",
+      uri.AbsoluteUri);
+  }
+
+  [Fact]
+  public async Task FindInDocumentAsync_Answer_ParsesTheMatchingPages()
+  {
+    const string body = """
+      {"total":1,"offset":0,"limit":1,"matchingPageTotal":2,"tookMs":12,"hits":[
+        {"sheetId":"55555555-5555-5555-5555-555555555555","bundleId":"55555555-5555-5555-5555-555555555555","pageNumber":1,"documentNumber":10423,
+         "matchingPages":[{"sheetId":"55555555-5555-5555-5555-555555555555","pageNumber":1},{"sheetId":"66666666-6666-6666-6666-666666666666","pageNumber":2}],
+         "matchingPageCount":2}]}
+      """;
+
+    SearchPage page = await CreateClient(new RecordingHttpMessageHandler(body)).FindInDocumentAsync("x", 10423, TestContext.Current.CancellationToken);
+
+    SearchHit hit = Assert.Single(page.Hits);
+    Assert.NotNull(hit.MatchingPages);
+    Assert.Equal([1, 2], hit.MatchingPages.Select(p => p.PageNumber));
+  }
+
+  [Fact]
+  public async Task FindInDocumentAsync_ServerFails_ThrowsScriniumApiException()
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler(statusCode: HttpStatusCode.InternalServerError));
+
+    await Assert.ThrowsAsync<ScriniumApiException>(() => client.FindInDocumentAsync("x", 1, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task FindInDocumentAsync_NullQuery_ThrowsArgumentNullException()
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler(EmptyPage));
+
+    await Assert.ThrowsAsync<ArgumentNullException>(() => client.FindInDocumentAsync(null!, 1, TestContext.Current.CancellationToken)); // null! tests the guard.
+  }
+
   [Theory]
   [InlineData(SearchSort.UploadedNewest, "&sort=uploaded_desc")]
   [InlineData(SearchSort.UploadedOldest, "&sort=uploaded_asc")]

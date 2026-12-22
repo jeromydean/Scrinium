@@ -14,7 +14,9 @@ namespace Scrinium.Infrastructure.Services.Processing;
 /// The <see cref="IngestionStage.Ocr"/> stage (ING-3): reads by OCR every page of the file whose pages became
 /// sheets that has no usable text (<see cref="OcrPagePlanner.PagesToRecognize"/>), sending each page's stored
 /// one-page PDF (<see cref="RenditionKind.Page"/>) to <see cref="IPageOcr"/>, and keeps the better of OCR and
-/// the text layer (<see cref="OcrPagePlanner.Choose"/>). Then it marks the file ready, together with its PDF
+/// the text layer (<see cref="OcrPagePlanner.Choose"/>). For a page whose OCR text wins, it keeps the word boxes and
+/// writes them into the page PDF as an invisible text layer (VIEW-2, <see cref="OcrLayeredPages"/>), before the sheets
+/// are attached, so no sheet is ever visible without its layer. Then it marks the file ready, together with its PDF
 /// conversion if it has one, so a job reusing the file attaches its sheets only once their text exists.
 /// </summary>
 /// <remarks>
@@ -38,6 +40,7 @@ public sealed partial class OcrStage
   private readonly IIngestionJobRepository _jobs;
   private readonly IPageOcr _ocr;
   private readonly IDocumentSplitter _splitter;
+  private readonly IOcrTextLayerWriter _layerWriter;
   private readonly TimeProvider _timeProvider;
   private readonly ProcessingOptions _options;
   private readonly ILogger<OcrStage> _logger;
@@ -51,6 +54,7 @@ public sealed partial class OcrStage
     IIngestionJobRepository jobs,
     IPageOcr ocr,
     IDocumentSplitter splitter,
+    IOcrTextLayerWriter layerWriter,
     TimeProvider timeProvider,
     IOptions<ProcessingOptions> options,
     ILogger<OcrStage> logger)
@@ -61,6 +65,7 @@ public sealed partial class OcrStage
     ArgumentNullException.ThrowIfNull(jobs);
     ArgumentNullException.ThrowIfNull(ocr);
     ArgumentNullException.ThrowIfNull(splitter);
+    ArgumentNullException.ThrowIfNull(layerWriter);
     ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(options);
     ArgumentNullException.ThrowIfNull(logger);
@@ -70,6 +75,7 @@ public sealed partial class OcrStage
     _jobs = jobs;
     _ocr = ocr;
     _splitter = splitter;
+    _layerWriter = layerWriter;
     _timeProvider = timeProvider;
     _options = options.Value;
     _logger = logger;
@@ -103,8 +109,15 @@ public sealed partial class OcrStage
       for (int i = 0; i < pages.Count; i++)
       {
         int sourceIndex = pages[i];
-        string ocrText = await RecognizeAsync(pagesFile, sourceIndex, ct);
-        batch.Add(OcrPagePlanner.Choose(pagesFile.Id, sourceIndex, textLayers.GetValueOrDefault(sourceIndex), ocrText));
+        (byte[] pagePdf, OcrPage? ocrPage) = await RecognizeAsync(pagesFile, sourceIndex, ct);
+        PageText chosen = OcrPagePlanner.Choose(pagesFile.Id, sourceIndex, textLayers.GetValueOrDefault(sourceIndex), ocrPage?.Text ?? string.Empty);
+        if (chosen.Source == PageTextSource.Ocr && ocrPage is not null && ocrPage.Lines.Count > 0)
+        {
+          // Before the batch's commit, so a page stored as read always has its words and layer; a retry writes them again.
+          await OcrLayeredPages.PutOcrAsync(_storage, _layerWriter, pagesFile.Id, sourceIndex, pagePdf, ocrPage, _logger, ct);
+        }
+
+        batch.Add(chosen);
 
         bool morePages = i < pages.Count - 1;
         if (morePages && _timeProvider.GetUtcNow() - batchStart >= batchDuration)
@@ -165,33 +178,35 @@ public sealed partial class OcrStage
     }
   }
 
-  private async Task<string> RecognizeAsync(SourceFile pagesFile, int sourceIndex, CancellationToken ct)
+  // The page PDF that was read, and what OCR found on it (null when OCR couldn't read it).
+  private async Task<(byte[] PagePdf, OcrPage? Page)> RecognizeAsync(SourceFile pagesFile, int sourceIndex, CancellationToken ct)
   {
-    string? text;
-    using (MemoryStream page = await ReadPageAsync(pagesFile, sourceIndex, ct))
+    byte[] pagePdf = await ReadPageAsync(pagesFile, sourceIndex, ct);
+    OcrPage? page;
+    using (MemoryStream input = new(pagePdf, writable: false))
     {
       try
       {
-        text = await _ocr.RecognizeAsync(page, ct);
+        page = await _ocr.RecognizeAsync(input, ct);
       }
       catch (ExtractionFailedException ex)
       {
         LogPageOcrFailed(_logger, ex, sourceIndex + 1, pagesFile.Id.Value);
-        return string.Empty;
+        return (pagePdf, null);
       }
     }
 
-    if (text is null)
+    if (page is null)
     {
       LogPageUnreadable(_logger, sourceIndex + 1, pagesFile.Id.Value);
-      return string.Empty;
     }
 
-    return text;
+    return (pagePdf, page);
   }
 
-  // Renditions are a cache: a missing page PDF is rendered again (and stored again) from the file.
-  private async Task<MemoryStream> ReadPageAsync(SourceFile pagesFile, int sourceIndex, CancellationToken ct)
+  // Renditions are a cache: a missing page PDF is rendered again (and stored again, with its OCR layer if the page has
+  // stored words) from the file.
+  private async Task<byte[]> ReadPageAsync(SourceFile pagesFile, int sourceIndex, CancellationToken ct)
   {
     string key = RenditionKeys.For(pagesFile.Id, sourceIndex, RenditionKind.Page);
     StoredBlob? blob = await _storage.OpenBlobAsync(key, ct);
@@ -203,7 +218,7 @@ public sealed partial class OcrStage
       using (RenderedPages rendered = await _splitter.RenderAsync(content, pagesFile.FileName, request, ct))
       {
         PageRenditions? page = rendered.Pages.FirstOrDefault(p => p.SourceIndex == sourceIndex);
-        if (page is null || !await RenditionStore.PutAsync(_storage, pagesFile.Id, page, RenditionKind.Page, ct))
+        if (page is null || !await OcrLayeredPages.PutRenderedPageAsync(_storage, _layerWriter, pagesFile.Id, page, _logger, ct))
         {
           throw new IngestionRejectedException($"Page {sourceIndex + 1} could not be rendered; the file has {rendered.PageCount} page(s).");
         }
@@ -213,21 +228,11 @@ public sealed partial class OcrStage
         ?? throw new InvalidOperationException($"The page PDF {key} is missing right after it was stored.");
     }
 
-    MemoryStream copy = new();
-    try
+    using (Stream content = blob.Content)
+    using (MemoryStream copy = new())
     {
-      using (Stream content = blob.Content)
-      {
-        await content.CopyToAsync(copy, ct);
-      }
-
-      copy.Position = 0;
-      return copy;
-    }
-    catch
-    {
-      await copy.DisposeAsync();
-      throw;
+      await content.CopyToAsync(copy, ct);
+      return copy.ToArray();
     }
   }
 

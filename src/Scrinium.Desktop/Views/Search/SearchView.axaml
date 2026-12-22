@@ -1,7 +1,8 @@
 <!-- UI-17: the search area, as in design/ui-revamp/02-search-*.png: the filter panel on the left, the
      results header (count, sort, filter chips) and result rows in the middle, and the preview of the
-     selected result on the right. Its data context is the main window's view model. UI-28: matching
-     pages, the table and grid views, save search, export and the row check boxes are planned parts. -->
+     selected result on the right. Its data context is the main window's view model. UI-18: the header
+     shows the matching pages and the search time, and each row its matching pages as links. UI-28: the
+     table and grid views, save search, export and the row check boxes are planned parts. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
@@ -27,7 +28,7 @@
       </Style>
     </ContainerQuery>
     <ContainerQuery Name="ResultsHeader" Query="max-width:480">
-      <Style Selector="Border#MatchingPagesTag">
+      <Style Selector="TextBlock#MatchingPagesText">
         <Setter Property="IsVisible" Value="False" />
       </Style>
     </ContainerQuery>
@@ -57,11 +58,11 @@
                          Classes="h2"
                          Text="{Binding Search.ResultSummary}"
                          VerticalAlignment="Center" />
-              <Border x:Name="MatchingPagesTag"
-                      Classes="planned"
-                      views:Planned.Feature="{x:Static planned:PlannedFeatures.MatchingPages}">
-                <TextBlock Text="{Binding PlanIdText, Source={x:Static planned:PlannedFeatures.MatchingPages}}" />
-              </Border>
+              <TextBlock x:Name="MatchingPagesText"
+                         Classes="small muted"
+                         Text="{Binding Search.MatchingPagesSummary}"
+                         IsVisible="{Binding Search.MatchingPagesSummary, Converter={x:Static ObjectConverters.IsNotNull}}"
+                         VerticalAlignment="Center" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
               <TextBlock Classes="small muted" Text="Sort" VerticalAlignment="Center" />
@@ -200,6 +201,32 @@
                                  Text="{Binding DocumentNumberText}" />
                     </Grid>
                     <TextBlock x:Name="ResultDetail" Classes="small muted" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                    <StackPanel x:Name="ResultMatchingPages" Orientation="Horizontal" IsVisible="{Binding HasMatchingPages}">
+                      <TextBlock Classes="small muted" Text="{Binding MatchingPagesPrefix}" VerticalAlignment="Center" />
+                      <ItemsControl x:Name="MatchingPageLinks" ItemsSource="{Binding MatchingPageLinks}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:MatchingPageLink">
+                            <StackPanel Orientation="Horizontal">
+                              <Button x:Name="MatchingPageLink"
+                                      Classes="link"
+                                      Padding="0"
+                                      Content="{Binding Text}"
+                                      Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).OpenMatchingPageCommand}"
+                                      CommandParameter="{Binding}"
+                                      ToolTip.Tip="{Binding AccessibleName}"
+                                      AutomationProperties.Name="{Binding AccessibleName}" />
+                              <TextBlock Classes="small muted" Text="{Binding Separator}" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock Classes="small muted" Text="{Binding MoreMatchingPagesText}" VerticalAlignment="Center" />
+                    </StackPanel>
                     <views:SnippetTextBlock x:Name="ResultSnippet"
                                             Parts="{Binding Snippet}"
                                             IsVisible="{Binding HasSnippet}"

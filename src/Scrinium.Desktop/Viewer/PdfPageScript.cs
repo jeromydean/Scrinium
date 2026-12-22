@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Scrinium.Client.Viewing;
 
 namespace Scrinium.Desktop.Viewer;
 
@@ -25,11 +26,40 @@ public static class PdfPageScript
   /// <summary>Draws the first page of a PDF.</summary>
   /// <param name="pdf">The PDF's bytes; sent as base64.</param>
   /// <exception cref="ArgumentNullException"><paramref name="pdf"/> is null.</exception>
-  public static string ShowPage(byte[] pdf)
+  public static string ShowPage(byte[] pdf) => ShowPage(pdf, PageViewState.Default, 0);
+
+  /// <summary>
+  /// Shows the first page of a PDF the way <paramref name="view"/> says (UI-18): its size, rotation,
+  /// marks and tint. <paramref name="sequence"/> comes back in the page's <c>info:</c> message, so an
+  /// answer about an older page can be told apart.
+  /// </summary>
+  /// <param name="pdf">The PDF's bytes, passed as base64.</param>
+  /// <param name="view">How to show it.</param>
+  /// <param name="sequence">The number of this page load.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="pdf"/> or <paramref name="view"/> is null.</exception>
+  public static string ShowPage(byte[] pdf, PageViewState view, int sequence)
   {
     ArgumentNullException.ThrowIfNull(pdf);
-    return Call("showPage", Convert.ToBase64String(pdf));
+    ArgumentNullException.ThrowIfNull(view);
+    return Prefix + "showPage(" + JsonSerializer.Serialize(Convert.ToBase64String(pdf)) + "," + SerializeView(view, sequence) + ");";
   }
+
+  /// <summary>Changes how the shown page is drawn without loading it again (zoom, rotate, find, tint).</summary>
+  /// <param name="view">How to show it.</param>
+  /// <param name="sequence">The number of the shown page's load, as passed to <see cref="ShowPage(byte[], PageViewState, int)"/>.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
+  public static string SetView(PageViewState view, int sequence)
+  {
+    ArgumentNullException.ThrowIfNull(view);
+    return Prefix + "setView(" + SerializeView(view, sequence) + ");";
+  }
+
+  /// <summary>
+  /// A script that evaluates to a JSON string describing the shown page (checks only): its text
+  /// content, the marks, whether it is an OCR page, and the boxes of the canvas and text layer.
+  /// </summary>
+  public static string ReadDiagnostics() => "JSON.stringify(window.scrinium.diagnostics())";
+
 
   /// <summary>Shows a sentence in place of the page.</summary>
   /// <param name="text">The sentence, shown as plain text.</param>
@@ -64,6 +94,21 @@ public static class PdfPageScript
   public static string AssetFailed(int id) => CallWithId("assetFailed", id);
 
   private const string Prefix = "void scrinium.";
+
+  private static readonly JsonSerializerOptions ViewOptions = new(JsonSerializerDefaults.Web);
+
+  private static string SerializeView(PageViewState view, int sequence) =>
+    JsonSerializer.Serialize(
+      new ViewMessage(
+        view.Fit switch { ZoomFit.Width => "width", ZoomFit.Page => "page", _ => "none" },
+        view.Percent,
+        view.Rotation,
+        view.Marks,
+        view.ShowOcrText,
+        sequence),
+      ViewOptions);
+
+  private sealed record ViewMessage(string Fit, int Percent, int Rotation, IReadOnlyList<string> Marks, bool ShowOcrText, int Seq);
 
   private static string Call(string function, params string[] arguments) =>
     Prefix + function + "(" + string.Join(",", arguments.Select(a => JsonSerializer.Serialize(a))) + ");";

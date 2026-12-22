@@ -1,6 +1,6 @@
 # POC-1: Viewer (Dock.Avalonia, document tabs, side by side, inspector)
 
-**PLAN item:** Roadmap §0, milestone POC-1: DOCK-1, SEARCH-17, SEARCH-22, UI-18, UI-19, UI-14 (one spec for the milestone). **Status:** reviewed 2026-12-22: the user accepted every recommendation in **Open for review**. Changed since: 10 open documents may take up to 2.5 GB (measured 2.2 GB in slice 1, about 180 MB a page); on Linux the `docking-webview` check runs its steps through Dock's factory instead of printing SKIP, because drags don't dock under WSLg.
+**PLAN item:** Roadmap §0, milestone POC-1: DOCK-1, SEARCH-17, SEARCH-22, UI-18, VIEW-2, UI-19, UI-14 (one spec for the milestone). **Status:** reviewed 2026-12-22: the user accepted every recommendation in **Open for review**. Changed since: 10 open documents may take up to 2.5 GB (measured 2.2 GB in slice 1, about 180 MB a page); on Linux the `docking-webview` check runs its steps through Dock's factory instead of printing SKIP, because drags don't dock under WSLg. **VIEW-2 folded into slice 3** by the user, 2026-12-22, after its spike (**Spike results (VIEW-2)**, `docs/benchmarks/VIEW-2.md`); its part of slice 3 (point 7) was reviewed the same day: the user accepted the recommendations in questions 9 to 12.
 
 **Goal:** Several documents open at once as tabs beside the search tab, in Dock.Avalonia panes that can be split side by side or moved into their own window. Each document tab has a full viewer toolbar (page box, zoom, fit, rotate, find), a page strip that marks the search's matching pages, and an inspector with the document's facts, file metadata, page text and an access summary. Search results say which pages match, and the results header shows the number of matching pages and the search time.
 
@@ -8,7 +8,7 @@
 
 1. **Dock** (DOCK-1): the dock, the search tab, today's viewer as a document tab, the rules that keep the page alive.
 2. **Matching pages** (SEARCH-17, SEARCH-22): API and OpenSearch, container tests, the 1M-sheet measurement.
-3. **Document tabs** (UI-18): toolbar, find, hit navigation, page strip, result rows, the preview's Hits tab, the rail's Open.
+3. **Document tabs** (UI-18, VIEW-2): toolbar, find, hit navigation, page strip, result rows, the preview's Hits tab, the rail's Open, and the invisible OCR text layer on scanned pages.
 4. **Side by side** (UI-19): Open beside, New window, dragging tabs, linked paging.
 5. **Inspector** (UI-14): endpoints, the inspector panel, the preview's Details tab.
 
@@ -76,6 +76,16 @@ Two notes on test method: moving between windows through `Factory.MoveDockable` 
 - Commands that move tabs through the factory (Open beside, New window, the tab menu's Move to new window) work on Linux, so side by side and floating don't depend on drag and drop there.
 
 **Cost to keep in mind.** A hidden tab keeps its web view (one WebView2 or WebKitGTK instance per open document). Slice 1 measures the memory with 10 open documents.
+
+## Spike results (VIEW-2, run 2026-12-22, throwaway harness and Tika container outside the repo)
+
+Details and tables in `docs/benchmarks/VIEW-2.md`. In short:
+- **Tika returns hOCR through a preset:** `"outputType": "HOCR"` in the `tesseract-ocr-parser` settings. It gives the same words as today's text answer (identical sequences on three pages), in no measurable extra time, with word boxes, line baselines, `x_size`, `textangle` and confidences. One request per page still does it all.
+- **Coordinates:** Tika renders the displayed page (`/Rotate` applied, cropped to the crop box). Scale is the displayed width in points over the hOCR page width in pixels; then a rotation by `/Rotate` around the crop box corner that is displayed bottom-left. Checked with a debug overlay on plain, `/Rotate 90`, offset crop box and sideways pages.
+- **pdf.js:** invisible words (`3 Tr`) in Tesseract's 572-byte glyphless font, stretched with `Tz` to each word box. Median coverage 0.96–0.99 of each word box. Selecting the whole layer gives exactly the OCR text, and every OCR line and phrase is found in pdf.js's text content. Tesseract's own PDF output did worse (36 of 47 lines found on a form) and needs its CLI next to the worker.
+- **Size:** about 4 KB per page plus about 14 bytes per word (1.5 % of a 300 DPI scan page). The word boxes as gzipped JSON: 3–6 KB per dense page.
+- **Settled:** the Ocr stage rewrites the page PDF after OCR (before Attach, so no sheet is ever visible without its layer). The word boxes are kept as a blob per page, because page PDFs are a cache and a re-rendered page would lose a layer that lived only inside it. Every path that writes the page PDF of a page with words applies the layer.
+- **Found on the way:** empty form fields come back as junk words (`|`, `)`) that stretch spans across the field; they need a filter. `/Rotate` pages need pdf.js's rotation CSS for the text layer, the same rules the viewer's rotate needs.
 
 ## Slice 1: Dock (DOCK-1)
 
@@ -163,14 +173,14 @@ Two notes on test method: moving between windows through `Factory.MoveDockable` 
    - Zoom out, zoom level (a box with 50 %, 75 %, 100 %, 125 %, 150 %, 200 %, Fit width, Fit page), zoom in.
    - Rotate (a quarter turn clockwise).
    - Find in document (point 2) with "2 of 6" and up/down.
-   - OCR text toggle (VIEW-2) and Download (ASM-2) stay planned; the details toggle stays planned until slice 5.
+   - Show OCR text (point 7). Download (ASM-2) stays planned; the details toggle stays planned until slice 5.
    - Zoom, fit and rotation live in `DocumentViewModel` and are sent with each page (`PdfPageScript.ShowPage(pdf, scale, rotation)`, or a separate `SetView` call), so flipping pages keeps them. Rotation only changes the view, never the stored page.
    - Ctrl+plus, Ctrl+minus and Ctrl+0 zoom; Ctrl+wheel over the page zooms. `viewer.js` scrolls a page larger than the pane.
 
 2. **Find in the document.**
    - **Which pages:** the search API with this document's number as the filter and `pages=1000` (slice 2). The answer is the list of matching pages.
    - **Navigation:** "2 of 6" counts matching pages; Enter, the down arrow and F3 go to the next matching page, Shift+Enter, the up arrow and Shift+F3 to the previous one, wrapping around.
-   - **Marks on the page:** `viewer.js` marks the query's words on the shown page with pdf.js's text layer (case- and accent-insensitive, words and quoted phrases; operators and `*` ignored for marking). A page without a text layer (a scan without VIEW-2) shows no marks but still counts as a matching page. The find bar then says "match on this page, no text layer to mark".
+   - **Marks on the page:** `viewer.js` marks the query's words on the shown page with pdf.js's text layer (case- and accent-insensitive, words and quoted phrases; operators and `*` ignored for marking). Scanned pages have a text layer once point 7 is in. A page still without one (OCR read nothing, or a page OCR'd before the dev stack was reset) shows no marks but still counts as a matching page. The find bar then says "match on this page, no text layer to mark".
    - **Entry points:** Ctrl+F focuses the box. A document opened from a search starts with the box filled with that search's query and on the page that was clicked.
    - Find is a server search, so it uses the user's access, and the same words match as in the search (stemming and accent folding).
 
@@ -186,7 +196,18 @@ Two notes on test method: moving between windows through `Factory.MoveDockable` 
 
 5. **Rail:** **Open** is enabled while a document is open, with the number of open documents as a badge; clicking it activates the last active document. **Search** activates the search tab.
 
-6. Remove `ZoomOut`, `ZoomIn`, `FitWidth`, `Rotate`, `FindInDocument`, `OpenDocuments`, `HitsTab` and `MatchingPages` from `PlannedFeatures` and enable their controls.
+6. Remove `ZoomOut`, `ZoomIn`, `FitWidth`, `Rotate`, `FindInDocument`, `OpenDocuments`, `HitsTab`, `MatchingPages` and `OcrTextLayer` from `PlannedFeatures` and enable their controls.
+
+7. **OCR text layer (VIEW-2).** It doesn't depend on points 1 to 6. Build it first, so find's marks (point 2) can be checked on scans.
+   - **Tika:** the `ocr` preset in `docker/tika/tika-config.json` gets `"outputType": "HOCR"` (`TikaFixture` mounts the same file). Nothing else in the config changes.
+   - **Reading:** `IPageOcr.RecognizeAsync` returns an `OcrPage?` (new records in `Scrinium.Core/Ingestion`): the text; the hOCR page width and height in pixels; and lines, each with its box, baseline slope and offset, `x_size`, `textangle` and words, each word with its text, box and confidence. A new pure `HocrReader` (`Infrastructure/Extraction/Tika`) reads the answer. The text is the words joined by spaces and the lines by newlines, tidied as `TikaPageTextReader` does. A page with no words gives `""`. `TikaOcr`'s answer table is unchanged; hOCR that can't be read is an `ExtractionFailedException`.
+   - **Word boxes are kept:** one blob per page (source file, page) under its own key (`OcrWordsKeys.For`, suffix `ocrwords`), never a `RenditionKind`, so the rendition endpoint never serves it and no cache rule touches it. Compact JSON, gzipped, through `IStorageService`. Written only for pages whose stored text has source `Ocr`.
+   - **Writing the layer:** `OcrTextLayer.Apply(pagePdf, page)`, pure, PDFsharp, in `Scrinium.Ingestion/Rendering`. It does the spike's mapping (`/Rotate` 0, 90, 180, 270, crop box, `textangle`), uses the glyphless font (an embedded resource), puts invisible text in one appended content stream after the page's own content wrapped in `q`/`Q`, and touches nothing else on the page. It leaves out words with no letter or digit and a confidence under 50 (they stay in the page text), and starts a new run instead of stretching a space across a gap wider than 1.5 line heights.
+   - **Ocr stage:** for a page whose OCR text wins (`OcrPagePlanner.Choose`), it stores the words blob and then the page PDF with the layer (same rendition key) before the batch's commit. Both writes are idempotent, so a retried batch writes them again. A page whose text layer wins, or that OCR couldn't read, gets neither.
+   - **Rendered again:** `RenditionRequestProcessor`, and the Ocr stage's own re-render of a missing page PDF, apply the layer when the page's words blob exists. One shared helper does it, so no path writes a scanned page PDF without its layer. Thumbnails and previews don't change.
+   - **Viewer:** `viewer.js` renders pdf.js's `TextLayer` over the page (point 2 needs it too), with the text layer rules from the same release's `web/pdf_viewer.css`, including the `data-main-rotation` rules, noted in `pdfjs/VERSION`. Selecting with the mouse, Ctrl+A and Ctrl+C work in the page (`ViewerKeys` must let them through).
+   - **Show OCR text** (the planned toggle, `OcrTextLayer`): enabled when the shown page's text comes from OCR. `viewer.js` sees the glyphless font in the page's text content, so no API change is needed. When on, the recognized words are tinted, so the user sees what OCR read and where. Selection works with it on or off. Kept per tab.
+   - **Dev stack:** pages OCR'd before this have no words blob and no layer. Reset with `.\docker\down.ps1 -Volumes` and `.\docker\up.ps1` (the slice already needs it for `pages=1000`); no backfill.
 
 **Done when:**
 - `Scrinium.Client.Tests`:
@@ -197,6 +218,12 @@ Two notes on test method: moving between windows through `Factory.MoveDockable` 
   - row text for 0, 3 and 7-of-10 matching pages;
   - header text (exact, lower bound, 0 s rounding).
 - `viewer.js` changes are covered by `PdfPageScript` tests (scripts built with `JsonSerializer`, never string concatenation) and by the real-window check (point below).
+- VIEW-2:
+  - `Scrinium.Infrastructure.Tests`: `HocrReader` (words, lines, baseline, `textangle`, a page with no words, malformed hOCR); `TikaOcr` with an hOCR answer (`RecordingHttpMessageHandler`); the words JSON round trip.
+  - `Scrinium.Ingestion.Tests`: `OcrTextLayer` puts each word's text matrix where the mapping says for `/Rotate` 0, 90, 180 and 270 and an offset crop box (read back from the content stream). It drops junk words and breaks runs at wide gaps, and the page renders pixel-identical through PDFium before and after. The size stays under 5 KB + 20 bytes per word.
+  - The Ocr stage (`DocumentIngestionIntegrationTests` style): an OCR'd page gets its words blob and a page PDF with the layer; a page whose text layer wins gets neither; a retried batch writes them again. `RenditionRequestProcessor` applies the layer to a page rendered again when words exist, and not when they don't.
+  - `Scrinium.Containers.Tests`: the real Tika's `ocr` preset answers hOCR, and `TikaOcr` reads the same text as before on the existing OCR test pages; the words blob round-trips through SeaweedFS.
+  - `MainWindowTests`: the Show OCR text toggle is enabled only on an OCR page and is kept per tab.
 - `MainWindowTests`:
   - toolbar buttons and keys change the view model;
   - Ctrl+F focuses find; F3 and Shift+F3 move between matching pages;
@@ -205,8 +232,18 @@ Two notes on test method: moving between windows through `Factory.MoveDockable` 
   - the results header text; the Hits tab;
   - the rail's Open badge and click;
   - screenshots, light and dark, of a document tab with find active.
-- Live check: a new `-Only document-tabs` check uploads a document whose text matches on known pages, searches, sees "Matches on pages …" and the header text, opens it, checks find's "1 of n" and F3, and saves `document-tabs-light`/`-dark`. `docking-webview` (slice 1) gains a step that zooms, rotates and finds, and checks the page didn't reload. The agent compares the screenshots with `03-document-tabs-*.png`.
+- Live check: a new `-Only document-tabs` check uploads a document whose text matches on known pages, searches, sees "Matches on pages …" and the header text, opens it, checks find's "1 of n" and F3, and saves `document-tabs-light`/`-dark`. `docking-webview` (slice 1) gains a step that zooms, rotates and finds, and checks the page didn't reload. It also opens a scanned page (an upload through `SampleScanner`) and reads, through `InvokeScript`, that its text content holds a known phrase, find marks it, and the layer sits on the page after a rotate. The agent compares the screenshots with `03-document-tabs-*.png`.
 - Definition of done passes.
+
+**Deviations (as built, 2026-12-22):**
+- Find asks through its own client call, `IScriniumApiClient.FindInDocumentAsync(query, documentNumber)` (`limit=1`, `pages=1000`), not through `SearchAsync`.
+- When the shown page isn't a matching page, find reads "– of 6" (an addition to "2 of 6" and "No matches").
+- The words JSON round trip is tested in `Scrinium.Core.Tests` (`OcrWordsJsonTests`), where `OcrWordsJson` lives, not in `Scrinium.Infrastructure.Tests`.
+- The toolbar has no First/Last buttons (Home/End only, as point 1 says). A strip item shows its page number (and the find dot), with "Page 7" as its accessible name.
+- The page box shakes by animating its margins (an animation can't target a `TranslateTransform` directly).
+- The real-window steps are their own check, `viewer-webview` (`.\docker\ui-live-check.ps1 -RealWindow -Only viewer-webview`), not a step inside `docking-webview`. The scan is `SyntheticScan`'s PNG, as in `ocr-search`. The check reads `diagnostics()` from `viewer.js` through `PdfPageView.GetDiagnosticsAsync` (`ViewerDiagnostics`). There, `rotation` is the rotation as last drawn and `busy` says a draw is running, so the check waits for the screen, not only for the requested view.
+- `document-tabs` opens the document from the row's page 3 link, so find starts at "2 of 2". Enter in the find box wraps to page 1 ("1 of 2"), and F3 goes back to page 3.
+- The text layer rules in `viewer.html` were written by hand after `web/pdf_viewer.css` and checked in the spike, not copied from the release zip (no network access); `pdfjs/VERSION` says so.
 
 ## Slice 4: Side by side (UI-19)
 
@@ -292,7 +329,7 @@ Two notes on test method: moving between windows through `Factory.MoveDockable` 
 
 - **Slice 1:** `src/Scrinium.Desktop/` (csproj, `App.axaml`, `Docking/`, `Views/MainWindow.axaml(.cs)`, `Views/Viewer/` → `Views/Documents/`, `Viewer/PdfPageView.cs`, `Viewer/viewer.js`), `src/Scrinium.Client/ViewModels/` (`DocumentViewModel`, `DocumentWorkspaceViewModel`, `MainWindowViewModel`), `third-party/`, `src/Scrinium.Desktop.LiveCheck/` (`--real-window`, `Checks/DockingWebViewCheck.cs`), tests.
 - **Slice 2:** `src/Scrinium.Core/Models/` (hit, result), `src/Scrinium.Core/Interfaces/IBundleReader.cs`, `src/Scrinium.Infrastructure/Search/OpenSearch/OpenSearchSearchService.cs`, the bundle reader's repository, `src/Scrinium.API/Endpoints/` (search response, parser), `src/Scrinium.Client/Api/`, `src/Scrinium.SearchBenchmark/`, `docs/benchmarks/`, tests including `Scrinium.Containers.Tests`.
-- **Slice 3:** `Views/Documents/`, `Viewer/viewer.js`, `PdfPageScript.cs`, `Views/Search/` (rows, header, preview), `Views/Shell/NavRail.axaml`, `DocumentViewModel`, `SearchResultItem`, `PreviewViewModel`, `PlannedFeatures.cs`, live checks.
+- **Slice 3:** `Views/Documents/`, `Viewer/viewer.js`, `Viewer/pdfjs/` (text layer CSS, `VERSION`), `PdfPageScript.cs`, `Views/Search/` (rows, header, preview), `Views/Shell/NavRail.axaml`, `DocumentViewModel`, `SearchResultItem`, `PreviewViewModel`, `PlannedFeatures.cs`, live checks. VIEW-2: `docker/tika/tika-config.json`, `docker/README.md`, `IPageOcr` and the new `OcrPage` records, `TikaOcr`, `HocrReader`, `OcrWordsKeys`, `OcrTextLayer` (+ the glyphless font resource), `OcrStage`, `RenditionRequestProcessor`, `INGESTION.md` (Ocr stage, §5), `third-party/` (the font's notice), tests.
 - **Slice 4:** `Docking/`, `Views/Documents/`, `Views/Search/PreviewPane.axaml`, `DocumentWorkspaceViewModel`, `PlannedFeatures.cs`, live checks.
 - **Slice 5:** API endpoints and responses, `Scrinium.Core` readers, repositories, client API and `InspectorViewModel`, `Views/Documents/Inspector*.axaml`, `PreviewPane.axaml`, `PlannedFeatures.cs`, live checks.
 - Every slice: `PLAN.md`, `docs/HISTORY.md`.
@@ -301,7 +338,7 @@ Well over 5 files per slice: a milestone, as PLAN.md section 0 sets out.
 
 ## Out of scope
 
-- Whole-bundle PDF, download and print (ASM-2). Selectable OCR text (VIEW-2).
+- Whole-bundle PDF, download and print (ASM-2); it will join page PDFs that already carry the OCR layer. Highlighting hits on thumbnails or previews from the stored word boxes. OCR layers for pages OCR'd before VIEW-2 (no backfill).
 - Saved and restored layouts or open tabs across restarts (PREF-1, UI-19's "later"). The concept's Layout buttons (single, split, grid) and "Same search hits in both".
 - Editing anything in the inspector: title (TITLE-1), type, tags, fields, access (POC-3, POC-5, POC-7). The access list for Manage (SEC-1).
 - People's names for uploaders (needs a directory lookup; see **Open for review**).
@@ -323,3 +360,7 @@ Well over 5 files per slice: a milestone, as PLAN.md section 0 sets out.
 6. **Thresholds** for stopping to ask: exact page count above +50 ms p95 at 1M sheets (then a 10,000 lower bound); `inner_hits` above +100 ms p95; 10 open documents above 1.5 GB working set. Adjust if you prefer other limits.
 7. **Real-window docking check** (`--real-window`, Windows only, real mouse input). It's the only automated proof that pages survive docking, so it's worth its ~200 lines; the alternative is checking by hand after each docking change.
 8. **Linked paging** replaces "linked scrolling" because the viewer shows one page at a time. Continuous scrolling through a document needs ASM-2's whole-bundle PDF or a page list in `viewer.js`, so it's left for later. OK?
+9. **Glyphless font** (VIEW-2). Ship Tesseract's `pdf.ttf` (572 bytes, Apache-2.0, from the pinned Tika image's `tessdata`), with its notice in `third-party/`, or have the worker write its own minimal glyphless TrueType font in code (no notice, about 100 lines that need tests). Recommended: ship `pdf.ttf`.
+10. **Word boxes as a blob** (VIEW-2) next to the renditions (3–6 KB per dense page), or as a compressed column on `PageTexts` (one transaction with the text, but gigabytes in PostgreSQL at a million scanned pages). Recommended: the blob.
+11. **The toolbar toggle** (VIEW-2). The concept has "Selectable OCR text". Proposed: selection is always on, and the toggle becomes **Show OCR text**, which tints the recognized words. Alternatives: drop the toggle; or make it switch selection on and off. OK?
+12. **Pages where OCR replaced a sparse text layer** (a scan with a "Page 1" stamp in a text layer; ING-3's 20-character rule). The OCR layer goes on top of the existing one, so the stamp's words appear twice when selecting or finding. Proposed: accept it (rare, harmless). The alternative is to leave such pages without the OCR layer, which loses selection of the scanned text.

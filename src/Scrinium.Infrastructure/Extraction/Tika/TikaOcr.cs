@@ -10,22 +10,23 @@ using Scrinium.Infrastructure.Http;
 namespace Scrinium.Infrastructure.Extraction.Tika;
 
 /// <summary>
-/// Reads one page's text by OCR through an Apache Tika server (ING-3): Tesseract, called through the server's
-/// <see cref="Preset"/> preset. The <see cref="HttpClient.BaseAddress"/> must end with <c>/</c>, e.g.
+/// Reads one page by OCR through an Apache Tika server (ING-3): Tesseract, called through the server's
+/// <see cref="Preset"/> preset, which answers with hOCR (VIEW-2), so one request gives the page's words, their
+/// positions and its text (<see cref="HocrReader"/>). The <see cref="HttpClient.BaseAddress"/> must end with <c>/</c>, e.g.
 /// <c>http://localhost:9998/</c> (use <see cref="Http.BaseAddress.Create"/>).
 /// </summary>
 /// <remarks>
 /// <para>
-/// The OCR settings (OCR only, 300 DPI, <c>eng+deu</c>) live in the preset in <c>docker/tika/tika-config.json</c>; the
+/// The OCR settings (OCR only, 300 DPI, <c>eng+deu</c>, hOCR output) live in the preset in <c>docker/tika/tika-config.json</c>; the
 /// request carries only the page, so no caller can change them. Tika's other routes keep OCR off. Measured in
-/// <c>docs/benchmarks/ING-3.md</c>.
+/// <c>docs/benchmarks/ING-3.md</c> and <c>docs/benchmarks/VIEW-2.md</c>.
 /// </para>
 /// <para>
 /// Each request is sent once (<see cref="HttpResilience.DisableRetry"/>); the ingestion stage's own retry is enough.
 /// Answers: a 200 with exactly one page is read; a 422, or a 200 for bytes Tika doesn't read as a PDF, gives
 /// <c>null</c>; a 404 means the preset is missing (a deployment error) and throws <see cref="HttpRequestException"/>
-/// like a 5xx, so the stage fails visibly instead of storing empty texts; any other 4xx, malformed XML or a page count
-/// other than one throws <see cref="ExtractionFailedException"/>.
+/// like a 5xx, so the stage fails visibly instead of storing empty texts; any other 4xx, malformed XML or hOCR, or a page
+/// count other than one throws <see cref="ExtractionFailedException"/>.
 /// </para>
 /// </remarks>
 public sealed partial class TikaOcr : IPageOcr
@@ -49,11 +50,11 @@ public sealed partial class TikaOcr : IPageOcr
 
   /// <inheritdoc/>
   /// <exception cref="ExtractionFailedException">
-  /// Tika refused the request with a 4xx other than 404 and 422, answered with XML that isn't well-formed, or found
+  /// Tika refused the request with a 4xx other than 404 and 422, answered with XML or hOCR that can't be read, or found
   /// other than one page.
   /// </exception>
   /// <exception cref="HttpRequestException">Tika failed (5xx), lacks the preset (404) or couldn't be reached.</exception>
-  public async Task<string?> RecognizeAsync(Stream page, CancellationToken ct = default)
+  public async Task<OcrPage?> RecognizeAsync(Stream page, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(page);
 
@@ -81,16 +82,20 @@ public sealed partial class TikaOcr : IPageOcr
     throw new HttpRequestException(message, null, answer.Status);
   }
 
-  private string? ReadPage(string xhtml)
+  private OcrPage? ReadPage(string xhtml)
   {
-    IReadOnlyList<string>? pages;
+    IReadOnlyList<OcrPage>? pages;
     try
     {
-      pages = TikaPageTextReader.ReadPdf(xhtml);
+      pages = HocrReader.ReadPdf(xhtml);
     }
     catch (XmlException ex)
     {
       throw new ExtractionFailedException("Tika's OCR answer is not well-formed XML.", ex);
+    }
+    catch (FormatException ex)
+    {
+      throw new ExtractionFailedException("Tika's OCR answer has hOCR that can't be read.", ex);
     }
 
     if (pages is null)

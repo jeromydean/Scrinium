@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Storage.SeaweedFS;
 
 namespace Scrinium.Containers.Tests;
@@ -79,6 +81,31 @@ public sealed class SeaweedFsStorageTests
       await using (blob.Content)
       {
         Assert.Equal(SHA256.HashData(bytes), await SHA256.HashDataAsync(blob.Content, ct));
+      }
+    }
+  }
+
+  [ContainerFact]
+  public async Task PutBlobAsync_OcrWords_RoundTripThroughTheStore()
+  {
+    // VIEW-2: a page's OCR word boxes are kept as a gzipped blob under their own key.
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    OcrPage page = new(2550, 3300, [new OcrLine(new OcrBox(300, 400, 900, 440), 0.001, -7, 38, 0, [new OcrWord("Größe", new OcrBox(300, 400, 520, 433), 96), new OcrWord("42", new OcrBox(540, 400, 900, 433), 61)])]);
+    string key = OcrWordsKeys.For(new Identity(Guid.NewGuid()), 3);
+    using (HttpClient client = await ClientAsync(ct))
+    using (MemoryStream upload = new(OcrWordsJson.Serialize(page)))
+    {
+      SeaweedFSStorageService storage = new(client);
+
+      await storage.PutBlobAsync(key, upload, OcrWordsJson.ContentType, ct);
+      StoredBlob? blob = await storage.OpenBlobAsync(key, ct);
+
+      Assert.NotNull(blob);
+      await using (blob.Content)
+      {
+        OcrPage read = OcrWordsJson.Deserialize(await ReadAllAsync(blob.Content, ct));
+        Assert.Equal((page.Width, page.Height, page.Text), (read.Width, read.Height, read.Text));
+        Assert.Equal(page.Lines[0].Words, read.Lines[0].Words);
       }
     }
   }

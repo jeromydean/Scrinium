@@ -185,6 +185,49 @@ public class MainWindowViewModelTests
   }
 
   [Fact]
+  public async Task OpenMatchingPageCommand_PageNumberClicked_OpensThatPageWithFindFilledFromTheSearch()
+  {
+    Guid bundleId = Guid.NewGuid();
+    Guid childId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetBundleSheetsAsync(bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(bundleId, 10423, [new BundleSheet(bundleId, 1), new BundleSheet(childId, 2)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
+    SearchHit hit = new(bundleId, bundleId, 1, 10423, MatchingPages: [new MatchingPage(childId, 2)], MatchingPageCount: 1);
+    apiClient.Setup(c => c.FindInDocumentAsync("harbor", 10423, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SearchPage(1, 0, 1, [hit]));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+
+    // After CreateViewModel, whose own search answer would otherwise win.
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SearchPage(1, 0, 50, [hit]));
+    viewModel.Search.Query = "harbor";
+    await viewModel.Search.SearchCommand.ExecuteAsync(null);
+    MatchingPageLink link = Assert.Single(viewModel.Search.Results[0].MatchingPageLinks);
+
+    await viewModel.OpenMatchingPageCommand.ExecuteAsync(link);
+
+    DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
+    Assert.Same(document, viewModel.Documents.ActiveDocument);
+    Assert.Equal("Page 2 of 2", document.PageLabel);
+    Assert.Equal("harbor", document.FindText);
+    Assert.Equal("1 of 1", document.FindStatus);
+  }
+
+  [Fact]
+  public async Task OpenMatchingPageCommand_SignedOutOrNoLink_DoesNothing()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, new Mock<ISignInFlow>());
+
+    await viewModel.OpenMatchingPageCommand.ExecuteAsync(new MatchingPageLink(Guid.NewGuid(), Guid.NewGuid(), 2, string.Empty));
+    await viewModel.OpenMatchingPageCommand.ExecuteAsync(null);
+
+    Assert.Empty(viewModel.Documents.Documents);
+  }
+
+  [Fact]
   public async Task OpenResultCommand_SignedOutOrNoItem_DoesNothing()
   {
     Mock<IScriniumApiClient> apiClient = new();

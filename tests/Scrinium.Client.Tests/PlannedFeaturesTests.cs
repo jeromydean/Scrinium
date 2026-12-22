@@ -59,6 +59,15 @@ public sealed partial class PlannedFeaturesTests
     Assert.All(declared, feature => Assert.Single(PlannedFeatures.All, f => ReferenceEquals(f, feature)));
   }
 
+  // UI-18 and VIEW-2 shipped: zoom, fit, rotate, find, the OCR text, the Hits tab, matching pages and the rail's Open.
+  [Theory]
+  [InlineData("UI-18")]
+  [InlineData("VIEW-2")]
+  public void All_AfterTheItemShipped_NamesItNoMore(string planId)
+  {
+    Assert.DoesNotContain(PlannedFeatures.All, feature => feature.PlanIds.Contains(planId));
+  }
+
   [GeneratedRegex("^[A-Z]+-[0-9]+$")]
   private static partial Regex PlanIdPattern();
 }

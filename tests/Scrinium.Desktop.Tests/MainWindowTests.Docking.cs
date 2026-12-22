@@ -270,7 +270,7 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => second.CurrentIndex == 1 && !second.IsLoading);
 
       Assert.Equal(0, first.CurrentIndex);
-      Assert.Equal("Page 2 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+      Assert.Equal("Page 2 of 2", ShownPage(window));
 
       window.KeyPress(Key.End, RawInputModifiers.None, PhysicalKey.End, null);
       window.KeyPress(Key.Home, RawInputModifiers.None, PhysicalKey.Home, null);

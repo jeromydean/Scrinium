@@ -108,6 +108,17 @@ public sealed class LiveSession
     }
   }
 
+  /// <summary>
+  /// The page the toolbar shows, written as <see cref="DocumentViewModel.DescribePage"/> writes it ("Page 2 of 5"),
+  /// read from the page box and the page count beside it (UI-18).
+  /// </summary>
+  public string ShownPage()
+  {
+    string box = (Find<TextBox>("PageBox").Text ?? string.Empty).Trim();
+    string count = (Find<TextBlock>("PageCountText").Text ?? string.Empty).TrimStart('/', ' ');
+    return string.Format(CultureInfo.InvariantCulture, "Page {0} of {1}", box, count);
+  }
+
   /// <summary>A real key press (down and up) with <paramref name="modifiers"/> held, e.g. Ctrl+K.</summary>
   public void PressKey(Key key, PhysicalKey physicalKey, RawInputModifiers modifiers, string? text)
   {

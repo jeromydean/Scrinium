@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Globalization;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -787,7 +788,7 @@ public sealed partial class MainWindowTests
       Assert.False(IsShown(window, "ResultsPanel"));
       Assert.Contains("Document 10423", TextsIn(TabItem(window, Active(viewModel))));
       Assert.True(TabItem(window, Active(viewModel)).IsActive);
-      Assert.Equal("Page 2 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+      Assert.Equal("Page 2 of 2", ShownPage(window));
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.Contains(PdfPageView.PlaceholderText, TextsIn(Find<PdfPageView>(window, "PageView")));
     }
@@ -814,7 +815,7 @@ public sealed partial class MainWindowTests
       window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
       await WaitForAsync(() => IsDocumentShown(viewModel));
 
-      Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+      Assert.Equal("Page 1 of 2", ShownPage(window));
     }
     finally
     {
@@ -835,13 +836,13 @@ public sealed partial class MainWindowTests
 
       Click(window, Find<Button>(window, "NextPageButton"));
       await WaitForAsync(() => Active(viewModel).CurrentIndex == 1 && !Active(viewModel).IsLoading);
-      Assert.Equal("Page 2 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+      Assert.Equal("Page 2 of 2", ShownPage(window));
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.False(Find<Button>(window, "NextPageButton").IsEffectivelyEnabled);
 
       Click(window, Find<Button>(window, "PreviousPageButton"));
       await WaitForAsync(() => Active(viewModel).CurrentIndex == 0);
-      Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+      Assert.Equal("Page 1 of 2", ShownPage(window));
     }
     finally
     {
@@ -862,11 +863,11 @@ public sealed partial class MainWindowTests
 
       window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
       await WaitForAsync(() => Active(viewModel).CurrentIndex == 1);
-      Assert.Equal("Page 2 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+      Assert.Equal("Page 2 of 2", ShownPage(window));
 
       window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
       await WaitForAsync(() => Active(viewModel).CurrentIndex == 0);
-      Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PageLabelText").Text);
+      Assert.Equal("Page 1 of 2", ShownPage(window));
     }
     finally
     {
@@ -965,8 +966,10 @@ public sealed partial class MainWindowTests
       ItemsControl list = Find<ItemsControl>(window, "ThumbnailList");
       Assert.Equal(4, list.ItemCount);
       Button first = ThumbnailButton(window, 0);
-      Assert.Contains("Page 1", first.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+      Assert.Contains("1", first.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+      Assert.Equal("Page 1", AutomationProperties.GetName(first));
       Image image = first.GetVisualDescendants().OfType<Image>().Single();
+      await WaitForAsync(() => image.Source is not null);
       Assert.Equal(new Size(30, 42), Assert.IsType<Bitmap>(image.Source).Size);
       Assert.Contains("current", ThumbnailFrame(window, 0).Classes);
       Assert.DoesNotContain("current", ThumbnailFrame(window, 1).Classes);
@@ -991,7 +994,7 @@ public sealed partial class MainWindowTests
       Click(window, ThumbnailButton(window, 2));
       await WaitForAsync(() => Active(viewModel).CurrentIndex == 2 && !Active(viewModel).IsLoading);
 
-      Assert.Equal("Page 3 of 4", Find<TextBlock>(window, "PageLabelText").Text);
+      Assert.Equal("Page 3 of 4", ShownPage(window));
       Assert.Equal(PdfOf(sheets[2]), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.Contains("current", ThumbnailFrame(window, 2).Classes);
       Assert.DoesNotContain("current", ThumbnailFrame(window, 1).Classes);
@@ -1000,7 +1003,7 @@ public sealed partial class MainWindowTests
 
       window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
       await WaitForAsync(() => Active(viewModel).CurrentIndex == 3);
-      Assert.Equal("Page 4 of 4", Find<TextBlock>(window, "PageLabelText").Text);
+      Assert.Equal("Page 4 of 4", ShownPage(window));
     }
     finally
     {
@@ -1258,10 +1261,18 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaTheory]
-  [InlineData("FirstPageButton", "First page")]
+  [InlineData("StripToggle", "Show the page strip")]
   [InlineData("PreviousPageButton", "Previous page")]
+  [InlineData("PageBox", "Page number")]
   [InlineData("NextPageButton", "Next page")]
-  [InlineData("LastPageButton", "Last page")]
+  [InlineData("ZoomOutButton", "Zoom out")]
+  [InlineData("ZoomBox", "Zoom")]
+  [InlineData("ZoomInButton", "Zoom in")]
+  [InlineData("RotateButton", "Rotate")]
+  [InlineData("FindInDocumentBox", "Find in document")]
+  [InlineData("FindPreviousButton", "Previous matching page")]
+  [InlineData("FindNextButton", "Next matching page")]
+  [InlineData("OcrTextLayerButton", "Show OCR text")]
   public async Task DocumentTabIconButtons_DocumentOpen_HaveAnAccessibleNameAndTooltip(string name, string accessibleName)
   {
     Mock<IScriniumApiClient> apiClient = new();
@@ -1452,7 +1463,6 @@ public sealed partial class MainWindowTests
   // UI-28: the tooltip names the PLAN items that build the area (was a plain "Coming soon", UI-16).
   [AvaloniaTheory]
   [InlineData("RailHome", "Home", "UI-23")]
-  [InlineData("RailOpen", "Open", "UI-18")]
   [InlineData("RailSaved", "Saved", "SEARCH-18")]
   [InlineData("RailTags", "Tags", "LATER-1, UI-22")]
   [InlineData("RailInbox", "Inbox", "INBOX-1")]
@@ -1851,6 +1861,12 @@ public sealed partial class MainWindowTests
   private static T Find<T>(Window window, string name)
     where T : Control =>
     NamedControlFinder.Find<T>(window, name);
+
+  // "Page 2 of 5", read from the toolbar's page box and "/ 5" (UI-18).
+  private static string ShownPage(Window window) =>
+    DocumentViewModel.DescribePage(
+      int.Parse(Find<TextBox>(window, "PageBox").Text ?? "0", CultureInfo.InvariantCulture) - 1,
+      int.Parse(Find<TextBlock>(window, "PageCountText").Text?.TrimStart('/', ' ') ?? "0", CultureInfo.InvariantCulture));
 
   // A real mouse click in the middle of the control, so hit testing and IsEnabled are exercised too.
   // Pending layout runs first: a changed status text moves the button.

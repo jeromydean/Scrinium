@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
@@ -36,7 +37,9 @@ public sealed class ThumbnailStripCheck : ILiveCheck
       (byte red, byte green, byte blue, byte alpha) = PixelProbe.CenterColor(bitmap);
       session.Note(string.Format(CultureInfo.InvariantCulture, "Page {0} thumbnail: {1}x{2}, centre RGB ({3}, {4}, {5})", i + 1, bitmap.PixelSize.Width, bitmap.PixelSize.Height, red, green, blue));
       LiveSession.Expect(alpha == 255, $"Thumbnail {i + 1} is drawn (its centre is not transparent).");
-      LiveSession.Expect(Label(list, i) == viewer.Thumbnails[i].Label, $"Thumbnail {i + 1} is labelled '{viewer.Thumbnails[i].Label}'.");
+      string number = (i + 1).ToString(CultureInfo.InvariantCulture);
+      LiveSession.Expect(Number(list, i) == number, $"Thumbnail {i + 1} shows its page number '{number}'.");
+      LiveSession.Expect(AutomationProperties.GetName(Button(list, i)) == viewer.Thumbnails[i].Label, $"Thumbnail {i + 1}'s accessible name is '{viewer.Thumbnails[i].Label}'.");
     }
 
     list.ScrollIntoView(0);
@@ -46,7 +49,7 @@ public sealed class ThumbnailStripCheck : ILiveCheck
     list.ScrollIntoView(last);
     session.Click(Button(list, last));
     await session.WaitForAsync(() => viewer.CurrentIndex == last && !viewer.IsLoading, "the last page after clicking its thumbnail", ct);
-    LiveSession.Expect(session.Find<TextBlock>("PageLabelText").Text == DocumentViewModel.DescribePage(last, count), "Clicking the last thumbnail shows the last page.");
+    LiveSession.Expect(session.ShownPage() == DocumentViewModel.DescribePage(last, count), "Clicking the last thumbnail shows the last page.");
     LiveSession.Expect(IsHighlighted(list, last), "The clicked thumbnail is highlighted.");
     LiveSession.Expect(session.Find<DockPanel>("ViewerPanel").IsFocused, "The viewer keeps the keyboard focus after the click.");
     session.SaveScreenshot("thumbnails");
@@ -74,8 +77,9 @@ public sealed class ThumbnailStripCheck : ILiveCheck
     Container(list, index).GetVisualDescendants().OfType<Image>().FirstOrDefault()?.Source as Bitmap
     ?? throw new LiveCheckFailedException($"Thumbnail {index + 1} shows no image.");
 
-  private static string? Label(ItemsControl list, int index) =>
-    Container(list, index).GetVisualDescendants().OfType<TextBlock>().LastOrDefault()?.Text;
+  // The page number under the thumbnail (UI-18): the first text, before the find mark's.
+  private static string? Number(ItemsControl list, int index) =>
+    Container(list, index).GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.IsVisible)?.Text;
 
   private static bool IsHighlighted(ItemsControl list, int index) =>
     Container(list, index).GetVisualDescendants().OfType<Border>().Any(b => b.Classes.Contains("thumbnailFrame") && b.Classes.Contains("current"));

@@ -29,14 +29,12 @@ public sealed partial class MainWindowTests
   [InlineData("PlannedDocumentType", nameof(PlannedFeatures.DocumentType))]
   [InlineData("PlannedUploadedBy", nameof(PlannedFeatures.UploadedBy))]
   [InlineData("PlannedTagsFilter", nameof(PlannedFeatures.TagsFilter))]
-  [InlineData("MatchingPagesTag", nameof(PlannedFeatures.MatchingPages))]
   [InlineData("TableViewButton", nameof(PlannedFeatures.TableView))]
   [InlineData("GridViewButton", nameof(PlannedFeatures.GridView))]
   [InlineData("SaveSearchButton", nameof(PlannedFeatures.SaveSearch))]
   [InlineData("ExportResultsButton", nameof(PlannedFeatures.ExportResults))]
   [InlineData("PreviewOpenBesideButton", nameof(PlannedFeatures.OpenBeside))]
   [InlineData("PreviewNewWindowButton", nameof(PlannedFeatures.NewWindow))]
-  [InlineData("PreviewTabHits", nameof(PlannedFeatures.HitsTab))]
   [InlineData("PreviewTabDetails", nameof(PlannedFeatures.DetailsTab))]
   [InlineData("PreviewTabSimilar", nameof(PlannedFeatures.SimilarTab))]
   public async Task PlannedPart_SignedIn_IsDisabledWithItsToolTipAndName(string name, string feature)
@@ -57,12 +55,6 @@ public sealed partial class MainWindowTests
 
   // The viewer's parts are in a document tab, so they exist only once a document is open.
   [AvaloniaTheory]
-  [InlineData("ZoomOutButton", nameof(PlannedFeatures.ZoomOut))]
-  [InlineData("ZoomInButton", nameof(PlannedFeatures.ZoomIn))]
-  [InlineData("FitWidthButton", nameof(PlannedFeatures.FitWidth))]
-  [InlineData("RotateButton", nameof(PlannedFeatures.Rotate))]
-  [InlineData("FindInDocumentBox", nameof(PlannedFeatures.FindInDocument))]
-  [InlineData("OcrTextLayerButton", nameof(PlannedFeatures.OcrTextLayer))]
   [InlineData("DownloadButton", nameof(PlannedFeatures.Download))]
   [InlineData("DetailsPanelButton", nameof(PlannedFeatures.DetailsPanel))]
   public async Task PlannedDocumentTabPart_DocumentOpen_IsDisabledWithItsToolTipAndName(string name, string feature)
@@ -117,20 +109,6 @@ public sealed partial class MainWindowTests
     }
   }
 
-  [AvaloniaFact]
-  public void MatchingPagesTag_Always_ShowsThePlanItemAndNoNumbers()
-  {
-    (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
-    try
-    {
-      Assert.Equal(["UI-18"], TextsIn(Find<Border>(window, "MatchingPagesTag")));
-    }
-    finally
-    {
-      window.Close();
-    }
-  }
-
   [AvaloniaTheory]
   [InlineData(false)]
   [InlineData(true)]
@@ -144,7 +122,7 @@ public sealed partial class MainWindowTests
     try
     {
       await OpenDocumentAsync(window, viewModel, bundleId);
-      Assert.Equal(!hidePlanned, Find<Control>(window, "ZoomInButton").IsVisible);
+      Assert.Equal(!hidePlanned, Find<Control>(window, "DownloadButton").IsVisible);
       viewModel.Documents.ActivateSearch();
       await WaitForAsync(() => viewModel.Search.Results.Count == 1 && IsShown(window, "ResultsPanel"));
 
@@ -155,7 +133,7 @@ public sealed partial class MainWindowTests
         Find<Control>(window, "IndexStatusPanel"),
         Find<Control>(window, "PlannedSavedSearches"),
         Find<Control>(window, "SaveSearchButton"),
-        Find<Control>(window, "PreviewTabHits"),
+        Find<Control>(window, "PreviewTabDetails"),
         RowSelectBox(window, 0),
       ];
 
@@ -190,8 +168,8 @@ public sealed partial class MainWindowTests
 
       Assert.NotEqual(true, box.IsChecked);
       Assert.Equal(0, Find<ListBox>(window, "ResultsList").SelectedIndex);
-      Assert.Contains("selected", Find<Border>(window, "PreviewTabPreview").Classes);
-      Assert.DoesNotContain("selected", Find<Border>(window, "PreviewTabHits").Classes);
+      Assert.Contains("selected", Find<Button>(window, "PreviewTabPreview").Classes);
+      Assert.DoesNotContain("selected", Find<Button>(window, "PreviewTabHits").Classes);
       Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PreviewPageText").Text);
 
       window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
@@ -221,7 +199,7 @@ public sealed partial class MainWindowTests
 
       Assert.Equal("Page 2 of 2", Active(viewModel).PageLabel);
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
-      Assert.False(Find<Button>(window, "ZoomInButton").IsEffectivelyEnabled);
+      Assert.False(Find<Button>(window, "DownloadButton").IsEffectivelyEnabled);
     }
     finally
     {

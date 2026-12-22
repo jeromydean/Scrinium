@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Scrinium.Client.Viewing;
 
 namespace Scrinium.Desktop.Viewer;
 
@@ -10,13 +11,19 @@ namespace Scrinium.Desktop.Viewer;
 /// web content never makes a request or sees the access token. pdf.js's optional files (decoders,
 /// fonts, CMaps) are sent the same way when the page asks for them (<see cref="PdfAssetRequest"/>).
 /// With <see cref="KeepAlive"/> the loaded page survives being moved to another parent or window
-/// (DOCK-1): the docked tabs move it on every tab switch, split and float.
+/// (DOCK-1): the docked tabs move it on every tab switch, split and float. <see cref="View"/> says how
+/// the page is drawn (zoom, rotation, find's marks, the OCR tint; UI-18); changing it redraws the page
+/// without loading it again, and the page reports back through <see cref="PageInfoReported"/>.
 /// </summary>
 public sealed class PdfPageView : Decorator
 {
   /// <summary>Defines <see cref="Pdf"/>.</summary>
   public static readonly StyledProperty<byte[]?> PdfProperty =
     AvaloniaProperty.Register<PdfPageView, byte[]?>(nameof(Pdf));
+
+  /// <summary>Defines <see cref="View"/>.</summary>
+  public static readonly StyledProperty<PageViewState?> ViewProperty =
+    AvaloniaProperty.Register<PdfPageView, PageViewState?>(nameof(View));
 
   private const string StartFailedMessage = "The page viewer could not start.";
 
@@ -35,6 +42,9 @@ public sealed class PdfPageView : Decorator
   private bool _pdfJsRequested;
   private bool _ready;
 
+  // The number of the last page load sent; an info message for an older one is dropped.
+  private int _sequence;
+
   // KeepAlive: the open reparenting scope, so a detached web view keeps its native control until it
   // is attached again (or released); null before the first page load and after ReleaseAsync.
   private IAsyncDisposable? _reparenting;
@@ -45,6 +55,13 @@ public sealed class PdfPageView : Decorator
   {
     get => GetValue(PdfProperty);
     set => SetValue(PdfProperty, value);
+  }
+
+  /// <summary>How the page is drawn; <c>null</c> for <see cref="PageViewState.Default"/> (the preview).</summary>
+  public PageViewState? View
+  {
+    get => GetValue(ViewProperty);
+    set => SetValue(ViewProperty, value);
   }
 
   /// <summary>
@@ -68,8 +85,25 @@ public sealed class PdfPageView : Decorator
   /// <summary>How many times the viewer page has finished loading in the web view (diagnostics: 1 while it survives moves).</summary>
   public int LoadCount { get; private set; }
 
-  /// <summary>Raised when a navigation key is pressed while the web page has the keyboard focus.</summary>
+  /// <summary>Raised when a viewer key (see <see cref="ViewerKeys.FromBrowserKey"/>) is pressed while the web page has the keyboard focus.</summary>
   public event EventHandler<PageKeyEventArgs>? PageKeyPressed;
+
+  /// <summary>Raised when the web page has drawn the current page (its zoom level, text layer and OCR font).</summary>
+  public event EventHandler<PageInfoEventArgs>? PageInfoReported;
+
+  /// <summary>
+  /// Reads what the web page knows about the shown page (<see cref="PdfPageScript.ReadDiagnostics"/>,
+  /// for checks): a JSON string, or <c>null</c> without a web view or before the page has loaded.
+  /// </summary>
+  public async Task<string?> GetDiagnosticsAsync()
+  {
+    if (_webView is null || LoadCount == 0)
+    {
+      return null;
+    }
+
+    return await _webView.InvokeScript(PdfPageScript.ReadDiagnostics());
+  }
 
   /// <summary>
   /// Reads the id <c>viewer.js</c> chose when the page loaded (<c>window.scriniumLoadId</c>), so a
@@ -116,6 +150,10 @@ public sealed class PdfPageView : Decorator
       }
 
       _ = ApplyPdfAsync();
+    }
+    else if (change.Property == ViewProperty && _ready && _webView is not null && Pdf is not null)
+    {
+      _ = _webView.InvokeScript(PdfPageScript.SetView(View ?? PageViewState.Default, _sequence));
     }
   }
 
@@ -243,6 +281,13 @@ public sealed class PdfPageView : Decorator
     {
       PageKeyPressed?.Invoke(this, new PageKeyEventArgs(body["key:".Length..]));
     }
+    else if (PageInfoMessage.TryParse(body, out int sequence, out PageInfo info))
+    {
+      if (sequence == _sequence)
+      {
+        PageInfoReported?.Invoke(this, new PageInfoEventArgs(info));
+      }
+    }
     else if (PdfAssetRequest.TryReadId(body, out int id))
     {
       _ = AnswerAssetAsync(id, PdfAssetRequest.Parse(body));
@@ -299,6 +344,7 @@ public sealed class PdfPageView : Decorator
     }
 
     byte[]? pdf = Pdf;
-    await _webView.InvokeScript(pdf is null ? PdfPageScript.Clear() : PdfPageScript.ShowPage(pdf));
+    _sequence++;
+    await _webView.InvokeScript(pdf is null ? PdfPageScript.Clear() : PdfPageScript.ShowPage(pdf, View ?? PageViewState.Default, _sequence));
   }
 }

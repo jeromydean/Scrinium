@@ -198,6 +198,92 @@ public sealed class RenditionRequestProcessorTests : IDisposable
     Assert.Equal(1, await Db.RenditionRequests.CountAsync(TestContext.Current.CancellationToken));
   }
 
+  [Fact]
+  public async Task ProcessNextAsync_PagePdfOfAPageWithStoredWords_IsRenderedAgainWithTheTextLayer()
+  {
+    // VIEW-2: page PDFs are a cache; one rendered again must not lose the OCR layer.
+    Identity fileId = await IngestAsync();
+    using (MemoryStream words = new(OcrWordsJson.Serialize(OcrPages.Of("scanned words"))))
+    {
+      await _harness.Storage.PutBlobAsync(OcrWordsKeys.For(fileId, 0), words, OcrWordsJson.ContentType, TestContext.Current.CancellationToken);
+    }
+
+    string key = RenditionKeys.For(fileId, 0, RenditionKind.Page);
+    _harness.Storage.Lose(key);
+    await Requests.AddIfMissingAsync(fileId, 0, RenditionKind.Page, TestContext.Current.CancellationToken);
+
+    await CreateProcessor().ProcessNextAsync(Worker, TestContext.Current.CancellationToken);
+
+    Assert.Equal(FakeOcrTextLayerWriter.Layered([2, 0]), await ReadBlobAsync(key));
+    Assert.Equal("scanned words", Assert.Single(_harness.LayerWriter.Calls).Page.Text);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_PagePdfOfAPageWithoutWords_IsStoredAsRendered()
+  {
+    Identity fileId = await IngestAsync();
+    string key = RenditionKeys.For(fileId, 1, RenditionKind.Page);
+    _harness.Storage.Lose(key);
+    await Requests.AddIfMissingAsync(fileId, 1, RenditionKind.Page, TestContext.Current.CancellationToken);
+
+    await CreateProcessor().ProcessNextAsync(Worker, TestContext.Current.CancellationToken);
+
+    Assert.Equal([2, 1], await ReadBlobAsync(key));
+    Assert.Empty(_harness.LayerWriter.Calls);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_StoredWordsThatCantBeRead_PagePdfIsStoredWithoutALayer()
+  {
+    Identity fileId = await IngestAsync();
+    using (MemoryStream junk = new([1, 2, 3]))
+    {
+      await _harness.Storage.PutBlobAsync(OcrWordsKeys.For(fileId, 0), junk, OcrWordsJson.ContentType, TestContext.Current.CancellationToken);
+    }
+
+    string key = RenditionKeys.For(fileId, 0, RenditionKind.Page);
+    _harness.Storage.Lose(key);
+    await Requests.AddIfMissingAsync(fileId, 0, RenditionKind.Page, TestContext.Current.CancellationToken);
+
+    await CreateProcessor().ProcessNextAsync(Worker, TestContext.Current.CancellationToken);
+
+    Assert.Equal([2, 0], await ReadBlobAsync(key));
+    Assert.False(await Db.RenditionRequests.AnyAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_ThumbnailOfAPageWithStoredWords_GetsNoLayer()
+  {
+    Identity fileId = await IngestAsync();
+    using (MemoryStream words = new(OcrWordsJson.Serialize(OcrPages.Of("scanned words"))))
+    {
+      await _harness.Storage.PutBlobAsync(OcrWordsKeys.For(fileId, 0), words, OcrWordsJson.ContentType, TestContext.Current.CancellationToken);
+    }
+
+    _harness.Storage.Lose(RenditionKeys.For(fileId, 0, RenditionKind.Thumbnail));
+    await Requests.AddIfMissingAsync(fileId, 0, RenditionKind.Thumbnail, TestContext.Current.CancellationToken);
+
+    await CreateProcessor().ProcessNextAsync(Worker, TestContext.Current.CancellationToken);
+
+    Assert.Empty(_harness.LayerWriter.Calls);
+  }
+
+  private async Task<byte[]?> ReadBlobAsync(string key)
+  {
+    StoredBlob? blob = await _harness.Storage.OpenBlobAsync(key, TestContext.Current.CancellationToken);
+    if (blob is null)
+    {
+      return null;
+    }
+
+    using (Stream content = blob.Content)
+    using (MemoryStream copy = new())
+    {
+      await content.CopyToAsync(copy, TestContext.Current.CancellationToken);
+      return copy.ToArray();
+    }
+  }
+
   public void Dispose() => _harness.Dispose();
 
   private async Task<Identity> IngestAsync(string fileName = "synthetic.pdf")
@@ -214,6 +300,7 @@ public sealed class RenditionRequestProcessorTests : IDisposable
       new SourceFileRepository(Db),
       _harness.Storage,
       splitter ?? _harness.Splitter,
+      _harness.LayerWriter,
       _harness.Time,
       Options.Create(new ProcessingOptions()),
       NullLogger<RenditionRequestProcessor>.Instance);

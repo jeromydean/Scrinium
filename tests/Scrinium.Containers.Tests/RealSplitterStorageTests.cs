@@ -148,7 +148,7 @@ public sealed class RealSplitterStorageTests
       // Page texts come from Tika, which TikaExtractionTests covers; here they are left out.
       new ExtractStage(context, storage, sourceFiles, jobs, new MockFileMetadataExtractor(), NoPageTexts(), options, NullLogger<ExtractStage>.Instance),
       // OCR comes from Tika, which TikaOcrTests covers; here it reads nothing.
-      new OcrStage(context, storage, sourceFiles, jobs, NoOcrText(), splitter, _time, options, NullLogger<OcrStage>.Instance),
+      new OcrStage(context, storage, sourceFiles, jobs, NoOcrText(), splitter, new OcrTextLayerWriter(), _time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, _time, options),
       ids,
       _time,
@@ -168,7 +168,7 @@ public sealed class RealSplitterStorageTests
   private static IPageOcr NoOcrText()
   {
     Mock<IPageOcr> ocr = new();
-    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ReturnsAsync(string.Empty);
+    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ReturnsAsync(OcrPage.Empty);
     return ocr.Object;
   }
 

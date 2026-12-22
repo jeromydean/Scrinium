@@ -35,7 +35,7 @@ public sealed class SearchAndOpenCheck : ILiveCheck
     string expectedTitle = DocumentTitle.For(upload.DocumentNumber);
     LiveSession.Expect(viewer.Title == expectedTitle, $"The document tab's title is '{expectedTitle}' (got '{viewer.Title}').");
     string expectedLabel = DocumentViewModel.DescribePage(0, upload.SheetCount);
-    LiveSession.Expect(session.Find<TextBlock>("PageLabelText").Text == expectedLabel, $"The page label reads '{expectedLabel}'.");
+    LiveSession.Expect(session.ShownPage() == expectedLabel, $"The toolbar shows '{expectedLabel}'.");
     LiveSession.Expect(!session.Find<TextBlock>("ViewerErrorText").IsVisible, "No page error is shown (got: " + viewer.PageError + ").");
     byte[] firstPage = ExpectPdf(viewer.CurrentPdf, "page 1");
     session.SaveScreenshot("viewer");
@@ -44,7 +44,7 @@ public sealed class SearchAndOpenCheck : ILiveCheck
     {
       session.Click(session.Find<Button>("NextPageButton"));
       await session.WaitForAsync(() => viewer.CurrentIndex == 1 && !viewer.IsLoading, "page 2 after Next", ct);
-      LiveSession.Expect(session.Find<TextBlock>("PageLabelText").Text == DocumentViewModel.DescribePage(1, upload.SheetCount), "Next shows page 2.");
+      LiveSession.Expect(session.ShownPage() == DocumentViewModel.DescribePage(1, upload.SheetCount), "Next shows page 2.");
       byte[] secondPage = ExpectPdf(viewer.CurrentPdf, "page 2");
       LiveSession.Expect(!firstPage.AsSpan().SequenceEqual(secondPage), "Pages 1 and 2 are different PDFs.");
     }

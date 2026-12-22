@@ -10,8 +10,10 @@ namespace Scrinium.Client.ViewModels;
 /// <summary>
 /// One open document (DOCK-1): flips through one bundle's sheets in order, showing each sheet's page
 /// PDF. The next pages and the previous one are fetched in the background and kept in the document's
-/// own small cache, so every open document keeps its own page, cache and thumbnails. Closing the
-/// document (<see cref="Dispose"/>) cancels everything it still loads.
+/// own small cache, so every open document keeps its own page, cache and thumbnails. Its view (UI-18)
+/// is kept per tab too: the page box, zoom, rotation, find in the document with its marks in the page
+/// strip, the strip's toggle and Show OCR text (VIEW-2). The strip's thumbnails load only while on
+/// screen. Closing the document (<see cref="Dispose"/>) cancels everything it still loads.
 /// </summary>
 public sealed partial class DocumentViewModel : ObservableObject, IDisposable
 {
@@ -33,8 +35,16 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
   /// <summary>The title shown until the bundle's sheet list arrives.</summary>
   public const string PendingTitle = "Document";
 
+  /// <summary>Find's status when no page matches.</summary>
+  public const string NoMatchesText = "No matches";
+
+  /// <summary>Find's note on a matching page that has no text layer to mark words on.</summary>
+  public const string NoTextLayerNote = "match on this page, no text layer to mark";
+
   private readonly IScriniumApiClient _apiClient;
   private readonly PageCache _cache = new(CacheCapacity);
+  private readonly ResultThumbnailLoader _thumbnailLoader;
+  private readonly Dictionary<Guid, int> _sheetIndexes = new();
 
   // Fetches on their way, shared by showing and prefetching so a page is never fetched twice at once.
   private readonly Dictionary<Guid, Task<byte[]>> _inFlight = new();
@@ -59,6 +69,21 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
   // The sheet to show when the sheet list arrives: the last one OpenAsync asked for.
   private Guid _requestedSheet;
   private bool _disposed;
+  private long? _documentNumber;
+
+  // Find: bumped by every find and by a change of the query, so a stale answer is dropped.
+  private int _findGeneration;
+
+  // The query whose matching pages are shown (null for none), and those pages' 0-based positions.
+  private string? _answeredFind;
+  private List<int> _matches = [];
+  private string? _findError;
+
+  // A find asked for before the sheet list arrived; it runs when the list is shown.
+  private string? _pendingFind;
+
+  // What the viewer reported for the shown page; null until it has drawn it.
+  private PageInfo? _pageInfo;
 
   /// <param name="apiClient">The API client.</param>
   /// <param name="bundleId">The bundle this document shows.</param>
@@ -68,6 +93,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     ArgumentNullException.ThrowIfNull(apiClient);
     _apiClient = apiClient;
     BundleId = bundleId;
+    _thumbnailLoader = new ResultThumbnailLoader(apiClient);
+    Zoom = ZoomOption.FitWidth;
   }
 
   /// <summary>The bundle this document shows.</summary>
@@ -112,6 +139,84 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
   /// <summary>How many pages the open bundle has.</summary>
   public int PageCount => _sheets.Count;
 
+  /// <summary>Fetches the strip's thumbnails while they are on screen (tests wait on it).</summary>
+  public ResultThumbnailLoader ThumbnailLoader => _thumbnailLoader;
+
+  /// <summary><c>true</c> while the page strip is shown (its toggle; kept per tab).</summary>
+  [ObservableProperty]
+  public partial bool IsStripOpen { get; set; } = true;
+
+  /// <summary>The page box: the current page's number, or what the user is typing (see <see cref="GoToPageBoxAsync"/>).</summary>
+  [ObservableProperty]
+  public partial string PageBoxText { get; set; } = string.Empty;
+
+  /// <summary>"/ 12" after the page box; empty while no sheet list is loaded.</summary>
+  [ObservableProperty]
+  public partial string PageCountText { get; private set; } = string.Empty;
+
+  /// <summary>The zoom box's choice; Fit width at first.</summary>
+  [ObservableProperty]
+  public partial ZoomOption Zoom { get; set; }
+
+  /// <summary>The page's extra turn clockwise: 0, 90, 180 or 270 degrees. Only the view turns.</summary>
+  [ObservableProperty]
+  public partial int Rotation { get; private set; }
+
+  /// <summary>Whether recognized words are tinted on OCR pages (VIEW-2; kept per tab).</summary>
+  [ObservableProperty]
+  public partial bool ShowOcrText { get; set; }
+
+  /// <summary><c>true</c> when the shown page's text comes from OCR (the viewer reported it; enables Show OCR text).</summary>
+  [ObservableProperty]
+  public partial bool IsOcrPage { get; private set; }
+
+  /// <summary>How the viewer shows the page; changes with zoom, rotation, find and Show OCR text.</summary>
+  [ObservableProperty]
+  public partial PageViewState View { get; private set; } = PageViewState.Default;
+
+  /// <summary>The zoom level the page has now, also under a fit option (as the viewer reported it; 100 before).</summary>
+  public int ShownPercent => Zoom.Fit == ZoomFit.None ? Zoom.Percent : _pageInfo?.Percent ?? 100;
+
+  /// <summary><c>true</c> when a larger zoom level exists.</summary>
+  public bool CanZoomIn => ZoomOption.Larger(ShownPercent) is not null;
+
+  /// <summary><c>true</c> when a smaller zoom level exists.</summary>
+  public bool CanZoomOut => ZoomOption.Smaller(ShownPercent) is not null;
+
+  /// <summary>The find box's text. Changing it drops the matching pages of the previous query.</summary>
+  [ObservableProperty]
+  public partial string FindText { get; set; } = string.Empty;
+
+  /// <summary>"2 of 6", "– of 6" (the shown page doesn't match), <see cref="NoMatchesText"/>, or empty before a find.</summary>
+  [ObservableProperty]
+  public partial string FindStatus { get; private set; } = string.Empty;
+
+  /// <summary>Why find failed, or <see cref="NoTextLayerNote"/>; <c>null</c> for nothing to say.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasFindNote))]
+  public partial string? FindNote { get; private set; }
+
+  /// <summary><c>true</c> when <see cref="FindNote"/> is set.</summary>
+  public bool HasFindNote => FindNote is not null;
+
+  /// <summary><c>true</c> while find waits for the server.</summary>
+  [ObservableProperty]
+  public partial bool IsFinding { get; private set; }
+
+  /// <summary>The 0-based positions of find's matching pages, in page order; empty before a find.</summary>
+  public IReadOnlyList<int> MatchingPageIndexes => _matches;
+
+  /// <summary><c>true</c> when find has matching pages to move between.</summary>
+  public bool HasMatches => _matches.Count > 0;
+
+  /// <summary>Returns find's status: "2 of 6", "– of 6" when the shown page isn't one of them, or <see cref="NoMatchesText"/>.</summary>
+  /// <param name="position">The shown page's 0-based place among the matching pages, or -1.</param>
+  /// <param name="count">How many pages match.</param>
+  public static string DescribeFindPosition(int position, int count) =>
+    count == 0 ? NoMatchesText
+      : position < 0 ? string.Format(CultureInfo.InvariantCulture, "– of {0}", count)
+      : string.Format(CultureInfo.InvariantCulture, "{0} of {1}", position + 1, count);
+
   /// <summary>Returns "Page {n} of {count}".</summary>
   /// <param name="index">The 0-based position.</param>
   /// <param name="count">How many pages the bundle has.</param>
@@ -125,22 +230,30 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
   /// on the current one once the bundle is shown.
   /// </summary>
   /// <param name="sheetId">The sheet to show.</param>
-  /// <returns>A task that completes when the page is shown (and, the first time, the prefetch and thumbnails have finished).</returns>
-  public async Task OpenAsync(Guid sheetId)
+  /// <param name="findQuery">
+  /// The search the document is opened from (UI-18): fills the find box and finds its matching pages
+  /// without leaving <paramref name="sheetId"/>. <c>null</c> or blank keeps the find box as it is.
+  /// </param>
+  /// <returns>A task that completes when the page is shown, the prefetch has finished and find has answered.</returns>
+  public async Task OpenAsync(Guid sheetId, string? findQuery = null)
   {
     if (_disposed)
     {
       return;
     }
 
+    string? query = string.IsNullOrWhiteSpace(findQuery) ? null : findQuery.Trim();
+    if (query is not null && query != _answeredFind)
+    {
+      FindText = query;
+      _pendingFind = query;
+    }
+
     if (_sheets.Count > 0)
     {
       int index = FindIndex(_sheets, sheetId);
-      if (index >= 0 && index != _index)
-      {
-        await ShowAsync(index);
-      }
-
+      Task show = index >= 0 && index != _index ? ShowAsync(index) : Task.CompletedTask;
+      await Task.WhenAll(show, RunPendingFindAsync());
       return;
     }
 
@@ -190,7 +303,13 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     }
 
     Title = DocumentTitle.For(bundle.DocumentNumber);
+    _documentNumber = bundle.DocumentNumber;
     _sheets = bundle.Sheets;
+    for (int i = 0; i < _sheets.Count; i++)
+    {
+      _sheetIndexes.TryAdd(_sheets[i].SheetId, i);
+    }
+
     if (_sheets.Count == 0)
     {
       PageError = NoPagesMessage;
@@ -204,11 +323,71 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
       Thumbnails.Add(new ThumbnailItem(_sheets[i].SheetId, i));
     }
 
+    PageCountText = string.Format(CultureInfo.InvariantCulture, "/ {0}", _sheets.Count);
     int start = FindIndex(_sheets, _requestedSheet);
-    // The current page's fetch starts first; the thumbnails follow.
+    // The current page's fetch starts first; find follows.
     Task show = ShowAsync(start < 0 ? 0 : start);
-    Task thumbnails = LoadThumbnailsAsync(generation, ct);
-    await Task.WhenAll(show, thumbnails);
+    await Task.WhenAll(show, RunPendingFindAsync());
+  }
+
+  /// <summary>A strip entry came on screen: fetches its thumbnail (see <see cref="ResultThumbnailLoader.Show"/>).</summary>
+  public void ShowThumbnail(ThumbnailItem item)
+  {
+    if (!_disposed)
+    {
+      _thumbnailLoader.Show(item);
+    }
+  }
+
+  /// <summary>A strip entry left the screen: lets go of its thumbnail (see <see cref="ResultThumbnailLoader.Hide"/>).</summary>
+  public void HideThumbnail(ThumbnailItem item)
+  {
+    if (!_disposed)
+    {
+      _thumbnailLoader.Hide(item);
+    }
+  }
+
+  /// <summary>
+  /// Goes to the page typed in the page box (Enter). Returns <c>false</c>, and puts the current page's
+  /// number back, when it isn't a page of the document (the view shakes the box).
+  /// </summary>
+  public async Task<bool> GoToPageBoxAsync()
+  {
+    if (_sheets.Count > 0
+      && int.TryParse(PageBoxText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int number)
+      && number >= 1
+      && number <= _sheets.Count)
+    {
+      if (number - 1 != _index)
+      {
+        await ShowAsync(number - 1);
+      }
+
+      ResetPageBox();
+      return true;
+    }
+
+    ResetPageBox();
+    return false;
+  }
+
+  /// <summary>Puts the current page's number back in the page box (it lost the focus).</summary>
+  public void ResetPageBox()
+  {
+    PageBoxText = _sheets.Count == 0 ? string.Empty : (_index + 1).ToString(CultureInfo.InvariantCulture);
+  }
+
+  /// <summary>The viewer drew the shown page: keeps its zoom level, whether it is an OCR page and whether it has a text layer.</summary>
+  /// <param name="info">What the viewer reported.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="info"/> is null.</exception>
+  public void ReportPage(PageInfo info)
+  {
+    ArgumentNullException.ThrowIfNull(info);
+    _pageInfo = info;
+    IsOcrPage = info.IsOcr;
+    RaiseZoomChanged();
+    RefreshFindStatus();
   }
 
   /// <summary>Closes the document: cancels everything still loading and drops late answers.</summary>
@@ -222,8 +401,266 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     _disposed = true;
     _generation++;
     _position++;
+    _findGeneration++;
+    _thumbnailLoader.Dispose();
     _bundleCancellation.Cancel();
     _bundleCancellation.Dispose();
+  }
+
+  partial void OnZoomChanged(ZoomOption value)
+  {
+    RaiseZoomChanged();
+    RefreshView();
+  }
+
+  partial void OnRotationChanged(int value) => RefreshView();
+
+  partial void OnShowOcrTextChanged(bool value) => RefreshView();
+
+  partial void OnFindTextChanged(string value)
+  {
+    string query = value?.Trim() ?? string.Empty;
+    if (query != _answeredFind && query != _pendingFind)
+    {
+      ClearFind();
+    }
+  }
+
+  [RelayCommand(CanExecute = nameof(CanZoomIn))]
+  private void ZoomIn()
+  {
+    if (ZoomOption.Larger(ShownPercent) is { } larger)
+    {
+      Zoom = larger;
+    }
+  }
+
+  [RelayCommand(CanExecute = nameof(CanZoomOut))]
+  private void ZoomOut()
+  {
+    if (ZoomOption.Smaller(ShownPercent) is { } smaller)
+    {
+      Zoom = smaller;
+    }
+  }
+
+  /// <summary>Back to Fit width (Ctrl+0).</summary>
+  [RelayCommand]
+  private void ResetZoom() => Zoom = ZoomOption.FitWidth;
+
+  /// <summary>Turns the view a quarter turn clockwise.</summary>
+  [RelayCommand]
+  private void Rotate() => Rotation = (Rotation + 90) % 360;
+
+  /// <summary>
+  /// Enter in the find box: finds the query's matching pages and goes to the first one from the shown
+  /// page on; the same query again goes to the next one. A blank box clears find.
+  /// </summary>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task SubmitFindAsync()
+  {
+    string query = FindText?.Trim() ?? string.Empty;
+    if (query.Length == 0)
+    {
+      ClearFind();
+      return Task.CompletedTask;
+    }
+
+    if (query == _answeredFind)
+    {
+      return FindNextAsync();
+    }
+
+    return RunFindAsync(query, moveToMatch: true);
+  }
+
+  /// <summary>Goes to the next matching page, wrapping around to the first (Enter, Down, F3).</summary>
+  [RelayCommand(CanExecute = nameof(HasMatches), AllowConcurrentExecutions = true)]
+  private Task FindNextAsync()
+  {
+    if (_matches.Count == 0)
+    {
+      return Task.CompletedTask;
+    }
+
+    int target = _matches.FirstOrDefault(m => m > _index, _matches[0]);
+    return target == _index ? Task.CompletedTask : ShowAsync(target);
+  }
+
+  /// <summary>Goes to the previous matching page, wrapping around to the last (Shift+Enter, Up, Shift+F3).</summary>
+  [RelayCommand(CanExecute = nameof(HasMatches), AllowConcurrentExecutions = true)]
+  private Task FindPreviousAsync()
+  {
+    if (_matches.Count == 0)
+    {
+      return Task.CompletedTask;
+    }
+
+    int target = _matches.LastOrDefault(m => m < _index, _matches[^1]);
+    return target == _index ? Task.CompletedTask : ShowAsync(target);
+  }
+
+  private Task RunPendingFindAsync()
+  {
+    if (_pendingFind is not string query || _sheets.Count == 0)
+    {
+      return Task.CompletedTask;
+    }
+
+    _pendingFind = null;
+    return RunFindAsync(query, moveToMatch: false);
+  }
+
+  private async Task RunFindAsync(string query, bool moveToMatch)
+  {
+    if (_disposed)
+    {
+      return;
+    }
+
+    if (_documentNumber is not long documentNumber)
+    {
+      // Runs when the sheet list arrives.
+      _pendingFind = query;
+      return;
+    }
+
+    int generation = ++_findGeneration;
+    CancellationToken ct = _bundleCancellation.Token;
+    _findError = null;
+    IsFinding = true;
+    try
+    {
+      SearchPage page = await _apiClient.FindInDocumentAsync(query, documentNumber, ct);
+      if (generation != _findGeneration)
+      {
+        return;
+      }
+
+      SearchHit? hit = page.Hits.FirstOrDefault(h => h.BundleId == BundleId) ?? (page.Hits.Count > 0 ? page.Hits[0] : null);
+      _matches = MatchIndexes(hit?.MatchingPages ?? []);
+      _answeredFind = query;
+      MarkMatchingThumbnails();
+      RaiseFindChanged();
+      if (moveToMatch && _matches.Count > 0)
+      {
+        int target = _matches.FirstOrDefault(m => m >= _index, _matches[0]);
+        if (target != _index)
+        {
+          await ShowAsync(target);
+        }
+      }
+    }
+    catch (ScriniumApiException ex) when (generation == _findGeneration)
+    {
+      _findError = ex.Message;
+      RefreshFindStatus();
+    }
+    catch (ScriniumApiException)
+    {
+      // The query changed or the document closed; the error doesn't matter.
+    }
+    catch (OperationCanceledException) when (_disposed)
+    {
+      // The document was closed.
+    }
+    finally
+    {
+      if (generation == _findGeneration)
+      {
+        IsFinding = false;
+      }
+    }
+  }
+
+  // The matching pages' positions in this bundle, in page order: by sheet, else by page number.
+  private List<int> MatchIndexes(IReadOnlyList<MatchingPage> pages)
+  {
+    SortedSet<int> indexes = [];
+    foreach (MatchingPage page in pages)
+    {
+      if (_sheetIndexes.TryGetValue(page.SheetId, out int index))
+      {
+        indexes.Add(index);
+      }
+      else if (page.PageNumber >= 1 && page.PageNumber <= _sheets.Count)
+      {
+        indexes.Add(page.PageNumber - 1);
+      }
+    }
+
+    return [.. indexes];
+  }
+
+  private void ClearFind()
+  {
+    _findGeneration++;
+    _answeredFind = null;
+    _pendingFind = null;
+    _findError = null;
+    _matches = [];
+    IsFinding = false;
+    MarkMatchingThumbnails();
+    RaiseFindChanged();
+  }
+
+  private void MarkMatchingThumbnails()
+  {
+    foreach (ThumbnailItem item in Thumbnails)
+    {
+      item.FindOrder = null;
+    }
+
+    for (int i = 0; i < _matches.Count; i++)
+    {
+      if (_matches[i] < Thumbnails.Count)
+      {
+        Thumbnails[_matches[i]].FindOrder = i + 1;
+      }
+    }
+  }
+
+  private void RaiseFindChanged()
+  {
+    OnPropertyChanged(nameof(MatchingPageIndexes));
+    OnPropertyChanged(nameof(HasMatches));
+    FindNextCommand.NotifyCanExecuteChanged();
+    FindPreviousCommand.NotifyCanExecuteChanged();
+    RefreshView();
+    RefreshFindStatus();
+  }
+
+  private void RefreshFindStatus()
+  {
+    if (_answeredFind is null)
+    {
+      FindStatus = string.Empty;
+      FindNote = _findError;
+      return;
+    }
+
+    int position = Math.Max(_matches.BinarySearch(_index), -1);
+    FindStatus = DescribeFindPosition(position, _matches.Count);
+    FindNote = _findError ?? (position >= 0 && _pageInfo is { HasText: false } ? NoTextLayerNote : null);
+  }
+
+  private void RefreshView()
+  {
+    View = new PageViewState(
+      Zoom.Fit,
+      Zoom.Fit == ZoomFit.None ? Zoom.Percent : 100,
+      Rotation,
+      _answeredFind is null ? [] : FindTerms.Parse(_answeredFind),
+      ShowOcrText);
+  }
+
+  private void RaiseZoomChanged()
+  {
+    OnPropertyChanged(nameof(ShownPercent));
+    OnPropertyChanged(nameof(CanZoomIn));
+    OnPropertyChanged(nameof(CanZoomOut));
+    ZoomInCommand.NotifyCanExecuteChanged();
+    ZoomOutCommand.NotifyCanExecuteChanged();
   }
 
   [RelayCommand(CanExecute = nameof(CanGoPrevious), AllowConcurrentExecutions = true)]
@@ -275,8 +712,12 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     _index = index;
     MarkCurrentThumbnail(index);
     PageLabel = DescribePage(index, _sheets.Count);
+    ResetPageBox();
     PageError = null;
+    _pageInfo = _pageInfo is null ? null : _pageInfo with { HasText = true, IsOcr = false, Marks = 0 };
+    IsOcrPage = false;
     RaiseNavigationChanged();
+    RefreshFindStatus();
 
     Guid sheetId = _sheets[index].SheetId;
     if (_cache.TryGet(sheetId, out byte[] cached))
@@ -427,56 +868,6 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     {
       _currentThumbnail.IsCurrent = true;
     }
-  }
-
-  // Fetches every thumbnail once, in bundle order, at most ThumbnailConcurrency at a time.
-  private async Task LoadThumbnailsAsync(int generation, CancellationToken ct)
-  {
-    ThumbnailItem[] items = [.. Thumbnails];
-    int next = -1;
-
-    async Task WorkAsync()
-    {
-      while (generation == _generation)
-      {
-        int i = Interlocked.Increment(ref next);
-        if (i >= items.Length)
-        {
-          return;
-        }
-
-        ThumbnailItem item = items[i];
-        try
-        {
-          byte[] image = await _apiClient.GetThumbnailAsync(item.SheetId, ct);
-          if (generation == _generation)
-          {
-            item.Image = image;
-          }
-        }
-        catch (ScriniumApiException)
-        {
-          // Not retried while the document stays open; the strip shows a placeholder.
-          if (generation == _generation)
-          {
-            item.HasFailed = true;
-          }
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-          // The document was closed.
-          return;
-        }
-      }
-    }
-
-    Task[] workers = new Task[Math.Min(ThumbnailConcurrency, items.Length)];
-    for (int w = 0; w < workers.Length; w++)
-    {
-      workers[w] = WorkAsync();
-    }
-
-    await Task.WhenAll(workers);
   }
 
   private void RaiseNavigationChanged()

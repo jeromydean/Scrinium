@@ -17,6 +17,7 @@ using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Services.Processing;
 using Scrinium.Ingestion;
 using Scrinium.Ingestion.Conversion;
+using Scrinium.Ingestion.Rendering;
 
 namespace Scrinium.Containers.Tests;
 
@@ -178,7 +179,7 @@ public sealed class DocumentIngestionTests
       new SplitStage(context, _storage, sourceFiles, jobs, new TwoPageSplitter(), options),
       new ExtractStage(context, _storage, sourceFiles, jobs, new MockFileMetadataExtractor(), new TwoPageTextExtractor(), options, NullLogger<ExtractStage>.Instance),
       // OCR is TikaOcrTests' job; here it reads nothing, so a sparse text layer is kept.
-      new OcrStage(context, _storage, sourceFiles, jobs, NoOcrText(), new TwoPageSplitter(), _time, options, NullLogger<OcrStage>.Instance),
+      new OcrStage(context, _storage, sourceFiles, jobs, NoOcrText(), new TwoPageSplitter(), new OcrTextLayerWriter(), _time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, _time, options),
       ids,
       _time,
@@ -189,7 +190,7 @@ public sealed class DocumentIngestionTests
   private static IPageOcr NoOcrText()
   {
     Mock<IPageOcr> ocr = new();
-    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ReturnsAsync(string.Empty);
+    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ReturnsAsync(OcrPage.Empty);
     return ocr.Object;
   }
 }

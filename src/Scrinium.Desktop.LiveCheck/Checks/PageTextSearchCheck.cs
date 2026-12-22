@@ -66,7 +66,7 @@ public sealed class PageTextSearchCheck : ILiveCheck
     DocumentViewModel viewer = session.ActiveDocument;
     LiveSession.Expect(viewer.CurrentIndex == 1, $"The viewer opens on page 2 (got page {viewer.CurrentIndex + 1}).");
     string expectedLabel = DocumentViewModel.DescribePage(1, upload.SheetCount);
-    LiveSession.Expect(session.Find<TextBlock>("PageLabelText").Text == expectedLabel, $"The page label reads '{expectedLabel}'.");
+    LiveSession.Expect(session.ShownPage() == expectedLabel, $"The toolbar shows '{expectedLabel}'.");
     session.SaveScreenshot("page-text-search-viewer");
   }
 }

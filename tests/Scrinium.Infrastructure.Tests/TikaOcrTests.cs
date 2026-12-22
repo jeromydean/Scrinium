@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
+using Scrinium.Core.Ingestion;
 using Scrinium.Infrastructure.Extraction.Tika;
 
 namespace Scrinium.Infrastructure.Tests;
@@ -8,24 +9,38 @@ public sealed class TikaOcrTests : IDisposable
 {
   private static readonly byte[] Page = [0x25, 0x50, 0x44, 0x46, 0x2D, 1, 2, 3];
 
-  // The shape of Tika 4.x's answer from the OCR preset (docs/benchmarks/ING-3.md): one page div, the text in a nested
-  // ocr div.
+  // The shape of Tika 4.x's answer from the OCR preset with hOCR output (docs/benchmarks/VIEW-2.md): one page div, the
+  // hOCR in a nested ocr div, each word on its own line.
   private const string OnePageXml = """
     <html xmlns="http://www.w3.org/1999/xhtml">
     <head><meta name="Content-Type" content="application/pdf"/><title></title></head>
-    <body><div class="page"><div class="ocr">Synthetic   scan line one
-
-    Invoice ZX-48213
+    <body><div class="page"><div class="ocr">
+      <div class="ocr_page" id="page_1" title="image &quot;input&quot;; bbox 0 0 2550 3300; ppageno 0; scan_res 300 300">
+       <div class="ocr_carea" id="block_1_1" title="bbox 300 400 1200 540">
+        <p class="ocr_par" id="par_1_1" lang="eng" title="bbox 300 400 1200 540">
+         <span class="ocr_line" id="line_1_1" title="bbox 300 400 1200 440; baseline 0 -7; x_size 38; x_descenders 6; x_ascenders 9">
+          <span class="ocrx_word" id="word_1_1" title="bbox 300 400 520 433; x_wconf 96">Synthetic</span>
+          <span class="ocrx_word" id="word_1_2" title="bbox 540 400 640 433; x_wconf 95">scan</span>
+          <span class="ocrx_word" id="word_1_3" title="bbox 660 400 760 433; x_wconf 94">line</span>
+          <span class="ocrx_word" id="word_1_4" title="bbox 780 400 880 433; x_wconf 93">one</span>
+         </span>
+         <span class="ocr_line" id="line_1_2" title="bbox 300 500 900 540; baseline 0 -8; x_size 40">
+          <span class="ocrx_word" id="word_1_5" title="bbox 300 500 480 532; x_wconf 91">Invoice</span>
+          <span class="ocrx_word" id="word_1_6" title="bbox 500 500 900 532; x_wconf 88">ZX-48213</span>
+         </span>
+        </p>
+       </div>
+      </div>
     </div>
-
     </div>
     </body></html>
     """;
 
+  // A blank page: Tesseract writes the page but no lines.
   private const string EmptyPageXml = """
     <html xmlns="http://www.w3.org/1999/xhtml">
     <head><meta name="Content-Type" content="application/pdf"/></head>
-    <body><div class="page"><div class="ocr"></div></div></body></html>
+    <body><div class="page"><div class="ocr"><div class="ocr_page" id="page_1" title="bbox 0 0 2550 3300"></div></div></div></body></html>
     """;
 
   private const string TwoPagesXml = """
@@ -67,18 +82,22 @@ public sealed class TikaOcrTests : IDisposable
   }
 
   [Fact]
-  public async Task RecognizeAsync_OnePage_ReturnsItsTidiedText()
+  public async Task RecognizeAsync_OnePage_ReturnsItsWordsAndTheirText()
   {
     _tika.Answer(HttpStatusCode.OK, OnePageXml);
     TikaOcr ocr = CreateOcr();
 
-    string? text;
+    OcrPage? page;
     using (MemoryStream input = new(Page))
     {
-      text = await ocr.RecognizeAsync(input, TestContext.Current.CancellationToken);
+      page = await ocr.RecognizeAsync(input, TestContext.Current.CancellationToken);
     }
 
-    Assert.Equal("Synthetic scan line one\nInvoice ZX-48213", text);
+    Assert.NotNull(page);
+    Assert.Equal("Synthetic scan line one\nInvoice ZX-48213", page.Text);
+    Assert.Equal((2550, 3300), (page.Width, page.Height));
+    Assert.Equal(2, page.Lines.Count);
+    Assert.Equal(new OcrWord("ZX-48213", new OcrBox(500, 500, 900, 532), 88), page.Lines[1].Words[1]);
   }
 
   [Fact]
@@ -89,7 +108,11 @@ public sealed class TikaOcrTests : IDisposable
 
     using (MemoryStream input = new(Page))
     {
-      Assert.Equal(string.Empty, await ocr.RecognizeAsync(input, TestContext.Current.CancellationToken));
+      OcrPage? page = await ocr.RecognizeAsync(input, TestContext.Current.CancellationToken);
+
+      Assert.NotNull(page);
+      Assert.Equal(string.Empty, page.Text);
+      Assert.Empty(page.Lines);
     }
   }
 
@@ -111,6 +134,22 @@ public sealed class TikaOcrTests : IDisposable
   public async Task RecognizeAsync_AnswerThatIsNotXml_ThrowsExtractionFailed()
   {
     _tika.Answer(HttpStatusCode.OK, "<html><body><div class=\"page\">&ldquo;</div></body></html>");
+    TikaOcr ocr = CreateOcr();
+
+    using (MemoryStream input = new(Page))
+    {
+      await Assert.ThrowsAsync<ExtractionFailedException>(() => ocr.RecognizeAsync(input, TestContext.Current.CancellationToken));
+    }
+  }
+
+  [Fact]
+  public async Task RecognizeAsync_HocrWithoutABox_ThrowsExtractionFailed()
+  {
+    _tika.Answer(HttpStatusCode.OK, """
+      <html xmlns="http://www.w3.org/1999/xhtml"><body><div class="page"><div class="ocr">
+      <div class="ocr_page" title="bbox 0 0 100 100"><span class="ocr_line" title="baseline 0 0"><span class="ocrx_word" title="x_wconf 90">word</span></span></div>
+      </div></div></body></html>
+      """);
     TikaOcr ocr = CreateOcr();
 
     using (MemoryStream input = new(Page))

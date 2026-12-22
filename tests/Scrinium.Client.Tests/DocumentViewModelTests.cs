@@ -365,24 +365,56 @@ public sealed class DocumentViewModelTests : IDisposable
   }
 
   [Fact]
-  public async Task OpenAsync_Bundle_FetchesEveryThumbnailOnceAndShowsItsImage()
+  public async Task OpenAsync_Bundle_FetchesNoThumbnailUntilItsEntryIsOnScreen()
+  {
+    List<Guid> sheets = SetupBundle(10423, 6);
+
+    await _viewer.OpenAsync(sheets[0]);
+
+    _apiClient.Verify(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    Assert.All(_viewer.Thumbnails, t => Assert.Null(t.Image));
+  }
+
+  [Fact]
+  public async Task ShowThumbnail_EntriesOnScreen_FetchesOnlyThoseOnceAndShowsTheirImages()
   {
     List<Guid> sheets = SetupBundle(10423, 6);
     List<Guid> fetched = [];
     _apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .Callback<Guid, CancellationToken>((id, _) => fetched.Add(id))
       .ReturnsAsync((Guid id, CancellationToken _) => ThumbnailOf(id));
-
     await _viewer.OpenAsync(sheets[0]);
-    await _viewer.NextCommand.ExecuteAsync(null);
 
-    Assert.Equal(sheets, fetched);
-    Assert.All(_viewer.Thumbnails, t => Assert.Equal(ThumbnailOf(t.SheetId), t.Image));
-    Assert.All(_viewer.Thumbnails, t => Assert.False(t.HasFailed));
+    foreach (ThumbnailItem item in _viewer.Thumbnails.Take(3))
+    {
+      _viewer.ShowThumbnail(item);
+    }
+
+    await _viewer.ThumbnailLoader.WhenIdleAsync();
+    Assert.Equal(sheets.Take(3).Order(), fetched.Order());
+    Assert.All(_viewer.Thumbnails.Take(3), t => Assert.Equal(ThumbnailOf(t.SheetId), t.Image));
+    Assert.All(_viewer.Thumbnails.Skip(3), t => Assert.Null(t.Image));
   }
 
   [Fact]
-  public async Task OpenAsync_ManySheets_FetchesAtMostFourThumbnailsAtOnce()
+  public async Task HideThumbnail_EntryLeftTheScreen_LetsGoOfItsImageAndShowsItAgainFromTheCache()
+  {
+    List<Guid> sheets = SetupBundle(10423, 2);
+    await _viewer.OpenAsync(sheets[0]);
+    ThumbnailItem item = _viewer.Thumbnails[1];
+    _viewer.ShowThumbnail(item);
+    await _viewer.ThumbnailLoader.WhenIdleAsync();
+
+    _viewer.HideThumbnail(item);
+    Assert.Null(item.Image);
+    _viewer.ShowThumbnail(item);
+
+    Assert.Equal(ThumbnailOf(sheets[1]), item.Image);
+    _apiClient.Verify(c => c.GetThumbnailAsync(sheets[1], It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task ShowThumbnail_ManyEntries_FetchesAtMostFourAtOnce()
   {
     List<Guid> sheets = SetupBundle(10423, 10);
     List<TaskCompletionSource<byte[]>> pending = [];
@@ -403,8 +435,12 @@ public sealed class DocumentViewModelTests : IDisposable
 
         return Task.FromResult(ThumbnailOf(id));
       });
+    await _viewer.OpenAsync(sheets[0]);
 
-    Task opening = _viewer.OpenAsync(sheets[0]);
+    foreach (ThumbnailItem item in _viewer.Thumbnails)
+    {
+      _viewer.ShowThumbnail(item);
+    }
 
     Assert.Equal(DocumentViewModel.ThumbnailConcurrency, fetched.Count);
     foreach (TaskCompletionSource<byte[]> answer in pending.ToList())
@@ -412,7 +448,7 @@ public sealed class DocumentViewModelTests : IDisposable
       answer.SetResult([1]);
     }
 
-    await opening;
+    await _viewer.ThumbnailLoader.WhenIdleAsync();
     Assert.Equal(sheets.Order(), fetched.Order());
   }
 
@@ -464,15 +500,19 @@ public sealed class DocumentViewModelTests : IDisposable
   }
 
   [Fact]
-  public async Task OpenAsync_ThumbnailFails_MarksItFailedWithoutPageErrorAndLoadsTheOthers()
+  public async Task ShowThumbnail_ThumbnailFails_MarksItFailedWithoutPageErrorAndLoadsTheOthers()
   {
     List<Guid> sheets = SetupBundle(10423, 3);
     _apiClient.Setup(c => c.GetThumbnailAsync(sheets[1], It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException(ScriniumApiClient.ThumbnailNotAvailableMessage, HttpStatusCode.NotFound));
-
     await _viewer.OpenAsync(sheets[0]);
-    await _viewer.NextCommand.ExecuteAsync(null);
 
+    foreach (ThumbnailItem item in _viewer.Thumbnails)
+    {
+      _viewer.ShowThumbnail(item);
+    }
+
+    await _viewer.ThumbnailLoader.WhenIdleAsync();
     Assert.Null(_viewer.PageError);
     Assert.True(_viewer.Thumbnails[1].HasFailed);
     Assert.Null(_viewer.Thumbnails[1].Image);
@@ -494,11 +534,12 @@ public sealed class DocumentViewModelTests : IDisposable
         ct.Register(() => answer.TrySetCanceled(ct));
         return answer.Task;
       });
-    Task opening = _viewer.OpenAsync(sheets[0]);
+    await _viewer.OpenAsync(sheets[0]);
     ThumbnailItem first = _viewer.Thumbnails[0];
+    _viewer.ShowThumbnail(first);
+    _viewer.ShowThumbnail(_viewer.Thumbnails[1]);
 
     _viewer.Dispose();
-    await opening;
 
     Assert.Equal(2, passed.Count);
     Assert.All(passed, ct => Assert.True(ct.IsCancellationRequested));
@@ -512,15 +553,28 @@ public sealed class DocumentViewModelTests : IDisposable
     List<Guid> sheets = SetupBundle(2, 1);
     TaskCompletionSource<byte[]> lateThumbnail = new();
     _apiClient.Setup(c => c.GetThumbnailAsync(sheets[0], It.IsAny<CancellationToken>())).Returns(lateThumbnail.Task);
-    Task opening = _viewer.OpenAsync(sheets[0]);
+    await _viewer.OpenAsync(sheets[0]);
     ThumbnailItem item = Assert.Single(_viewer.Thumbnails);
+    _viewer.ShowThumbnail(item);
 
     _viewer.Dispose();
     lateThumbnail.SetResult([7, 7, 7]);
-    await opening;
+    await _viewer.ThumbnailLoader.WhenIdleAsync();
 
     Assert.Null(item.Image);
     Assert.False(item.HasFailed);
+  }
+
+  [Fact]
+  public async Task ShowThumbnail_AfterDispose_FetchesNothing()
+  {
+    List<Guid> sheets = SetupBundle(2, 2);
+    await _viewer.OpenAsync(sheets[0]);
+    _viewer.Dispose();
+
+    _viewer.ShowThumbnail(_viewer.Thumbnails[1]);
+
+    _apiClient.Verify(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]

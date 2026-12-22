@@ -7,10 +7,14 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// One row of the result list: the matching sheet's thumbnail, the type badge, the title, the
-/// document number, the facts line and the snippet. The thumbnail arrives while the row is on screen.
+/// document number, the facts line, the snippet and the matching pages (UI-18). The thumbnail arrives
+/// while the row is on screen.
 /// </summary>
-public sealed partial class SearchResultItem : ObservableObject
+public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarget
 {
+  /// <summary>How many matching page numbers a row shows before "and 4 more".</summary>
+  public const int ShownMatchingPages = 3;
+
   /// <summary>Creates a row.</summary>
   /// <param name="title">The title, e.g. "Lease agreement" or "Document 10423 · Invoice.pdf" (see <see cref="DocumentTitle.ForResult"/>).</param>
   /// <param name="detail">The facts line, e.g. "Page 1 · Alex Morgan · Uploaded 1 Dec 2026".</param>
@@ -20,6 +24,8 @@ public sealed partial class SearchResultItem : ObservableObject
   /// <param name="snippet">The snippet's parts, whitespace already collapsed; <c>null</c> for none.</param>
   /// <param name="contentType">The source file's content type, e.g. "application/pdf"; <c>null</c> when unknown.</param>
   /// <param name="documentNumber">The bundle's document number; <c>null</c> when unknown.</param>
+  /// <param name="matchingPages">The bundle's matching pages in page order (some or all of them); <c>null</c> for none.</param>
+  /// <param name="matchingPageCount">How many pages match in all; <c>null</c> for the number of <paramref name="matchingPages"/>.</param>
   public SearchResultItem(
     string title,
     string detail,
@@ -28,7 +34,9 @@ public sealed partial class SearchResultItem : ObservableObject
     string? accessibleName = null,
     IReadOnlyList<SnippetPart>? snippet = null,
     string? contentType = null,
-    long? documentNumber = null)
+    long? documentNumber = null,
+    IReadOnlyList<MatchingPage>? matchingPages = null,
+    long? matchingPageCount = null)
   {
     ArgumentNullException.ThrowIfNull(title);
     ArgumentNullException.ThrowIfNull(detail);
@@ -41,6 +49,13 @@ public sealed partial class SearchResultItem : ObservableObject
     ContentType = contentType;
     DocumentNumber = documentNumber;
     TypeLabel = FileTypeLabel(contentType);
+    MatchingPages = matchingPages ?? [];
+    MatchingPageCount = Math.Max(matchingPageCount ?? MatchingPages.Count, MatchingPages.Count);
+    MatchingPagesText = DescribeMatchingPages(MatchingPages.Select(p => p.PageNumber).ToList(), MatchingPageCount);
+    MatchingPageLinks = LinksFor(bundleId, MatchingPages, MatchingPageCount);
+    long more = MatchingPageCount - MatchingPageLinks.Count;
+    MoreMatchingPagesText = more > 0 ? string.Format(CultureInfo.InvariantCulture, " and {0:N0} more", more) : string.Empty;
+    MatchingPagesPrefix = MatchingPageCount == 1 ? "Matches on page " : "Matches on pages ";
   }
 
   /// <summary>The title, e.g. "Lease agreement" or "Document 10423 · Invoice.pdf".</summary>
@@ -80,6 +95,27 @@ public sealed partial class SearchResultItem : ObservableObject
   /// <summary><c>true</c> when <see cref="Snippet"/> has text.</summary>
   public bool HasSnippet => Snippet.Count > 0;
 
+  /// <summary>The bundle's matching pages that came with the search, in page order; empty for a blank query.</summary>
+  public IReadOnlyList<MatchingPage> MatchingPages { get; }
+
+  /// <summary>How many of the bundle's pages match in all.</summary>
+  public long MatchingPageCount { get; }
+
+  /// <summary>"Matches on pages 3, 7, 9 and 4 more"; empty when no page is listed.</summary>
+  public string MatchingPagesText { get; }
+
+  /// <summary>"Matches on page " or "Matches on pages ", before the links.</summary>
+  public string MatchingPagesPrefix { get; }
+
+  /// <summary>The first <see cref="ShownMatchingPages"/> page numbers, each a link.</summary>
+  public IReadOnlyList<MatchingPageLink> MatchingPageLinks { get; }
+
+  /// <summary>" and 4 more" after the links, or empty.</summary>
+  public string MoreMatchingPagesText { get; }
+
+  /// <summary><c>true</c> when the row lists matching pages.</summary>
+  public bool HasMatchingPages => MatchingPageLinks.Count > 0;
+
   /// <summary>The thumbnail's image bytes; <c>null</c> while the row is off screen, loading, or when loading failed.</summary>
   [ObservableProperty]
   public partial byte[]? Image { get; internal set; }
@@ -91,7 +127,10 @@ public sealed partial class SearchResultItem : ObservableObject
   /// <summary>Creates the row for a search hit.</summary>
   /// <param name="hit">The hit.</param>
   /// <param name="zone">The time zone the upload day is taken in (the computer's local zone).</param>
-  public static SearchResultItem From(SearchHit hit, TimeZoneInfo zone)
+  /// <param name="showMatchingPages">
+  /// <c>false</c> leaves the matching pages out (a blank query lists every document, so every page "matches").
+  /// </param>
+  public static SearchResultItem From(SearchHit hit, TimeZoneInfo zone, bool showMatchingPages = true)
   {
     ArgumentNullException.ThrowIfNull(hit);
     ArgumentNullException.ThrowIfNull(zone);
@@ -104,7 +143,58 @@ public sealed partial class SearchResultItem : ObservableObject
       DescribeAccessibleName(hit, zone),
       CollapseSnippet(hit.Snippet),
       hit.ContentType,
-      hit.DocumentNumber);
+      hit.DocumentNumber,
+      showMatchingPages ? hit.MatchingPages : null,
+      showMatchingPages ? hit.MatchingPageCount : null);
+  }
+
+  /// <summary>
+  /// Returns "Matches on page 3", "Matches on pages 3 and 7", "Matches on pages 3, 7 and 9" or
+  /// "Matches on pages 3, 7, 9 and 4 more" (at most <see cref="ShownMatchingPages"/> numbers); empty
+  /// when no page is listed.
+  /// </summary>
+  /// <param name="pageNumbers">The listed matching pages, in page order.</param>
+  /// <param name="count">How many pages match in all.</param>
+  public static string DescribeMatchingPages(IReadOnlyList<int> pageNumbers, long count)
+  {
+    ArgumentNullException.ThrowIfNull(pageNumbers);
+    if (pageNumbers.Count == 0)
+    {
+      return string.Empty;
+    }
+
+    count = Math.Max(count, pageNumbers.Count);
+    List<MatchingPageLink> links = LinksFor(Guid.Empty, pageNumbers.Select(p => new MatchingPage(Guid.Empty, p)).ToList(), count);
+    StringBuilder text = new(count == 1 ? "Matches on page " : "Matches on pages ");
+    foreach (MatchingPageLink link in links)
+    {
+      text.Append(link.Text).Append(link.Separator);
+    }
+
+    long more = count - links.Count;
+    if (more > 0)
+    {
+      text.AppendFormat(CultureInfo.InvariantCulture, " and {0:N0} more", more);
+    }
+
+    return text.ToString();
+  }
+
+  private static List<MatchingPageLink> LinksFor(Guid bundleId, IReadOnlyList<MatchingPage> pages, long count)
+  {
+    int shown = Math.Min(pages.Count, ShownMatchingPages);
+    bool hasMore = count > shown;
+    List<MatchingPageLink> links = new(shown);
+    for (int i = 0; i < shown; i++)
+    {
+      // "3, 7 and 9" when these are all; "3, 7, 9 and 4 more" when more follow.
+      string separator = i == shown - 1 ? string.Empty
+        : i == shown - 2 && !hasMore ? " and "
+        : ", ";
+      links.Add(new MatchingPageLink(bundleId, pages[i].SheetId, pages[i].PageNumber, separator));
+    }
+
+    return links;
   }
 
   /// <summary>
@@ -254,6 +344,10 @@ public sealed partial class SearchResultItem : ObservableObject
 
     return result;
   }
+
+  void IThumbnailTarget.SetImage(byte[]? image) => Image = image;
+
+  void IThumbnailTarget.MarkFailed() => HasFailed = true;
 
   private static DateTime? UploadDay(SearchHit hit, TimeZoneInfo zone) =>
     hit.UploadedAt is DateTimeOffset uploadedAt ? TimeZoneInfo.ConvertTime(uploadedAt, zone).DateTime : null;

@@ -20,6 +20,21 @@ public interface IScriniumApiClient
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
   Task<SearchPage> SearchAsync(string query, SearchFilters filters, SearchSort sort, int offset, int limit, CancellationToken ct = default);
 
+  /// <summary>
+  /// Returns the pages of one document that match the query (find in the document, UI-18): a search filtered to the
+  /// document's number that asks for up to <see cref="FindMatchingPagesLimit"/> matching pages. The one hit's
+  /// <see cref="SearchHit.MatchingPages"/> lists them in page order; no hit means nothing matched.
+  /// </summary>
+  /// <param name="query">The search text, as for <see cref="SearchAsync"/>.</param>
+  /// <param name="documentNumber">The document's number.</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+  Task<SearchPage> FindInDocumentAsync(string query, long documentNumber, CancellationToken ct = default);
+
+  /// <summary>How many matching pages <see cref="FindInDocumentAsync"/> asks for: the API's largest <c>pages</c>.</summary>
+  public const int FindMatchingPagesLimit = 1000;
+
   /// <summary>Uploads one file as a new bundle. The server stores it and makes its sheets afterwards.</summary>
   /// <param name="content">The file's bytes.</param>
   /// <param name="fileName">The file's name, e.g. <c>Invoice.pdf</c>.</param>

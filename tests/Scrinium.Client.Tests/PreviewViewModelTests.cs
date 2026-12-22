@@ -139,6 +139,76 @@ public sealed class PreviewViewModelTests
   }
 
   [Fact]
+  public async Task ShowAsync_ResultWithMatchingPages_ListsThemInTheHitsTab()
+  {
+    PreviewViewModel preview = new(ThreePages().Object);
+
+    await preview.ShowAsync(ItemWithHits(SheetIds[0], count: 5, 1, 3));
+
+    Assert.True(preview.HasHits);
+    Assert.Equal(["Page 1", "Page 3"], preview.Hits.Select(h => h.Label));
+    Assert.Equal([SheetIds[0], SheetIds[2]], preview.Hits.Select(h => h.SheetId));
+    Assert.True(preview.Hits[0].IsCurrent);
+    Assert.Equal("and 3 more pages match", preview.HitsNote);
+    Assert.False(preview.IsHitsTabSelected);
+  }
+
+  [Fact]
+  public async Task ShowHitCommand_Hit_ShowsThatPageAndGoesBackToThePreviewTab()
+  {
+    PreviewViewModel preview = new(ThreePages().Object);
+    await preview.ShowAsync(ItemWithHits(SheetIds[0], count: 2, 1, 3));
+    preview.SelectHitsTabCommand.Execute(null);
+    Assert.True(preview.IsHitsTabSelected);
+
+    await preview.ShowHitCommand.ExecuteAsync(preview.Hits[1]);
+
+    Assert.False(preview.IsHitsTabSelected);
+    Assert.Equal(SheetIds[2], preview.CurrentSheetId);
+    Assert.Equal(PdfOf(SheetIds[2]), preview.Pdf);
+    Assert.Equal("Page 3 of 3", preview.PageLabel);
+    Assert.True(preview.Hits[1].IsCurrent);
+    Assert.False(preview.Hits[0].IsCurrent);
+  }
+
+  [Fact]
+  public async Task ShowHitCommand_HitOfAnotherResult_DoesNothing()
+  {
+    PreviewViewModel preview = new(ThreePages().Object);
+    await preview.ShowAsync(ItemWithHits(SheetIds[0], count: 1, 1));
+
+    await preview.ShowHitCommand.ExecuteAsync(new ThumbnailItem(SheetIds[2], 2));
+
+    Assert.Equal(SheetIds[0], preview.CurrentSheetId);
+  }
+
+  [Fact]
+  public async Task Close_AfterHits_EmptiesTheHitsTab()
+  {
+    PreviewViewModel preview = new(ThreePages().Object);
+    await preview.ShowAsync(ItemWithHits(SheetIds[0], count: 1, 1));
+    preview.SelectHitsTabCommand.Execute(null);
+
+    preview.Close();
+
+    Assert.Empty(preview.Hits);
+    Assert.False(preview.HasHits);
+    Assert.False(preview.IsHitsTabSelected);
+    Assert.Equal(string.Empty, preview.HitsNote);
+  }
+
+  [Fact]
+  public async Task ShowAsync_ResultWithoutMatchingPages_HasNoHits()
+  {
+    PreviewViewModel preview = new(ThreePages().Object);
+
+    await preview.ShowAsync(Item(SheetIds[0]));
+
+    Assert.False(preview.HasHits);
+    Assert.Equal(string.Empty, preview.HitsNote);
+  }
+
+  [Fact]
   public void Constructor_NullApiClient_ThrowsArgumentNullException()
   {
     Assert.Throws<ArgumentNullException>(() => new PreviewViewModel(null!)); // null! tests the guard.
@@ -156,6 +226,16 @@ public sealed class PreviewViewModelTests
 
   private static SearchResultItem Item(Guid sheetId) =>
     new("Lease", "Page 1", sheetId, BundleId, contentType: "application/pdf", documentNumber: 10423);
+
+  private static SearchResultItem ItemWithHits(Guid sheetId, long count, params int[] pages) =>
+    new(
+      "Lease",
+      "Page 1",
+      sheetId,
+      BundleId,
+      documentNumber: 10423,
+      matchingPages: pages.Select(p => new MatchingPage(SheetIds[p - 1], p)).ToList(),
+      matchingPageCount: count);
 
   private static byte[] PdfOf(Guid sheetId) => sheetId.ToByteArray();
 }

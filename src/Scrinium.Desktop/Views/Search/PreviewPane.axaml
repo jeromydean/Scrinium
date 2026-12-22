@@ -1,7 +1,8 @@
 <!-- UI-17: the preview of the selected result on the right of the search area: title, facts, Open,
      the page (pdf.js, like the viewer; the thumbnail stands in while it loads) and page flipping.
-     UI-28: Open beside and New window (UI-19) and the Hits, Details and Similar tabs (UI-18,
-     UI-14, SEARCH-19) are planned parts; Preview is the one working tab. -->
+     UI-18: the Hits tab lists the bundle's matching pages; a click shows that page in the preview.
+     UI-28: Open beside and New window (UI-19) and the Details and Similar tabs (UI-14, SEARCH-19)
+     are planned parts. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Scrinium.Client.ViewModels"
@@ -28,6 +29,47 @@
     <Style Selector="Border.tab.selected > TextBlock">
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource ScForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.tab">
+      <Setter Property="Padding" Value="0,0,0,8" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource ScFaintForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+    </Style>
+    <Style Selector="Button.tab.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource ScForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.tab.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource ScForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.hitFrame">
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+    </Style>
+    <Style Selector="Border.hitFrame.current">
+      <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+    </Style>
+    <Style Selector="Button.hit">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="6" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.hit:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+      <Setter Property="CornerRadius" Value="6" />
     </Style>
   </UserControl.Styles>
   <Border x:Name="PreviewPanel"
@@ -72,12 +114,20 @@
                   views:Planned.Feature="{x:Static planned:PlannedFeatures.NewWindow}" />
         </StackPanel>
         <StackPanel x:Name="PreviewTabs" Orientation="Horizontal" Spacing="18" Margin="0,10,0,-12">
-          <Border x:Name="PreviewTabPreview" Classes="tab selected" AutomationProperties.Name="Preview, selected tab">
-            <TextBlock Text="Preview" />
-          </Border>
-          <Border x:Name="PreviewTabHits" Classes="tab" views:Planned.Feature="{x:Static planned:PlannedFeatures.HitsTab}">
-            <TextBlock Text="Hits" />
-          </Border>
+          <Button x:Name="PreviewTabPreview"
+                  Classes="tab"
+                  Classes.selected="{Binding !Search.Preview.IsHitsTabSelected}"
+                  Content="Preview"
+                  Command="{Binding Search.Preview.SelectPreviewTabCommand}"
+                  AutomationProperties.Name="Preview tab" />
+          <Button x:Name="PreviewTabHits"
+                  Classes="tab"
+                  Classes.selected="{Binding Search.Preview.IsHitsTabSelected}"
+                  Content="Hits"
+                  Command="{Binding Search.Preview.SelectHitsTabCommand}"
+                  IsEnabled="{Binding Search.Preview.HasHits}"
+                  ToolTip.Tip="The matching pages of this document"
+                  AutomationProperties.Name="Hits tab" />
           <Border x:Name="PreviewTabDetails" Classes="tab" views:Planned.Feature="{x:Static planned:PlannedFeatures.DetailsTab}">
             <TextBlock Text="Details" />
           </Border>
@@ -114,27 +164,62 @@
 
       <Border Background="{DynamicResource ScWindowBackgroundBrush}" Padding="16">
         <Panel>
-          <Image x:Name="PreviewPlaceholder"
-                 Source="{Binding Search.Preview.Placeholder, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}"
-                 Stretch="Uniform"
-                 IsVisible="{Binding Search.Preview.Pdf, Converter={x:Static ObjectConverters.IsNull}}" />
-          <viewer:PdfPageView x:Name="PreviewPageView"
-                              Pdf="{Binding Search.Preview.Pdf}"
-                              KeepAlive="True"
-                              IsVisible="{Binding Search.Preview.Pdf, Converter={x:Static ObjectConverters.IsNotNull}}" />
-          <ProgressBar x:Name="PreviewLoadingIndicator"
-                       IsIndeterminate="True"
-                       VerticalAlignment="Top"
-                       IsVisible="{Binding Search.Preview.IsLoading}" />
-          <StackPanel x:Name="PreviewErrorPanel"
-                      Orientation="Horizontal"
-                      Spacing="8"
-                      HorizontalAlignment="Center"
-                      VerticalAlignment="Center"
-                      IsVisible="{Binding Search.Preview.HasError}">
-            <mi:MaterialIcon Kind="AlertCircleOutline" Width="18" Height="18" Foreground="{DynamicResource ScErrorBrush}" />
-            <TextBlock x:Name="PreviewErrorText" Classes="error" Text="{Binding Search.Preview.Error}" TextWrapping="Wrap" MaxWidth="300" />
-          </StackPanel>
+          <!-- The page's web view is a native window drawn over everything, so the page is hidden rather than covered. -->
+          <ScrollViewer x:Name="PreviewHitsPanel"
+                        HorizontalScrollBarVisibility="Disabled"
+                        IsVisible="{Binding Search.Preview.IsHitsTabSelected}">
+            <StackPanel Spacing="6">
+              <ItemsControl x:Name="PreviewHitsList" ItemsSource="{Binding Search.Preview.Hits}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ThumbnailItem">
+                    <Button Classes="hit"
+                            Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Search.Preview.ShowHitCommand}"
+                            CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding Label}">
+                      <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Border Classes="hitFrame" Classes.current="{Binding IsCurrent}">
+                          <Panel Width="48" Height="62">
+                            <Border Classes="thumbnailPlaceholder" />
+                            <Image Source="{Binding Image, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}" Stretch="Uniform" />
+                          </Panel>
+                        </Border>
+                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock x:Name="PreviewHitsNote" Classes="small muted" Text="{Binding Search.Preview.HitsNote}" Margin="6,0" />
+            </StackPanel>
+          </ScrollViewer>
+          <Panel x:Name="PreviewPagePanel" IsVisible="{Binding !Search.Preview.IsHitsTabSelected}">
+            <Image x:Name="PreviewPlaceholder"
+                   Source="{Binding Search.Preview.Placeholder, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}"
+                   Stretch="Uniform"
+                   IsVisible="{Binding Search.Preview.Pdf, Converter={x:Static ObjectConverters.IsNull}}" />
+            <viewer:PdfPageView x:Name="PreviewPageView"
+                                Pdf="{Binding Search.Preview.Pdf}"
+                                KeepAlive="True"
+                                IsVisible="{Binding Search.Preview.Pdf, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <ProgressBar x:Name="PreviewLoadingIndicator"
+                         IsIndeterminate="True"
+                         VerticalAlignment="Top"
+                         IsVisible="{Binding Search.Preview.IsLoading}" />
+            <StackPanel x:Name="PreviewErrorPanel"
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        IsVisible="{Binding Search.Preview.HasError}">
+              <mi:MaterialIcon Kind="AlertCircleOutline" Width="18" Height="18" Foreground="{DynamicResource ScErrorBrush}" />
+              <TextBlock x:Name="PreviewErrorText" Classes="error" Text="{Binding Search.Preview.Error}" TextWrapping="Wrap" MaxWidth="300" />
+            </StackPanel>
+          </Panel>
         </Panel>
       </Border>
     </DockPanel>

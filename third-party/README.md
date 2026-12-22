@@ -81,6 +81,7 @@ Core, Npgsql and Polly. Plus the renderer (ING-1), through `Scrinium.Ingestion`:
 | BitMiracle.LibTiff.NET | 2.4.660 | BSD-3-Clause, plus libtiff's notice | `libtiff-net.txt` |
 | SkiaSharp and its native assets (including `SkiaSharp.NativeAssets.Linux.NoDependencies`) | 3.119.4 | MIT, bundled libraries as for Scrinium.Desktop | `skiasharp-harfbuzzsharp.txt`, `skiasharp-harfbuzzsharp-third-party-notices.txt` |
 | System.Security.Cryptography.Pkcs (pinned for PDFsharp, NU1902/NU1903) | 10.0.16 | MIT | `dotnet.txt` |
+| Tesseract's glyphless font (`tessdata/pdf.ttf`, embedded in `Scrinium.Ingestion` and in the page PDFs of OCR'd pages, VIEW-2) | from Tesseract 5.5.0 | Apache-2.0 | `tesseract-glyphless-font.txt` |
 
 None of the packages ships a license file, so the texts were written from the
 license each `.nuspec` declares, with its copyright line. The libraries PDFium

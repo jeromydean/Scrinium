@@ -114,6 +114,40 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   /// </summary>
   public string? ResultSummary => _hasResults ? Summarize(Results.Count, Total) : null;
 
+  /// <summary>
+  /// "3,912 matching pages · 0.21 s" (UI-18); <c>null</c> until a search has answered, and for a
+  /// blank query (it lists every document, so every page "matches"). See <see cref="DescribeMatchingPages"/>.
+  /// </summary>
+  [ObservableProperty]
+  public partial string? MatchingPagesSummary { get; private set; }
+
+  /// <summary>The query of the shown answer (a document opened from it starts find with it); empty while none has answered.</summary>
+  public string AnsweredQuery => _hasResults ? _currentQuery : string.Empty;
+
+  /// <summary>
+  /// Returns the results header's second part: "3,912 matching pages · 0.21 s", "1 matching page · 0.05 s",
+  /// or "more than 10,000 matching pages · 0.21 s" when the count is a lower bound; only the time when
+  /// the count is unknown.
+  /// </summary>
+  /// <param name="matchingPages">How many pages match, or <c>null</c> when unknown.</param>
+  /// <param name="isLowerBound"><c>true</c> when more pages match than <paramref name="matchingPages"/>.</param>
+  /// <param name="tookMs">How long the search took, in milliseconds.</param>
+  public static string DescribeMatchingPages(long? matchingPages, bool isLowerBound, long tookMs)
+  {
+    string took = string.Format(CultureInfo.InvariantCulture, "{0:0.00} s", Math.Max(tookMs, 0) / 1000.0);
+    if (matchingPages is not long count)
+    {
+      return took;
+    }
+
+    string pages = isLowerBound
+      ? string.Format(CultureInfo.InvariantCulture, "more than {0:N0} matching pages", count)
+      : count == 1
+        ? "1 matching page"
+        : string.Format(CultureInfo.InvariantCulture, "{0:N0} matching pages", count);
+    return pages + " · " + took;
+  }
+
   /// <summary><c>true</c> once a search has answered and the list shows its results.</summary>
   public bool HasAnswered => _hasResults;
 
@@ -165,11 +199,11 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Preview.Dispose();
   }
 
-  /// <summary>A row came on screen: fetches its thumbnail (see <see cref="ResultThumbnailLoader.Show"/>).</summary>
-  public void ShowThumbnail(SearchResultItem item) => Thumbnails.Show(item);
+  /// <summary>A row (or an entry of the preview's Hits tab) came on screen: fetches its thumbnail (see <see cref="ResultThumbnailLoader.Show"/>).</summary>
+  public void ShowThumbnail(IThumbnailTarget item) => Thumbnails.Show(item);
 
-  /// <summary>A row left the screen: lets go of its thumbnail (see <see cref="ResultThumbnailLoader.Hide"/>).</summary>
-  public void HideThumbnail(SearchResultItem item) => Thumbnails.Hide(item);
+  /// <summary>A row (or an entry of the preview's Hits tab) left the screen: lets go of its thumbnail (see <see cref="ResultThumbnailLoader.Hide"/>).</summary>
+  public void HideThumbnail(IThumbnailTarget item) => Thumbnails.Hide(item);
 
   /// <summary>
   /// Empties the query, the results, the preview and any error, forgets the cached thumbnails, and
@@ -190,6 +224,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Results.Clear();
     _hasResults = false;
     Total = 0;
+    MatchingPagesSummary = null;
     SearchError = null;
     IsSearching = false;
     IsLoadingMore = false;
@@ -289,6 +324,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     OnPropertyChanged(nameof(HasAnswered));
     OnPropertyChanged(nameof(IsEmptyResult));
     OnPropertyChanged(nameof(TabTitle));
+    OnPropertyChanged(nameof(AnsweredQuery));
   }
 
   // More pages exist, but the next offset is beyond what the API serves.
@@ -317,6 +353,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Results.Clear();
     _hasResults = false;
     Total = 0;
+    MatchingPagesSummary = null;
     SearchError = null;
     IsLoadingMore = false;
     IsSearching = true;
@@ -330,6 +367,9 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
       }
 
       Append(page);
+      MatchingPagesSummary = _currentQuery.Length == 0
+        ? null
+        : DescribeMatchingPages(page.MatchingPageTotal, page.MatchingPageTotalIsLowerBound, page.TookMs);
       IsSearching = false;
     }
     catch (ScriniumApiException ex) when (generation == _generation)
@@ -430,7 +470,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     TimeZoneInfo zone = _timeProvider.LocalTimeZone;
     foreach (SearchHit hit in page.Hits)
     {
-      Results.Add(SearchResultItem.From(hit, zone));
+      Results.Add(SearchResultItem.From(hit, zone, showMatchingPages: _currentQuery.Length > 0));
     }
 
     // An empty page means fewer results exist than the total said (documents were removed): stop loading.

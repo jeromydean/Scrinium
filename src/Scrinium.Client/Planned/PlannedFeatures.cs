@@ -11,9 +11,6 @@ public static class PlannedFeatures
   /// <summary>The rail's Home.</summary>
   public static PlannedFeature Home { get; } = new("Home", "Key figures, saved searches, your uploads and recent documents", ["UI-23"]);
 
-  /// <summary>The rail's Open.</summary>
-  public static PlannedFeature OpenDocuments { get; } = new("Open", "Documents open as tabs, side by side", ["UI-18"]);
-
   /// <summary>The rail's Saved.</summary>
   public static PlannedFeature Saved { get; } = new("Saved", "Your saved searches", ["SEARCH-18"]);
 
@@ -63,9 +60,6 @@ public static class PlannedFeatures
   public static PlannedFeature TagsFilter { get; } = new("Tags", "Filter by the documents' tags", ["LATER-1"]);
 
   // Results
-  /// <summary>Matching pages and search time beside the result count.</summary>
-  public static PlannedFeature MatchingPages { get; } = new("Matching pages and search time", "How many pages match and how long the search took", ["UI-18"]);
-
   /// <summary>The table view of the results.</summary>
   public static PlannedFeature TableView { get; } = new("Table view", "Results as a table with sortable columns", ["UI-30"]);
 
@@ -88,9 +82,6 @@ public static class PlannedFeatures
   /// <summary>Opening the previewed document in its own window.</summary>
   public static PlannedFeature NewWindow { get; } = new("New window", "Open in a window of its own", ["UI-19"]);
 
-  /// <summary>The preview's Hits tab.</summary>
-  public static PlannedFeature HitsTab { get; } = new("Hits", "Every matching page, to jump between hits", ["UI-18"]);
-
   /// <summary>The preview's Details tab.</summary>
   public static PlannedFeature DetailsTab { get; } = new("Details", "Document facts, file metadata, page text and access", ["UI-14"]);
 
@@ -98,24 +89,6 @@ public static class PlannedFeatures
   public static PlannedFeature SimilarTab { get; } = new("Similar", "Documents like this one", ["SEARCH-19"]);
 
   // Viewer
-  /// <summary>Zooming out.</summary>
-  public static PlannedFeature ZoomOut { get; } = new("Zoom out", "Make the page smaller", ["UI-18"]);
-
-  /// <summary>Zooming in.</summary>
-  public static PlannedFeature ZoomIn { get; } = new("Zoom in", "Make the page larger", ["UI-18"]);
-
-  /// <summary>Fitting the page to the width.</summary>
-  public static PlannedFeature FitWidth { get; } = new("Fit width", "Fit the page to the viewer's width", ["UI-18"]);
-
-  /// <summary>Rotating the page.</summary>
-  public static PlannedFeature Rotate { get; } = new("Rotate", "Turn the page a quarter turn", ["UI-18"]);
-
-  /// <summary>Finding words in the open document.</summary>
-  public static PlannedFeature FindInDocument { get; } = new("Find in document", "Find words in this document and jump between them", ["UI-18"]);
-
-  /// <summary>Selectable OCR text over scanned pages.</summary>
-  public static PlannedFeature OcrTextLayer { get; } = new("Selectable OCR text", "Select and copy the text of scanned pages", ["VIEW-2"]);
-
   /// <summary>Downloading the document.</summary>
   public static PlannedFeature Download { get; } = new("Download", "The original file, or the whole document as one PDF", ["ASM-2"]);
 
@@ -125,12 +98,12 @@ public static class PlannedFeatures
   /// <summary>Every planned part, in the order above.</summary>
   public static IReadOnlyList<PlannedFeature> All { get; } =
   [
-    Home, OpenDocuments, Saved, Tags, Inbox, Processing, Audit, Admin,
+    Home, Saved, Tags, Inbox, Processing, Audit, Admin,
     SearchScope, Notifications, Help,
     IndexStatus, SessionTimer,
     SavedSearches, DocumentType, UploadedBy, TagsFilter,
-    MatchingPages, TableView, GridView, SaveSearch, ExportResults, SelectResult,
-    OpenBeside, NewWindow, HitsTab, DetailsTab, SimilarTab,
-    ZoomOut, ZoomIn, FitWidth, Rotate, FindInDocument, OcrTextLayer, Download, DetailsPanel,
+    TableView, GridView, SaveSearch, ExportResults, SelectResult,
+    OpenBeside, NewWindow, DetailsTab, SimilarTab,
+    Download, DetailsPanel,
   ];
 }

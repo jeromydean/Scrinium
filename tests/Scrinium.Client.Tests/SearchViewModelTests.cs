@@ -831,6 +831,63 @@ public class SearchViewModelTests
     Assert.False(viewModel.IsEmptyResult);
   }
 
+  [Theory]
+  [InlineData(3912L, false, 210L, "3,912 matching pages · 0.21 s")]
+  [InlineData(10_000L, true, 210L, "more than 10,000 matching pages · 0.21 s")]
+  [InlineData(1L, false, 50L, "1 matching page · 0.05 s")]
+  [InlineData(0L, false, 7L, "0 matching pages · 0.01 s")]
+  [InlineData(12L, false, 4L, "12 matching pages · 0.00 s")]
+  [InlineData(12L, false, 0L, "12 matching pages · 0.00 s")]
+  [InlineData(null, false, 1234L, "1.23 s")]
+  public void DescribeMatchingPages_CountBoundAndTime_ReturnsTheHeaderText(long? pages, bool isLowerBound, long tookMs, string expected)
+  {
+    Assert.Equal(expected, SearchViewModel.DescribeMatchingPages(pages, isLowerBound, tookMs));
+  }
+
+  [Fact]
+  public async Task SearchCommand_Answer_ShowsMatchingPagesAndTimeAndTheRowsMatchingPages()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    SearchHit hit = new(Guid.NewGuid(), BundleId, 1, 7, MatchingPages: [new MatchingPage(Guid.NewGuid(), 2)], MatchingPageCount: 1);
+    AnswerAnySearch(apiClient, new SearchPage(1, 0, SearchViewModel.PageSize, [hit], MatchingPageTotal: 3912, TookMs: 210));
+    SearchViewModel viewModel = new(apiClient.Object, Time) { Query = " harbor " };
+
+    await viewModel.SearchCommand.ExecuteAsync(null);
+
+    Assert.Equal("3,912 matching pages · 0.21 s", viewModel.MatchingPagesSummary);
+    Assert.Equal("harbor", viewModel.AnsweredQuery);
+    Assert.Equal("Matches on page 2", viewModel.Results[0].MatchingPagesText);
+  }
+
+  [Fact]
+  public async Task SearchCommand_BlankQuery_ShowsNoMatchingPages()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    SearchHit hit = new(Guid.NewGuid(), BundleId, 1, 7, MatchingPages: [new MatchingPage(Guid.NewGuid(), 1)], MatchingPageCount: 1);
+    AnswerAnySearch(apiClient, new SearchPage(1, 0, SearchViewModel.PageSize, [hit], MatchingPageTotal: 1, TookMs: 3));
+    SearchViewModel viewModel = new(apiClient.Object, Time);
+
+    await viewModel.SearchCommand.ExecuteAsync(null);
+
+    Assert.Null(viewModel.MatchingPagesSummary);
+    Assert.False(viewModel.Results[0].HasMatchingPages);
+    Assert.Equal(string.Empty, viewModel.AnsweredQuery);
+  }
+
+  [Fact]
+  public async Task Clear_AfterAnAnswer_EmptiesTheMatchingPagesAndAnsweredQuery()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerAnySearch(apiClient, new SearchPage(0, 0, SearchViewModel.PageSize, [], MatchingPageTotal: 0, TookMs: 3));
+    SearchViewModel viewModel = new(apiClient.Object, Time) { Query = "x" };
+    await viewModel.SearchCommand.ExecuteAsync(null);
+
+    viewModel.Clear();
+
+    Assert.Null(viewModel.MatchingPagesSummary);
+    Assert.Equal(string.Empty, viewModel.AnsweredQuery);
+  }
+
   private static void AnswerAnySearch(Mock<IScriniumApiClient> apiClient, SearchPage page)
   {
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))

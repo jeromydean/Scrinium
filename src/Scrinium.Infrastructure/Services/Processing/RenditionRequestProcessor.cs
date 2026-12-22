@@ -9,7 +9,8 @@ namespace Scrinium.Infrastructure.Services.Processing;
 /// <summary>
 /// Renders missing renditions on request (RENDER-1). Claims every due request of one source file,
 /// renders just those pages and kinds through the splitter (the same child process as at upload),
-/// stores them under their <see cref="RenditionKeys"/> and deletes the requests. A failure is retried
+/// stores them under their <see cref="RenditionKeys"/> (a page PDF with the OCR text layer of the page's stored words,
+/// VIEW-2) and deletes the requests. A failure is retried
 /// with the ingestion backoff (<see cref="IngestionRetry"/>) until <see cref="ProcessingOptions.MaxAttempts"/>;
 /// a file that can't be rendered, or isn't there, fails the requests at once. A failed request keeps
 /// <see cref="RenditionRequest.FailedAt"/>, so the API reports the rendition as not available.
@@ -20,6 +21,7 @@ public sealed partial class RenditionRequestProcessor
   private readonly ISourceFileRepository _sourceFiles;
   private readonly IStorageService _storage;
   private readonly IDocumentSplitter _splitter;
+  private readonly IOcrTextLayerWriter _layerWriter;
   private readonly TimeProvider _timeProvider;
   private readonly ProcessingOptions _options;
   private readonly ILogger<RenditionRequestProcessor> _logger;
@@ -31,6 +33,7 @@ public sealed partial class RenditionRequestProcessor
     ISourceFileRepository sourceFiles,
     IStorageService storage,
     IDocumentSplitter splitter,
+    IOcrTextLayerWriter layerWriter,
     TimeProvider timeProvider,
     IOptions<ProcessingOptions> options,
     ILogger<RenditionRequestProcessor> logger)
@@ -39,6 +42,7 @@ public sealed partial class RenditionRequestProcessor
     ArgumentNullException.ThrowIfNull(sourceFiles);
     ArgumentNullException.ThrowIfNull(storage);
     ArgumentNullException.ThrowIfNull(splitter);
+    ArgumentNullException.ThrowIfNull(layerWriter);
     ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(options);
     ArgumentNullException.ThrowIfNull(logger);
@@ -46,6 +50,7 @@ public sealed partial class RenditionRequestProcessor
     _sourceFiles = sourceFiles;
     _storage = storage;
     _splitter = splitter;
+    _layerWriter = layerWriter;
     _timeProvider = timeProvider;
     _options = options.Value;
     _logger = logger;
@@ -117,8 +122,7 @@ public sealed partial class RenditionRequestProcessor
       Dictionary<int, PageRenditions> pages = rendered.Pages.ToDictionary(p => p.SourceIndex);
       foreach (RenditionRequest wanted in claimed)
       {
-        if (pages.TryGetValue(wanted.SourceIndex, out PageRenditions? page)
-          && await RenditionStore.PutAsync(_storage, file.Id, page, wanted.Kind, ct))
+        if (pages.TryGetValue(wanted.SourceIndex, out PageRenditions? page) && await PutAsync(file, page, wanted.Kind, ct))
         {
           stored++;
         }
@@ -131,6 +135,12 @@ public sealed partial class RenditionRequestProcessor
 
     return stored;
   }
+
+  // A page PDF gets the OCR text layer of the page's stored words (VIEW-2); other kinds are stored as rendered.
+  private Task<bool> PutAsync(SourceFile file, PageRenditions page, RenditionKind kind, CancellationToken ct) =>
+    kind == RenditionKind.Page
+      ? OcrLayeredPages.PutRenderedPageAsync(_storage, _layerWriter, file.Id, page, _logger, ct)
+      : RenditionStore.PutAsync(_storage, file.Id, page, kind, ct);
 
   private static string Describe(Exception exception) => exception.GetType().Name + ": " + exception.Message;
 

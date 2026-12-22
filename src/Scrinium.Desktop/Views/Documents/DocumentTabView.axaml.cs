@@ -1,7 +1,11 @@
 using System.ComponentModel;
 using System.Windows.Input;
+using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Viewer;
@@ -9,11 +13,13 @@ using Scrinium.Desktop.Viewer;
 namespace Scrinium.Desktop.Views.Documents;
 
 /// <summary>
-/// One open document's view (DOCK-1): toolbar, thumbnail strip and page. Its data context is the
+/// One open document's view (DOCK-1): toolbar, page strip and page. Its data context is the
 /// document's <see cref="DocumentViewModel"/>. It is created once per open document and lives until
-/// the tab closes (<see cref="ReleaseAsync"/>). The code-behind only turns the page keys (in the
-/// panel and in the web page) into the document's commands, sends Escape back to the search tab, and
-/// keeps the current thumbnail in view.
+/// the tab closes (<see cref="ReleaseAsync"/>). The code-behind only turns the viewer keys (in the
+/// panel and in the web page, see <see cref="ViewerKeys"/>) and Ctrl+wheel into the document's
+/// commands, sends Escape back to the search tab, handles Enter in the page box (shaking it when the
+/// page doesn't exist) and the find box's keys, tells the document which strip entries are on screen
+/// and what the page viewer reported, and keeps the current thumbnail in view.
 /// </summary>
 public sealed partial class DocumentTabView : UserControl
 {
@@ -26,6 +32,15 @@ public sealed partial class DocumentTabView : UserControl
     InitializeComponent();
     ViewerPanel.KeyDown += OnViewerKeyDown;
     PageView.PageKeyPressed += OnPageKeyPressed;
+    PageView.PageInfoReported += OnPageInfoReported;
+    PageArea.PointerWheelChanged += OnPageWheel;
+    ThumbnailList.ContainerPrepared += OnThumbnailPrepared;
+    ThumbnailList.ContainerClearing += OnThumbnailClearing;
+
+    // Tunnel: the text boxes would otherwise take Enter and the arrows for themselves.
+    PageBox.AddHandler(KeyDownEvent, OnPageBoxKeyDown, RoutingStrategies.Tunnel);
+    PageBox.LostFocus += OnPageBoxLostFocus;
+    FindInDocumentBox.AddHandler(KeyDownEvent, OnFindBoxKeyDown, RoutingStrategies.Tunnel);
   }
 
   /// <param name="document">The open document.</param>
@@ -57,6 +72,13 @@ public sealed partial class DocumentTabView : UserControl
     ViewerPanel.Focus();
   }
 
+  /// <summary>Puts the keyboard focus in the find box with its text selected (Ctrl+F).</summary>
+  public void FocusFind()
+  {
+    FindInDocumentBox.Focus();
+    FindInDocumentBox.SelectAll();
+  }
+
   /// <summary>The tab was closed: stops following the document and frees the page's web view.</summary>
   public Task ReleaseAsync()
   {
@@ -65,14 +87,129 @@ public sealed partial class DocumentTabView : UserControl
       _document.PropertyChanged -= OnDocumentPropertyChanged;
     }
 
+    PageView.PageInfoReported -= OnPageInfoReported;
+
     return PageView.ReleaseAsync();
   }
 
   private void OnViewerKeyDown(object? sender, KeyEventArgs e)
   {
-    if (e.KeyModifiers == KeyModifiers.None && Run(ViewerKeys.FromKey(e.Key)))
+    ViewerKeyAction action = ViewerKeys.FromKey(e.Key, e.KeyModifiers);
+
+    // In the page box and the find box, the arrows, Home and End edit the text; Escape leaves the box.
+    if (e.Source is TextBox && action is ViewerKeyAction.Previous or ViewerKeyAction.Next or ViewerKeyAction.First or ViewerKeyAction.Last)
+    {
+      return;
+    }
+
+    if (e.Source is TextBox && action == ViewerKeyAction.BackToSearch)
+    {
+      FocusViewer();
+      e.Handled = true;
+      return;
+    }
+
+    if (Run(action))
     {
       e.Handled = true;
+    }
+  }
+
+  private async void OnPageBoxKeyDown(object? sender, KeyEventArgs e)
+  {
+    // async void: an event handler.
+    if (e.Key != Key.Enter || _document is null)
+    {
+      return;
+    }
+
+    e.Handled = true;
+    if (await _document.GoToPageBoxAsync())
+    {
+      FocusViewer();
+    }
+    else
+    {
+      await ShakePageBoxAsync();
+    }
+  }
+
+  private void OnPageBoxLostFocus(object? sender, RoutedEventArgs e)
+  {
+    _document?.ResetPageBox();
+  }
+
+  private void OnFindBoxKeyDown(object? sender, KeyEventArgs e)
+  {
+    if (_document is null)
+    {
+      return;
+    }
+
+    ICommand? command = (e.Key, e.KeyModifiers) switch
+    {
+      (Key.Enter, KeyModifiers.None) => _document.SubmitFindCommand,
+      (Key.Enter, KeyModifiers.Shift) or (Key.Up, KeyModifiers.None) => _document.FindPreviousCommand,
+      (Key.Down, KeyModifiers.None) => _document.FindNextCommand,
+      _ => null,
+    };
+    if (command is null)
+    {
+      return;
+    }
+
+    e.Handled = true;
+    if (command.CanExecute(null))
+    {
+      command.Execute(null);
+    }
+  }
+
+  // A page number that doesn't exist shakes the box (its number is already back). The margins move
+  // it sideways without changing its width, so nothing beside it moves.
+  private Task ShakePageBoxAsync()
+  {
+    static KeyFrame Frame(double cue, double offset) =>
+      new() { Cue = new Cue(cue), Setters = { new Setter(MarginProperty, new Thickness(offset, 0, -offset, 0)) } };
+
+    Animation shake = new()
+    {
+      Duration = TimeSpan.FromMilliseconds(300),
+      Children = { Frame(0, 0), Frame(0.2, -6), Frame(0.4, 6), Frame(0.6, -4), Frame(0.8, 4), Frame(1, 0) },
+    };
+    return shake.RunAsync(PageBox);
+  }
+
+  // Ctrl+wheel over the page area zooms (over the web page itself, viewer.js sends it as a key).
+  private void OnPageWheel(object? sender, PointerWheelEventArgs e)
+  {
+    if (e.KeyModifiers == KeyModifiers.Control && e.Delta.Y != 0
+      && Run(e.Delta.Y > 0 ? ViewerKeyAction.ZoomIn : ViewerKeyAction.ZoomOut))
+    {
+      e.Handled = true;
+    }
+  }
+
+  private void OnPageInfoReported(object? sender, PageInfoEventArgs e)
+  {
+    _document?.ReportPage(e.Info);
+  }
+
+  // The virtualizing strip prepares a container for each entry it shows and clears it when the entry
+  // scrolls away: only those entries' thumbnails are fetched.
+  private void OnThumbnailPrepared(object? sender, ContainerPreparedEventArgs e)
+  {
+    if (_document is not null && e.Index < _document.Thumbnails.Count)
+    {
+      _document.ShowThumbnail(_document.Thumbnails[e.Index]);
+    }
+  }
+
+  private void OnThumbnailClearing(object? sender, ContainerClearingEventArgs e)
+  {
+    if (_document is not null && e.Container.DataContext is ThumbnailItem item)
+    {
+      _document.HideThumbnail(item);
     }
   }
 
@@ -94,12 +231,23 @@ public sealed partial class DocumentTabView : UserControl
       return true;
     }
 
+    if (action == ViewerKeyAction.FocusFind)
+    {
+      FocusFind();
+      return true;
+    }
+
     ICommand? command = action switch
     {
       ViewerKeyAction.Previous => _document.PreviousCommand,
       ViewerKeyAction.Next => _document.NextCommand,
       ViewerKeyAction.First => _document.FirstCommand,
       ViewerKeyAction.Last => _document.LastCommand,
+      ViewerKeyAction.FindNext => _document.FindNextCommand,
+      ViewerKeyAction.FindPrevious => _document.FindPreviousCommand,
+      ViewerKeyAction.ZoomIn => _document.ZoomInCommand,
+      ViewerKeyAction.ZoomOut => _document.ZoomOutCommand,
+      ViewerKeyAction.ResetZoom => _document.ResetZoomCommand,
       _ => null,
     };
     if (command is null)

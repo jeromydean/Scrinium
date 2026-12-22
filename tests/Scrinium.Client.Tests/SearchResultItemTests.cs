@@ -208,4 +208,74 @@ public sealed class SearchResultItemTests
     Assert.Equal(string.Empty, item.DocumentNumberText);
     Assert.False(item.HasTypeLabel);
   }
+
+  [Theory]
+  [InlineData(new int[0], 0L, "")]
+  [InlineData(new[] { 3 }, 1L, "Matches on page 3")]
+  [InlineData(new[] { 3, 7 }, 2L, "Matches on pages 3 and 7")]
+  [InlineData(new[] { 3, 7, 9 }, 3L, "Matches on pages 3, 7 and 9")]
+  [InlineData(new[] { 3, 7, 9, 10, 11, 12, 15 }, 10L, "Matches on pages 3, 7, 9 and 7 more")]
+  [InlineData(new[] { 3 }, 5L, "Matches on pages 3 and 4 more")]
+  [InlineData(new[] { 3, 7, 9 }, 1L, "Matches on pages 3, 7 and 9")]
+  [InlineData(new[] { 3, 7, 9 }, 12_345L, "Matches on pages 3, 7, 9 and 12,342 more")]
+  public void DescribeMatchingPages_PagesAndCount_ReturnsTheRowText(int[] pages, long count, string expected)
+  {
+    Assert.Equal(expected, SearchResultItem.DescribeMatchingPages(pages, count));
+  }
+
+  [Fact]
+  public void From_HitWithSevenOfTenMatchingPages_LinksTheFirstThreeAndSaysHowManyMore()
+  {
+    SearchHit hit = new(SheetId, BundleId, 3, 10423, MatchingPages: PagesOf(3, 7, 9, 10, 11, 12, 15), MatchingPageCount: 10);
+
+    SearchResultItem item = SearchResultItem.From(hit, TimeZoneInfo.Utc);
+
+    Assert.True(item.HasMatchingPages);
+    Assert.Equal("Matches on pages ", item.MatchingPagesPrefix);
+    Assert.Collection(
+      item.MatchingPageLinks,
+      l => Assert.Equal(("3", ", ", BundleId), (l.Text, l.Separator, l.BundleId)),
+      l => Assert.Equal(("7", ", "), (l.Text, l.Separator)),
+      l => Assert.Equal(("9", ""), (l.Text, l.Separator)));
+    Assert.Equal(" and 7 more", item.MoreMatchingPagesText);
+    Assert.Equal("Matches on pages 3, 7, 9 and 7 more", item.MatchingPagesText);
+    Assert.Equal(7, item.MatchingPages.Count);
+    Assert.Equal(10, item.MatchingPageCount);
+    Assert.Equal("Open page 3", item.MatchingPageLinks[0].AccessibleName);
+  }
+
+  [Fact]
+  public void From_HitWithThreeMatchingPages_JoinsTheLastWithAnd()
+  {
+    SearchHit hit = new(SheetId, BundleId, 3, 10423, MatchingPages: PagesOf(3, 7, 9), MatchingPageCount: 3);
+
+    SearchResultItem item = SearchResultItem.From(hit, TimeZoneInfo.Utc);
+
+    Assert.Equal([", ", " and ", ""], item.MatchingPageLinks.Select(l => l.Separator));
+    Assert.Equal(string.Empty, item.MoreMatchingPagesText);
+  }
+
+  [Fact]
+  public void From_HitWithoutMatchingPages_ShowsNone()
+  {
+    SearchResultItem item = SearchResultItem.From(new SearchHit(SheetId, BundleId, 1, 10423), TimeZoneInfo.Utc);
+
+    Assert.False(item.HasMatchingPages);
+    Assert.Empty(item.MatchingPageLinks);
+    Assert.Equal(string.Empty, item.MatchingPagesText);
+    Assert.Equal(0, item.MatchingPageCount);
+  }
+
+  [Fact]
+  public void From_MatchingPagesLeftOut_ShowsNone()
+  {
+    SearchHit hit = new(SheetId, BundleId, 3, 10423, MatchingPages: PagesOf(1, 2), MatchingPageCount: 2);
+
+    SearchResultItem item = SearchResultItem.From(hit, TimeZoneInfo.Utc, showMatchingPages: false);
+
+    Assert.False(item.HasMatchingPages);
+    Assert.Empty(item.MatchingPages);
+  }
+
+  private static List<MatchingPage> PagesOf(params int[] pages) => pages.Select(p => new MatchingPage(Guid.NewGuid(), p)).ToList();
 }

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -7,7 +8,8 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// The search's preview pane: the selected result's page, with its title and facts, and flipping
-/// through the bundle's pages. Only the latest selection's answers are shown.
+/// through the bundle's pages; its Hits tab lists the bundle's matching pages (UI-18). Only the latest
+/// selection's answers are shown.
 /// </summary>
 public sealed partial class PreviewViewModel : ObservableObject, IDisposable
 {
@@ -76,6 +78,20 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   /// <summary>The sheet shown now (the result's own until the user flips), or <c>null</c> while closed.</summary>
   public Guid? CurrentSheetId => Item is null ? null : _sheets.Count > 0 ? _sheets[_index].SheetId : Item.SheetId;
 
+  /// <summary><c>true</c> while the Hits tab is shown instead of the page.</summary>
+  [ObservableProperty]
+  public partial bool IsHitsTabSelected { get; set; }
+
+  /// <summary>The previewed bundle's matching pages that came with the search (thumbnail and "Page 7").</summary>
+  public ObservableCollection<ThumbnailItem> Hits { get; } = [];
+
+  /// <summary><c>true</c> when the Hits tab lists pages.</summary>
+  public bool HasHits => Hits.Count > 0;
+
+  /// <summary>"and 4 more pages match" under the list when more pages match than came with the search; empty otherwise.</summary>
+  [ObservableProperty]
+  public partial string HitsNote { get; private set; } = string.Empty;
+
   /// <summary><c>true</c> when a page before the current one exists.</summary>
   public bool CanGoPrevious => _sheets.Count > 0 && _index > 0;
 
@@ -98,6 +114,17 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     Item = item;
     Placeholder = placeholder ?? item.Image;
     Facts = DescribeFacts(item, -1, 0);
+    foreach (MatchingPage hit in item.MatchingPages)
+    {
+      if (hit.PageNumber >= 1)
+      {
+        Hits.Add(new ThumbnailItem(hit.SheetId, hit.PageNumber - 1) { IsCurrent = hit.SheetId == item.SheetId });
+      }
+    }
+
+    long more = item.MatchingPageCount - Hits.Count;
+    HitsNote = more > 0 ? string.Format(CultureInfo.InvariantCulture, "and {0:N0} more pages match", more) : string.Empty;
+    OnPropertyChanged(nameof(HasHits));
 
     Task page = LoadPageAsync(item.SheetId, ct);
     Task sheets = LoadSheetsAsync(item, generation, ct);
@@ -145,6 +172,46 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     }
 
     return string.Join(" · ", parts);
+  }
+
+  /// <summary>Shows a matching page from the Hits tab, and goes back to the Preview tab.</summary>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task ShowHitAsync(ThumbnailItem? hit)
+  {
+    if (hit is null || Item is null || !Hits.Contains(hit))
+    {
+      return Task.CompletedTask;
+    }
+
+    IsHitsTabSelected = false;
+    for (int i = 0; i < _sheets.Count; i++)
+    {
+      if (_sheets[i].SheetId == hit.SheetId)
+      {
+        return i == _index && Pdf is not null ? Task.CompletedTask : GoToAsync(i);
+      }
+    }
+
+    // The page list hasn't arrived (or lacks the page): show the page on its own.
+    Placeholder = hit.Image;
+    MarkCurrentHit(hit.SheetId);
+    return LoadPageAsync(hit.SheetId, _cancellation.Token);
+  }
+
+  /// <summary>Shows the Preview tab.</summary>
+  [RelayCommand]
+  private void SelectPreviewTab() => IsHitsTabSelected = false;
+
+  /// <summary>Shows the Hits tab.</summary>
+  [RelayCommand]
+  private void SelectHitsTab() => IsHitsTabSelected = true;
+
+  private void MarkCurrentHit(Guid? sheetId)
+  {
+    foreach (ThumbnailItem hit in Hits)
+    {
+      hit.IsCurrent = hit.SheetId == sheetId;
+    }
   }
 
   [RelayCommand(CanExecute = nameof(CanGoPrevious), AllowConcurrentExecutions = true)]
@@ -248,6 +315,10 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     _sheets = [];
     _index = 0;
     Item = null;
+    Hits.Clear();
+    HitsNote = string.Empty;
+    IsHitsTabSelected = false;
+    OnPropertyChanged(nameof(HasHits));
     Facts = string.Empty;
     Pdf = null;
     Placeholder = null;
@@ -268,6 +339,11 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     OnPropertyChanged(nameof(CanGoPrevious));
     OnPropertyChanged(nameof(CanGoNext));
     OnPropertyChanged(nameof(CurrentSheetId));
+    if (_sheets.Count > 0)
+    {
+      MarkCurrentHit(CurrentSheetId);
+    }
+
     PreviousCommand.NotifyCanExecuteChanged();
     NextCommand.NotifyCanExecuteChanged();
   }

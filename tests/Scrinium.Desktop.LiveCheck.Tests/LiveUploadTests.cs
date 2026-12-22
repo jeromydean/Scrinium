@@ -53,6 +53,28 @@ public sealed class LiveUploadTests
   }
 
   [Fact]
+  public void PageLinesWithFindWord_RunId_PutsTheFindWordOnPagesOneAndThreeOnlyAndTheRunIdOnEveryPage()
+  {
+    string word = LiveUpload.FindWordFor(RunId);
+
+    IReadOnlyList<IReadOnlyList<string>> pages = LiveUpload.PageLinesWithFindWord(RunId);
+
+    Assert.Equal(LiveUpload.PageCount, pages.Count);
+    Assert.Equal([true, false, true], pages.Select(lines => lines.Any(line => line.Contains(word, StringComparison.Ordinal))));
+    Assert.Equal([1, 3], LiveUpload.FindWordPages);
+    Assert.All(pages, lines => Assert.Contains(lines, line => line.Contains(RunId, StringComparison.Ordinal)));
+    Assert.DoesNotContain(word, LiveUpload.FileNameFor(RunId), StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void SyntheticPdfWithFindWord_RunId_IsAPdf()
+  {
+    byte[] pdf = LiveUpload.SyntheticPdfWithFindWord(RunId);
+
+    Assert.Equal("%PDF", Encoding.ASCII.GetString(pdf, 0, 4));
+  }
+
+  [Fact]
   public void SyntheticPdfWithWordOnPage2_RunId_IsAPdf()
   {
     byte[] pdf = LiveUpload.SyntheticPdfWithWordOnPage2(RunId);

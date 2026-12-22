@@ -111,6 +111,26 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     }
 
     AddFilterParameters(parameters, filters);
+    return await SendSearchAsync(parameters, ct);
+  }
+
+  public async Task<SearchPage> FindInDocumentAsync(string query, long documentNumber, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(query);
+
+    List<KeyValuePair<string, string>> parameters =
+    [
+      new("q", query),
+      new("offset", "0"),
+      new("limit", "1"),
+      new("pages", IScriniumApiClient.FindMatchingPagesLimit.ToString(CultureInfo.InvariantCulture)),
+    ];
+    AddFilterParameters(parameters, new SearchFilters { DocumentNumbers = [documentNumber] });
+    return await SendSearchAsync(parameters, ct);
+  }
+
+  private async Task<SearchPage> SendSearchAsync(List<KeyValuePair<string, string>> parameters, CancellationToken ct)
+  {
     string path = SearchPath + BuildQueryString(parameters);
 
     try

@@ -1,9 +1,15 @@
 // Scrinium page viewer (UI-3). Called from PdfPageView through InvokeScript (see PdfPageScript.cs);
 // answers through invokeCSharpAction, which Avalonia.Controls.WebView provides.
 //
-// Messages to the app: "ready" (pdf.js loaded), "rendered", "error:<text>", "key:<KeyboardEvent.key>",
+// Messages to the app: "ready" (pdf.js loaded), "rendered", "error:<text>", "key:<name>" (a viewer key:
+// a KeyboardEvent.key value, or Shift+F3, Control+Plus, Control+Minus, Control+0, Control+F,
+// Control+WheelUp, Control+WheelDown), "info:<json>" (UI-18: the page was drawn; see PageInfoMessage.cs),
 // "asset:<id>:<kind>:<filename>" (VIEW-1: pdf.js wants an optional file; answered by assetLoaded or
 // assetFailed).
+//
+// UI-18 / VIEW-2: each page is drawn the way the app's view says (zoom or fit, an extra rotation, the
+// words find marks, the OCR tint), with pdf.js's text layer over the canvas so its text can be
+// selected and copied. A page whose text uses the glyphless OCR font is an OCR page.
 "use strict";
 
 (() => {
@@ -13,16 +19,36 @@
 
   const navigationKeys = new Set(["ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", "Escape"]);
   const resizeDelayMs = 100;
+  const wheelDelayMs = 80;
+
+  // 100% is the printed size: pdf.js draws 1 PDF point as 1 CSS pixel at scale 1.
+  const cssUnitsPerPoint = 96 / 72;
+
+  // The font OcrTextLayer (Scrinium.Ingestion) writes the recognized words in.
+  const ocrFontPattern = /GlyphLessFont/i;
+  const ocrFontBytes = new TextEncoder().encode("/GlyphLessFont");
+
+  const defaultView = { fit: "width", percent: 100, rotation: 0, marks: [], showOcrText: false, seq: 0 };
 
   let pdfjs = null;
   let currentPage = null;
+  let currentText = null;
+  let currentIsOcr = false;
+  let view = defaultView;
 
   // The loading task of the shown (or loading) PDF; destroying it frees the document (pdf.js 6 has
   // no destroy() on the document itself).
   let currentTask = null;
   let renderTask = null;
+  let textLayer = null;
   let generation = 0;
   let resizeTimer = 0;
+  let lastWheel = 0;
+  let shownPercent = 100;
+  let markCount = 0;
+  // For checks: the rotation of the page as last drawn (null before), and how many draws are running.
+  let drawnRotation = null;
+  let busy = 0;
 
   // pdf.js's optional files (wasm decoders, standard fonts, CMaps), asked for from the app because
   // this page can't fetch anything. Promises by "<kind>/<filename>", kept for the life of the page so
@@ -58,14 +84,30 @@
     }
   }
 
-  function canvas() { return document.getElementById("page"); }
+  function pageBox() { return document.getElementById("page"); }
+
+  function canvas() { return document.getElementById("canvas"); }
+
+  function textBox() { return document.getElementById("text"); }
 
   function messageBox() { return document.getElementById("message"); }
 
   function setMessage(text) {
     messageBox().textContent = text;
     messageBox().style.display = text ? "block" : "none";
-    canvas().style.display = text ? "none" : "block";
+    pageBox().style.display = text ? "none" : "block";
+  }
+
+  function readView(value) {
+    if (!value || typeof value !== "object") {
+      return defaultView;
+    }
+
+    const rotation = [0, 90, 180, 270].includes(value.rotation) ? value.rotation : 0;
+    const percent = Number.isFinite(value.percent) && value.percent > 0 ? value.percent : 100;
+    const fit = value.fit === "width" || value.fit === "page" ? value.fit : "none";
+    const marks = Array.isArray(value.marks) ? value.marks.filter((m) => typeof m === "string") : [];
+    return { fit, percent, rotation, marks, showOcrText: value.showOcrText === true, seq: Number(value.seq) || 0 };
   }
 
   async function forget() {
@@ -74,7 +116,17 @@
       renderTask = null;
     }
 
+    if (textLayer) {
+      textLayer.cancel();
+      textLayer = null;
+    }
+
+    textBox().replaceChildren();
     currentPage = null;
+    currentText = null;
+    currentIsOcr = false;
+    markCount = 0;
+    drawnRotation = null;
     if (currentTask) {
       const old = currentTask;
       currentTask = null;
@@ -92,8 +144,67 @@
     return bytes;
   }
 
-  // Draws the current page to fit the window's width, sharp on high-DPI screens.
-  async function draw(myGeneration) {
+  function contains(bytes, needle) {
+    outer: for (let i = 0; i + needle.length <= bytes.length; i++) {
+      for (let j = 0; j < needle.length; j++) {
+        if (bytes[i + j] !== needle[j]) {
+          continue outer;
+        }
+      }
+
+      return true;
+    }
+
+    return false;
+  }
+
+  // The page's text is OCR text when one of its fonts is the glyphless OCR font.
+  function usesOcrFont(page, text) {
+    const names = new Set(text.items.map((item) => item.fontName).filter(Boolean));
+    for (const name of names) {
+      try {
+        if (page.commonObjs.has(name) && ocrFontPattern.test(page.commonObjs.get(name).name || "")) {
+          return true;
+        }
+      } catch {
+        // Not loaded: the bytes decide.
+      }
+    }
+
+    return false;
+  }
+
+  function rotation() {
+    return ((currentPage.rotate || 0) + view.rotation) % 360;
+  }
+
+  // The scale for the view: fit the pane's width, the whole page, or a zoom level.
+  function scaleFor(page) {
+    const base = page.getViewport({ scale: 1, rotation: rotation() });
+    const width = Math.max(document.documentElement.clientWidth, 1);
+    const height = Math.max(document.documentElement.clientHeight, 1);
+    if (view.fit === "width") {
+      return width / base.width;
+    }
+
+    if (view.fit === "page") {
+      return Math.min(width / base.width, height / base.height);
+    }
+
+    return (view.percent / 100) * cssUnitsPerPoint;
+  }
+
+  // Draws the current page as the view says, sharp on high-DPI screens, then its text layer.
+  async function draw(myGeneration, scrollToMark) {
+    busy++;
+    try {
+      await drawPage(myGeneration, scrollToMark);
+    } finally {
+      busy--;
+    }
+  }
+
+  async function drawPage(myGeneration, scrollToMark) {
     if (!currentPage) {
       return;
     }
@@ -104,21 +215,22 @@
 
     const target = canvas();
     const ratio = window.devicePixelRatio || 1;
-    const width = Math.max(document.documentElement.clientWidth, 1);
-    const scale = width / currentPage.getViewport({ scale: 1 }).width;
-    const viewport = currentPage.getViewport({ scale: scale * ratio });
+    const scale = scaleFor(currentPage);
+    const cssViewport = currentPage.getViewport({ scale, rotation: rotation() });
+    const viewport = currentPage.getViewport({ scale: scale * ratio, rotation: rotation() });
     target.width = Math.floor(viewport.width);
     target.height = Math.floor(viewport.height);
-    target.style.width = Math.floor(viewport.width / ratio) + "px";
-    target.style.height = Math.floor(viewport.height / ratio) + "px";
+    const box = pageBox();
+    box.style.width = Math.floor(cssViewport.width) + "px";
+    box.style.height = Math.floor(cssViewport.height) + "px";
+    target.style.width = Math.floor(cssViewport.width) + "px";
+    target.style.height = Math.floor(cssViewport.height) + "px";
+    shownPercent = Math.max(1, Math.round((scale / cssUnitsPerPoint) * 100));
 
     const task = currentPage.render({ canvas: target, viewport });
     renderTask = task;
     try {
       await task.promise;
-      if (myGeneration === generation) {
-        post("rendered");
-      }
     } catch (e) {
       if (e && e.name === "RenderingCancelledException") {
         return;
@@ -130,6 +242,203 @@
         renderTask = null;
       }
     }
+
+    if (myGeneration !== generation) {
+      return;
+    }
+
+    await drawText(myGeneration, cssViewport, scale, scrollToMark);
+    if (myGeneration === generation) {
+      post("rendered");
+    }
+  }
+
+  // The text layer: pdf.js's TextLayer with the rules from pdf_viewer.css (viewer.html), so the
+  // invisible OCR words (and any other text) can be selected, copied and marked.
+  async function drawText(myGeneration, cssViewport, scale, scrollToMark) {
+    if (textLayer) {
+      textLayer.cancel();
+      textLayer = null;
+    }
+
+    const container = textBox();
+    container.replaceChildren();
+    container.style.setProperty("--total-scale-factor", String(scale));
+    container.style.setProperty("--scale-factor", String(scale));
+    container.style.setProperty("--scale-round-x", "1px");
+    container.style.setProperty("--scale-round-y", "1px");
+    if (!currentText) {
+      return;
+    }
+
+    const layer = new pdfjs.TextLayer({ textContentSource: currentText, container, viewport: cssViewport });
+    textLayer = layer;
+    try {
+      await layer.render();
+    } catch (e) {
+      if (e && e.name === "AbortException") {
+        return;
+      }
+
+      throw e;
+    }
+
+    if (myGeneration !== generation || textLayer !== layer) {
+      return;
+    }
+
+    markCount = mark(layer);
+    applyTint();
+    if (scrollToMark) {
+      const first = container.querySelector(".mark");
+      if (first) {
+        first.scrollIntoView({ block: "center", inline: "nearest" });
+      }
+    }
+
+    report();
+  }
+
+  function report() {
+    drawnRotation = view.rotation;
+    const hasText = !!currentText && currentText.items.some((item) => typeof item.str === "string" && item.str.trim().length > 0);
+    post("info:" + JSON.stringify({ seq: view.seq, percent: shownPercent, hasText, isOcr: currentIsOcr, marks: markCount }));
+  }
+
+  function applyTint() {
+    document.body.classList.toggle("ocrTint", view.showOcrText && currentIsOcr);
+  }
+
+  // Case- and accent-insensitive: "É" and "e" are the same letter; runs of white space are one space.
+  function fold(text) {
+    return text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+  }
+
+  function foldTerm(term) {
+    return fold(term).replace(/\s+/g, " ").trim();
+  }
+
+  // Marks every place the view's terms occur in the text layer; returns how many places. The layer's
+  // spans are read as one text (a line break counts as a space), so a phrase can cross spans.
+  function mark(layer) {
+    const terms = view.marks.map(foldTerm).filter((t) => t.length > 0);
+    const divs = layer.textDivs || [];
+    if (terms.length === 0 || divs.length === 0) {
+      return 0;
+    }
+
+    const items = currentText.items.filter((item) => typeof item.str === "string");
+    const lineEnds = items.length === divs.length ? items.map((item) => !!item.hasEOL) : null;
+    const chars = [];
+    const map = [];
+    const originals = divs.map((div) => div.textContent || "");
+    const push = (c, where) => {
+      if (/\s/.test(c)) {
+        if (chars.length === 0 || chars[chars.length - 1] === " ") {
+          return;
+        }
+
+        chars.push(" ");
+        map.push(where);
+        return;
+      }
+
+      chars.push(c);
+      map.push(where);
+    };
+    originals.forEach((text, d) => {
+      Array.from(text).forEach((ch, offset) => {
+        for (const c of fold(ch)) {
+          push(c, { d, offset });
+        }
+      });
+      if (lineEnds && lineEnds[d]) {
+        push(" ", null);
+      }
+    });
+
+    const haystack = chars.join("");
+    const ranges = [];
+    for (const term of terms) {
+      for (let at = haystack.indexOf(term); at >= 0; at = haystack.indexOf(term, at + term.length)) {
+        ranges.push([at, at + term.length]);
+      }
+    }
+
+    if (ranges.length === 0) {
+      return 0;
+    }
+
+    // Per span, the character ranges to wrap.
+    const perDiv = new Map();
+    for (const [start, end] of ranges) {
+      const spans = new Map();
+      for (let p = start; p < end; p++) {
+        const where = map[p];
+        if (!where) {
+          continue;
+        }
+
+        const span = spans.get(where.d) || { from: where.offset, to: where.offset };
+        span.from = Math.min(span.from, where.offset);
+        span.to = Math.max(span.to, where.offset);
+        spans.set(where.d, span);
+      }
+
+      for (const [d, span] of spans) {
+        const list = perDiv.get(d) || [];
+        list.push(span);
+        perDiv.set(d, list);
+      }
+    }
+
+    for (const [d, list] of perDiv) {
+      const chars = Array.from(originals[d]);
+      list.sort((a, b) => a.from - b.from);
+      const parts = [];
+      let next = 0;
+      for (const { from, to } of list) {
+        if (to < next) {
+          continue;
+        }
+
+        const start = Math.max(from, next);
+        if (start > next) {
+          parts.push(document.createTextNode(chars.slice(next, start).join("")));
+        }
+
+        const highlight = document.createElement("span");
+        highlight.className = "mark";
+        highlight.textContent = chars.slice(start, to + 1).join("");
+        parts.push(highlight);
+        next = to + 1;
+      }
+
+      if (next < chars.length) {
+        parts.push(document.createTextNode(chars.slice(next).join("")));
+      }
+
+      divs[d].replaceChildren(...parts);
+    }
+
+    return ranges.length;
+  }
+
+  function rect(element) {
+    if (!element) {
+      return null;
+    }
+
+    const r = element.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  }
+
+  function selectPageText() {
+    const range = document.createRange();
+    range.selectNodeContents(textBox());
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
   }
 
   window.scrinium = {
@@ -149,24 +458,39 @@
       }
     },
 
-    async showPage(base64) {
+    async showPage(base64, newView) {
       const myGeneration = ++generation;
+      view = readView(newView);
       try {
         await forget();
-        const task = pdfjs.getDocument({ data: toBytes(base64), isEvalSupported: false, BinaryDataFactory: AppBinaryDataFactory });
+        const bytes = toBytes(base64);
+        const hasOcrFontName = contains(bytes, ocrFontBytes);
+        const task = pdfjs.getDocument({ data: bytes, isEvalSupported: false, BinaryDataFactory: AppBinaryDataFactory });
         currentTask = task;
         const pdf = await task.promise;
         if (myGeneration !== generation) {
           return;
         }
 
-        currentPage = await pdf.getPage(1);
+        const page = await pdf.getPage(1);
         if (myGeneration !== generation) {
           return;
         }
 
+        currentPage = page;
         setMessage("");
-        await draw(myGeneration);
+        currentText = await page.getTextContent();
+        if (myGeneration !== generation) {
+          return;
+        }
+
+        currentIsOcr = hasOcrFontName;
+        await draw(myGeneration, true);
+        if (myGeneration === generation && !currentIsOcr && usesOcrFont(page, currentText)) {
+          currentIsOcr = true;
+          applyTint();
+          report();
+        }
       } catch (e) {
         if (myGeneration === generation) {
           setMessage("This page could not be drawn.");
@@ -175,10 +499,56 @@
       }
     },
 
-    async showMessage(text) {
-      generation++;
-      await forget();
-      setMessage(text);
+    // Changes how the shown page is drawn without loading it again.
+    async setView(newView) {
+      const old = view;
+      view = readView(newView);
+      if (!currentPage) {
+        return;
+      }
+
+      busy++;
+      try {
+        if (old.fit !== view.fit || old.percent !== view.percent || old.rotation !== view.rotation) {
+          await draw(generation, view.marks.join("\n") !== old.marks.join("\n"));
+        } else if (view.marks.join("\n") !== old.marks.join("\n")) {
+          await drawText(generation, currentPage.getViewport({ scale: scaleFor(currentPage), rotation: rotation() }), scaleFor(currentPage), true);
+        } else {
+          applyTint();
+          report();
+        }
+      } catch (e) {
+        post("error:render " + e);
+      } finally {
+        busy--;
+      }
+    },
+
+    // For checks: what the page shows now. "rotation" is the rotation as last drawn (null before the
+    // first draw) and "busy" says a draw is still running, so a check can wait for the screen.
+    diagnostics() {
+      const spans = Array.from(textBox().querySelectorAll(":scope > span:not(.markedContent)"));
+      const page = rect(canvas());
+      const inside = page ? spans.filter((span) => {
+        const r = span.getBoundingClientRect();
+        const x = (r.left + r.right) / 2;
+        const y = (r.top + r.bottom) / 2;
+        return x >= page.left && x <= page.right && y >= page.top && y <= page.bottom;
+      }).length : 0;
+      return {
+        loadId: window.scriniumLoadId,
+        text: currentText ? currentText.items.map((item) => (item.str || "") + (item.hasEOL ? "\n" : "")).join("") : null,
+        marks: textBox().querySelectorAll(".mark").length,
+        isOcr: currentIsOcr,
+        tinted: document.body.classList.contains("ocrTint"),
+        rotation: drawnRotation,
+        busy: busy > 0,
+        percent: shownPercent,
+        spans: spans.length,
+        spansOnPage: inside,
+        canvas: page,
+        layer: rect(textBox()),
+      };
     },
 
     assetLoaded(id, base64) {
@@ -205,21 +575,66 @@
       const target = canvas();
       target.width = 0;
       target.height = 0;
+      pageBox().style.width = "0";
+      pageBox().style.height = "0";
     },
   };
 
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
-      draw(generation).catch((e) => post("error:render " + e));
+      if (view.fit !== "none") {
+        draw(generation, false).catch((e) => post("error:render " + e));
+      }
     }, resizeDelayMs);
   });
 
-  // While the page has the keyboard focus, the app's keys still flip pages.
+  // While the page has the keyboard focus, the app's keys still work. Ctrl+A selects the page's
+  // text; Ctrl+C copies the selection (the browser's own).
   window.addEventListener("keydown", (e) => {
-    if (navigationKeys.has(e.key)) {
+    let name = null;
+    if (!e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (e.key === "F3") {
+        name = e.shiftKey ? "Shift+F3" : "F3";
+      } else if (!e.shiftKey && navigationKeys.has(e.key)) {
+        name = e.key;
+      }
+    } else if (e.ctrlKey && !e.altKey && !e.metaKey) {
+      const key = e.key.toLowerCase();
+      if (e.key === "+" || e.key === "=") {
+        name = "Control+Plus";
+      } else if (e.key === "-") {
+        name = "Control+Minus";
+      } else if (e.key === "0") {
+        name = "Control+0";
+      } else if (!e.shiftKey && key === "f") {
+        name = "Control+F";
+      } else if (!e.shiftKey && key === "a") {
+        e.preventDefault();
+        selectPageText();
+        return;
+      }
+    }
+
+    if (name) {
       e.preventDefault();
-      post("key:" + e.key);
+      post("key:" + name);
     }
   });
+
+  // Ctrl+wheel zooms (one level per notch; a touchpad's stream of events is thinned out).
+  window.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey) {
+      return;
+    }
+
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastWheel < wheelDelayMs || e.deltaY === 0) {
+      return;
+    }
+
+    lastWheel = now;
+    post("key:" + (e.deltaY < 0 ? "Control+WheelUp" : "Control+WheelDown"));
+  }, { passive: false });
 })();

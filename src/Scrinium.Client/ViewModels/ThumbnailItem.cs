@@ -3,8 +3,11 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Scrinium.Client.ViewModels;
 
-/// <summary>One entry of the viewer's thumbnail strip: a sheet of the open bundle.</summary>
-public sealed partial class ThumbnailItem : ObservableObject
+/// <summary>
+/// One entry of a document's page strip (a sheet of the open bundle), or of the preview's Hits tab
+/// (a matching page, UI-18). Its thumbnail arrives while it is on screen.
+/// </summary>
+public sealed partial class ThumbnailItem : ObservableObject, IThumbnailTarget
 {
   /// <summary>Creates the entry for the sheet at <paramref name="index"/> in its bundle.</summary>
   /// <param name="sheetId">The sheet.</param>
@@ -40,4 +43,22 @@ public sealed partial class ThumbnailItem : ObservableObject
   /// <summary><c>true</c> when the thumbnail could not be loaded.</summary>
   [ObservableProperty]
   public partial bool HasFailed { get; internal set; }
+
+  /// <summary>
+  /// The page's place among find's matching pages (1 for the first), or <c>null</c> when it doesn't
+  /// match or nothing is found (UI-18). It is not a count of hits on the page.
+  /// </summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasFindMark), nameof(FindMarkText))]
+  public partial int? FindOrder { get; internal set; }
+
+  /// <summary><c>true</c> when the page matches find (the strip shows its accent dot).</summary>
+  public bool HasFindMark => FindOrder is not null;
+
+  /// <summary>The accent dot's number, or empty.</summary>
+  public string FindMarkText => FindOrder is int order ? order.ToString(CultureInfo.InvariantCulture) : string.Empty;
+
+  void IThumbnailTarget.SetImage(byte[]? image) => Image = image;
+
+  void IThumbnailTarget.MarkFailed() => HasFailed = true;
 }
