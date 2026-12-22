@@ -75,6 +75,26 @@ services:
       timeout: 5s
       retries: 60
 
+  opensearch-dashboards:
+    # Same major.minor as opensearch (Dashboards requires it). Dashboards has no patch releases, so 3.10.0 for node 3.10.1.
+    image: opensearchproject/opensearch-dashboards:3.10.0
+    container_name: scrinium-opensearch-dashboards
+    # Web UI for looking inside the index (Discover, Dev Tools console). Nothing in Scrinium calls it.
+    environment:
+      OPENSEARCH_HOSTS: '["http://opensearch:9200"]'
+      # Dev only: the node runs without the security plugin, so Dashboards must not load its half either.
+      DISABLE_SECURITY_DASHBOARDS_PLUGIN: "true"
+    ports:
+      - "5601:5601"
+    depends_on:
+      opensearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:5601/api/status > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
   seaweedfs:
     image: chrislusf/seaweedfs:4.58
     container_name: scrinium-seaweedfs

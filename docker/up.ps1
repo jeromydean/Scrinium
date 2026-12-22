@@ -62,11 +62,25 @@ if (-not $SkipUserSecrets) {
   Write-Host 'User-secrets: ConnectionStrings:DefaultConnection set for Scrinium.API, Scrinium.Worker and Scrinium.Processing.' -ForegroundColor DarkGray
 }
 
+# Give OpenSearch Dashboards an index pattern for the 'scrinium' index and make it the default, so
+# Discover works without setup. A fixed id plus overwrite makes this idempotent; the pattern lives in
+# the node's .kibana index, so down.ps1 -Volumes deletes it and the next run creates it again. It can
+# exist before the Worker creates the index: Dashboards loads the field list when it opens the pattern.
+$dashboardsHeaders = @{ 'osd-xsrf' = 'true' }
+$indexPattern = @{ attributes = @{ title = 'scrinium'; timeFieldName = 'uploaded_at' } } | ConvertTo-Json -Compress
+Invoke-RestMethod -Method Post -Uri 'http://localhost:5601/api/saved_objects/index-pattern/scrinium?overwrite=true' `
+  -Headers $dashboardsHeaders -ContentType 'application/json' -Body $indexPattern | Out-Null
+$defaultIndex = @{ changes = @{ defaultIndex = 'scrinium' } } | ConvertTo-Json -Compress
+Invoke-RestMethod -Method Post -Uri 'http://localhost:5601/api/opensearch-dashboards/settings' `
+  -Headers $dashboardsHeaders -ContentType 'application/json' -Body $defaultIndex | Out-Null
+Write-Host 'OpenSearch Dashboards: index pattern ''scrinium'' (time field uploaded_at) set as default.' -ForegroundColor DarkGray
+
 Write-Host ''
 Write-Host 'Scrinium dev stack is up (details: docker/README.md)' -ForegroundColor Green
 Write-Host "  pgAdmin     http://localhost:5050          (no login; server 'Scrinium (dev)' preconfigured)"
 Write-Host "  PostgreSQL  localhost:5432                 db '$($config.POSTGRES_DB)', user '$($config.POSTGRES_USER)'"
 Write-Host '  OpenSearch  http://localhost:9200/         index ''scrinium'' (created by the Worker; no login, dev only)'
+Write-Host '  Dashboards  http://localhost:5601/         OpenSearch Dashboards (Discover, Dev Tools; no login, dev only)'
 Write-Host '  SeaweedFS   http://localhost:8888/         filer   (master UI: http://localhost:9333)'
 Write-Host '  Gotenberg   http://localhost:3000/         Office/text to PDF (processing worker only)'
 Write-Host '  Tika        http://localhost:9998/         metadata and page text (processing worker only)'

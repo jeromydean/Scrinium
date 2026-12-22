@@ -28,6 +28,7 @@ Podman is used when installed, otherwise Docker. On Windows/macOS, if Podman can
 | pgAdmin | http://localhost:5050 | – | No login (desktop mode). Server **Scrinium (dev)** is preconfigured and connects without a password prompt. |
 | PostgreSQL | `localhost:5432` | `postgres:5432` | `scrinium` / `scrinium-dev-only`. Databases: `scrinium` (app), `keycloak`. |
 | OpenSearch | http://localhost:9200/ | `http://opensearch:9200/` | none: the security plugin is off (dev only, see [OpenSearch](#opensearch)). Index `scrinium`, created by the Worker on start. |
+| OpenSearch Dashboards | http://localhost:5601/ | – | none (security plugin off, like the node). Web UI for the index: Discover and the Dev Tools console. Nothing in Scrinium calls it. |
 | SeaweedFS filer | http://localhost:8888/ | `http://seaweedfs:8888/` | none. Master UI: http://localhost:9333 |
 | Gotenberg | http://localhost:3000/ | `http://gotenberg:3000/` | none. Converts Office and text files to PDF (CONV-1); only the processing worker calls it. |
 | Tika | http://localhost:9998/ | `http://tika:9998/` | none. Reads file metadata and PDF page text (ING-5) and OCRs pages through its `ocr` preset (ING-3); only the processing worker calls it. |
@@ -211,6 +212,7 @@ The search index (SEARCH-14; chosen over Solr in SEARCH-12, see `docs/OPENSEARCH
 - **Heap:** 1 GiB in compose (`OPENSEARCH_JAVA_OPTS`), 512 MiB in the container tests.
 - **Data:** volume `scrinium_opensearch-data`; `down.ps1 -Volumes` deletes it with the rest.
 - **Look inside:** `curl "http://localhost:9200/scrinium/_count"`, or `curl "http://localhost:9200/scrinium/_mapping?pretty"`. Every document is routed by its bundle id, so a get by id needs `?routing=<bundleId>`.
+- **Dashboards:** http://localhost:5601/ (`opensearch-dashboards`; it requires the same major.minor version as the node, so bump both together). Dev Tools runs the same queries as `curl` (e.g. `GET scrinium/_mapping`). `up.ps1` creates the index pattern `scrinium` (time field `uploaded_at`) and makes it the default, so Discover works right away. The pattern lives in the `.kibana` index on the node; `down.ps1 -Volumes` deletes it and the next `up.ps1` creates it again. If a new field is missing in Discover, refresh the field list under Dashboards Management > Index patterns.
 
 ## Container tests
 
