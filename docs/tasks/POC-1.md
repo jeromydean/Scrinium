@@ -72,7 +72,7 @@ Two notes on test method: moving between windows through `Factory.MoveDockable` 
   - With in-window guides, or with `UseManagedWindows`, nothing happens.
   - The main window is deactivated during every drag: WSLg's compositor gives focus to Dock's drag-preview window, which Windows doesn't do.
   - The page survived all of it.
-  - Whether this is WSLg (Weston, rootless XWayland, releases outside the window going to the Windows desktop) or Dock on X11 in general can't be told on this machine: **it needs a real Linux desktop** (a VM or hardware, X11 and Wayland sessions).
+  - Whether this is WSLg (Weston, rootless XWayland, releases outside the window going to the Windows desktop) or Dock on X11 in general can't be told on this machine: **it needs a real Linux desktop** (a VM or hardware, X11 and Wayland sessions). *(2026-12-22: it was WSLg. Drags dock on a real Fedora desktop, GNOME on Wayland; see Open for review 2.)*
 - Commands that move tabs through the factory (Open beside, New window, the tab menu's Move to new window) work on Linux, so side by side and floating don't depend on drag and drop there.
 
 **Cost to keep in mind.** A hidden tab keeps its web view (one WebView2 or WebKitGTK instance per open document). Slice 1 measures the memory with 10 open documents.
@@ -296,7 +296,7 @@ Details and tables in `docs/benchmarks/VIEW-2.md`. In short:
   - screenshots, light and dark, of two documents side by side with the link on.
 - `docking-webview` (real window) adds Open beside, Move to new window and Move to main window steps, each checked for no reload.
 - A new headless live check, `-Only side-by-side`, opens two uploaded documents side by side, links them, flips pages with real keys, and checks both page boxes. It saves `side-by-side-light` and `side-by-side-dark`, which the agent compares with `04-side-by-side-light.png`.
-- The user checks floating windows and drag guides on Linux by hand (DOCK-2 is deferred; the agent's own Linux run is not part of this slice).
+- The user checks floating windows and drag guides on Linux by hand (DOCK-2 is deferred; the agent's own Linux run is not part of this slice). *(2026-12-22: checked on Fedora, GNOME on Wayland; all drags work and pages survive. See Open for review 2.)*
 - Definition of done passes (no container tests: nothing in persistence, the outbox, OpenSearch or storage changes).
 
 **Deviations (as built, 2026-12-22):**
@@ -395,6 +395,8 @@ Well over 5 files per slice: a milestone, as PLAN.md section 0 sets out.
    - (c) the agent sets up a Linux VM itself (needs a VM tool installed).
 
    Recommended: (a). The web-view risk, the reason for the spike, is settled on both platforms, and every docking action has a command that works without dragging.
+
+   **Answered 2026-12-22:** the user dragged tabs on a Fedora Hyper-V VM, GNOME on Wayland (the app through XWayland), with the app built and started by `docker/linux-vm.ps1`. Splitting at a pane's edge, floating out of the window, docking back onto a pane's centre and moving between panes all work with Dock's guides; an emptied pane collapses, the search tab can't be dragged or closed, and every page survived. The WSLg failure was WSLg, not Dock: nothing to report upstream. An X11 session is still to be tried (DOCK-2).
 3. **Find in the document** uses the server (matching pages, the same rules as search) plus marks on the page from pdf.js's text layer, not pdf.js's own find. pdf.js only ever has the current page, so its find can't count or jump across the document. OK?
 4. **Hit counts in the page strip.** The concept shows a number of hits per page. SEARCH-17 gives which pages match, not how many hits each has; counting needs the highlighted text of every matching page (heavy at 1000 pages). Proposed: mark matching pages and number them in find order; real per-page counts become a follow-up item. OK, or should counting be in scope?
 5. **Who uploaded.** Only subjects are stored. Proposed: "by you" or "by someone else" until a directory lookup exists (SEC-3's membership interface, or storing the uploader's display name at upload; a new item either way). Or store the display name from the token at upload now (a small schema change)?

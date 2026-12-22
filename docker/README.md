@@ -272,6 +272,34 @@ The search index (SEARCH-14; chosen over Solr in SEARCH-12, see `docs/OPENSEARCH
 - **Scale.** 1,000 documents are about 3,250 pages and 10 MB and take about 11 minutes with one processing slot (`docs/benchmarks/TEST-5.md`). 100,000 would be about 325,000 pages and 1 GB and, at the same rate, about 19 hours; more processing slots or workers shorten it.
 - **Tokens.** The script gets both users' tokens and refresh tokens from Keycloak and passes them through environment variables only; the generator renews them before they expire. Keycloak's dev realm ends a session after 10 hours, so a longer run stops with a token error; run the same command again to resume with new tokens.
 
+## Linux VM
+
+`linux-vm.ps1` runs the desktop app on a real Linux desktop (a Hyper-V VM or another machine reachable over SSH) against the API and Keycloak on this host. It builds a self-contained `linux-x64` copy into `artifacts\linux-vm` (with its own `obj` folders, so the normal Windows build isn't touched). It copies the build to `~/scrinium` on the VM over SSH and starts it on the VM's desktop.
+
+The app reaches the API and Keycloak through an SSH tunnel opened from this host. On the VM, `localhost:5233` and `localhost:8180` lead back here. The tunnel is needed because the stack and the API listen on loopback only, and because the API accepts tokens only when their issuer is `http://localhost:8180/realms/scrinium`. Keycloak names the issuer after the host the client used, so the VM must reach it as `localhost` too. Opening the tunnel from here needs no firewall rule and no admin rights on Windows.
+
+One-time setup on the VM (Fedora):
+
+```bash
+sudo dnf install openssh-server webkit2gtk4.1 libICE libSM fontconfig libicu dejavu-sans-fonts
+sudo systemctl enable --now sshd
+ip -4 addr show eth0        # the address for -VmHost
+```
+
+Then, with the stack and the API (and the Worker and processing worker, for search and uploads) running here, and signed in to the VM's desktop:
+
+```powershell
+.\docker\linux-vm.ps1 -VmHost 192.168.176.20 -VmUser me            # build, copy, start; returns when the app closes
+.\docker\linux-vm.ps1 -VmHost 192.168.176.20 -VmUser me -NoBuild   # copy and start the last build
+.\docker\linux-vm.ps1 -VmHost 192.168.176.20 -VmUser me -NoLaunch  # copy, then only hold the tunnel open
+.\docker\linux-vm.ps1 -BuildOnly                                   # build only
+```
+
+- **Passwords.** Without a key, SSH asks for the VM password twice (copy, then start). To set up a key once: `ssh-keygen -t ed25519`, then `Get-Content $HOME\.ssh\id_ed25519.pub | ssh me@192.168.176.20 "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"`.
+- **Desktop session.** The app is started with `systemd-run --user` so it runs in the signed-in desktop session (an SSH shell has no display). The VM user must be signed in to the desktop.
+- **The VM's address.** With Hyper-V's Default Switch it can change after a restart; check it again with `ip -4 addr` when SSH can't connect.
+- **X11 and Wayland.** The app uses Avalonia's X11 backend. On a Wayland session (Fedora GNOME has no X11 session any more) it runs through XWayland. For a native X11 session, install one (e.g. `sudo dnf group install xfce-desktop`) and pick it at the login screen.
+
 ## Data
 
 All data lives in named volumes (`scrinium_postgres-data`, `scrinium_pgadmin-data`, `scrinium_opensearch-data`, `scrinium_seaweedfs-data`). `.\docker\down.ps1 -Volumes` deletes all of it.
@@ -311,6 +339,7 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 | `e2e-smoke.ps1` | End-to-end smoke test (upload -> Worker -> OpenSearch access filter, outbox drained) |
 | `ui-live-check.ps1` | UI live check (TEST-4): uploads a document, waits until it is processed, then drives the real desktop window headless against the API (clicks, keys, screenshots). Same prerequisites as `e2e-smoke.ps1` |
 | `seed-sample-data.ps1` | Sample document set (TEST-5): loads synthetic documents through the API, resumable, or writes them to a folder with `-OutputFolder` (see "Sample data") |
+| `linux-vm.ps1` | Builds the desktop app for Linux, copies it to a VM over SSH and starts it there, tunnelling the API and Keycloak to this host (see "Linux VM") |
 | `postgres/init/` | First-start SQL (creates the `keycloak` database) |
 | `pgadmin/servers.json` | Preconfigured pgAdmin server |
 | `keycloak/import/` | Realm, roles, users, clients |

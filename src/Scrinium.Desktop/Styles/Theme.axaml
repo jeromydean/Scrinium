@@ -62,7 +62,9 @@
       <SolidColorBrush x:Key="DockSplitterIdleBrush" Color="Transparent" />
       <SolidColorBrush x:Key="DockSplitterHoverBrush" Color="#E1E5EB" />
       <SolidColorBrush x:Key="DockSplitterDragBrush" Color="#2F55C8" />
-      <SolidColorBrush x:Key="DockTargetIndicatorBrush" Color="#2F55C8" />
+      <!-- UI-19a: Dock shows a drop area at half opacity, so this is ScDockHintBrush at double alpha. -->
+      <SolidColorBrush x:Key="DockTargetIndicatorBrush" Color="#802F55C8" />
+      <SolidColorBrush x:Key="ScDockHintBrush" Color="#402F55C8" />
       <SolidColorBrush x:Key="DockDocumentTabSelectedForegroundBrush" Color="#1B2430" />
       <SolidColorBrush x:Key="DockDocumentTabPointerOverForegroundBrush" Color="#1B2430" />
       <SolidColorBrush x:Key="DockDocumentTabCloseSelectedForegroundBrush" Color="#1B2430" />
@@ -73,6 +75,62 @@
       <SolidColorBrush x:Key="DockWindowChromeBackgroundBrush" Color="#F3F5F8" />
       <SolidColorBrush x:Key="DockWindowChromeTitleBarBackgroundBrush" Color="#F3F5F8" />
       <SolidColorBrush x:Key="DockWindowChromeBorderBrush" Color="#E1E5EB" />
+      <!-- UI-19a: drag guide targets, per theme so their brushes follow the window's theme. -->
+      <DrawingImage x:Key="ScDockTargetTopImage">
+        <DrawingGroup>
+          <GeometryDrawing Brush="{DynamicResource ScCardBackgroundBrush}" Geometry="M5,1 H31 A4,4 0 0 1 35,5 V31 A4,4 0 0 1 31,35 H5 A4,4 0 0 1 1,31 V5 A4,4 0 0 1 5,1 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="2" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Geometry="M10,11 H26 V25 H10 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="1.5" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="{DynamicResource ScAccentBrush}" Geometry="M11,12 H25 V17 H11 Z" />
+        </DrawingGroup>
+      </DrawingImage>
+      <DrawingImage x:Key="ScDockTargetBottomImage">
+        <DrawingGroup>
+          <GeometryDrawing Brush="{DynamicResource ScCardBackgroundBrush}" Geometry="M5,1 H31 A4,4 0 0 1 35,5 V31 A4,4 0 0 1 31,35 H5 A4,4 0 0 1 1,31 V5 A4,4 0 0 1 5,1 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="2" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Geometry="M10,11 H26 V25 H10 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="1.5" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="{DynamicResource ScAccentBrush}" Geometry="M11,19 H25 V24 H11 Z" />
+        </DrawingGroup>
+      </DrawingImage>
+      <DrawingImage x:Key="ScDockTargetLeftImage">
+        <DrawingGroup>
+          <GeometryDrawing Brush="{DynamicResource ScCardBackgroundBrush}" Geometry="M5,1 H31 A4,4 0 0 1 35,5 V31 A4,4 0 0 1 31,35 H5 A4,4 0 0 1 1,31 V5 A4,4 0 0 1 5,1 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="2" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Geometry="M10,11 H26 V25 H10 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="1.5" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="{DynamicResource ScAccentBrush}" Geometry="M11,12 H16 V24 H11 Z" />
+        </DrawingGroup>
+      </DrawingImage>
+      <DrawingImage x:Key="ScDockTargetRightImage">
+        <DrawingGroup>
+          <GeometryDrawing Brush="{DynamicResource ScCardBackgroundBrush}" Geometry="M5,1 H31 A4,4 0 0 1 35,5 V31 A4,4 0 0 1 31,35 H5 A4,4 0 0 1 1,31 V5 A4,4 0 0 1 5,1 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="2" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Geometry="M10,11 H26 V25 H10 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="1.5" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="{DynamicResource ScAccentBrush}" Geometry="M20,12 H25 V24 H20 Z" />
+        </DrawingGroup>
+      </DrawingImage>
+      <DrawingImage x:Key="ScDockTargetCenterImage">
+        <DrawingGroup>
+          <GeometryDrawing Brush="{DynamicResource ScCardBackgroundBrush}" Geometry="M5,1 H31 A4,4 0 0 1 35,5 V31 A4,4 0 0 1 31,35 H5 A4,4 0 0 1 1,31 V5 A4,4 0 0 1 5,1 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="2" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Geometry="M10,11 H26 V25 H10 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="1.5" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="{DynamicResource ScAccentBrush}" Geometry="M11,12 H25 V24 H11 Z" />
+        </DrawingGroup>
+      </DrawingImage>
     </ResourceDictionary>
     <ResourceDictionary x:Key="Dark">
       <SolidColorBrush x:Key="ScAccentBrush" Color="#7D96F2" />
@@ -133,7 +191,9 @@
       <SolidColorBrush x:Key="DockSplitterIdleBrush" Color="Transparent" />
       <SolidColorBrush x:Key="DockSplitterHoverBrush" Color="#2A313C" />
       <SolidColorBrush x:Key="DockSplitterDragBrush" Color="#7D96F2" />
-      <SolidColorBrush x:Key="DockTargetIndicatorBrush" Color="#7D96F2" />
+      <!-- UI-19a: Dock shows a drop area at half opacity, so this is ScDockHintBrush at double alpha. -->
+      <SolidColorBrush x:Key="DockTargetIndicatorBrush" Color="#807D96F2" />
+      <SolidColorBrush x:Key="ScDockHintBrush" Color="#407D96F2" />
       <SolidColorBrush x:Key="DockDocumentTabSelectedForegroundBrush" Color="#E5E9EF" />
       <SolidColorBrush x:Key="DockDocumentTabPointerOverForegroundBrush" Color="#E5E9EF" />
       <SolidColorBrush x:Key="DockDocumentTabCloseSelectedForegroundBrush" Color="#E5E9EF" />
@@ -144,7 +204,66 @@
       <SolidColorBrush x:Key="DockWindowChromeBackgroundBrush" Color="#12161C" />
       <SolidColorBrush x:Key="DockWindowChromeTitleBarBackgroundBrush" Color="#12161C" />
       <SolidColorBrush x:Key="DockWindowChromeBorderBrush" Color="#2A313C" />
+      <!-- UI-19a: drag guide targets, per theme so their brushes follow the window's theme. -->
+      <DrawingImage x:Key="ScDockTargetTopImage">
+        <DrawingGroup>
+          <GeometryDrawing Brush="{DynamicResource ScCardBackgroundBrush}" Geometry="M5,1 H31 A4,4 0 0 1 35,5 V31 A4,4 0 0 1 31,35 H5 A4,4 0 0 1 1,31 V5 A4,4 0 0 1 5,1 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="2" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Geometry="M10,11 H26 V25 H10 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="1.5" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="{DynamicResource ScAccentBrush}" Geometry="M11,12 H25 V17 H11 Z" />
+        </DrawingGroup>
+      </DrawingImage>
+      <DrawingImage x:Key="ScDockTargetBottomImage">
+        <DrawingGroup>
+          <GeometryDrawing Brush="{DynamicResource ScCardBackgroundBrush}" Geometry="M5,1 H31 A4,4 0 0 1 35,5 V31 A4,4 0 0 1 31,35 H5 A4,4 0 0 1 1,31 V5 A4,4 0 0 1 5,1 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="2" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Geometry="M10,11 H26 V25 H10 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="1.5" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="{DynamicResource ScAccentBrush}" Geometry="M11,19 H25 V24 H11 Z" />
+        </DrawingGroup>
+      </DrawingImage>
+      <DrawingImage x:Key="ScDockTargetLeftImage">
+        <DrawingGroup>
+          <GeometryDrawing Brush="{DynamicResource ScCardBackgroundBrush}" Geometry="M5,1 H31 A4,4 0 0 1 35,5 V31 A4,4 0 0 1 31,35 H5 A4,4 0 0 1 1,31 V5 A4,4 0 0 1 5,1 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="2" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Geometry="M10,11 H26 V25 H10 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="1.5" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="{DynamicResource ScAccentBrush}" Geometry="M11,12 H16 V24 H11 Z" />
+        </DrawingGroup>
+      </DrawingImage>
+      <DrawingImage x:Key="ScDockTargetRightImage">
+        <DrawingGroup>
+          <GeometryDrawing Brush="{DynamicResource ScCardBackgroundBrush}" Geometry="M5,1 H31 A4,4 0 0 1 35,5 V31 A4,4 0 0 1 31,35 H5 A4,4 0 0 1 1,31 V5 A4,4 0 0 1 5,1 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="2" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Geometry="M10,11 H26 V25 H10 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="1.5" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="{DynamicResource ScAccentBrush}" Geometry="M20,12 H25 V24 H20 Z" />
+        </DrawingGroup>
+      </DrawingImage>
+      <DrawingImage x:Key="ScDockTargetCenterImage">
+        <DrawingGroup>
+          <GeometryDrawing Brush="{DynamicResource ScCardBackgroundBrush}" Geometry="M5,1 H31 A4,4 0 0 1 35,5 V31 A4,4 0 0 1 31,35 H5 A4,4 0 0 1 1,31 V5 A4,4 0 0 1 5,1 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="2" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Geometry="M10,11 H26 V25 H10 Z">
+            <GeometryDrawing.Pen><Pen Brush="{DynamicResource ScAccentBrush}" Thickness="1.5" /></GeometryDrawing.Pen>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="{DynamicResource ScAccentBrush}" Geometry="M11,12 H25 V24 H11 Z" />
+        </DrawingGroup>
+      </DrawingImage>
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
+  <!-- UI-19a: Dock's drag guide targets, as in design/ui-revamp/05-docking-drag-light.png: a 36 px
+       accent-bordered square with the pane drawn inside and the drop side filled (images per theme). -->
+  <x:Double x:Key="DockTargetSelectorSize">36</x:Double>
   <CornerRadius x:Key="ScCardCornerRadius">6</CornerRadius>
 </ResourceDictionary>

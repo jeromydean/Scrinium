@@ -3,7 +3,8 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
-        xmlns:views="using:Scrinium.Desktop.Views">
+        xmlns:views="using:Scrinium.Desktop.Views"
+        xmlns:dock="using:Dock.Avalonia.Controls">
   <Style Selector="Window">
     <Setter Property="FontSize" Value="13" />
     <Setter Property="Foreground" Value="{DynamicResource ScForegroundBrush}" />
@@ -355,5 +356,22 @@
     <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="4" />
+  </Style>
+
+  <!-- UI-19a: Dock's drag guide targets (images in Theme.axaml). -->
+  <Style Selector="dock|DockTarget /template/ Image#PART_TopSelector, dock|GlobalDockTarget /template/ Image#PART_TopSelector">
+    <Setter Property="Source" Value="{DynamicResource ScDockTargetTopImage}" />
+  </Style>
+  <Style Selector="dock|DockTarget /template/ Image#PART_BottomSelector, dock|GlobalDockTarget /template/ Image#PART_BottomSelector">
+    <Setter Property="Source" Value="{DynamicResource ScDockTargetBottomImage}" />
+  </Style>
+  <Style Selector="dock|DockTarget /template/ Image#PART_LeftSelector, dock|GlobalDockTarget /template/ Image#PART_LeftSelector">
+    <Setter Property="Source" Value="{DynamicResource ScDockTargetLeftImage}" />
+  </Style>
+  <Style Selector="dock|DockTarget /template/ Image#PART_RightSelector, dock|GlobalDockTarget /template/ Image#PART_RightSelector">
+    <Setter Property="Source" Value="{DynamicResource ScDockTargetRightImage}" />
+  </Style>
+  <Style Selector="dock|DockTarget /template/ Image#PART_CenterSelector, dock|GlobalDockTarget /template/ Image#PART_CenterSelector">
+    <Setter Property="Source" Value="{DynamicResource ScDockTargetCenterImage}" />
   </Style>
 </Styles>
