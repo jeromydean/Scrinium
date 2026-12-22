@@ -31,7 +31,7 @@ word found exactly its one bundle on the expected page (pages are numbered acros
 TIFF, JPEG and image-only PDF and the converted XLSX, PPTX, DOCX, ODT and RTF; the phrase found 3, `E11.9` 4,
 `metformin` 2, `A1c` 1, and every core patient's id and last name found exactly their bundles. The author and created
 filters returned results, and all 12 content types appeared in the marker's results. **`zoe` and `bronnimann` found
-nothing** (the accented spellings find both documents): page text is not accent-folded, follow-up SEARCH-20.
+nothing** (the accented spellings find both documents): page text is not accent-folded, follow-up SEARCH-20 (fixed 2026-12-22: both now find documents 30 and 71).
 
 ## Export mode
 

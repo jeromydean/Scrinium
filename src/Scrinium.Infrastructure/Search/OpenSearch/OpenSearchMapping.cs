@@ -10,8 +10,8 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// </summary>
 /// <remarks>
 /// The <c>standard</c> and file name fields drop English stop words from query text (but not when
-/// indexing). <c>simple_query_string</c> requires every word in at least one field, and <c>english</c>
-/// removes "the" from <c>page_text</c>; without the same in the other fields "the invoice" would demand
+/// indexing). <c>simple_query_string</c> requires every word in at least one field, and
+/// <see cref="PageTextAnalyzer"/> removes "the" from <c>page_text</c>; without the same in the other fields "the invoice" would demand
 /// "the" in a file name or title and miss a page that reads "the invoice". The cost: a stop word alone
 /// can't find a file name.
 /// </remarks>
@@ -39,7 +39,24 @@ public static class OpenSearchMapping
   /// <summary>The query-time analyzer of file names: <see cref="FileNameAnalyzer"/> plus English stop words.</summary>
   public const string FileNameSearchAnalyzer = "text_filename_search";
 
+  /// <summary>
+  /// The analyzer of page text, for indexing and query text alike: OpenSearch's built-in <c>english</c>
+  /// analyzer (possessives, lowercase, English stop words, Porter stemming) rebuilt as a custom analyzer
+  /// with accent folding after the lowercase step. The folding keeps the original token beside the folded
+  /// one, so <c>zoe</c> finds "Zoë", and a search for <c>Zoë</c> matches both tokens of an exact spelling
+  /// and ranks it above "Zoe".
+  /// </summary>
+  public const string PageTextAnalyzer = "page_text_english";
+
   private const string FileNameTokenizer = "filename_tokenizer";
+
+  private const string EnglishStopFilter = "english_stop";
+
+  private const string EnglishStemmerFilter = "english_stemmer";
+
+  private const string EnglishPossessiveStemmerFilter = "english_possessive_stemmer";
+
+  private const string PageTextFoldingFilter = "page_text_asciifolding";
 
   /// <summary>The mapping of each field: its OpenSearch type and, for text, its analyzers.</summary>
   public static IReadOnlyList<OpenSearchFieldMapping> Fields { get; } =
@@ -51,7 +68,7 @@ public static class OpenSearchMapping
     Keyword(OpenSearchFields.SourceFileIdField),
     new(OpenSearchFields.SourceIndexField, "integer"),
     new(OpenSearchFields.DocNumberField, "long"),
-    new(OpenSearchFields.PageTextField, "text", "english"),
+    new(OpenSearchFields.PageTextField, "text", PageTextAnalyzer),
     Keyword(OpenSearchFields.TextSourceField),
     Keyword(OpenSearchFields.AccessTokensField),
     new(OpenSearchFields.UploadedAtField, "date"),
@@ -88,7 +105,7 @@ public static class OpenSearchMapping
     };
   }
 
-  /// <summary>The body that creates the index: shards, replicas, refresh interval, the file name analyzer and the mappings.</summary>
+  /// <summary>The body that creates the index: shards, replicas, refresh interval, the file name and page text analyzers and the mappings.</summary>
   /// <param name="shards">Primary shards (fixed at creation).</param>
   /// <param name="replicas">Replicas of each primary.</param>
   /// <param name="refreshInterval">How often new writes become searchable, e.g. <c>1s</c>.</param>
@@ -129,7 +146,13 @@ public static class OpenSearchMapping
             {
               ["type"] = "custom",
               ["tokenizer"] = FileNameTokenizer,
-              ["filter"] = new JsonArray("lowercase", "asciifolding", "english_stop"),
+              ["filter"] = new JsonArray("lowercase", "asciifolding", EnglishStopFilter),
+            },
+            [PageTextAnalyzer] = new JsonObject
+            {
+              ["type"] = "custom",
+              ["tokenizer"] = "standard",
+              ["filter"] = new JsonArray(EnglishPossessiveStemmerFilter, "lowercase", PageTextFoldingFilter, EnglishStopFilter, EnglishStemmerFilter),
             },
             [StandardSearchAnalyzer] = new JsonObject
             {
@@ -139,7 +162,10 @@ public static class OpenSearchMapping
           },
           ["filter"] = new JsonObject
           {
-            ["english_stop"] = new JsonObject { ["type"] = "stop", ["stopwords"] = "_english_" },
+            [EnglishStopFilter] = new JsonObject { ["type"] = "stop", ["stopwords"] = "_english_" },
+            [EnglishStemmerFilter] = new JsonObject { ["type"] = "stemmer", ["language"] = "english" },
+            [EnglishPossessiveStemmerFilter] = new JsonObject { ["type"] = "stemmer", ["language"] = "possessive_english" },
+            [PageTextFoldingFilter] = new JsonObject { ["type"] = "asciifolding", ["preserve_original"] = true },
           },
         },
       },

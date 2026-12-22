@@ -53,7 +53,7 @@ public sealed class OpenSearchIndexTests
 
       JsonObject properties = Assert.IsType<JsonObject>((await GetMappingsAsync(client, index, ct))["properties"]);
       Assert.Equal("keyword", properties[OpenSearchFields.AccessTokensField]?["type"]?.GetValue<string>());
-      Assert.Equal("english", properties[OpenSearchFields.PageTextField]?["analyzer"]?.GetValue<string>());
+      Assert.Equal(OpenSearchMapping.PageTextAnalyzer, properties[OpenSearchFields.PageTextField]?["analyzer"]?.GetValue<string>());
     }
   }
 

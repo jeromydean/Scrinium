@@ -487,6 +487,45 @@ public sealed class OpenSearchSearchTests
   }
 
   [ContainerFact]
+  public async Task SearchSheetsAsync_WordWithoutAccents_FindsTheAccentedPageTextAndMarksItInTheSnippet()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle accented = Page("Patient Zoë Brönnimann-Lefèvre was seen today");
+      TestBundle other = Page("Patient Alex Morgan was seen today");
+      OpenSearchSearchService service = await IndexAsync(client, ct, accented, other);
+
+      SheetSearchResult zoe = await service.SearchSheetsAsync(Request("zoe"), [_token], ct);
+      SheetSearchResult bronnimann = await service.SearchSheetsAsync(Request("bronnimann"), [_token], ct);
+      SheetSearchResult lefevre = await service.SearchSheetsAsync(Request("LEFEVRE"), [_token], ct);
+
+      AssertBundles(zoe, accented);
+      AssertBundles(bronnimann, accented);
+      AssertBundles(lefevre, accented);
+      IReadOnlyList<SearchSnippetPart>? snippet = Assert.Single(zoe.Hits).Snippet;
+      Assert.NotNull(snippet);
+      Assert.Contains(new SearchSnippetPart("Zoë", true), snippet);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_AccentedWord_FindsBothSpellingsAndRanksTheExactOneFirst()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle plain = Page("Patient Zoe Bronnimann was seen today");
+      TestBundle accented = Page("Patient Zoë Brönnimann was seen today");
+      OpenSearchSearchService service = await IndexAsync(client, ct, plain, accented);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("Brönnimann"), [_token], ct);
+
+      Assert.Equal([accented.Bundle.Id, plain.Bundle.Id], result.Hits.Select(h => h.BundleId).ToList());
+    }
+  }
+
+  [ContainerFact]
   public async Task SearchSheetsAsync_LowercaseOr_IsAnIgnoredStopWordNotAnOperator()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;

@@ -39,7 +39,7 @@ public class OpenSearchMappingTests
   [InlineData(OpenSearchFields.PositionField, "long", null, null)]
   [InlineData(OpenSearchFields.SourceIndexField, "integer", null, null)]
   [InlineData(OpenSearchFields.UploadedAtField, "date", null, null)]
-  [InlineData(OpenSearchFields.PageTextField, "text", "english", null)]
+  [InlineData(OpenSearchFields.PageTextField, "text", OpenSearchMapping.PageTextAnalyzer, null)]
   [InlineData(OpenSearchFields.FileAuthorField, "text", "standard", OpenSearchMapping.StandardSearchAnalyzer)]
   [InlineData(OpenSearchFields.FileNameField, "text", OpenSearchMapping.FileNameAnalyzer, OpenSearchMapping.FileNameSearchAnalyzer)]
   public void Fields_Field_HasItsTypeAndAnalyzers(string name, string type, string? analyzer, string? searchAnalyzer)
@@ -61,7 +61,7 @@ public class OpenSearchMappingTests
 
     Assert.Equal("strict", mappings["dynamic"]?.GetValue<string>());
     Assert.True(mappings["_routing"]?["required"]?.GetValue<bool>());
-    Assert.Equal("""{"type":"text","analyzer":"english"}""", mappings["properties"]?[OpenSearchFields.PageTextField]?.ToJsonString());
+    Assert.Equal("""{"type":"text","analyzer":"page_text_english"}""", mappings["properties"]?[OpenSearchFields.PageTextField]?.ToJsonString());
   }
 
   [Fact]
@@ -84,6 +84,21 @@ public class OpenSearchMappingTests
     Assert.Equal("""[\s._\-()\[\]]+""", OpenSearchMapping.FileNamePattern);
     Assert.Equal("""["lowercase","asciifolding"]""", analysis?["analyzer"]?[OpenSearchMapping.FileNameAnalyzer]?["filter"]?.ToJsonString());
     Assert.Equal("""["lowercase","asciifolding","english_stop"]""", analysis?["analyzer"]?[OpenSearchMapping.FileNameSearchAnalyzer]?["filter"]?.ToJsonString());
+  }
+
+  [Fact]
+  public void BuildCreateIndexBody_PageTextAnalyzer_IsTheEnglishAnalyzerWithAccentFoldingThatKeepsTheOriginal()
+  {
+    JsonNode? analysis = OpenSearchMapping.BuildCreateIndexBody()["settings"]?["analysis"];
+    JsonNode? analyzer = analysis?["analyzer"]?[OpenSearchMapping.PageTextAnalyzer];
+
+    Assert.Equal("custom", analyzer?["type"]?.GetValue<string>());
+    Assert.Equal("standard", analyzer?["tokenizer"]?.GetValue<string>());
+    Assert.Equal("""["english_possessive_stemmer","lowercase","page_text_asciifolding","english_stop","english_stemmer"]""", analyzer?["filter"]?.ToJsonString());
+    Assert.Equal("""{"type":"asciifolding","preserve_original":true}""", analysis?["filter"]?["page_text_asciifolding"]?.ToJsonString());
+    Assert.Equal("""{"type":"stemmer","language":"possessive_english"}""", analysis?["filter"]?["english_possessive_stemmer"]?.ToJsonString());
+    Assert.Equal("""{"type":"stemmer","language":"english"}""", analysis?["filter"]?["english_stemmer"]?.ToJsonString());
+    Assert.Equal("""{"type":"stop","stopwords":"_english_"}""", analysis?["filter"]?["english_stop"]?.ToJsonString());
   }
 
   [Theory]
