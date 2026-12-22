@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Scrinium.Desktop.Concept.Views.DocTabs">
+  <!-- The open documents: one tab each, the search kept as the first tab. Layout buttons on the right. -->
+  <Border Height="35" Background="{DynamicResource CnWindowBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="0,0,0,1">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Orientation="Horizontal">
+        <Border Classes="docTab">
+          <Panel>
+            <Border Classes="tabMark" Margin="-12,0,-6,0" />
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <mi:MaterialIcon Kind="Magnify" />
+              <TextBlock Text="&quot;harbor street&quot; · 1,284" />
+              <Border Width="10" />
+            </StackPanel>
+          </Panel>
+        </Border>
+        <Border x:Name="LeaseTab" Classes="docTab">
+          <Panel>
+            <Border Classes="tabMark" Margin="-12,0,-6,0" />
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <mi:MaterialIcon Kind="FilePdfBox" />
+              <TextBlock Text="10423 · Lease agreement, 14 Harbor St" />
+              <Button Classes="ghost" Padding="3"><mi:MaterialIcon Kind="Close" /></Button>
+            </StackPanel>
+          </Panel>
+        </Border>
+        <Border x:Name="InvoiceTab" Classes="docTab">
+          <Panel>
+            <Border Classes="tabMark" Margin="-12,0,-6,0" />
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <mi:MaterialIcon Kind="FilePdfBox" />
+              <TextBlock Text="10431 · Invoice INV-2207" />
+              <Button Classes="ghost" Padding="3"><mi:MaterialIcon Kind="Close" /></Button>
+            </StackPanel>
+          </Panel>
+        </Border>
+        <Border x:Name="ScanTab" Classes="docTab">
+          <Panel>
+            <Border Classes="tabMark" Margin="-12,0,-6,0" />
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <mi:MaterialIcon Kind="FileImageOutline" />
+              <TextBlock Text="10440 · Intake scan" />
+              <Button Classes="ghost" Padding="3"><mi:MaterialIcon Kind="Close" /></Button>
+            </StackPanel>
+          </Panel>
+        </Border>
+        <Button Classes="ghost" Margin="4,0"><mi:MaterialIcon Kind="Plus" /></Button>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" Margin="0,0,8,0">
+        <TextBlock Text="Layout" Classes="tiny muted" Margin="0,0,4,0" />
+        <ToggleButton x:Name="SingleLayout" Classes="ghost" IsChecked="True" ToolTip.Tip="One document"><mi:MaterialIcon Kind="SquareOutline" /></ToggleButton>
+        <ToggleButton x:Name="SplitLayout" Classes="ghost" ToolTip.Tip="Side by side"><mi:MaterialIcon Kind="ViewSplitVertical" /></ToggleButton>
+        <ToggleButton Classes="ghost" ToolTip.Tip="Above and below"><mi:MaterialIcon Kind="ViewSplitHorizontal" /></ToggleButton>
+        <ToggleButton Classes="ghost" ToolTip.Tip="Grid of four"><mi:MaterialIcon Kind="ViewGridOutline" /></ToggleButton>
+        <Border Classes="vdivider" Margin="4,8" />
+        <Button Classes="ghost" ToolTip.Tip="Move to a new window"><mi:MaterialIcon Kind="OpenInNew" /></Button>
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

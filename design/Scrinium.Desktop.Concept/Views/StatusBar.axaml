@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Scrinium.Desktop.Concept.Views.StatusBar"
+             Height="26">
+  <Border Background="{DynamicResource CnStatusBarBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="0,1,0,0" Padding="12,0">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Orientation="Horizontal" Spacing="16">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Ellipse Width="8" Height="8" Fill="{DynamicResource CnSuccessBrush}" />
+          <TextBlock Text="Connected to records.example.org" Classes="tiny muted" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <mi:MaterialIcon Kind="DatabaseCheckOutline" Width="13" Height="13" Foreground="{DynamicResource CnMutedBrush}" />
+          <TextBlock Text="Search index up to date" Classes="tiny muted" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <mi:MaterialIcon Kind="ProgressClock" Width="13" Height="13" Foreground="{DynamicResource CnAccentBrush}" />
+          <TextBlock Text="7 processing · OCR 14 of 38 pages" Classes="tiny muted" />
+        </StackPanel>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16">
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <mi:MaterialIcon Kind="ShieldLockOutline" Width="13" Height="13" Foreground="{DynamicResource CnMutedBrush}" />
+          <TextBlock Text="Results filtered by your access" Classes="tiny muted" />
+        </StackPanel>
+        <TextBlock Text="Session renews in 1 h 52 min" Classes="tiny muted" />
+        <TextBlock Text="Concept · not built" Classes="tiny" Foreground="{DynamicResource CnPlannedBrush}" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

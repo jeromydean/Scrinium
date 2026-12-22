@@ -1,0 +1,85 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:c="using:Scrinium.Desktop.Concept"
+             xmlns:cc="using:Scrinium.Desktop.Concept.Controls"
+             x:Class="Scrinium.Desktop.Concept.Views.DocViewer">
+  <DockPanel>
+    <!-- Viewer toolbar: pages, zoom, find in document, text layer, export. -->
+    <Border DockPanel.Dock="Top" Height="42" Background="{DynamicResource CnSurfaceBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="0,0,0,1" Padding="8,0">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="2">
+          <ToggleButton x:Name="ThumbsToggle" Classes="ghost" IsChecked="True" ToolTip.Tip="Pages"><mi:MaterialIcon Kind="ViewSequentialOutline" /></ToggleButton>
+          <Border Classes="vdivider" Margin="6,10" />
+          <Button Classes="ghost"><mi:MaterialIcon Kind="ChevronLeft" /></Button>
+          <Border Classes="kbd" Padding="8,2"><TextBlock x:Name="PageText" Text="3" FontSize="12" Foreground="{DynamicResource CnForegroundBrush}" /></Border>
+          <TextBlock x:Name="PageCountText" Text=" / 12" Classes="small muted" />
+          <Button Classes="ghost"><mi:MaterialIcon Kind="ChevronRight" /></Button>
+          <Border Classes="vdivider" Margin="6,10" />
+          <Button Classes="ghost"><mi:MaterialIcon Kind="MagnifyMinusOutline" /></Button>
+          <TextBlock Text="100%" Classes="small" Margin="2,0" />
+          <Button Classes="ghost"><mi:MaterialIcon Kind="MagnifyPlusOutline" /></Button>
+          <Button x:Name="FitButton" Classes="ghost" ToolTip.Tip="Fit width"><mi:MaterialIcon Kind="ArrowExpandHorizontal" /></Button>
+          <Button x:Name="RotateButton" Classes="ghost" ToolTip.Tip="Rotate"><mi:MaterialIcon Kind="RotateRight" /></Button>
+        </StackPanel>
+        <StackPanel x:Name="FindPanel" Grid.Column="2" Orientation="Horizontal" Spacing="2">
+          <Border Height="28" Width="210" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource CnBorderBrush}" Background="{DynamicResource CnSurfaceAltBrush}" Padding="8,0">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <mi:MaterialIcon Kind="Magnify" Width="15" Height="15" Foreground="{DynamicResource CnMutedBrush}" />
+              <TextBlock Grid.Column="1" Text="harbor street" Classes="small" Margin="6,0" />
+              <TextBlock Grid.Column="2" Text="2 of 6" Classes="tiny muted" />
+            </Grid>
+          </Border>
+          <Button Classes="ghost"><mi:MaterialIcon Kind="ChevronUp" /></Button>
+          <Button Classes="ghost"><mi:MaterialIcon Kind="ChevronDown" /></Button>
+          <Border Classes="vdivider" Margin="6,10" />
+          <ToggleButton Classes="ghost" ToolTip.Tip="Selectable OCR text (VIEW-2)"><mi:MaterialIcon Kind="FormatTextVariantOutline" /></ToggleButton>
+          <Button Classes="ghost" ToolTip.Tip="Download"><mi:MaterialIcon Kind="TrayArrowDown" /></Button>
+          <Button Classes="ghost" ToolTip.Tip="Print"><mi:MaterialIcon Kind="PrinterOutline" /></Button>
+          <Button Classes="ghost"><mi:MaterialIcon Kind="DotsVertical" /></Button>
+        </StackPanel>
+        <StackPanel x:Name="CompactPanel" Grid.Column="2" Orientation="Horizontal" Spacing="2" IsVisible="False">
+          <Button Classes="ghost"><mi:MaterialIcon Kind="Magnify" /></Button>
+          <Button Classes="ghost"><mi:MaterialIcon Kind="DotsVertical" /></Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Border x:Name="ThumbsPane" DockPanel.Dock="Left" Width="132" Background="{DynamicResource CnSurfaceAltBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="0,0,1,0" ClipToBounds="True">
+      <ItemsControl ItemsSource="{x:Static c:Sample.LeaseThumbs}" Margin="0,10">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="c:ThumbRow">
+            <StackPanel Spacing="4" Margin="0,0,0,12" HorizontalAlignment="Center">
+              <Border Width="84" Height="108" Padding="0" BorderThickness="2" CornerRadius="3"
+                      BorderBrush="Transparent" Classes.current="{Binding IsCurrent}">
+                <Border.Styles>
+                  <Style Selector="Border.current">
+                    <Setter Property="BorderBrush" Value="{DynamicResource CnAccentBrush}" />
+                  </Style>
+                </Border.Styles>
+                <cc:MockPage Kind="{Binding Kind}" Seed="{Binding Seed}" Hits="{Binding Hits}" />
+              </Border>
+              <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                <TextBlock Text="{Binding Label}" Classes="tiny muted" />
+                <Border Classes="badge" Background="{DynamicResource CnHitBrush}" IsVisible="{Binding HasHits}" Height="14" MinWidth="14">
+                  <TextBlock Text="{Binding Hits}" Foreground="{DynamicResource CnForegroundBrush}" FontSize="9" />
+                </Border>
+              </StackPanel>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
+
+    <Border Background="{DynamicResource CnCanvasBrush}" ClipToBounds="True">
+      <StackPanel x:Name="Pages" Spacing="16" Margin="0,20,0,0" HorizontalAlignment="Center">
+        <Border BoxShadow="0 2 8 0 #33000000">
+          <cc:MockPage x:Name="MainPage" Width="560" Height="725" Kind="Letter" Seed="5" Hits="2" CurrentHit="True" />
+        </Border>
+        <Border BoxShadow="0 2 8 0 #33000000">
+          <cc:MockPage x:Name="NextPage" Width="560" Height="725" Kind="Letter" Seed="6" Hits="1" />
+        </Border>
+      </StackPanel>
+    </Border>
+  </DockPanel>
+</UserControl>

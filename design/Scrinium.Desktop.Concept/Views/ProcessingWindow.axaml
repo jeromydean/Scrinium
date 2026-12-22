@@ -1,0 +1,155 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+        xmlns:c="using:Scrinium.Desktop.Concept"
+        xmlns:v="using:Scrinium.Desktop.Concept.Views"
+        x:Class="Scrinium.Desktop.Concept.Views.ProcessingWindow"
+        Title="Scrinium · Processing" Width="1440" Height="900">
+  <Window.Styles>
+    <Style Selector="Border.stage">
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Padding" Value="6,2" />
+      <Setter Property="Background" Value="{DynamicResource CnSurfaceAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CnBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.stage > TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource CnFaintBrush}" />
+    </Style>
+    <Style Selector="Border.stage.done"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource CnSuccessBrush}" /></Style>
+    <Style Selector="Border.stage.done > TextBlock"><Setter Property="Foreground" Value="{DynamicResource CnSuccessBrush}" /></Style>
+    <Style Selector="Border.stage.active"><Setter Property="Background" Value="{DynamicResource CnAccentSoftBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource CnAccentBrush}" /></Style>
+    <Style Selector="Border.stage.active > TextBlock"><Setter Property="Foreground" Value="{DynamicResource CnAccentBrush}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="Border.stage.failed"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource CnDangerBrush}" /></Style>
+    <Style Selector="Border.stage.failed > TextBlock"><Setter Property="Foreground" Value="{DynamicResource CnDangerBrush}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="TextBlock.status.active"><Setter Property="Foreground" Value="{DynamicResource CnAccentBrush}" /></Style>
+    <Style Selector="TextBlock.status.failed"><Setter Property="Foreground" Value="{DynamicResource CnDangerBrush}" /></Style>
+    <Style Selector="TextBlock.status.done"><Setter Property="Foreground" Value="{DynamicResource CnSuccessBrush}" /></Style>
+  </Window.Styles>
+  <DockPanel>
+    <v:StatusBar DockPanel.Dock="Bottom" />
+    <v:NavRail DockPanel.Dock="Left" Active="Processing" />
+    <v:TopBar DockPanel.Dock="Top" />
+
+    <!-- The selected upload: its timeline and what to do about it. -->
+    <Border DockPanel.Dock="Right" Width="380" Background="{DynamicResource CnSurfaceBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="1,0,0,0">
+      <StackPanel Margin="18,16" Spacing="14">
+        <StackPanel Spacing="3">
+          <TextBlock Text="site-survey-2026-12.tiff" Classes="h2" />
+          <TextBlock Text="48.2 MB · 38 pages · uploaded by Sam Patel at 14:06" Classes="small muted" />
+        </StackPanel>
+        <StackPanel Spacing="4">
+          <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Reading text (OCR)" Classes="small" FontWeight="SemiBold" /><TextBlock Grid.Column="1" Text="about 25 s left" Classes="small muted" /></Grid>
+          <ProgressBar Value="37" Height="6" MinHeight="6" />
+        </StackPanel>
+        <Border Classes="divider" />
+        <TextBlock Text="TIMELINE" Classes="label" />
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="22,*,Auto"><mi:MaterialIcon Kind="CheckCircle" Width="15" Height="15" Foreground="{DynamicResource CnSuccessBrush}" /><TextBlock Grid.Column="1" Text="Received and stored" Classes="small" /><TextBlock Grid.Column="2" Text="14:06:02" Classes="small faint mono" /></Grid>
+          <Grid ColumnDefinitions="22,*,Auto"><mi:MaterialIcon Kind="CheckCircle" Width="15" Height="15" Foreground="{DynamicResource CnSuccessBrush}" /><TextBlock Grid.Column="1" Text="Inspected: multi-page TIFF, no text layer" Classes="small" /><TextBlock Grid.Column="2" Text="14:06:03" Classes="small faint mono" /></Grid>
+          <Grid ColumnDefinitions="22,*,Auto"><mi:MaterialIcon Kind="CheckCircle" Width="15" Height="15" Foreground="{DynamicResource CnSuccessBrush}" /><TextBlock Grid.Column="1" Text="Split into 38 sheets (bundle 10452)" Classes="small" /><TextBlock Grid.Column="2" Text="14:06:09" Classes="small faint mono" /></Grid>
+          <Grid ColumnDefinitions="22,*,Auto"><mi:MaterialIcon Kind="ProgressClock" Width="15" Height="15" Foreground="{DynamicResource CnAccentBrush}" /><TextBlock Grid.Column="1" Text="OCR page 15 of 38" Classes="small" FontWeight="SemiBold" /><TextBlock Grid.Column="2" Text="14:06:41" Classes="small faint mono" /></Grid>
+          <Grid ColumnDefinitions="22,*,Auto"><mi:MaterialIcon Kind="CircleOutline" Width="15" Height="15" Foreground="{DynamicResource CnFaintBrush}" /><TextBlock Grid.Column="1" Text="Thumbnails" Classes="small faint" /></Grid>
+          <Grid ColumnDefinitions="22,*,Auto"><mi:MaterialIcon Kind="CircleOutline" Width="15" Height="15" Foreground="{DynamicResource CnFaintBrush}" /><TextBlock Grid.Column="1" Text="Searchable" Classes="small faint" /></Grid>
+          <Grid ColumnDefinitions="22,*,Auto"><mi:MaterialIcon Kind="CircleOutline" Width="15" Height="15" Foreground="{DynamicResource CnFaintBrush}" /><TextBlock Grid.Column="1" Text="Barcodes: split on separator sheets" Classes="small faint" /><Border Grid.Column="2" Classes="planned"><TextBlock Text="ING-8" /></Border></Grid>
+        </StackPanel>
+        <Border Classes="divider" />
+        <TextBlock Text="APPLIED AT UPLOAD" Classes="label" />
+        <StackPanel>
+        <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Access" /><TextBlock Text="Facilities, Records team" /></Grid>
+        <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Tags" /><TextBlock Text="Facilities, Intake" /></Grid>
+        <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Source" /><TextBlock Text="Desktop upload (drag and drop)" /></Grid>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Button Classes="outline"><TextBlock Text="Open bundle" /></Button>
+          <Button Classes="outline"><TextBlock Text="Cancel" /></Button>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <DockPanel Margin="20,16">
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+        <StackPanel Spacing="2">
+          <TextBlock Text="Processing" Classes="h1" />
+          <TextBlock Text="Every upload, from receipt to searchable. Failures say why and what to do." Classes="muted" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+          <Button Classes="outline"><StackPanel Orientation="Horizontal" Spacing="6"><mi:MaterialIcon Kind="FolderArrowUpOutline" /><TextBlock Text="Upload a folder" /></StackPanel></Button>
+          <Button Classes="outline"><StackPanel Orientation="Horizontal" Spacing="6"><mi:MaterialIcon Kind="EmailArrowRightOutline" /><TextBlock Text="Import sources" /></StackPanel></Button>
+        </StackPanel>
+      </Grid>
+
+      <!-- Drop zone with the defaults the upload will get. -->
+      <Border DockPanel.Dock="Top" Height="78" CornerRadius="6" BorderThickness="1.5" BorderBrush="{DynamicResource CnAccentBrush}" Background="{DynamicResource CnAccentSoftBrush}" Margin="0,0,0,14">
+        <Grid ColumnDefinitions="Auto,*,Auto" Margin="20,0">
+          <mi:MaterialIcon Kind="CloudUploadOutline" Width="32" Height="32" Foreground="{DynamicResource CnAccentBrush}" />
+          <StackPanel Grid.Column="1" Margin="14,0" Spacing="2">
+            <TextBlock Text="Drop files or folders anywhere to upload" Classes="h3" />
+            <TextBlock Text="PDF, Word, Excel, PowerPoint, OpenDocument, TIFF, PNG, JPEG · up to 2 GB per file" Classes="small muted" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="New uploads get:" Classes="small muted" />
+            <Border Classes="chip"><TextBlock Text="Access: Records team" /></Border>
+            <Border Classes="chip"><TextBlock Text="Tags: none" /></Border>
+            <Border Classes="planned"><TextBlock Text="SEC-5" /></Border>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="0" Margin="0,0,0,8">
+        <Border Classes="inTab active"><TextBlock Text="All  214" /></Border>
+        <Border Classes="inTab"><TextBlock Text="In progress  7" /></Border>
+        <Border Classes="inTab"><TextBlock Text="Failed  2" /></Border>
+        <Border Classes="inTab"><TextBlock Text="Mine  41" /></Border>
+      </StackPanel>
+
+      <Border Classes="panel">
+        <DockPanel>
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="230,100,*,190" Margin="14,9">
+            <TextBlock Text="FILE" Classes="label" />
+            <TextBlock Grid.Column="1" Text="UPLOADED BY" Classes="label" />
+            <TextBlock Grid.Column="2" Text="STAGES" Classes="label" />
+            <TextBlock Grid.Column="3" Text="STATUS" Classes="label" />
+          </Grid>
+          <Border DockPanel.Dock="Top" Classes="divider" />
+          <ItemsControl ItemsSource="{x:Static c:Sample.Jobs}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="c:JobRow">
+                <Border Padding="14,10" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="0,0,0,1" Classes.selected="{Binding IsSelected}">
+                  <Border.Styles>
+                    <Style Selector="Border.selected"><Setter Property="Background" Value="{DynamicResource CnSelectedRowBrush}" /></Style>
+                  </Border.Styles>
+                  <Grid ColumnDefinitions="230,100,*,190">
+                    <Grid ColumnDefinitions="Auto,*">
+                      <Border Classes="typeBadge" Margin="0,0,8,0" VerticalAlignment="Top"><TextBlock Text="{Binding FileType}" /></Border>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock Text="{Binding FileName}" Classes="small" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Size}" Classes="tiny muted" />
+                      </StackPanel>
+                    </Grid>
+                    <TextBlock Grid.Column="1" Text="{Binding UploadedBy}" Classes="small" />
+                    <ItemsControl Grid.Column="2" ItemsSource="{Binding Stages}">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="c:Stage">
+                          <Border Classes="stage" Classes.done="{Binding IsDone}" Classes.active="{Binding IsActive}" Classes.failed="{Binding IsFailed}">
+                            <TextBlock Text="{Binding Name}" />
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding Status}" Classes="small status" Classes.active="{Binding IsActive}" Classes.failed="{Binding IsFailed}" Classes.done="{Binding IsDone}" TextTrimming="CharacterEllipsis" MaxWidth="135" />
+                      <Button Classes="outline" Padding="6,1" IsVisible="{Binding IsFailed}"><TextBlock Text="Retry" FontSize="11" /></Button>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </DockPanel>
+      </Border>
+    </DockPanel>
+  </DockPanel>
+</Window>

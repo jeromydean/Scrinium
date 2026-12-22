@@ -1,0 +1,119 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+        xmlns:c="using:Scrinium.Desktop.Concept"
+        xmlns:v="using:Scrinium.Desktop.Concept.Views"
+        x:Class="Scrinium.Desktop.Concept.Views.WorkspaceWindow"
+        Title="Scrinium · Documents" Width="1440" Height="900">
+  <DockPanel>
+    <v:StatusBar DockPanel.Dock="Bottom" />
+    <v:NavRail DockPanel.Dock="Left" Active="Workspace" />
+    <v:TopBar DockPanel.Dock="Top" Query="&quot;harbor street&quot;" />
+    <v:DocTabs DockPanel.Dock="Top" Active="LeaseTab" />
+
+    <!-- Inspector (UI-14): facts, classification, fields, file metadata, retention. -->
+    <Border DockPanel.Dock="Right" Width="384" Background="{DynamicResource CnSurfaceBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="1,0,0,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Margin="16,12,12,0" Spacing="3">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Lease agreement, 14 Harbor Street" Classes="h2" TextTrimming="CharacterEllipsis" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+              <Button Classes="ghost" ToolTip.Tip="Edit"><mi:MaterialIcon Kind="PencilOutline" /></Button>
+              <Button Classes="ghost" ToolTip.Tip="Copy link"><mi:MaterialIcon Kind="LinkVariant" /></Button>
+              <Button Classes="ghost"><mi:MaterialIcon Kind="DotsVertical" /></Button>
+            </StackPanel>
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Ellipse Width="8" Height="8" Fill="{DynamicResource CnSuccessBrush}" />
+            <TextBlock Text="Searchable · indexed 18 Dec 2026, 14:02" Classes="small muted" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="-4,8,0,0">
+            <Border Classes="inTab active"><TextBlock Text="Details" /></Border>
+            <Border Classes="inTab"><TextBlock Text="Text" /></Border>
+            <Border Classes="inTab"><TextBlock Text="Access" /></Border>
+            <Border Classes="inTab"><TextBlock Text="Versions" /></Border>
+            <Border Classes="inTab"><TextBlock Text="Notes 2" /></Border>
+            <Border Classes="inTab"><TextBlock Text="History" /></Border>
+          </StackPanel>
+        </StackPanel>
+        <Border DockPanel.Dock="Top" Classes="divider" />
+        <ScrollViewer VerticalScrollBarVisibility="Hidden">
+          <StackPanel Margin="16,12" Spacing="16">
+            <StackPanel Spacing="2">
+              <TextBlock Text="DOCUMENT" Classes="label" Margin="0,0,0,4" />
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Number" /><TextBlock Text="10423" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Bundle" /><TextBlock Text="Harbor St lease · 3 files, 12 pages" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="File" /><TextBlock Text="harbor-st-lease-signed.pdf · 2.4 MB" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Uploaded" /><TextBlock Text="18 Dec 2026, 13:57 by Alex Morgan" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Text source" /><TextBlock Text="Text layer: 10 pages · OCR: 2 pages" /></Grid>
+            </StackPanel>
+
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="CLASSIFICATION" Classes="label" />
+                <Border Grid.Column="1" Classes="planned"><TextBlock Text="ING-2 · LATER-1" /></Border>
+              </Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Document type" /><TextBlock Text="Contract › Lease" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Correspondent" /><TextBlock Text="Harbor Properties LLC" /></Grid>
+              <Grid ColumnDefinitions="118,*" Margin="0,3">
+                <TextBlock Text="Tags" Classes="small muted" VerticalAlignment="Top" Margin="0,2,0,0" />
+                <WrapPanel Grid.Column="1" ItemSpacing="5" LineSpacing="5">
+                  <ItemsControl ItemsSource="{x:Static c:Sample.LeaseTags}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="5" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="c:Tag">
+                        <Border Classes="chip"><StackPanel Orientation="Horizontal" Spacing="5"><Ellipse Width="7" Height="7" Fill="{Binding Color}" /><TextBlock Text="{Binding Name}" /></StackPanel></Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Border Classes="chip" BorderBrush="{DynamicResource CnAccentBrush}"><TextBlock Text="+ Add" Foreground="{DynamicResource CnAccentBrush}" /></Border>
+                </WrapPanel>
+              </Grid>
+              <Border Background="{DynamicResource CnAccentSoftBrush}" CornerRadius="4" Padding="10,7">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <mi:MaterialIcon Kind="AutoFix" Width="15" Height="15" Foreground="{DynamicResource CnAccentBrush}" />
+                  <TextBlock Text="Suggested: tag " Classes="small" />
+                  <TextBlock Text="Finance" Classes="small" FontWeight="SemiBold" Margin="-6,0,0,0" />
+                  <TextBlock Text="· Accept · Dismiss" Classes="small link" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel Spacing="2">
+              <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                <TextBlock Text="FIELDS" Classes="label" />
+                <Border Grid.Column="1" Classes="planned"><TextBlock Text="LATER-4" /></Border>
+              </Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Property ID" /><TextBlock Text="HP-0042" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Lease start" /><TextBlock Text="1 Jul 2024" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Lease end" /><TextBlock Text="30 Jun 2027  ·  in 190 days" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Monthly rent" /><TextBlock Text="4,250.00 USD" /></Grid>
+              <TextBlock Text="+ Add field" Classes="small link" Margin="0,4,0,0" />
+            </StackPanel>
+
+            <StackPanel Spacing="2">
+              <TextBlock Text="FILE METADATA" Classes="label" Margin="0,0,0,4" />
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Title" /><TextBlock Text="Commercial lease - unit 3B" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Author" /><TextBlock Text="Harbor Properties" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Created" /><TextBlock Text="12 Jun 2024, 09:14" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Producer" /><TextBlock Text="Example PDF Writer 7.2" /></Grid>
+              <TextBlock Text="Show all 14 keys" Classes="small link" Margin="0,4,0,0" />
+            </StackPanel>
+
+            <StackPanel Spacing="2">
+              <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                <TextBlock Text="RETENTION" Classes="label" />
+                <Border Grid.Column="1" Classes="planned"><TextBlock Text="RET-1" /></Border>
+              </Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Policy" /><TextBlock Text="Contracts: 7 years after upload" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Purge after" /><TextBlock Text="18 Dec 2033" /></Grid>
+              <Grid Classes="kv" ColumnDefinitions="118,*"><TextBlock Text="Legal hold" /><TextBlock Text="None" /></Grid>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <v:DocViewer Kind="Letter" Seed="5" PageLabel="3 / 12" PageWidth="600" />
+  </DockPanel>
+</Window>

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A design concept for the desktop UI revamp: static Avalonia mock-ups with synthetic data,
+       rendered headless to PNGs. Not in Scrinium.slnx on purpose; it is not product code.
+       Run it with design/render-concept.ps1. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <!-- The same packages and versions the desktop app and the live check already use. -->
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
+    <PackageReference Include="Material.Icons.Avalonia" Version="3.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="..\..\src\Scrinium.Desktop\Assets\logo-128.png" Link="Assets\logo-128.png" />
+  </ItemGroup>
+
+</Project>

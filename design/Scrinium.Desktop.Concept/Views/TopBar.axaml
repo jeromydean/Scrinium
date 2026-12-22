@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Scrinium.Desktop.Concept.Views.TopBar"
+             Height="56">
+  <Border Background="{DynamicResource CnTopBarBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="0,0,0,1" Padding="16,0">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,24,0">
+        <TextBlock Text="Scrinium" FontSize="17" FontWeight="SemiBold" />
+        <TextBlock Text="/" Classes="faint" />
+        <Button Classes="ghost" Padding="6,4">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <TextBlock Text="Example Health · Records" Foreground="{DynamicResource CnForegroundBrush}" />
+            <mi:MaterialIcon Kind="ChevronDown" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+
+      <!-- The search box: scope, query, syntax help (UI-15) and the shortcut to reach it from anywhere. -->
+      <Border Grid.Column="1" MaxWidth="760" HorizontalAlignment="Stretch" Height="36"
+              Background="{DynamicResource CnSurfaceAltBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="1" CornerRadius="6">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto">
+          <Button Classes="ghost" Padding="10,0" Margin="2,0,0,0">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="All documents" Classes="small" Foreground="{DynamicResource CnForegroundBrush}" />
+              <mi:MaterialIcon Kind="ChevronDown" Width="14" Height="14" />
+            </StackPanel>
+          </Button>
+          <Border Grid.Column="1" Classes="vdivider" Margin="0,8" />
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" Margin="10,0">
+            <mi:MaterialIcon Kind="Magnify" Width="18" Height="18" Foreground="{DynamicResource CnMutedBrush}" />
+            <TextBlock x:Name="QueryText" Text="" />
+            <TextBlock x:Name="PlaceholderText" Text="Search text, numbers, file names…  e.g. &quot;harbor street&quot; -draft" Classes="faint" />
+          </StackPanel>
+          <Button Grid.Column="3" Classes="ghost" ToolTip.Tip="Search syntax">
+            <mi:MaterialIcon Kind="HelpCircleOutline" />
+          </Button>
+          <Button Grid.Column="4" Classes="ghost" ToolTip.Tip="Advanced search">
+            <mi:MaterialIcon Kind="TuneVariant" />
+          </Button>
+          <Border Grid.Column="5" Classes="kbd" Margin="4,0,10,0"><TextBlock Text="Ctrl K" /></Border>
+        </Grid>
+      </Border>
+
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" Margin="24,0,0,0">
+        <Button Classes="accent" Padding="12,6">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <mi:MaterialIcon Kind="TrayArrowUp" />
+            <TextBlock Text="Upload" />
+          </StackPanel>
+        </Button>
+        <Button Classes="ghost">
+          <Panel>
+            <mi:MaterialIcon Kind="BellOutline" />
+            <Ellipse Width="7" Height="7" Fill="{DynamicResource CnDangerBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" />
+          </Panel>
+        </Button>
+        <Button Classes="ghost"><mi:MaterialIcon Kind="HelpCircleOutline" /></Button>
+        <Border Classes="avatar" Margin="6,0,0,0"><TextBlock Text="AM" /></Border>
+        <StackPanel Spacing="0" Margin="2,0,0,0" VerticalAlignment="Center">
+          <TextBlock Text="Alex Morgan" Classes="small" FontWeight="SemiBold" />
+          <TextBlock Text="Records team" Classes="tiny muted" />
+        </StackPanel>
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

@@ -1,0 +1,280 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia">
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{DynamicResource CnWindowBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource CnForegroundBrush}" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="TextBlock">
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <!-- Surfaces -->
+  <Style Selector="Border.panel">
+    <Setter Property="Background" Value="{DynamicResource CnSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CnBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+  <Style Selector="Border.divider">
+    <Setter Property="Background" Value="{DynamicResource CnBorderBrush}" />
+    <Setter Property="Height" Value="1" />
+  </Style>
+  <Style Selector="Border.vdivider">
+    <Setter Property="Background" Value="{DynamicResource CnBorderBrush}" />
+    <Setter Property="Width" Value="1" />
+  </Style>
+
+  <!-- Type -->
+  <Style Selector="TextBlock.h1">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.h2">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.h3">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.label">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LetterSpacing" Value="0.6" />
+    <Setter Property="Foreground" Value="{DynamicResource CnMutedBrush}" />
+  </Style>
+  <Style Selector="TextBlock.muted">
+    <Setter Property="Foreground" Value="{DynamicResource CnMutedBrush}" />
+  </Style>
+  <Style Selector="TextBlock.faint">
+    <Setter Property="Foreground" Value="{DynamicResource CnFaintBrush}" />
+  </Style>
+  <Style Selector="TextBlock.small">
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="TextBlock.tiny">
+    <Setter Property="FontSize" Value="10.5" />
+  </Style>
+  <Style Selector="TextBlock.mono">
+    <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="TextBlock.link">
+    <Setter Property="Foreground" Value="{DynamicResource CnAccentBrush}" />
+  </Style>
+  <Style Selector="TextBlock.kpi">
+    <Setter Property="FontSize" Value="26" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <!-- Chips and pills -->
+  <Style Selector="Border.chip">
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Padding" Value="8,2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource CnSurfaceAltBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CnBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Border.chip > TextBlock, Border.chip > StackPanel > TextBlock">
+    <Setter Property="FontSize" Value="11.5" />
+  </Style>
+  <Style Selector="Border.chip.accent">
+    <Setter Property="Background" Value="{DynamicResource CnAccentSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CnAccentBrush}" />
+  </Style>
+  <Style Selector="Border.chip.accent TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource CnAccentBrush}" />
+  </Style>
+  <Style Selector="Border.chip.accent mi|MaterialIcon">
+    <Setter Property="Foreground" Value="{DynamicResource CnAccentBrush}" />
+  </Style>
+  <Style Selector="Border.planned">
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Padding" Value="5,1" />
+    <Setter Property="Background" Value="{DynamicResource CnPlannedSoftBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.planned > TextBlock">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource CnPlannedBrush}" />
+  </Style>
+  <Style Selector="Border.badge">
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="MinWidth" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Padding" Value="4,0" />
+    <Setter Property="Background" Value="{DynamicResource CnAccentBrush}" />
+  </Style>
+  <Style Selector="Border.badge > TextBlock">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource CnOnAccentBrush}" />
+  </Style>
+  <Style Selector="Border.kbd">
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Padding" Value="5,1" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CnBorderBrush}" />
+    <Setter Property="Background" Value="{DynamicResource CnSurfaceAltBrush}" />
+  </Style>
+  <Style Selector="Border.kbd > TextBlock">
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="Foreground" Value="{DynamicResource CnMutedBrush}" />
+  </Style>
+  <Style Selector="Border.typeBadge">
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Padding" Value="4,0" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Background" Value="{DynamicResource CnSurfaceAltBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CnBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Border.typeBadge > TextBlock">
+    <Setter Property="FontSize" Value="9.5" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Foreground" Value="{DynamicResource CnMutedBrush}" />
+  </Style>
+  <Style Selector="Border.avatar">
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Background" Value="{DynamicResource CnBrandBrush}" />
+  </Style>
+  <Style Selector="Border.avatar > TextBlock">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+
+  <!-- Buttons -->
+  <Style Selector="Button.ghost, ToggleButton.ghost">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="6" />
+    <Setter Property="Foreground" Value="{DynamicResource CnMutedBrush}" />
+  </Style>
+  <Style Selector="Button.ghost mi|MaterialIcon, ToggleButton.ghost mi|MaterialIcon">
+    <Setter Property="Width" Value="18" />
+    <Setter Property="Height" Value="18" />
+  </Style>
+  <Style Selector="ToggleButton.ghost:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource CnAccentSoftBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource CnAccentBrush}" />
+  </Style>
+  <Style Selector="Button.outline">
+    <Setter Property="Background" Value="{DynamicResource CnSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CnBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="10,5" />
+  </Style>
+  <Style Selector="Button StackPanel > mi|MaterialIcon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+  </Style>
+
+  <!-- Navigation rail -->
+  <Style Selector="Button.rail">
+    <Setter Property="Width" Value="64" />
+    <Setter Property="Height" Value="56" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource CnRailForegroundBrush}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.rail.active">
+    <Setter Property="Background" Value="{DynamicResource CnRailActiveBrush}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.rail mi|MaterialIcon">
+    <Setter Property="Width" Value="22" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.rail TextBlock">
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="0,3,0,0" />
+  </Style>
+
+  <!-- Tabs (document tabs and inspector tabs) -->
+  <Style Selector="Border.docTab">
+    <Setter Property="Padding" Value="12,0,6,0" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="BorderThickness" Value="0,0,1,0" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CnBorderBrush}" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.docTab.active">
+    <Setter Property="Background" Value="{DynamicResource CnSurfaceBrush}" />
+  </Style>
+  <Style Selector="Border.docTab TextBlock">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Foreground" Value="{DynamicResource CnMutedBrush}" />
+  </Style>
+  <Style Selector="Border.docTab.active TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource CnForegroundBrush}" />
+  </Style>
+  <Style Selector="Border.docTab mi|MaterialIcon">
+    <Setter Property="Width" Value="14" />
+    <Setter Property="Height" Value="14" />
+    <Setter Property="Foreground" Value="{DynamicResource CnMutedBrush}" />
+  </Style>
+  <Style Selector="Border.tabMark">
+    <Setter Property="Height" Value="2" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.docTab.active Border.tabMark">
+    <Setter Property="Background" Value="{DynamicResource CnAccentBrush}" />
+  </Style>
+  <Style Selector="Border.inTab">
+    <Setter Property="Padding" Value="9,8" />
+    <Setter Property="BorderThickness" Value="0,0,0,2" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.inTab > TextBlock">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Foreground" Value="{DynamicResource CnMutedBrush}" />
+  </Style>
+  <Style Selector="Border.inTab.active">
+    <Setter Property="BorderBrush" Value="{DynamicResource CnAccentBrush}" />
+  </Style>
+  <Style Selector="Border.inTab.active > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource CnForegroundBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <!-- Inputs -->
+  <Style Selector="TextBox">
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="CheckBox">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Padding" Value="6,0,0,0" />
+  </Style>
+
+  <!-- Key/value rows in the inspector -->
+  <Style Selector="Grid.kv">
+    <Setter Property="Margin" Value="0,3" />
+  </Style>
+  <Style Selector="Grid.kv > TextBlock:nth-child(1)">
+    <Setter Property="Foreground" Value="{DynamicResource CnMutedBrush}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+  </Style>
+  <Style Selector="Grid.kv > TextBlock:nth-child(2)">
+    <Setter Property="Grid.Column" Value="1" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+</Styles>

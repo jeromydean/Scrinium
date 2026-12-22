@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Scrinium.Desktop.Concept.Views.NavRail"
+             Width="76">
+  <Border Background="{DynamicResource CnRailBrush}">
+    <DockPanel Margin="6,10">
+      <Image DockPanel.Dock="Top" Source="avares://Scrinium.Desktop.Concept/Assets/logo-128.png" Width="34" Height="34" Margin="0,0,0,14" />
+      <StackPanel DockPanel.Dock="Bottom" Spacing="2">
+        <Button x:Name="Admin" Classes="rail"><StackPanel><mi:MaterialIcon Kind="CogOutline" /><TextBlock Text="Admin" /></StackPanel></Button>
+      </StackPanel>
+      <StackPanel Spacing="2">
+        <Button x:Name="Home" Classes="rail"><StackPanel><mi:MaterialIcon Kind="ViewDashboardOutline" /><TextBlock Text="Home" /></StackPanel></Button>
+        <Button x:Name="Search" Classes="rail"><StackPanel><mi:MaterialIcon Kind="Magnify" /><TextBlock Text="Search" /></StackPanel></Button>
+        <Button x:Name="Workspace" Classes="rail">
+          <Panel Width="64">
+            <StackPanel><mi:MaterialIcon Kind="FileDocumentMultipleOutline" /><TextBlock Text="Open" /></StackPanel>
+            <Border Classes="badge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,12,0"><TextBlock Text="3" /></Border>
+          </Panel>
+        </Button>
+        <Button x:Name="Saved" Classes="rail"><StackPanel><mi:MaterialIcon Kind="StarOutline" /><TextBlock Text="Saved" /></StackPanel></Button>
+        <Button x:Name="Tags" Classes="rail"><StackPanel><mi:MaterialIcon Kind="TagMultipleOutline" /><TextBlock Text="Tags" /></StackPanel></Button>
+        <Button x:Name="Inbox" Classes="rail"><StackPanel><mi:MaterialIcon Kind="InboxArrowDownOutline" /><TextBlock Text="Inbox" /></StackPanel></Button>
+        <Button x:Name="Processing" Classes="rail">
+          <Panel Width="64">
+            <StackPanel><mi:MaterialIcon Kind="ProgressClock" /><TextBlock Text="Processing" /></StackPanel>
+            <Border Classes="badge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,12,0"><TextBlock Text="7" /></Border>
+          </Panel>
+        </Button>
+        <Button x:Name="Audit" Classes="rail"><StackPanel><mi:MaterialIcon Kind="ShieldSearch" /><TextBlock Text="Audit" /></StackPanel></Button>
+      </StackPanel>
+    </DockPanel>
+  </Border>
+</UserControl>

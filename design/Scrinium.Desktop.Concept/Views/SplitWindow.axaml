@@ -1,0 +1,135 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+        xmlns:v="using:Scrinium.Desktop.Concept.Views"
+        x:Class="Scrinium.Desktop.Concept.Views.SplitWindow"
+        Title="Scrinium · Side by side" Width="1440" Height="900">
+  <Window.Styles>
+    <Style Selector="Border.groupTab">
+      <Setter Property="Padding" Value="10,0,4,0" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="BorderThickness" Value="0,2,1,0" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.groupTab.active">
+      <Setter Property="Background" Value="{DynamicResource CnSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CnAccentBrush}" />
+    </Style>
+    <Style Selector="Border.groupTab TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource CnMutedBrush}" />
+    </Style>
+    <Style Selector="Border.groupTab.active TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource CnForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.groupTab mi|MaterialIcon">
+      <Setter Property="Width" Value="13" />
+      <Setter Property="Height" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource CnMutedBrush}" />
+    </Style>
+    <Style Selector="Border.dockTarget">
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Background" Value="{DynamicResource CnSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CnAccentBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BoxShadow" Value="0 2 6 0 #33000000" />
+    </Style>
+    <Style Selector="Border.dockTarget mi|MaterialIcon">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="Foreground" Value="{DynamicResource CnAccentBrush}" />
+    </Style>
+    <Style Selector="Border.dockTarget.hot">
+      <Setter Property="Background" Value="{DynamicResource CnAccentBrush}" />
+    </Style>
+    <Style Selector="Border.dockTarget.hot mi|MaterialIcon">
+      <Setter Property="Foreground" Value="{DynamicResource CnOnAccentBrush}" />
+    </Style>
+  </Window.Styles>
+
+  <Panel>
+    <DockPanel>
+      <v:StatusBar DockPanel.Dock="Bottom" />
+      <v:NavRail DockPanel.Dock="Left" Active="Workspace" />
+      <v:TopBar DockPanel.Dock="Top" Query="&quot;harbor street&quot;" />
+      <v:DocTabs DockPanel.Dock="Top" Active="LeaseTab" Split="True" />
+
+      <!-- Compare bar: linked scrolling and the inspector, shared by both panes. -->
+      <Border DockPanel.Dock="Top" Background="{DynamicResource CnSurfaceBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="0,0,0,1" Padding="12,5">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <mi:MaterialIcon Kind="ViewSplitVertical" Width="16" Height="16" Foreground="{DynamicResource CnAccentBrush}" />
+            <TextBlock Text="Side by side" Classes="small" FontWeight="SemiBold" />
+            <ToggleSwitch IsChecked="True" OnContent="Link scrolling" OffContent="Link scrolling" FontSize="12" />
+            <ToggleSwitch IsChecked="True" OnContent="Same search hits in both" OffContent="Same search hits in both" FontSize="12" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="Drag a tab onto a pane edge to dock it, or out of the window to float it" Classes="tiny muted" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Collapsed inspector: icons only, opens over the panes. -->
+      <Border DockPanel.Dock="Right" Width="44" Background="{DynamicResource CnSurfaceBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="1,0,0,0">
+        <StackPanel Margin="0,8" Spacing="4" HorizontalAlignment="Center">
+          <Button Classes="ghost" ToolTip.Tip="Details"><mi:MaterialIcon Kind="InformationOutline" /></Button>
+          <Button Classes="ghost" ToolTip.Tip="Text"><mi:MaterialIcon Kind="TextBoxOutline" /></Button>
+          <Button Classes="ghost" ToolTip.Tip="Access"><mi:MaterialIcon Kind="AccountKeyOutline" /></Button>
+          <Button Classes="ghost" ToolTip.Tip="Notes"><mi:MaterialIcon Kind="CommentTextOutline" /></Button>
+          <Button Classes="ghost" ToolTip.Tip="History"><mi:MaterialIcon Kind="History" /></Button>
+        </StackPanel>
+      </Border>
+
+      <Grid x:Name="Panes" ColumnDefinitions="*,5,*">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Background="{DynamicResource CnWindowBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="0,0,0,1">
+            <StackPanel Orientation="Horizontal">
+              <Border Classes="groupTab active"><StackPanel Orientation="Horizontal" Spacing="6"><mi:MaterialIcon Kind="FilePdfBox" /><TextBlock Text="10423 · Lease agreement" /><Button Classes="ghost" Padding="2"><mi:MaterialIcon Kind="Close" /></Button></StackPanel></Border>
+              <Border Classes="groupTab"><StackPanel Orientation="Horizontal" Spacing="6"><mi:MaterialIcon Kind="FileImageOutline" /><TextBlock x:Name="LeftSecondTab" Text="10440 · Intake scan" /><Button Classes="ghost" Padding="2"><mi:MaterialIcon Kind="Close" /></Button></StackPanel></Border>
+            </StackPanel>
+          </Border>
+          <v:DocViewer Kind="Letter" Seed="5" PageLabel="3 / 12" PageWidth="470" Compact="True" />
+        </DockPanel>
+
+        <GridSplitter Grid.Column="1" Background="{DynamicResource CnBorderBrush}" ResizeDirection="Columns" />
+
+        <DockPanel Grid.Column="2">
+          <Border DockPanel.Dock="Top" Background="{DynamicResource CnWindowBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="0,0,0,1">
+            <StackPanel Orientation="Horizontal">
+              <Border Classes="groupTab active"><StackPanel Orientation="Horizontal" Spacing="6"><mi:MaterialIcon Kind="FilePdfBox" /><TextBlock Text="10431 · Invoice INV-2207" /><Button Classes="ghost" Padding="2"><mi:MaterialIcon Kind="Close" /></Button></StackPanel></Border>
+            </StackPanel>
+          </Border>
+          <v:DocViewer Kind="Invoice" Seed="9" PageLabel="1 / 2" PageWidth="470" Compact="True" />
+        </DockPanel>
+
+        <!-- Docking guide, shown only while a tab is dragged. -->
+        <Panel x:Name="DockGuide" Grid.Column="2" IsVisible="False">
+          <Border HorizontalAlignment="Right" Width="330" Margin="0,31,0,0" Background="{DynamicResource CnDockHintBrush}" BorderBrush="{DynamicResource CnAccentBrush}" BorderThickness="2" />
+          <Grid HorizontalAlignment="Center" VerticalAlignment="Center" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,Auto">
+            <Border Grid.Row="0" Grid.Column="1" Classes="dockTarget" Margin="3"><mi:MaterialIcon Kind="DockTop" /></Border>
+            <Border Grid.Row="1" Grid.Column="0" Classes="dockTarget" Margin="3"><mi:MaterialIcon Kind="DockLeft" /></Border>
+            <Border Grid.Row="1" Grid.Column="1" Classes="dockTarget" Margin="3"><mi:MaterialIcon Kind="Tab" /></Border>
+            <Border Grid.Row="1" Grid.Column="2" Classes="dockTarget hot" Margin="3"><mi:MaterialIcon Kind="DockRight" /></Border>
+            <Border Grid.Row="2" Grid.Column="1" Classes="dockTarget" Margin="3"><mi:MaterialIcon Kind="DockBottom" /></Border>
+          </Grid>
+        </Panel>
+      </Grid>
+    </DockPanel>
+
+    <!-- The tab being dragged, following the pointer. -->
+    <Canvas x:Name="DragLayer" IsVisible="False" IsHitTestVisible="False">
+      <Border Canvas.Left="1138" Canvas.Top="506" Padding="10,6" CornerRadius="4" Background="{DynamicResource CnSurfaceBrush}" BorderBrush="{DynamicResource CnAccentBrush}" BorderThickness="1" BoxShadow="0 6 18 0 #44000000" Opacity="0.95">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <mi:MaterialIcon Kind="FileImageOutline" Width="14" Height="14" Foreground="{DynamicResource CnMutedBrush}" />
+          <TextBlock Text="10440 · Intake scan" FontSize="12" />
+        </StackPanel>
+      </Border>
+      <mi:MaterialIcon Canvas.Left="1104" Canvas.Top="496" Kind="CursorDefault" Width="20" Height="20" Foreground="{DynamicResource CnForegroundBrush}" />
+      <Border Canvas.Left="975" Canvas.Top="590" Padding="8,4" CornerRadius="4" Background="{DynamicResource CnRailBrush}">
+        <TextBlock Text="Dock on the right of “Invoice INV-2207”" FontSize="11.5" Foreground="White" />
+      </Border>
+    </Canvas>
+  </Panel>
+</Window>

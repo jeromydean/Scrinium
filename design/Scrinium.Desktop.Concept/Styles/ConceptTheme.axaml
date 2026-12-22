@@ -1,0 +1,62 @@
+<!-- Concept palette: cool neutrals, an indigo accent, the walnut bronze kept for the brand mark. -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="CnWindowBrush" Color="#F3F5F8" />
+      <SolidColorBrush x:Key="CnSurfaceBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="CnSurfaceAltBrush" Color="#F8F9FB" />
+      <SolidColorBrush x:Key="CnBorderBrush" Color="#E1E5EB" />
+      <SolidColorBrush x:Key="CnRailBrush" Color="#1C2533" />
+      <SolidColorBrush x:Key="CnRailForegroundBrush" Color="#AEB8C7" />
+      <SolidColorBrush x:Key="CnRailActiveBrush" Color="#2E3A4D" />
+      <SolidColorBrush x:Key="CnTopBarBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="CnForegroundBrush" Color="#1B2430" />
+      <SolidColorBrush x:Key="CnMutedBrush" Color="#5D6878" />
+      <SolidColorBrush x:Key="CnFaintBrush" Color="#8A94A3" />
+      <SolidColorBrush x:Key="CnAccentBrush" Color="#2F55C8" />
+      <SolidColorBrush x:Key="CnAccentSoftBrush" Color="#E8EDFB" />
+      <SolidColorBrush x:Key="CnOnAccentBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="CnSelectedRowBrush" Color="#EEF2FD" />
+      <SolidColorBrush x:Key="CnHitBrush" Color="#FFE58A" />
+      <SolidColorBrush x:Key="CnBrandBrush" Color="#8A5A2B" />
+      <SolidColorBrush x:Key="CnSuccessBrush" Color="#16794A" />
+      <SolidColorBrush x:Key="CnWarningBrush" Color="#A15C00" />
+      <SolidColorBrush x:Key="CnWarningSoftBrush" Color="#FFF3DC" />
+      <SolidColorBrush x:Key="CnDangerBrush" Color="#C42B1C" />
+      <SolidColorBrush x:Key="CnPlannedBrush" Color="#7A4FC4" />
+      <SolidColorBrush x:Key="CnPlannedSoftBrush" Color="#F1EAFB" />
+      <SolidColorBrush x:Key="CnCanvasBrush" Color="#E6E9EE" />
+      <SolidColorBrush x:Key="CnStatusBarBrush" Color="#EAEDF2" />
+      <SolidColorBrush x:Key="CnDockHintBrush" Color="#402F55C8" />
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="CnWindowBrush" Color="#12161C" />
+      <SolidColorBrush x:Key="CnSurfaceBrush" Color="#191E26" />
+      <SolidColorBrush x:Key="CnSurfaceAltBrush" Color="#1E242D" />
+      <SolidColorBrush x:Key="CnBorderBrush" Color="#2A313C" />
+      <SolidColorBrush x:Key="CnRailBrush" Color="#0D1015" />
+      <SolidColorBrush x:Key="CnRailForegroundBrush" Color="#8B95A5" />
+      <SolidColorBrush x:Key="CnRailActiveBrush" Color="#222A36" />
+      <SolidColorBrush x:Key="CnTopBarBrush" Color="#161B22" />
+      <SolidColorBrush x:Key="CnForegroundBrush" Color="#E5E9EF" />
+      <SolidColorBrush x:Key="CnMutedBrush" Color="#9AA4B2" />
+      <SolidColorBrush x:Key="CnFaintBrush" Color="#6E7887" />
+      <SolidColorBrush x:Key="CnAccentBrush" Color="#7D96F2" />
+      <SolidColorBrush x:Key="CnAccentSoftBrush" Color="#25304F" />
+      <SolidColorBrush x:Key="CnOnAccentBrush" Color="#0E1320" />
+      <SolidColorBrush x:Key="CnSelectedRowBrush" Color="#212B42" />
+      <SolidColorBrush x:Key="CnHitBrush" Color="#6B5A1E" />
+      <SolidColorBrush x:Key="CnBrandBrush" Color="#C8925A" />
+      <SolidColorBrush x:Key="CnSuccessBrush" Color="#5CC88E" />
+      <SolidColorBrush x:Key="CnWarningBrush" Color="#F0B45A" />
+      <SolidColorBrush x:Key="CnWarningSoftBrush" Color="#3A2E17" />
+      <SolidColorBrush x:Key="CnDangerBrush" Color="#FF8A80" />
+      <SolidColorBrush x:Key="CnPlannedBrush" Color="#B79AF0" />
+      <SolidColorBrush x:Key="CnPlannedSoftBrush" Color="#2C2440" />
+      <SolidColorBrush x:Key="CnCanvasBrush" Color="#0F1217" />
+      <SolidColorBrush x:Key="CnStatusBarBrush" Color="#0F1318" />
+      <SolidColorBrush x:Key="CnDockHintBrush" Color="#407D96F2" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

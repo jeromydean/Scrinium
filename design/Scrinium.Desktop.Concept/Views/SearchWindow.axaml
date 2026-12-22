@@ -1,0 +1,267 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+        xmlns:c="using:Scrinium.Desktop.Concept"
+        xmlns:cc="using:Scrinium.Desktop.Concept.Controls"
+        xmlns:v="using:Scrinium.Desktop.Concept.Views"
+        x:Class="Scrinium.Desktop.Concept.Views.SearchWindow"
+        Title="Scrinium · Search" Width="1440" Height="900">
+  <DockPanel>
+    <v:StatusBar DockPanel.Dock="Bottom" />
+    <v:NavRail DockPanel.Dock="Left" Active="Search" />
+    <v:TopBar DockPanel.Dock="Top" Query="&quot;harbor street&quot;" />
+
+    <!-- Facets (SEARCH-4): counts per value, several values per facet, planned ones marked. -->
+    <Border DockPanel.Dock="Left" Width="268" Background="{DynamicResource CnSurfaceBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="0,0,1,0">
+      <ScrollViewer VerticalScrollBarVisibility="Hidden">
+        <StackPanel Margin="16,14" Spacing="18">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Refine" Classes="h2" />
+            <TextBlock Grid.Column="1" Text="Clear all" Classes="small link" />
+          </Grid>
+
+          <StackPanel Spacing="2">
+            <TextBlock Text="SAVED SEARCHES" Classes="label" Margin="0,0,0,4" />
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2"><mi:MaterialIcon Kind="Star" Width="15" Height="15" Foreground="{DynamicResource CnWarningBrush}" /><TextBlock Text="Unpaid invoices, Q4" Classes="small" /></StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2"><mi:MaterialIcon Kind="Star" Width="15" Height="15" Foreground="{DynamicResource CnWarningBrush}" /><TextBlock Text="Harbor Street property" Classes="small" FontWeight="SemiBold" /></StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2"><mi:MaterialIcon Kind="AccountMultipleOutline" Width="15" Height="15" Foreground="{DynamicResource CnMutedBrush}" /><TextBlock Text="Team: intake to review" Classes="small" /></StackPanel>
+          </StackPanel>
+
+          <StackPanel Spacing="0">
+            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+              <TextBlock Text="DOCUMENT TYPE" Classes="label" />
+              <Border Grid.Column="1" Classes="planned"><TextBlock Text="ING-2" /></Border>
+            </Grid>
+            <ItemsControl ItemsSource="{x:Static c:Sample.DocumentTypes}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="c:FacetValue">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Count}" Classes="small faint" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel Spacing="0">
+            <TextBlock Text="FILE TYPE" Classes="label" Margin="0,0,0,4" />
+            <ItemsControl ItemsSource="{x:Static c:Sample.FileTypes}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="c:FacetValue">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Count}" Classes="small faint" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="UPLOADED" Classes="label" />
+            <WrapPanel ItemSpacing="6" LineSpacing="6">
+              <Border Classes="chip"><TextBlock Text="Today" /></Border>
+              <Border Classes="chip"><TextBlock Text="7 days" /></Border>
+              <Border Classes="chip accent"><TextBlock Text="30 days" /></Border>
+              <Border Classes="chip"><TextBlock Text="This year" /></Border>
+              <Border Classes="chip"><StackPanel Orientation="Horizontal" Spacing="4"><mi:MaterialIcon Kind="CalendarRange" Width="12" Height="12" /><TextBlock Text="Range…" /></StackPanel></Border>
+            </WrapPanel>
+            <!-- Histogram of matches per week: shows where the hits are before you filter. -->
+            <Grid Height="34" ColumnDefinitions="*,*,*,*,*,*,*,*,*,*,*,*" Margin="0,4,0,0">
+              <Rectangle Grid.Column="0" Height="8" VerticalAlignment="Bottom" Margin="1,0" Fill="{DynamicResource CnBorderBrush}" />
+              <Rectangle Grid.Column="1" Height="14" VerticalAlignment="Bottom" Margin="1,0" Fill="{DynamicResource CnBorderBrush}" />
+              <Rectangle Grid.Column="2" Height="6" VerticalAlignment="Bottom" Margin="1,0" Fill="{DynamicResource CnBorderBrush}" />
+              <Rectangle Grid.Column="3" Height="20" VerticalAlignment="Bottom" Margin="1,0" Fill="{DynamicResource CnBorderBrush}" />
+              <Rectangle Grid.Column="4" Height="12" VerticalAlignment="Bottom" Margin="1,0" Fill="{DynamicResource CnBorderBrush}" />
+              <Rectangle Grid.Column="5" Height="17" VerticalAlignment="Bottom" Margin="1,0" Fill="{DynamicResource CnBorderBrush}" />
+              <Rectangle Grid.Column="6" Height="10" VerticalAlignment="Bottom" Margin="1,0" Fill="{DynamicResource CnBorderBrush}" />
+              <Rectangle Grid.Column="7" Height="22" VerticalAlignment="Bottom" Margin="1,0" Fill="{DynamicResource CnBorderBrush}" />
+              <Rectangle Grid.Column="8" Height="26" VerticalAlignment="Bottom" Margin="1,0" Fill="{DynamicResource CnAccentBrush}" Opacity="0.7" />
+              <Rectangle Grid.Column="9" Height="18" VerticalAlignment="Bottom" Margin="1,0" Fill="{DynamicResource CnAccentBrush}" Opacity="0.7" />
+              <Rectangle Grid.Column="10" Height="30" VerticalAlignment="Bottom" Margin="1,0" Fill="{DynamicResource CnAccentBrush}" Opacity="0.7" />
+              <Rectangle Grid.Column="11" Height="24" VerticalAlignment="Bottom" Margin="1,0" Fill="{DynamicResource CnAccentBrush}" Opacity="0.7" />
+            </Grid>
+          </StackPanel>
+
+          <StackPanel Spacing="0">
+            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+              <TextBlock Text="UPLOADED BY" Classes="label" />
+              <Border Grid.Column="1" Classes="planned"><TextBlock Text="UI-11" /></Border>
+            </Grid>
+            <ItemsControl ItemsSource="{x:Static c:Sample.UploadedBy}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="c:FacetValue">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Count}" Classes="small faint" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="TAGS" Classes="label" />
+              <Border Grid.Column="1" Classes="planned"><TextBlock Text="LATER-1" /></Border>
+            </Grid>
+            <ItemsControl ItemsSource="{x:Static c:Sample.TagCloud}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="c:Tag">
+                  <Border Classes="chip">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <Ellipse Width="7" Height="7" Fill="{Binding Color}" />
+                      <TextBlock Text="{Binding Name}" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="FIELDS" Classes="label" />
+              <Border Grid.Column="1" Classes="planned"><TextBlock Text="LATER-4" /></Border>
+            </Grid>
+            <TextBlock Text="+ Filter on a field (Property ID, Expiry date…)" Classes="small link" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <!-- Preview of the selected result, with its hits. -->
+    <Border DockPanel.Dock="Right" Width="400" Background="{DynamicResource CnSurfaceBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="1,0,0,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Margin="16,14,16,0" Spacing="4">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Lease agreement, 14 Harbor Street" Classes="h2" TextTrimming="CharacterEllipsis" />
+            <Button Grid.Column="1" Classes="ghost"><mi:MaterialIcon Kind="Close" /></Button>
+          </Grid>
+          <TextBlock Text="No. 10423 · PDF · 12 pages · Contract" Classes="small muted" />
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
+            <Button Classes="accent" Padding="12,5"><StackPanel Orientation="Horizontal" Spacing="6"><mi:MaterialIcon Kind="OpenInApp" /><TextBlock Text="Open" /></StackPanel></Button>
+            <Button Classes="outline"><StackPanel Orientation="Horizontal" Spacing="6"><mi:MaterialIcon Kind="DockRight" /><TextBlock Text="Open beside" /></StackPanel></Button>
+            <Button Classes="outline"><StackPanel Orientation="Horizontal" Spacing="6"><mi:MaterialIcon Kind="OpenInNew" /><TextBlock Text="New window" /></StackPanel></Button>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+            <Border Classes="inTab active"><TextBlock Text="Preview" /></Border>
+            <Border Classes="inTab"><TextBlock Text="Hits (6)" /></Border>
+            <Border Classes="inTab"><TextBlock Text="Details" /></Border>
+            <Border Classes="inTab"><TextBlock Text="Similar" /></Border>
+          </StackPanel>
+        </StackPanel>
+        <Border DockPanel.Dock="Top" Classes="divider" />
+        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*,Auto" Margin="12,8">
+          <Button Classes="ghost"><mi:MaterialIcon Kind="ChevronLeft" /></Button>
+          <TextBlock Grid.Column="1" Text="Page 3 of 12 · hit 2 of 6" Classes="small muted" HorizontalAlignment="Center" />
+          <Button Grid.Column="2" Classes="ghost"><mi:MaterialIcon Kind="ChevronRight" /></Button>
+        </Grid>
+        <Border Background="{DynamicResource CnCanvasBrush}" Padding="24,18">
+          <Viewbox Stretch="Uniform">
+            <cc:MockPage Width="612" Height="792" Kind="Letter" Seed="5" Hits="2" CurrentHit="True" />
+          </Viewbox>
+        </Border>
+      </DockPanel>
+    </Border>
+
+    <!-- Results -->
+    <DockPanel Margin="0">
+      <Border DockPanel.Dock="Top" Background="{DynamicResource CnSurfaceBrush}" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="0,0,0,1" Padding="16,10">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Text="1,284 documents" Classes="h2" />
+              <TextBlock Text="3,912 matching pages · 0.21 s" Classes="small muted" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+              <Button Classes="ghost" Padding="8,4"><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="Sort: Relevance" Classes="small" Foreground="{DynamicResource CnForegroundBrush}" /><mi:MaterialIcon Kind="ChevronDown" Width="14" Height="14" /></StackPanel></Button>
+              <Border Classes="vdivider" Margin="4,6" />
+              <ToggleButton Classes="ghost" IsChecked="True" ToolTip.Tip="List"><mi:MaterialIcon Kind="ViewAgendaOutline" /></ToggleButton>
+              <ToggleButton Classes="ghost" ToolTip.Tip="Table"><mi:MaterialIcon Kind="TableLarge" /></ToggleButton>
+              <ToggleButton Classes="ghost" ToolTip.Tip="Thumbnails"><mi:MaterialIcon Kind="ViewGridOutline" /></ToggleButton>
+              <Border Classes="vdivider" Margin="4,6" />
+              <Button Classes="ghost" ToolTip.Tip="Save this search"><mi:MaterialIcon Kind="StarOutline" /></Button>
+              <Button Classes="ghost" ToolTip.Tip="Export results"><mi:MaterialIcon Kind="FileExportOutline" /></Button>
+            </StackPanel>
+          </Grid>
+          <WrapPanel ItemSpacing="6" LineSpacing="6">
+            <Border Classes="chip accent"><StackPanel Orientation="Horizontal" Spacing="5"><TextBlock Text="Type: Contract" /><mi:MaterialIcon Kind="Close" Width="12" Height="12" /></StackPanel></Border>
+            <Border Classes="chip accent"><StackPanel Orientation="Horizontal" Spacing="5"><TextBlock Text="File: PDF" /><mi:MaterialIcon Kind="Close" Width="12" Height="12" /></StackPanel></Border>
+            <Border Classes="chip accent"><StackPanel Orientation="Horizontal" Spacing="5"><TextBlock Text="Uploaded: last 30 days" /><mi:MaterialIcon Kind="Close" Width="12" Height="12" /></StackPanel></Border>
+            <TextBlock Text="Clear filters" Classes="small link" Margin="6,0,0,0" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Bulk actions for the checked rows. -->
+      <Border DockPanel.Dock="Top" Background="{DynamicResource CnAccentSoftBrush}" Padding="16,6">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <CheckBox IsChecked="{x:Null}" IsThreeState="True" Content="2 selected" FontWeight="SemiBold" Margin="0,0,10,0" />
+          <Button Classes="ghost" Padding="8,4"><StackPanel Orientation="Horizontal" Spacing="5"><mi:MaterialIcon Kind="ViewSplitVertical" /><TextBlock Text="Open side by side" Classes="small" /></StackPanel></Button>
+          <Button Classes="ghost" Padding="8,4"><StackPanel Orientation="Horizontal" Spacing="5"><mi:MaterialIcon Kind="TagPlusOutline" /><TextBlock Text="Tag" Classes="small" /></StackPanel></Button>
+          <Button Classes="ghost" Padding="8,4"><StackPanel Orientation="Horizontal" Spacing="5"><mi:MaterialIcon Kind="FileTreeOutline" /><TextBlock Text="Set type" Classes="small" /></StackPanel></Button>
+          <Button Classes="ghost" Padding="8,4"><StackPanel Orientation="Horizontal" Spacing="5"><mi:MaterialIcon Kind="AccountKeyOutline" /><TextBlock Text="Access" Classes="small" /></StackPanel></Button>
+          <Button Classes="ghost" Padding="8,4"><StackPanel Orientation="Horizontal" Spacing="5"><mi:MaterialIcon Kind="CallMerge" /><TextBlock Text="Merge" Classes="small" /></StackPanel></Button>
+          <Button Classes="ghost" Padding="8,4"><mi:MaterialIcon Kind="DotsHorizontal" /></Button>
+        </StackPanel>
+      </Border>
+
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ItemsControl ItemsSource="{x:Static c:Sample.Results}" Margin="0,0,0,8">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="c:ResultRow">
+              <Border Padding="16,12" BorderBrush="{DynamicResource CnBorderBrush}" BorderThickness="0,0,0,1"
+                      Background="{DynamicResource CnSurfaceBrush}"
+                      Classes.selected="{Binding IsSelected}">
+                <Border.Styles>
+                  <Style Selector="Border.selected">
+                    <Setter Property="Background" Value="{DynamicResource CnSelectedRowBrush}" />
+                  </Style>
+                </Border.Styles>
+                <Grid ColumnDefinitions="Auto,Auto,*">
+                  <CheckBox IsChecked="{Binding IsChecked}" VerticalAlignment="Top" Margin="0,22,4,0" />
+                  <Border Grid.Column="1" Width="62" Height="80" VerticalAlignment="Top" BoxShadow="0 1 3 0 #22000000">
+                    <cc:MockPage Kind="{Binding Kind}" Seed="{Binding Seed}" Hits="1" />
+                  </Border>
+                  <StackPanel Grid.Column="2" Margin="14,0,0,0" Spacing="4">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                      <Border Classes="typeBadge" Margin="0,0,8,0"><TextBlock Text="{Binding FileType}" /></Border>
+                      <TextBlock Grid.Column="1" Text="{Binding Title}" Classes="h3" Foreground="{DynamicResource CnAccentBrush}" />
+                      <TextBlock Grid.Column="2" Text="{Binding Number, StringFormat='  No. {0}'}" Classes="small faint" />
+                      <ItemsControl Grid.Column="3" ItemsSource="{Binding Tags}">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="c:Tag">
+                            <Border Classes="chip" Padding="7,1">
+                              <StackPanel Orientation="Horizontal" Spacing="5">
+                                <Ellipse Width="7" Height="7" Fill="{Binding Color}" />
+                                <TextBlock Text="{Binding Name}" />
+                              </StackPanel>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Grid>
+                    <TextBlock Text="{Binding Detail}" Classes="small muted" />
+                    <TextBlock TextWrapping="Wrap" MaxLines="2" Margin="0,2,0,0">
+                      <Run Text="{Binding Before}" />
+                      <Run Text="{Binding Hit}" FontWeight="SemiBold" Background="{DynamicResource CnHitBrush}" />
+                      <Run Text="{Binding After}" />
+                    </TextBlock>
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <mi:MaterialIcon Kind="TextSearch" Width="13" Height="13" Foreground="{DynamicResource CnMutedBrush}" />
+                      <TextBlock Text="{Binding MatchPages}" Classes="small muted" />
+                    </StackPanel>
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </DockPanel>
+  </DockPanel>
+</Window>
