@@ -19,6 +19,7 @@
     <Project Path="tests/Scrinium.Core.Tests/Scrinium.Core.Tests.csproj" />
     <Project Path="tests/Scrinium.Desktop.LiveCheck.Tests/Scrinium.Desktop.LiveCheck.Tests.csproj" />
     <Project Path="tests/Scrinium.Desktop.Tests/Scrinium.Desktop.Tests.csproj" />
+    <Project Path="tests/Scrinium.DocumentGenerator.Tests/Scrinium.DocumentGenerator.Tests.csproj" />
     <Project Path="tests/Scrinium.Infrastructure.Tests/Scrinium.Infrastructure.Tests.csproj" />
     <Project Path="tests/Scrinium.Ingestion.Tests/Scrinium.Ingestion.Tests.csproj" />
     <Project Path="tests/Scrinium.Processing.Tests/Scrinium.Processing.Tests.csproj" />

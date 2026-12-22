@@ -209,6 +209,7 @@ Resolve conflicts only when the user asks.
   - `Microsoft.Extensions.Http.Resilience` in production projects with typed `HttpClient`s
   - `PDFtoImage` (with `SkiaSharp` and the `bblanchon.PDFium.*` natives), `PDFsharp`, `SkiaSharp` and `BitMiracle.LibTiff.NET` in the processing worker (ING-1) and the bundle PDF assembler (ASM-2), never in the API
   - the CycloneDX .NET tool as a local tool in `dotnet-tools.json` (OPS-2)
+  - `Bogus` (pinned, 35.6.5) in `Scrinium.DocumentGenerator` and `tests/Scrinium.DocumentGenerator.Tests` only, for the sample document set (TEST-5; approved by the user 2026-12-22)
 
   Approved 2026-12-20 in the architecture review; setup notes and licenses are in `docs/ARCHITECTURE_REVIEW.md` "Package approvals". Pin their versions when adding them and add their notices to `third-party/`.
 

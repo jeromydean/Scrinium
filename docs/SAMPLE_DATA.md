@@ -1,0 +1,82 @@
+# Sample document set (TEST-5)
+
+`.\docker\seed-sample-data.ps1` loads a synthetic document set into the dev stack through the API, exactly as user
+uploads (validation, conversion, rendering, text extraction, OCR, indexing). With `-OutputFolder` it writes the same
+documents to a folder instead, to load into another system and compare. Everything is generated from a seed (default
+1): the same seed gives the same set. How to run it is in `docker/README.md` "Sample data"; the design is in
+`docs/tasks/TEST-5.md`.
+
+Every document is synthetic. Every page holds the word `scriniumsample`; every medical page says
+"SYNTHETIC SAMPLE - NOT A REAL PATIENT RECORD", and patient ids look like `SYN-MRN-000003`. People, companies and
+addresses come from the Bogus library, so they look real but are made up.
+
+## What is in it
+
+- **Documents 1 to 100, the core**, are hand-designed and the same at any count of 100 or more: the planted search
+  targets below, 12 synthetic patients, the scans, and every format at least twice. A count under 100 takes the first
+  documents of the core, and the target counts below then don't hold.
+- **Documents 101 and up, the background**, are generated: the same kinds and vocabulary, without any core target.
+- **Half business, half medical.** Business: invoices, purchase orders, delivery notes, service agreements, meeting
+  minutes, status reports, policies, letters, specifications, inspection reports, price lists, work logs. Medical:
+  intake forms, visit notes, lab results (LOINC codes, H/L flags), imaging reports, discharge summaries (ICD-10),
+  referral letters, prescriptions, insurance claims.
+- **Formats**, at the default 1,000: PDF 787, DOCX 105, XLSX 38, TXT 25, RTF 11, ODT 10, ODS 9, PPTX 4, ODP 3, and 10
+  scans (3 TIFF, 3 JPEG, 2 PNG, 2 image-only PDF), all in the core. `-ScanShare 0.1` makes 10% of the background scans
+  too, for an OCR load test.
+- **Bundles.** Related documents are uploaded into one bundle (for example a purchase order, its delivery note and its
+  invoice): about 0.77 bundles per document (774 at 1,000).
+- **Uploaders.** About 60% are uploaded as `devuser`, 40% as `devadmin`.
+- **File properties.** Most PDFs and Office files have a title, author and created date (2023-01 to 2026-11); about 10%
+  have none, which exercises the title fallback.
+
+## Planted search targets
+
+Each needle word is on exactly one page of the whole set, at any count.
+
+| Search | Finds | What it tests |
+|---|---|---|
+| `scriniumsample` | every bundle (774 at 1,000) | the marker; the seeder's index check |
+| `zephyrine` | document 12, page 7 of 40 | a hit deep in a long PDF |
+| `brindlewick` | document 37, page 20 of 32 | a hit deep in a long PDF |
+| `quillmarrow`, `thistlegrove` | documents 3 and 81 (PDF) | a word in a text PDF |
+| `vantorquel` | document 52 (TIFF, frame 2 of 3) | OCR text is indexed |
+| `marlowfen` | document 55 (JPEG) | OCR text is indexed |
+| `glimmerholt` | document 90 (image-only PDF, page 2) | OCR text is indexed |
+| `ostrevane` | document 16 (XLSX, sheet 2) | converted spreadsheet text is indexed |
+| `caldryth` | document 27 (PPTX, slide 2) | converted slide text is indexed |
+| `pellucine`, `ambervault`, `rookesbury` | documents 8 (DOCX), 75 (ODT), 66 (RTF) | converted document text is indexed |
+| `"pending final countersignature by both parties"` | documents 9, 33, 58 | phrase search |
+| `zoe`, `bronnimann` | documents 30 (DOCX) and 71 (TXT), "Zoë Brönnimann-Lefèvre" | accent folding |
+| `E11.9` | documents 5, 13, 17, 34 | a diagnosis code |
+| `A1c` | document 19 (lab result flagged H) | a lab test |
+| `metformin` | documents 18, 77 | a drug name |
+| `approved` / `postponed` | documents 44 and 45 differ only in this word | ranking |
+| a core patient's id (`SYN-MRN-000001` to `SYN-MRN-000012`) or last name (e.g. `Vandersloot`) | that patient's 3 to 6 documents | a patient's history across bundles |
+
+Document 100 has the same bytes as document 21 under another name (dedup reuses the stored file; it still gets its own
+bundle). The exact list, with pages, is written as `expected-searches.json` by an export.
+
+Other good searches: an author name from a document's properties (the author filter), a created-date range such as
+2024-01 to 2024-06, a reference number such as `INV-2025-000015`, or a file type in the type filter.
+
+## Export mode, for benchmarking another system
+
+`.\docker\seed-sample-data.ps1 -OutputFolder C:\export` needs nothing running and writes:
+
+- `files/000001-001000/000001-<file name>` and so on: at most 1,000 files per folder, each named with its number and
+  the file name Scrinium uploads it with.
+- `manifest.csv`: one row per document with `number`, `path`, `original_file_name`, `format`, `content_type`, `bytes`,
+  `sha256`, `pages`, `scanned`, `kind`, `industry`, `group` (the bundle group: its first document's number),
+  `group_position` (1 creates the bundle), `uploader` (`user` or `admin`), `title`, `author`, `created` (ISO 8601 UTC)
+  and `patient_id`. Import the groups as whatever the other system has (folders, cases) and attribute documents to two
+  users.
+- `expected-searches.json`: each planted target as `{ "query", "kind", "documents", "pages" }`, where `kind` is `word`,
+  `phrase`, `accent`, `ocr`, `converted`, `patient` or `code` and `pages` maps a document number to its pages. Score
+  the other system's results against it.
+- `README.txt` (seed, count, versions, totals) and `export.json` (which set the folder holds).
+
+A second run with the same seed skips files that are already there with the size and SHA-256 the manifest records; a
+larger `-Count` extends the export. Another seed is refused unless `-Force`, which deletes only the export's own files.
+
+The same seed always gives the same text files. Upgrading Bogus or changing the generator changes the set; the golden
+test in `tests/Scrinium.DocumentGenerator.Tests` says so when it happens.

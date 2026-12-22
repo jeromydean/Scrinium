@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.ValueObjects;
+using Scrinium.DocumentGenerator.Samples;
 using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
@@ -23,6 +24,17 @@ internal static class Program
 {
   private const string ConnectionStringVariable = "ConnectionStrings__DefaultConnection";
 
+  // The seed command's tokens come from the environment, never from arguments, so they don't show in process lists.
+  private const string UserTokenVariable = "SCRINIUM_SEED_USER_TOKEN";
+  private const string AdminTokenVariable = "SCRINIUM_SEED_ADMIN_TOKEN";
+  private const string UserRefreshTokenVariable = "SCRINIUM_SEED_USER_REFRESH_TOKEN";
+  private const string AdminRefreshTokenVariable = "SCRINIUM_SEED_ADMIN_REFRESH_TOKEN";
+  private const string ApiClient = "api";
+  private const string TokenClient = "keycloak";
+
+  // Where seed progress is kept, relative to the repository root (git ignores artifacts/).
+  private static readonly string ProgressFolder = Path.Combine("artifacts", "seed");
+
   // Synthetic token so generated documents are visible to administrators in search.
   private static readonly string[] GeneratorTokens = ["role_admin"];
 
@@ -36,6 +48,8 @@ internal static class Program
       sample-pdf <path> <run-id>              Write a 3-page synthetic PDF that names the run id on every page.
       benchmark-renditions [samples-folder]   Render generated samples and the folder's files as at upload and print
                                               their page PDF sizes against the originals (ING-1, D19).
+      seed [options]                          Load the sample document set through the API, or write it to a folder
+                                              with --output (TEST-5). "seed --help" lists the options.
     """;
 
   private static async Task<int> Main(string[] args)
@@ -124,6 +138,8 @@ internal static class Program
       case "sample-pdf" when args.Length == 3:
         await File.WriteAllBytesAsync(args[1], SamplePdf(args[2]));
         return 0;
+      case "seed":
+        return await SeedAsync(args[1..]);
       case "benchmark-renditions" when args.Length is 1 or 2:
         Console.WriteLine(RenditionBenchmark.Header(TimeProvider.System.GetLocalNow()));
         Console.WriteLine();
@@ -134,6 +150,92 @@ internal static class Program
         return 2;
     }
   }
+
+  private static async Task<int> SeedAsync(string[] args)
+  {
+    if (!SeedOptions.TryParse(args, out SeedOptions? options, out string? error))
+    {
+      await Console.Error.WriteLineAsync(error);
+      await Console.Error.WriteLineAsync(SeedOptions.Usage);
+      return 2;
+    }
+
+    using (CancellationTokenSource cancellation = new())
+    {
+      ConsoleCancelEventHandler onCancel = (_, e) =>
+      {
+        e.Cancel = true;
+        cancellation.Cancel();
+      };
+      Console.CancelKeyPress += onCancel;
+      try
+      {
+        return options.IsExport
+          ? await new SampleExporter(new FileSampleFileSink(options.OutputFolder), TimeProvider.System, Console.Out)
+            .ExportAsync(options, "Scrinium.DocumentGenerator seed " + string.Join(' ', args), cancellation.Token)
+          : await UploadSampleSetAsync(options, cancellation.Token);
+      }
+      catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+      {
+        await Console.Error.WriteLineAsync("Interrupted. Run the same command again to resume.");
+        return 1;
+      }
+      finally
+      {
+        Console.CancelKeyPress -= onCancel;
+      }
+    }
+  }
+
+  private static async Task<int> UploadSampleSetAsync(SeedOptions options, CancellationToken cancellationToken)
+  {
+    string? userToken = Environment.GetEnvironmentVariable(UserTokenVariable);
+    string? adminToken = Environment.GetEnvironmentVariable(AdminTokenVariable);
+    if (string.IsNullOrWhiteSpace(userToken) || string.IsNullOrWhiteSpace(adminToken))
+    {
+      await Console.Error.WriteLineAsync($"Set {UserTokenVariable} and {AdminTokenVariable} (docker/seed-sample-data.ps1 does this).");
+      return 1;
+    }
+
+    Dictionary<SampleUploader, DevCredential> credentials = new()
+    {
+      [SampleUploader.User] = new DevCredential(userToken, NullIfEmpty(Environment.GetEnvironmentVariable(UserRefreshTokenVariable))),
+      [SampleUploader.Admin] = new DevCredential(adminToken, NullIfEmpty(Environment.GetEnvironmentVariable(AdminRefreshTokenVariable))),
+    };
+
+    ServiceCollection services = new();
+    services.AddHttpClient(TokenClient);
+    services.AddHttpClient(ApiClient, client =>
+    {
+      client.BaseAddress = options.Api;
+      client.Timeout = TimeSpan.FromMinutes(5);
+    });
+
+    using (ServiceProvider provider = services.BuildServiceProvider())
+    {
+      IHttpClientFactory clients = provider.GetRequiredService<IHttpClientFactory>();
+      using (DevTokenProvider tokens = new(clients.CreateClient(TokenClient), options.TokenUrl, TimeProvider.System, credentials))
+      {
+        SampleSeeder seeder = new(clients.CreateClient(ApiClient), tokens, new FileSeedProgressStore(ProgressFolder), TimeProvider.System, Console.Out);
+        try
+        {
+          return await seeder.RunAsync(options, cancellationToken);
+        }
+        catch (HttpRequestException exception)
+        {
+          await Console.Error.WriteLineAsync($"The API at {options.Api} did not answer as expected: {exception.Message}");
+          return 1;
+        }
+        catch (InvalidOperationException exception)
+        {
+          await Console.Error.WriteLineAsync(exception.Message);
+          return 1;
+        }
+      }
+    }
+  }
+
+  private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
   // A valid 3-page synthetic PDF; the run id (or file name) on every page makes each one a new source file.
   private static byte[] SamplePdf(string runId) =>

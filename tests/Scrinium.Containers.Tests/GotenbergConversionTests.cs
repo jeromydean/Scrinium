@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Infrastructure.Conversion.Gotenberg;
+using Scrinium.Ingestion.Conversion;
 using Scrinium.Ingestion.Rendering;
 
 namespace Scrinium.Containers.Tests;

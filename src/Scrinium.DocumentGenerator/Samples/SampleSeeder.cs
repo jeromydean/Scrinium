@@ -1,0 +1,577 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Scrinium.DocumentGenerator.Samples;
+
+/// <summary>
+/// Uploads the sample set (<see cref="SampleCorpus"/>) through the API, as a user would (TEST-5). Documents go in
+/// number order, a few at a time; a group's later documents append to the bundle its first one made. Uploading pauses
+/// while too many jobs are still processing, progress is recorded after each accepted upload so a later run resumes,
+/// and at the end the run checks that the search index holds every bundle.
+/// </summary>
+public sealed class SampleSeeder
+{
+  /// <summary>How many uploads run at once.</summary>
+  public const int UploadParallelism = 4;
+
+  /// <summary>How many of the oldest jobs still processing are asked about per poll.</summary>
+  public const int PollBatch = 20;
+
+  /// <summary>How many failure reasons the summary lists.</summary>
+  public const int MaxListedFailures = 20;
+
+  /// <summary>How many tries an upload gets when the API is unreachable or answers with a server error.</summary>
+  public const int UploadAttempts = 3;
+
+  /// <summary>Above this many bundles the index's count is an estimate (OpenSearch cardinality precision).</summary>
+  public const long ExactCountLimit = 40_000;
+
+  /// <summary>How far an estimated index count may be off.</summary>
+  public const double EstimateTolerance = 0.02;
+
+  /// <summary>How often jobs still processing are polled.</summary>
+  public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
+
+  /// <summary>How often a progress line is printed, besides every 100 documents.</summary>
+  public static readonly TimeSpan ReportInterval = TimeSpan.FromSeconds(30);
+
+  /// <summary>How long the run waits for the index to catch up with the last ready jobs.</summary>
+  public static readonly TimeSpan IndexWait = TimeSpan.FromMinutes(2);
+
+  /// <summary>How often the index count is asked for while waiting.</summary>
+  public static readonly TimeSpan IndexPollInterval = TimeSpan.FromSeconds(2);
+
+  private const string UploadPath = "api/documents/upload";
+  private const string UploadStatusPath = "api/documents/uploads/";
+  private const string BundlesPath = "api/bundles/";
+  private const int ReportEvery = 100;
+
+  private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+  private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
+
+  // PDFium is not used from several threads at once; scans are rare, so they are made one at a time.
+  private static readonly SemaphoreSlim ScanLock = new(1, 1);
+
+  private readonly HttpClient _api;
+  private readonly ISeedTokenSource _tokens;
+  private readonly ISeedProgressStore _progress;
+  private readonly TimeProvider _time;
+  private readonly TextWriter _output;
+
+  /// <summary>Creates the seeder.</summary>
+  /// <param name="api">The client for the API, with its base address set.</param>
+  /// <param name="tokens">The dev users' tokens.</param>
+  /// <param name="progress">Where progress is kept between runs.</param>
+  /// <param name="time">The clock for rates, reports, polling and the stall timeout.</param>
+  /// <param name="output">Where progress lines and the summary go.</param>
+  public SampleSeeder(HttpClient api, ISeedTokenSource tokens, ISeedProgressStore progress, TimeProvider time, TextWriter output)
+  {
+    ArgumentNullException.ThrowIfNull(api);
+    ArgumentNullException.ThrowIfNull(tokens);
+    ArgumentNullException.ThrowIfNull(progress);
+    ArgumentNullException.ThrowIfNull(time);
+    ArgumentNullException.ThrowIfNull(output);
+    _api = api;
+    _tokens = tokens;
+    _progress = progress;
+    _time = time;
+    _output = output;
+  }
+
+  /// <summary>Loads documents 1 to <see cref="SeedOptions.Count"/>, continuing after earlier progress.</summary>
+  /// <returns>
+  /// 0 when everything was loaded and indexed; 1 when an upload or a job failed, the index count didn't match, the run
+  /// stalled, or the stack holds sample documents from a run without progress.
+  /// </returns>
+  public async Task<int> RunAsync(SeedOptions options, CancellationToken cancellationToken)
+  {
+    ArgumentNullException.ThrowIfNull(options);
+    SeedProgress? progress = options.Force ? null : await _progress.LoadAsync(options.Seed, cancellationToken);
+    if (progress is not null && progress.ScanShare != options.ScanShare)
+    {
+      await _output.WriteLineAsync("The progress for seed " + Text(options.Seed) + " was made with scan share " + Text(progress.ScanShare) + ", not " + Text(options.ScanShare) + ". Pass -Force to load the set again.");
+      return 1;
+    }
+
+    if (progress is not null && !await BundleExistsAsync(progress.FirstBundleId, cancellationToken))
+    {
+      await _output.WriteLineAsync("The progress file is stale (its first bundle no longer exists); starting again from document 1.");
+      progress = null;
+    }
+
+    if (progress is not null && progress.LastNumber >= options.Count)
+    {
+      await _output.WriteLineAsync("Sample set already loaded: documents 1 to " + Text(progress.LastNumber) + " of seed " + Text(options.Seed) + ".");
+      return 0;
+    }
+
+    if (progress is null && !options.Force && await MarkerCountAsync(cancellationToken) > 0)
+    {
+      await _output.WriteLineAsync("Sample documents exist from a run without progress; pass -Force to load the set again.");
+      return 1;
+    }
+
+    if (progress is not null)
+    {
+      await _output.WriteLineAsync("Resuming after document " + Text(progress.LastNumber) + ".");
+    }
+
+    // A forced run adds bundles beside any sample bundles already indexed; the index check expects both, also when
+    // the forced run is resumed later.
+    long baseline = progress?.Baseline ?? (options.Force ? await MarkerCountAsync(cancellationToken) : 0);
+    Run run = new(this, options, progress, baseline);
+    return await run.ExecuteAsync(cancellationToken);
+  }
+
+  private async Task<bool> BundleExistsAsync(Guid bundleId, CancellationToken cancellationToken)
+  {
+    using (HttpRequestMessage request = await RequestAsync(HttpMethod.Get, BundlesPath + Uri.EscapeDataString(Text(bundleId)) + "/sheets", SampleUploader.Admin, cancellationToken))
+    using (HttpResponseMessage response = await _api.SendAsync(request, cancellationToken))
+    {
+      if (response.StatusCode == HttpStatusCode.NotFound)
+      {
+        return false;
+      }
+
+      response.EnsureSuccessStatusCode();
+      return true;
+    }
+  }
+
+  private async Task<long> MarkerCountAsync(CancellationToken cancellationToken)
+  {
+    string path = "api/search?q=" + Uri.EscapeDataString(SampleVocabulary.Marker) + "&limit=1";
+    using (HttpRequestMessage request = await RequestAsync(HttpMethod.Get, path, SampleUploader.Admin, cancellationToken))
+    using (HttpResponseMessage response = await _api.SendAsync(request, cancellationToken))
+    {
+      response.EnsureSuccessStatusCode();
+      SearchTotal total = await response.Content.ReadFromJsonAsync<SearchTotal>(Json, cancellationToken)
+        ?? throw new InvalidOperationException("The search response was empty.");
+      return total.Total;
+    }
+  }
+
+  private async Task<UploadResult> UploadAsync(SampleDocument document, Guid? bundleId, CancellationToken cancellationToken)
+  {
+    byte[] bytes = await BytesAsync(document, cancellationToken);
+    string reason = "no answer";
+    for (int attempt = 1; attempt <= UploadAttempts; attempt++)
+    {
+      try
+      {
+        using (MultipartFormDataContent form = new())
+        {
+          ByteArrayContent file = new(bytes);
+          file.Headers.ContentType = new MediaTypeHeaderValue(document.ContentType);
+          form.Add(file, "file", document.FileName);
+          if (bundleId is { } bundle)
+          {
+            form.Add(new StringContent(Text(bundle)), "bundleId");
+          }
+
+          using (HttpRequestMessage request = await RequestAsync(HttpMethod.Post, UploadPath, document.Uploader, cancellationToken))
+          {
+            request.Content = form;
+            using (HttpResponseMessage response = await _api.SendAsync(request, cancellationToken))
+            {
+              if (response.StatusCode == HttpStatusCode.Accepted)
+              {
+                UploadAccepted accepted = await response.Content.ReadFromJsonAsync<UploadAccepted>(Json, cancellationToken)
+                  ?? throw new InvalidOperationException("The upload response was empty.");
+                return new UploadResult(document, accepted.JobId, accepted.BundleId, null);
+              }
+
+              string body = await response.Content.ReadAsStringAsync(cancellationToken);
+              reason = Text((int)response.StatusCode) + " " + response.ReasonPhrase + ": " + body;
+              if ((int)response.StatusCode < 500)
+              {
+                return new UploadResult(document, Guid.Empty, Guid.Empty, reason);
+              }
+            }
+          }
+        }
+      }
+      catch (HttpRequestException exception)
+      {
+        reason = exception.Message;
+      }
+
+      if (attempt < UploadAttempts)
+      {
+        await Task.Delay(TimeSpan.FromSeconds(2 * attempt), _time, cancellationToken);
+      }
+    }
+
+    return new UploadResult(document, Guid.Empty, Guid.Empty, reason);
+  }
+
+  private static async Task<byte[]> BytesAsync(SampleDocument document, CancellationToken cancellationToken)
+  {
+    if (!document.Scanned)
+    {
+      return await Task.Run(() => SampleWriter.Bytes(document), cancellationToken);
+    }
+
+    await ScanLock.WaitAsync(cancellationToken);
+    try
+    {
+      return await Task.Run(() => SampleWriter.Bytes(document), cancellationToken);
+    }
+    finally
+    {
+      ScanLock.Release();
+    }
+  }
+
+  private async Task<JobStatus?> StatusAsync(InFlightJob job, CancellationToken cancellationToken)
+  {
+    try
+    {
+      using (HttpRequestMessage request = await RequestAsync(HttpMethod.Get, UploadStatusPath + Uri.EscapeDataString(Text(job.JobId)), job.Uploader, cancellationToken))
+      using (HttpResponseMessage response = await _api.SendAsync(request, cancellationToken))
+      {
+        if (!response.IsSuccessStatusCode)
+        {
+          // Asked again at the next poll; the stall timeout ends a run whose jobs never finish.
+          return null;
+        }
+
+        return await response.Content.ReadFromJsonAsync<JobStatus>(Json, cancellationToken);
+      }
+    }
+    catch (HttpRequestException)
+    {
+      return null;
+    }
+  }
+
+  private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, SampleUploader uploader, CancellationToken cancellationToken)
+  {
+    string token = await _tokens.GetTokenAsync(uploader, cancellationToken);
+    HttpRequestMessage request = new(method, new Uri(path, UriKind.Relative));
+    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+    return request;
+  }
+
+  private static string Text(int value) => value.ToString(Invariant);
+
+  private static string Text(long value) => value.ToString(Invariant);
+
+  private static string Text(double value) => value.ToString(Invariant);
+
+  private static string Text(Guid value) => value.ToString("D", Invariant);
+
+  private static string Duration(TimeSpan duration) =>
+    ((int)duration.TotalHours).ToString(Invariant) + ":" + duration.Minutes.ToString("D2", Invariant) + ":" + duration.Seconds.ToString("D2", Invariant);
+
+  private static string ShortDuration(TimeSpan duration) =>
+    ((int)duration.TotalHours).ToString(Invariant) + ":" + duration.Minutes.ToString("D2", Invariant);
+
+  private sealed record UploadAccepted(Guid JobId, Guid BundleId, long DocumentNumber);
+
+  private sealed record JobStatus(Guid JobId, string State, string? Error);
+
+  private sealed record SearchTotal(long Total);
+
+  private sealed record UploadResult(SampleDocument Document, Guid JobId, Guid BundleId, string? Error);
+
+  private sealed record InFlightJob(int Number, string FileName, int Pages, Guid JobId, SampleUploader Uploader);
+
+  // One run's state: the loop that schedules uploads, polls jobs, records progress and reports.
+  private sealed class Run
+  {
+    private readonly SampleSeeder _seeder;
+    private readonly SeedOptions _options;
+    private readonly int _start;
+    private readonly int _bundlesBefore;
+    private readonly long _baseline;
+    private readonly int _extra;
+    private int _highestStarted;
+    private readonly List<Task<UploadResult>> _uploads = [];
+    private readonly List<InFlightJob> _inFlight = [];
+    private readonly Dictionary<int, Guid> _groupBundles = [];
+    private readonly Dictionary<int, UploadResult> _acceptedAhead = [];
+    private readonly List<string> _failures = [];
+    private readonly DateTimeOffset _started;
+    private SeedProgress? _progress;
+    private int _contiguous;
+    private int _bundles;
+    private int _accepted;
+    private int _ready;
+    private int _failed;
+    private long _readyPages;
+    private string? _fatal;
+    private DateTimeOffset _lastActivity;
+    private DateTimeOffset _lastReport;
+
+    public Run(SampleSeeder seeder, SeedOptions options, SeedProgress? progress, long baseline)
+    {
+      _baseline = baseline;
+      _seeder = seeder;
+      _options = options;
+      _progress = progress;
+      _start = (progress?.LastNumber ?? 0) + 1;
+      _contiguous = _start - 1;
+      _bundlesBefore = progress?.Bundles ?? 0;
+      _bundles = _bundlesBefore;
+      if (progress is not null)
+      {
+        _groupBundles[progress.LastGroup] = progress.LastGroupBundleId;
+
+        // Uploads the interruption cut short may have been accepted; uploading them again can make their bundles twice.
+        _extra = progress.ExtraBundles + Enumerable.Range(progress.LastNumber + 1, Math.Max(0, progress.Started - progress.LastNumber))
+          .Count(number => SampleCorpus.Document(options.Seed, number, options.ScanShare).CreatesBundle);
+      }
+
+      _highestStarted = _contiguous;
+      _started = seeder._time.GetUtcNow();
+      _lastActivity = _started;
+      _lastReport = _started;
+    }
+
+    private TimeProvider Time => _seeder._time;
+
+    private TextWriter Output => _seeder._output;
+
+    public async Task<int> ExecuteAsync(CancellationToken cancellationToken)
+    {
+      int next = _start;
+      SampleDocument? waiting = null;
+      Task pollTick = Task.Delay(PollInterval, Time, cancellationToken);
+      while (true)
+      {
+        while (_fatal is null && _uploads.Count < UploadParallelism && next <= _options.Count && _inFlight.Count + _uploads.Count < _options.MaxInFlight)
+        {
+          waiting ??= SampleCorpus.Document(_options.Seed, next, _options.ScanShare);
+          Guid? bundle = null;
+          if (!waiting.CreatesBundle)
+          {
+            if (!_groupBundles.TryGetValue(waiting.Group, out Guid groupBundle))
+            {
+              // The group's first upload hasn't been accepted yet.
+              break;
+            }
+
+            bundle = groupBundle;
+          }
+
+          _highestStarted = Math.Max(_highestStarted, next);
+          if (_progress is not null)
+          {
+            _progress = _progress with { Started = _highestStarted };
+            await _seeder._progress.SaveAsync(_progress, cancellationToken);
+          }
+
+          _uploads.Add(_seeder.UploadAsync(waiting, bundle, cancellationToken));
+          waiting = null;
+          next++;
+        }
+
+        if (_uploads.Count == 0 && _inFlight.Count == 0 && (next > _options.Count || _fatal is not null))
+        {
+          break;
+        }
+
+        Task finished = await Task.WhenAny([.. _uploads, pollTick]);
+        if (finished == pollTick)
+        {
+          await pollTick;
+          await PollAsync(cancellationToken);
+          pollTick = Task.Delay(PollInterval, Time, cancellationToken);
+          DateTimeOffset now = Time.GetUtcNow();
+          if (now - _lastReport >= ReportInterval)
+          {
+            await ReportAsync();
+          }
+
+          if (now - _lastActivity > _options.StallTimeout)
+          {
+            await Output.WriteLineAsync("No upload was accepted and no job finished for " + Duration(_options.StallTimeout) + "; stopping. Run again to resume.");
+            await SummaryAsync(null);
+            return 1;
+          }
+
+          continue;
+        }
+
+        Task<UploadResult> upload = (Task<UploadResult>)finished;
+        _uploads.Remove(upload);
+        await AcceptAsync(await upload, cancellationToken);
+      }
+
+      if (_fatal is not null)
+      {
+        await Output.WriteLineAsync("Stopped: " + _fatal);
+        await SummaryAsync(null);
+        return 1;
+      }
+
+      long indexed = await WaitForIndexAsync(cancellationToken);
+      long expected = _baseline + _bundles;
+      bool indexOk = IndexMatches(indexed, expected, _extra);
+      await SummaryAsync(indexed);
+      if (!indexOk)
+      {
+        string range = _extra > 0 ? Text(expected) + " to " + Text(expected + _extra) : Text(expected);
+        await Output.WriteLineAsync("The index counts " + Text(indexed) + " bundles with the marker, but expected " + range + ".");
+      }
+      else if (indexed > expected)
+      {
+        await Output.WriteLineAsync(Text(indexed - expected) + " bundle(s) were made twice by uploads that an interruption cut short.");
+      }
+
+      return _failed == 0 && indexOk ? 0 : 1;
+    }
+
+    private async Task AcceptAsync(UploadResult result, CancellationToken cancellationToken)
+    {
+      SampleDocument document = result.Document;
+      if (result.Error is not null)
+      {
+        _fatal ??= "the upload of document " + Text(document.Number) + " (" + document.FileName + ") was refused: " + result.Error;
+        await Output.WriteLineAsync("FAILED upload of document " + Text(document.Number) + " (" + document.FileName + "): " + result.Error);
+        return;
+      }
+
+      _accepted++;
+      _lastActivity = Time.GetUtcNow();
+      _inFlight.Add(new InFlightJob(document.Number, document.FileName, document.PageCount, result.JobId, document.Uploader));
+      if (document.CreatesBundle)
+      {
+        _groupBundles[document.Group] = result.BundleId;
+      }
+
+      _acceptedAhead[document.Number] = result;
+      int before = _contiguous;
+      while (_acceptedAhead.Remove(_contiguous + 1, out UploadResult? accepted))
+      {
+        _contiguous++;
+        _bundles += accepted.Document.CreatesBundle ? 1 : 0;
+        Guid groupBundle = accepted.Document.CreatesBundle ? accepted.BundleId : _groupBundles.GetValueOrDefault(accepted.Document.Group, accepted.BundleId);
+        _progress = new SeedProgress(
+          _options.Seed,
+          _options.ScanShare,
+          _contiguous,
+          _bundles,
+          _contiguous == 1 ? accepted.BundleId : _progress?.FirstBundleId ?? accepted.BundleId,
+          accepted.Document.Group,
+          groupBundle,
+          Math.Max(_highestStarted, _contiguous),
+          _baseline,
+          _extra);
+      }
+
+      if (_contiguous != before && _progress is not null)
+      {
+        // Groups are consecutive, so nothing after the recorded document appends to an earlier group.
+        foreach (int done in _groupBundles.Keys.Where(group => group < _progress.LastGroup).ToList())
+        {
+          _groupBundles.Remove(done);
+        }
+
+        await _seeder._progress.SaveAsync(_progress, cancellationToken);
+      }
+
+      if (_accepted % ReportEvery == 0)
+      {
+        await ReportAsync();
+      }
+    }
+
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+      List<InFlightJob> batch = [.. _inFlight.Take(PollBatch)];
+      if (batch.Count == 0)
+      {
+        return;
+      }
+
+      JobStatus?[] statuses = await Task.WhenAll(batch.Select(job => _seeder.StatusAsync(job, cancellationToken)));
+      for (int i = 0; i < batch.Count; i++)
+      {
+        InFlightJob job = batch[i];
+        switch (statuses[i]?.State)
+        {
+          case "Ready":
+            _ready++;
+            _readyPages += job.Pages;
+            break;
+          case "Failed":
+            _failed++;
+            string reason = "document " + Text(job.Number) + " (" + job.FileName + "): " + (statuses[i]?.Error ?? "no reason given");
+            _failures.Add(reason);
+            await Output.WriteLineAsync("FAILED " + reason);
+            break;
+          default:
+            continue;
+        }
+
+        _inFlight.Remove(job);
+        _lastActivity = Time.GetUtcNow();
+      }
+    }
+
+    private async Task<long> WaitForIndexAsync(CancellationToken cancellationToken)
+    {
+      DateTimeOffset deadline = Time.GetUtcNow() + IndexWait;
+      long indexed = await _seeder.MarkerCountAsync(cancellationToken);
+      while (!IndexMatches(indexed, _baseline + _bundles, _extra) && Time.GetUtcNow() < deadline)
+      {
+        await Task.Delay(IndexPollInterval, Time, cancellationToken);
+        indexed = await _seeder.MarkerCountAsync(cancellationToken);
+      }
+
+      return indexed;
+    }
+
+    // Exact up to ExactCountLimit, an estimate above it; bundles made twice after an interruption are allowed, missing ones never.
+    private static bool IndexMatches(long indexed, long bundles, int extra) =>
+      bundles <= ExactCountLimit
+        ? indexed >= bundles && indexed <= bundles + extra
+        : indexed >= bundles * (1 - EstimateTolerance) && indexed <= (bundles + extra) * (1 + EstimateTolerance);
+
+    private async Task ReportAsync()
+    {
+      DateTimeOffset now = Time.GetUtcNow();
+      _lastReport = now;
+      double minutes = Math.Max((now - _started).TotalMinutes, 1.0 / 60);
+      double docsPerMinute = _ready / minutes;
+      double pagesPerMinute = _readyPages / minutes;
+      int remaining = _options.Count - (_start - 1) - _ready - _failed;
+      string eta = docsPerMinute > 0 ? ShortDuration(TimeSpan.FromMinutes(remaining / docsPerMinute)) : "?";
+      await Output.WriteLineAsync(
+        "uploaded " + Text(_start - 1 + _accepted) + "/" + Text(_options.Count)
+        + ", ready " + Text(_ready) + ", failed " + Text(_failed) + ", in flight " + Text(_inFlight.Count)
+        + ", " + Text((long)docsPerMinute) + " docs/min (" + Text((long)pagesPerMinute) + " pages/min), ETA " + eta);
+    }
+
+    private async Task SummaryAsync(long? indexed)
+    {
+      TimeSpan elapsed = Time.GetUtcNow() - _started;
+      double minutes = Math.Max(elapsed.TotalMinutes, 1.0 / 60);
+      await Output.WriteLineAsync(
+        "Uploaded " + Text(_accepted) + ", Ready " + Text(_ready) + ", Failed " + Text(_failed)
+        + ", Bundles " + Text(_bundles) + ", indexed " + (indexed is { } count ? Text(count - _baseline) : "not checked")
+        + ", " + Text(_readyPages) + " pages in " + Duration(elapsed)
+        + " (" + Text((long)(_ready / minutes)) + " docs/min, " + Text((long)(_readyPages / minutes)) + " pages/min)");
+      if (_bundlesBefore > 0)
+      {
+        await Output.WriteLineAsync("Documents 1 to " + Text(_start - 1) + " were loaded by earlier runs.");
+      }
+
+      foreach (string failure in _failures.Take(MaxListedFailures))
+      {
+        await Output.WriteLineAsync("  " + failure);
+      }
+
+      if (_failures.Count > MaxListedFailures)
+      {
+        await Output.WriteLineAsync("  ... and " + Text(_failures.Count - MaxListedFailures) + " more");
+      }
+    }
+  }
+}

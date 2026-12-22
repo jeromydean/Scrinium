@@ -9,12 +9,12 @@ Read **Current focus** at the start of every task, then only the item your task 
 _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-22
-- **Goal:** the UI revamp (section 0), from the concept in `design/ui-revamp/` (XAML in `design/Scrinium.Desktop.Concept`, kept until UI-25).
-- **Last done:** UI-17 with UI-15 and UI-10 (see `docs/HISTORY.md`): search screen with filter panel, chips, sort (API `sort`), type badges, titles from file metadata, preview pane, thumbnails only for rows on screen, search syntax help. Live check `search-screen`.
-- **Next:** phase 2 (documents as tabs) or UI-27 (narrow results column), as the user picks.
+- **Goal:** the UI revamp (section 0), from the concept in `design/ui-revamp/`; TEST-5 sample data done alongside.
+- **Last done:** TEST-5 (see `docs/HISTORY.md`): `docker/seed-sample-data.ps1` loads 1,000 synthetic documents (`-Count`, resumable) or exports them (`-OutputFolder`); generator in `src/Scrinium.DocumentGenerator/Samples/`, tests in `tests/Scrinium.DocumentGenerator.Tests`; `SyntheticOfficeFiles` moved to `Scrinium.Ingestion/Conversion`. The dev stack now holds the 1,000 set.
+- **Next:** SEARCH-20 (accent folding); then phase 2 (documents as tabs) or UI-27.
 - **Blockers:** `Microsoft.Bcl.Cryptography` (API) and `System.Security.Cryptography.Pkcs` (Ingestion) pinned to 10.0.16 (NU1903).
-- **Key files:** `src/Scrinium.Desktop/Views/Search/` (SearchView, FilterPanel, PreviewPane), `src/Scrinium.Client/ViewModels/SearchViewModel.cs`, `PreviewViewModel.cs`, `ResultThumbnailLoader.cs`, `src/Scrinium.Desktop.LiveCheck/Checks/SearchScreenCheck.cs`.
-- **Watch out:** in `ContainerPrepared`, `ItemFromContainer` is still null; use `e.Index`. Headless clicks at one spot count as a double-click (the clock doesn't move). A row's first click opens the preview and narrows the list, so double-clicks in tests and live checks hit the row's left part. Controls in views are found with `NamedControlFinder`. Scrinium stays general-purpose. In Git Bash, pass `MSYS_NO_PATHCONV=1` to podman. ISSUE-12, ISSUE-10.
+- **Key files:** `SampleCorpus`, `SampleCore` (planted targets), `SampleSeeder`, `SampleExporter`, `docs/SAMPLE_DATA.md`, `docs/benchmarks/TEST-5.md`.
+- **Watch out:** a generator or Bogus change breaks `SampleCorpusStabilityTests` (golden hashes) on purpose. Search hit page numbers count across the bundle, not the document. `.gitignore` ignores only the root `/samples/`. In `ContainerPrepared`, use `e.Index`. Headless clicks at one spot count as a double-click. In Git Bash, pass `MSYS_NO_PATHCONV=1` to podman. Scrinium stays general-purpose.
 
 ## Non-goals (don't build these)
 
@@ -96,6 +96,7 @@ Reprioritized 2026-12-17 with the user to come first; on 2026-12-20 the user mov
 - [ ] **UI-8** *(maybe; decide after everything else is built)* Keep the desktop session across restarts. Needs a package decision (`System.Security.Cryptography.ProtectedData` for DPAPI, not pre-approved; libsecret on Linux) and a choice between storing the normal refresh token, which lives only as long as the Keycloak session (2 h idle), and `offline_access` tokens, which last for weeks.
 
 ### 5. Search
+- [ ] **SEARCH-20** Accent folding in page text (found by TEST-5's live run, 2026-12-22): `page_text` uses the built-in `english` analyzer, which has no `asciifolding`, so `zoe` and `bronnimann` find nothing while `Zoë` and `Brönnimann` find documents 30 and 71 of the sample set; file names already fold accents. Use a custom English analyzer with `asciifolding` (preserve_original, so an accented search still ranks exact spellings first) for indexing and search; a mapping change, so reset the dev stack. Check with the sample set's `accent` targets (`docs/SAMPLE_DATA.md`). Relates to SEARCH-5 (page-text language).
 - [ ] **SEARCH-10** Measure the expensive forms edismax now accepts (leading wildcards `*voice`, fuzzy `word~`, regular expressions if accepted) on the 10M bench index, and limit them if a search takes seconds (e.g. reject them in the API, `ReversedWildcardFilterFactory`, or `timeAllowed`). Added by SEARCH-9. Needs a spec.
 - [ ] **SEARCH-6** Date filters by the user's local day: send the time zone (or UTC bounds) so `uploadedFrom`/`uploadedTo` match the day the desktop result row shows. Today the server compares the UTC day. Needs a spec.
 - [ ] **SEARCH-5** Make the page-text language configurable (SEARCH-2 fixes it to English, `text_en`). Needs a spec. Prefer each document's language as reported by Tika (ING-5), with per-language text fields, over one global setting. **Tika 4.x (OPS-6) reports no `language` on `/meta`:** enabling `charsoup-metadata-filter` needs the parsed text, so detect it from the page texts or on `/tika/xml` (measured in `docs/benchmarks/ING-5.md`).

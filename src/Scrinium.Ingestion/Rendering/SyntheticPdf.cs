@@ -19,7 +19,22 @@ public static class SyntheticPdf
   /// <summary>The note on every page of <see cref="CreateDocument"/>.</summary>
   public const string SyntheticNote = "Synthetic test document made by Scrinium; no real data.";
 
+  /// <summary>The most lines <see cref="CreateTextDocument"/> fits on a page (a heading counts as two).</summary>
+  public const int TextLinesPerPage = 48;
+
+  /// <summary>The most characters of a <see cref="CreateTextDocument"/> line that stay inside the page margins.</summary>
+  public const int TextLineLength = 90;
+
+  /// <summary>A line of <see cref="CreateTextDocument"/> that starts with this prefix is drawn as a heading (bold, larger), without the prefix.</summary>
+  public const string HeadingPrefix = "# ";
+
   private const int FontSize = 14;
+  private const int TextFontSize = 10;
+  private const int TextLeading = 14;
+  private const int HeadingFontSize = 15;
+  private const int TextMargin = 56;
+  private const int FooterBaseline = 36;
+  private const int FooterFontSize = 8;
   private const int Leading = 20;
   private const int Margin = 72;
   private const int PageNumberSize = 160;
@@ -95,6 +110,55 @@ public static class SyntheticPdf
   }
 
   /// <summary>
+  /// Creates a plain multi-page document that looks like an ordinary office document: white A4 pages, the
+  /// lines of each page from the top in 10 pt Helvetica (a line starting with <see cref="HeadingPrefix"/> is a
+  /// bold 15 pt heading), and "Page n of N" small at the bottom. Unlike <see cref="CreateDocument"/>, nothing
+  /// else is drawn. With <paramref name="info"/>, the file gets an <c>/Info</c> dictionary.
+  /// </summary>
+  /// <param name="pages">The lines of each page; one entry per page. At most <see cref="TextLinesPerPage"/> lines fit.</param>
+  /// <param name="info">The document properties, or <c>null</c> for none.</param>
+  /// <returns>The PDF file's bytes.</returns>
+  /// <exception cref="ArgumentNullException"><paramref name="pages"/> or one of its entries is null.</exception>
+  /// <exception cref="ArgumentException"><paramref name="pages"/> is empty.</exception>
+  public static byte[] CreateTextDocument(IReadOnlyList<IReadOnlyList<string>> pages, SyntheticDocumentInfo? info)
+  {
+    ArgumentNullException.ThrowIfNull(pages);
+    if (pages.Count == 0)
+    {
+      throw new ArgumentException("A document needs at least one page.", nameof(pages));
+    }
+
+    // 1 catalog, 2 page tree, 3 and 4 fonts, then a page and its content stream per page, then the info.
+    string kids = string.Join(' ', Enumerable.Range(0, pages.Count).Select(i => Invariant($"{5 + (2 * i)} 0 R")));
+    List<string> objects =
+    [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      Invariant($"<< /Type /Pages /Kids [{kids}] /Count {pages.Count} >>"),
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+    ];
+
+    for (int i = 0; i < pages.Count; i++)
+    {
+      IReadOnlyList<string> lines = pages[i] ?? throw new ArgumentNullException(nameof(pages), "A page's lines can't be null.");
+      objects.Add(Invariant($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PageWidth} {PageHeight}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {6 + (2 * i)} 0 R >>"));
+      objects.Add(Stream(TextPage(i, pages.Count, lines)));
+    }
+
+    if (info is null)
+    {
+      return Write(objects);
+    }
+
+    objects.Add(InfoDictionary(info));
+    return Write(objects, infoObject: objects.Count);
+  }
+
+  /// <summary>Formats a time as a PDF date in UTC, <c>D:YYYYMMDDHHmmSSZ</c>.</summary>
+  public static string PdfDate(DateTimeOffset time) =>
+    "D:" + time.UtcDateTime.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture) + "Z";
+
+  /// <summary>
   /// Returns <paramref name="text"/> as the inside of a PDF string literal: <c>\</c>, <c>(</c> and
   /// <c>)</c> escaped, and every character outside printable ASCII (0x20 to 0x7E) replaced by <c>?</c>.
   /// </summary>
@@ -134,6 +198,52 @@ public static class SyntheticPdf
     return content.ToString();
   }
 
+  private static string TextPage(int index, int count, IReadOnlyList<string> lines)
+  {
+    StringBuilder content = new();
+    int y = PageHeight - TextMargin;
+    foreach (string line in lines)
+    {
+      string text = line ?? string.Empty;
+      bool heading = text.StartsWith(HeadingPrefix, StringComparison.Ordinal);
+      if (heading)
+      {
+        text = text[HeadingPrefix.Length..];
+        y -= HeadingFontSize - TextFontSize;
+      }
+
+      string font = heading ? Invariant($"/F2 {HeadingFontSize}") : Invariant($"/F1 {TextFontSize}");
+      content.Append(Invariant($"BT\n{font} Tf\n{TextMargin} {y} Td\n(")).Append(EscapeText(text)).Append(") Tj\nET\n");
+      y -= heading ? 2 * TextLeading : TextLeading;
+    }
+
+    content.Append(Invariant($"BT\n/F1 {FooterFontSize} Tf\n{TextMargin} {FooterBaseline} Td\n(Page {index + 1} of {count}) Tj\nET"));
+    return content.ToString();
+  }
+
+  private static string InfoDictionary(SyntheticDocumentInfo info)
+  {
+    StringBuilder dictionary = new("<<");
+    AppendText(dictionary, "/Title", info.Title);
+    AppendText(dictionary, "/Author", info.Author);
+    AppendText(dictionary, "/Subject", info.Subject);
+    AppendText(dictionary, "/Keywords", info.Keywords);
+    AppendText(dictionary, "/Creator", info.Creator);
+    AppendText(dictionary, "/Producer", info.Producer);
+    AppendText(dictionary, "/CreationDate", info.Created is { } created ? PdfDate(created) : null);
+    AppendText(dictionary, "/ModDate", info.Modified is { } modified ? PdfDate(modified) : null);
+    dictionary.Append(" >>");
+    return dictionary.ToString();
+  }
+
+  private static void AppendText(StringBuilder dictionary, string key, string? value)
+  {
+    if (value is not null)
+    {
+      dictionary.Append(' ').Append(key).Append(" (").Append(EscapeText(value)).Append(')');
+    }
+  }
+
   private static string TextBlock(IReadOnlyList<string> lines)
   {
     StringBuilder content = new();
@@ -157,7 +267,7 @@ public static class SyntheticPdf
     Invariant($"<< /Length {Encoding.ASCII.GetByteCount(content)} >>\nstream\n{content}\nendstream");
 
   // Writes the objects as 1 0 obj, 2 0 obj, ..., then a cross-reference table with each one's true offset.
-  private static byte[] Write(List<string> objects)
+  private static byte[] Write(List<string> objects, int? infoObject = null)
   {
     using (MemoryStream pdf = new())
     {
@@ -183,7 +293,8 @@ public static class SyntheticPdf
         table.Append(offset.ToString("D10", CultureInfo.InvariantCulture)).Append(" 00000 n \n");
       }
 
-      table.Append(Invariant($"trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"));
+      string info = infoObject is { } number ? Invariant($" /Info {number} 0 R") : string.Empty;
+      table.Append(Invariant($"trailer\n<< /Size {size} /Root 1 0 R{info} >>\nstartxref\n{xref}\n%%EOF\n"));
       WriteAscii(pdf, table.ToString());
       return pdf.ToArray();
     }

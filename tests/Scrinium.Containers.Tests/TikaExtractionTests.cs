@@ -5,6 +5,7 @@ using PdfSharp.Pdf.IO;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Infrastructure.Extraction.Tika;
+using Scrinium.Ingestion.Conversion;
 using Scrinium.Ingestion.Rendering;
 using SkiaSharp;
 

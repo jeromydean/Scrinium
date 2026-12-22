@@ -17,7 +17,7 @@ namespace Scrinium.Ingestion.Conversion;
 public sealed class OfficeFileInspector : IConversionInputPreparer
 {
   // The OOXML part that names the package's real family, and the namespace fragment its content type
-  // must hold (SyntheticOfficeFiles in the tests builds exactly these paths).
+  // must hold (SyntheticOfficeFiles, used by the tests and the sample data, builds exactly these paths).
   private static readonly (string Path, string FamilyToken)[] OoxmlMainParts =
   [
     ("/word/document.xml", "wordprocessingml"),

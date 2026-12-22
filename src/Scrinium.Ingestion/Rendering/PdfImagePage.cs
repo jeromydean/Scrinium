@@ -32,28 +32,41 @@ public static class PdfImagePage
 
     using (PdfDocument document = new())
     {
-      PdfPage page = document.AddPage();
-      page.Width = PdfSharp.Drawing.XUnit.FromPoint(pageWidth);
-      page.Height = PdfSharp.Drawing.XUnit.FromPoint(pageHeight);
+      AddImagePage(document, image, pageWidth, pageHeight, origin);
+      return Save(document);
+    }
+  }
 
-      PdfDictionary xObject = AddImage(document, image);
-      PdfDictionary xObjects = new(document);
-      xObjects.Elements[ImageName] = xObject.Reference;
-      page.Resources.Elements["/XObject"] = xObjects;
+  /// <summary>Creates one PDF with a page per entry, each showing its image filling the page, as <see cref="Create"/> does for one.</summary>
+  /// <param name="pages">The pages, in order.</param>
+  /// <returns>The PDF file's bytes.</returns>
+  /// <exception cref="ArgumentNullException"><paramref name="pages"/> or one of its entries is null.</exception>
+  /// <exception cref="ArgumentException"><paramref name="pages"/> is empty.</exception>
+  /// <exception cref="ArgumentOutOfRangeException">A page side is not positive.</exception>
+  public static byte[] CreateDocument(IReadOnlyList<PdfImagePageSpec> pages)
+  {
+    ArgumentNullException.ThrowIfNull(pages);
+    if (pages.Count == 0)
+    {
+      throw new ArgumentException("A document needs at least one page.", nameof(pages));
+    }
 
-      string matrix = string.Join(' ', Placement(pageWidth, pageHeight, origin).Select(Number));
-      // The content stream is an object of its own, like the image. (PDFsharp's page.Contents.CreateSingleContent() saved
-      // "/Contents []" here, a blank page for every reader that draws only the page content, e.g. Tika's OCR.)
-      PdfDictionary content = new(document);
-      content.CreateStream(Encoding.ASCII.GetBytes("q " + matrix + " cm " + ImageName + " Do Q"));
-      document.Internals.AddObject(content);
-      page.Elements["/Contents"] = content.Reference;
+    foreach (PdfImagePageSpec page in pages)
+    {
+      ArgumentNullException.ThrowIfNull(page, nameof(pages));
+      ArgumentNullException.ThrowIfNull(page.Image, nameof(pages));
+      ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(page.PageWidth, 0, nameof(pages));
+      ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(page.PageHeight, 0, nameof(pages));
+    }
 
-      using (MemoryStream pdf = new())
+    using (PdfDocument document = new())
+    {
+      foreach (PdfImagePageSpec page in pages)
       {
-        document.Save(pdf, closeStream: false);
-        return pdf.ToArray();
+        AddImagePage(document, page.Image, page.PageWidth, page.PageHeight, page.Origin);
       }
+
+      return Save(document);
     }
   }
 
@@ -90,6 +103,35 @@ public static class PdfImagePage
       SKEncodedOrigin.LeftBottom => [0, h, -w, 0, w, 0],
       _ => [w, 0, 0, h, 0, 0],
     };
+  }
+
+  private static void AddImagePage(PdfDocument document, PdfImage image, double pageWidth, double pageHeight, SKEncodedOrigin origin)
+  {
+    PdfPage page = document.AddPage();
+    page.Width = PdfSharp.Drawing.XUnit.FromPoint(pageWidth);
+    page.Height = PdfSharp.Drawing.XUnit.FromPoint(pageHeight);
+
+    PdfDictionary xObject = AddImage(document, image);
+    PdfDictionary xObjects = new(document);
+    xObjects.Elements[ImageName] = xObject.Reference;
+    page.Resources.Elements["/XObject"] = xObjects;
+
+    string matrix = string.Join(' ', Placement(pageWidth, pageHeight, origin).Select(Number));
+    // The content stream is an object of its own, like the image. (PDFsharp's page.Contents.CreateSingleContent() saved
+    // "/Contents []" here, a blank page for every reader that draws only the page content, e.g. Tika's OCR.)
+    PdfDictionary content = new(document);
+    content.CreateStream(Encoding.ASCII.GetBytes("q " + matrix + " cm " + ImageName + " Do Q"));
+    document.Internals.AddObject(content);
+    page.Elements["/Contents"] = content.Reference;
+  }
+
+  private static byte[] Save(PdfDocument document)
+  {
+    using (MemoryStream pdf = new())
+    {
+      document.Save(pdf, closeStream: false);
+      return pdf.ToArray();
+    }
   }
 
   private static PdfDictionary AddImage(PdfDocument document, PdfImage image)

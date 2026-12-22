@@ -425,5 +425,6 @@ FodyWeavers.xsd
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
 
-# Public sample files for local measurements (ING-1 D19); never committed.
-samples/
+# Public sample files for local measurements (ING-1 D19); never committed. Anchored to the repository root,
+# so source folders named Samples (the sample document generator, TEST-5) are not ignored.
+/samples/

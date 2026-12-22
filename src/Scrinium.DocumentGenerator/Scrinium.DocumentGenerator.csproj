@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Bogus" Version="35.6.5" />
     <ProjectReference Include="..\Scrinium.Core\Scrinium.Core.csproj" />
     <ProjectReference Include="..\Scrinium.Infrastructure\Scrinium.Infrastructure.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.*" />
