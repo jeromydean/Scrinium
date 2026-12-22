@@ -155,7 +155,7 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
     DateTimeOffset deadline = timeProvider.GetUtcNow() + IndexTimeout;
     while (true)
     {
-      SearchPage page = await apiClient.SearchAsync(runId, SearchFilters.None, 0, 1, ct);
+      SearchPage page = await apiClient.SearchAsync(runId, SearchFilters.None, SearchSort.Relevance, 0, 1, ct);
       if (page.Hits.Any(h => h.BundleId == bundleId))
       {
         return new LiveUpload(bundleId, bundle.DocumentNumber, runId, fileName, bundle.Sheets.Count);

@@ -43,9 +43,9 @@
 
       <uploads:UploadsPaneView x:Name="UploadsArea" DockPanel.Dock="Right" />
 
-      <Panel Margin="16">
+      <Panel>
         <search:SearchView x:Name="SearchArea" IsVisible="{Binding !Viewer.IsOpen}" />
-        <viewerArea:ViewerView x:Name="ViewerArea" IsVisible="{Binding Viewer.IsOpen}" />
+        <viewerArea:ViewerView x:Name="ViewerArea" Margin="16" IsVisible="{Binding Viewer.IsOpen}" />
       </Panel>
     </DockPanel>
 

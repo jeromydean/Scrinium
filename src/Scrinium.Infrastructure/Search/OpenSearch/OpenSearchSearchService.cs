@@ -22,8 +22,8 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// </para>
 /// <para>
 /// One hit per bundle comes from <c>collapse</c> on <c>bundle_id</c>, which keeps each bundle's first
-/// sheet in the sort <c>_score desc, bundle_id asc, position asc</c>: its best match, the lowest position
-/// on a tie. Collapse doesn't change the hit count, so <see cref="SheetSearchResult.Total"/> is a
+/// sheet in the sort (<see cref="BuildSort"/>). For relevance that is <c>_score desc, bundle_id asc,
+/// position asc</c>: its best match, the lowest position on a tie. Collapse doesn't change the hit count, so <see cref="SheetSearchResult.Total"/> is a
 /// <c>cardinality</c> aggregation on <c>bundle_id</c>: exact up to about
 /// <see cref="CardinalityPrecisionThreshold"/> bundles, approximate above (decided acceptable).
 /// </para>
@@ -47,6 +47,8 @@ public sealed class OpenSearchSearchService : ISearchService
     OpenSearchFields.FileNameField,
     OpenSearchFields.ContentTypeField,
     OpenSearchFields.UploadedAtField,
+    OpenSearchFields.FileTitleField,
+    OpenSearchFields.FileAuthorField,
   ];
 
   private readonly HttpClient _httpClient;
@@ -123,10 +125,7 @@ public sealed class OpenSearchSearchService : ISearchService
         },
       },
       ["collapse"] = new JsonObject { ["field"] = OpenSearchFields.BundleIdField },
-      ["sort"] = new JsonArray(
-        Sort("_score", "desc"),
-        Sort(OpenSearchFields.BundleIdField, "asc"),
-        Sort(OpenSearchFields.PositionField, "asc")),
+      ["sort"] = BuildSort(request.Sort, !string.IsNullOrWhiteSpace(request.Query)),
       ["_source"] = ToArray(SourceFields),
       // The sheet count isn't used; the bundle count comes from the aggregation.
       ["track_total_hits"] = false,
@@ -162,6 +161,32 @@ public sealed class OpenSearchSearchService : ISearchService
     }
 
     return body;
+  }
+
+  /// <summary>
+  /// Builds the sort: the order's own field first, then <c>bundle_id asc, position asc</c>, so the order
+  /// is stable across pages and each bundle is shown by its lowest-position sheet among equals.
+  /// Relevance is <c>_score desc</c>; without a query every score is equal, so it sorts newest uploaded
+  /// first instead. Sheets without the field (no upload time or document number) come last.
+  /// </summary>
+  /// <param name="sort">The order asked for.</param>
+  /// <param name="hasQuery"><c>true</c> when the search box text isn't blank.</param>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="sort"/> isn't a known order.</exception>
+  public static JsonArray BuildSort(SearchSort sort, bool hasQuery)
+  {
+    JsonObject first = sort switch
+    {
+      SearchSort.Relevance when hasQuery => Sort("_score", "desc"),
+      SearchSort.Relevance or SearchSort.UploadedNewest => Sort(OpenSearchFields.UploadedAtField, "desc", "_last"),
+      SearchSort.UploadedOldest => Sort(OpenSearchFields.UploadedAtField, "asc", "_last"),
+      SearchSort.DocumentNumber => Sort(OpenSearchFields.DocNumberField, "asc", "_last"),
+      _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown search order."),
+    };
+
+    return new JsonArray(
+      first,
+      Sort(OpenSearchFields.BundleIdField, "asc"),
+      Sort(OpenSearchFields.PositionField, "asc"));
   }
 
   /// <summary>
@@ -314,7 +339,9 @@ public sealed class OpenSearchSearchService : ISearchService
       ReadString(source, OpenSearchFields.FileNameField),
       ReadString(source, OpenSearchFields.ContentTypeField),
       uploadedAt,
-      ReadSnippet(hit));
+      ReadSnippet(hit),
+      ReadString(source, OpenSearchFields.FileTitleField),
+      ReadString(source, OpenSearchFields.FileAuthorField));
   }
 
   // "highlight": { "page_text": ["…"] }; missing when the page text didn't match.
@@ -391,6 +418,9 @@ public sealed class OpenSearchSearchService : ISearchService
 
   private static JsonObject Sort(string field, string order) =>
     new() { [field] = new JsonObject { ["order"] = order } };
+
+  private static JsonObject Sort(string field, string order, string missing) =>
+    new() { [field] = new JsonObject { ["order"] = order, ["missing"] = missing } };
 
   private static JsonArray ToArray(IEnumerable<string> values)
   {

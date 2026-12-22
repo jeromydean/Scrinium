@@ -125,10 +125,17 @@ public sealed class LiveSession
     Dispatcher.UIThread.RunJobs();
   }
 
-  /// <summary>Two real clicks on the same spot, close enough together for a double-click.</summary>
+  /// <summary>
+  /// Two real clicks on the same spot, close enough together for a double-click. The spot is near the
+  /// control's left edge: a result row's first click opens the preview (UI-17), which narrows the
+  /// results column, so the row's centre can end up under the preview while its left part stays put.
+  /// </summary>
   public void DoubleClick(Control control)
   {
-    Point center = CenterOf(control);
+    ArgumentNullException.ThrowIfNull(control);
+    Dispatcher.UIThread.RunJobs();
+    Point center = control.TranslatePoint(new Point(Math.Min(24, control.Bounds.Width / 2), control.Bounds.Height / 2), Window)
+      ?? throw new LiveCheckFailedException($"{control.Name ?? control.GetType().Name} is not in the window.");
     Window.MouseDown(center, MouseButton.Left);
     Window.MouseUp(center, MouseButton.Left);
     Window.MouseDown(center, MouseButton.Left);
@@ -184,7 +191,7 @@ public sealed class LiveSession
     }
   }
 
-  /// <summary>Closes the viewer, empties the results and the filters, and hides the filter panel, so the next check starts the same way.</summary>
+  /// <summary>Closes the viewer, empties the results and the filters, and opens the filter panel as at start, so the next check starts the same way.</summary>
   public void Reset()
   {
     if (ViewModel.Viewer.IsOpen)
@@ -194,7 +201,7 @@ public sealed class LiveSession
 
     ViewModel.Search.Clear();
     ViewModel.Search.Filters.Clear();
-    ViewModel.Search.Filters.IsOpen = false;
+    ViewModel.Search.Filters.IsOpen = true;
     Dispatcher.UIThread.RunJobs();
   }
 

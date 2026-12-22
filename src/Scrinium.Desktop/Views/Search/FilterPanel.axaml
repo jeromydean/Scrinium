@@ -1,0 +1,145 @@
+<!-- UI-17: the filter panel on the left of the search area. File types, the Uploaded presets and the
+     dates apply at once; the text boxes apply on Enter or when they lose focus. Its data context is
+     the main window's view model. No counts until SEARCH-4. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Scrinium.Desktop.Views.Search.FilterPanel"
+             x:DataType="vm:MainWindowViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.label">
+      <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+  </UserControl.Styles>
+  <Border x:Name="FiltersPanel"
+          Width="260"
+          Background="{DynamicResource ScCardBackgroundBrush}"
+          BorderBrush="{DynamicResource ScCardBorderBrush}"
+          BorderThickness="0,0,1,0"
+          IsVisible="{Binding Search.Filters.IsOpen}"
+          IsEnabled="{Binding CanUseDocuments}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="16,14" Spacing="18">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Classes="h2" Text="Refine" VerticalAlignment="Center" />
+          <Button x:Name="ClearFiltersButton"
+                  Grid.Column="1"
+                  Classes="link"
+                  Content="Clear all"
+                  Command="{Binding Search.ClearFiltersCommand}"
+                  AutomationProperties.Name="Clear all filters" />
+        </Grid>
+
+        <StackPanel>
+          <TextBlock Classes="label" Text="FILE TYPE" />
+          <ItemsControl x:Name="FilterFileTypes" ItemsSource="{Binding Search.Filters.FileTypes}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="2" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SearchFileTypeOption">
+                <CheckBox Content="{Binding Label}"
+                          MinHeight="28"
+                          IsChecked="{Binding IsSelected}"
+                          AutomationProperties.Name="{Binding Label, StringFormat='{}{0} file type filter'}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
+        <StackPanel>
+          <TextBlock Classes="label" Text="UPLOADED" />
+          <WrapPanel ItemSpacing="6" LineSpacing="6">
+            <ToggleButton x:Name="UploadedTodayChip" Classes="chipToggle" Content="Today"
+                          IsChecked="{Binding Search.Filters.IsUploadedToday}"
+                          AutomationProperties.Name="Uploaded today" />
+            <ToggleButton x:Name="UploadedLast7DaysChip" Classes="chipToggle" Content="7 days"
+                          IsChecked="{Binding Search.Filters.IsUploadedLast7Days}"
+                          AutomationProperties.Name="Uploaded in the last 7 days" />
+            <ToggleButton x:Name="UploadedLast30DaysChip" Classes="chipToggle" Content="30 days"
+                          IsChecked="{Binding Search.Filters.IsUploadedLast30Days}"
+                          AutomationProperties.Name="Uploaded in the last 30 days" />
+            <ToggleButton x:Name="UploadedThisYearChip" Classes="chipToggle" Content="This year"
+                          IsChecked="{Binding Search.Filters.IsUploadedThisYear}"
+                          AutomationProperties.Name="Uploaded this year" />
+            <ToggleButton x:Name="UploadedRangeChip" Classes="chipToggle"
+                          IsChecked="{Binding Search.Filters.IsUploadedRangeOpen}"
+                          AutomationProperties.Name="Uploaded date range">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <mi:MaterialIcon Kind="CalendarRange" Width="12" Height="12" />
+                <TextBlock Text="Range…" />
+              </StackPanel>
+            </ToggleButton>
+          </WrapPanel>
+          <Grid ColumnDefinitions="*,6,*" Margin="0,8,0,0" IsVisible="{Binding Search.Filters.IsUploadedRangeOpen}">
+            <CalendarDatePicker x:Name="FilterUploadedFrom"
+                                HorizontalAlignment="Stretch"
+                                SelectedDate="{Binding Search.Filters.UploadedFrom}"
+                                PlaceholderText="From"
+                                AutomationProperties.Name="Uploaded from filter" />
+            <CalendarDatePicker x:Name="FilterUploadedTo"
+                                Grid.Column="2"
+                                HorizontalAlignment="Stretch"
+                                SelectedDate="{Binding Search.Filters.UploadedTo}"
+                                PlaceholderText="To"
+                                AutomationProperties.Name="Uploaded to filter" />
+          </Grid>
+        </StackPanel>
+
+        <StackPanel>
+          <TextBlock Classes="label" Text="CREATED" />
+          <Grid ColumnDefinitions="*,6,*">
+            <CalendarDatePicker x:Name="FilterCreatedFrom"
+                                HorizontalAlignment="Stretch"
+                                SelectedDate="{Binding Search.Filters.CreatedFrom}"
+                                PlaceholderText="From"
+                                AutomationProperties.Name="Created from filter" />
+            <CalendarDatePicker x:Name="FilterCreatedTo"
+                                Grid.Column="2"
+                                HorizontalAlignment="Stretch"
+                                SelectedDate="{Binding Search.Filters.CreatedTo}"
+                                PlaceholderText="To"
+                                AutomationProperties.Name="Created to filter" />
+          </Grid>
+        </StackPanel>
+
+        <StackPanel>
+          <TextBlock Classes="label" Text="DOCUMENT NUMBER" />
+          <TextBox x:Name="FilterDocumentNumberBox"
+                   Text="{Binding Search.Filters.DocumentNumbers}"
+                   PlaceholderText="e.g. 10423, 10424"
+                   AutomationProperties.Name="Document number filter">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding Search.SearchCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+        </StackPanel>
+
+        <StackPanel>
+          <TextBlock Classes="label" Text="AUTHOR" />
+          <TextBox x:Name="FilterAuthorBox"
+                   Text="{Binding Search.Filters.Author}"
+                   AutomationProperties.Name="Author filter">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding Search.SearchCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+        </StackPanel>
+
+        <StackPanel>
+          <TextBlock Classes="label" Text="FILE NAME" />
+          <TextBox x:Name="FilterFileNameBox"
+                   Text="{Binding Search.Filters.FileName}"
+                   AutomationProperties.Name="File name filter">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding Search.SearchCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </Border>
+</UserControl>

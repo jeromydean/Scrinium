@@ -1,0 +1,79 @@
+using Scrinium.Client.ViewModels;
+
+namespace Scrinium.Client.Tests;
+
+public sealed class SearchFilterChipsTests
+{
+  [Fact]
+  public void For_NothingSet_ReturnsNoChips()
+  {
+    Assert.Empty(SearchFilterChips.For(new SearchFiltersViewModel()));
+  }
+
+  [Fact]
+  public void For_EveryFilterSet_ReturnsOneChipEachInPanelOrder()
+  {
+    SearchFiltersViewModel filters = new()
+    {
+      FileName = " lease ",
+      Author = "Morgan",
+      DocumentNumbers = "10423,  10424",
+      CreatedFrom = new DateTime(2020, 1, 1),
+    };
+    filters.FileTypes[0].IsSelected = true;
+    filters.FileTypes[5].IsSelected = true;
+    filters.SelectUploadedPreset(UploadedPreset.Last30Days);
+
+    IReadOnlyList<SearchFilterChip> chips = SearchFilterChips.For(filters);
+
+    Assert.Equal(
+      [
+        (SearchFilterKind.FileType, "File: PDF, DOCX"),
+        (SearchFilterKind.Uploaded, "Uploaded: last 30 days"),
+        (SearchFilterKind.Created, "Created: from 1 Jan 2020"),
+        (SearchFilterKind.DocumentNumber, "Document: 10423, 10424"),
+        (SearchFilterKind.Author, "Author: Morgan"),
+        (SearchFilterKind.FileName, "File name: lease"),
+      ],
+      chips.Select(c => (c.Kind, c.Text)));
+  }
+
+  [Fact]
+  public void For_UploadedRange_DescribesTheDays()
+  {
+    SearchFiltersViewModel filters = new() { UploadedFrom = new DateTime(2026, 12, 1), UploadedTo = new DateTime(2026, 12, 18) };
+
+    Assert.Equal("Uploaded: 1 Dec 2026 – 18 Dec 2026", Assert.Single(SearchFilterChips.For(filters)).Text);
+  }
+
+  [Theory]
+  [InlineData(UploadedPreset.None, null)]
+  [InlineData(UploadedPreset.Today, "today")]
+  [InlineData(UploadedPreset.Last7Days, "last 7 days")]
+  [InlineData(UploadedPreset.Last30Days, "last 30 days")]
+  [InlineData(UploadedPreset.ThisYear, "this year")]
+  public void DescribePreset_Preset_ReturnsItsWords(UploadedPreset preset, string? expected)
+  {
+    Assert.Equal(expected, SearchFilterChips.DescribePreset(preset));
+  }
+
+  [Fact]
+  public void DescribeRange_OnlyOneSide_SaysFromOrUntil()
+  {
+    Assert.Equal("from 1 Dec 2026", SearchFilterChips.DescribeRange(new DateTime(2026, 12, 1), null));
+    Assert.Equal("until 18 Dec 2026", SearchFilterChips.DescribeRange(null, new DateTime(2026, 12, 18)));
+    Assert.Null(SearchFilterChips.DescribeRange(null, null));
+  }
+
+  [Fact]
+  public void RemoveName_Chip_NamesTheFilter()
+  {
+    Assert.Equal("Remove filter File: PDF", new SearchFilterChip(SearchFilterKind.FileType, "File: PDF").RemoveName);
+  }
+
+  [Fact]
+  public void For_Null_ThrowsArgumentNullException()
+  {
+    Assert.Throws<ArgumentNullException>(() => SearchFilterChips.For(null!)); // null! tests the guard.
+  }
+}

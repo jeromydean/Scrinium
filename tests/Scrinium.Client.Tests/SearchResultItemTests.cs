@@ -11,15 +11,16 @@ public sealed class SearchResultItemTests
   private static readonly TimeZoneInfo PlusTwo = TimeZoneInfo.CreateCustomTimeZone("Test+2", TimeSpan.FromHours(2), "Test+2", "Test+2");
 
   [Fact]
-  public void From_HitWithFileName_DetailIsPageAndFileName()
+  public void From_HitWithFileNameAndNoFileTitle_TitleHoldsTheFileNameAndDetailLeavesItOut()
   {
     SearchResultItem item = SearchResultItem.From(new SearchHit(SheetId, BundleId, 3, 10423, "Invoice_2024-03.pdf"), TimeZoneInfo.Utc);
 
-    Assert.Equal("Document 10423", item.Title);
-    Assert.Equal("Page 3 · Invoice_2024-03.pdf", item.Detail);
+    Assert.Equal("Document 10423 · Invoice_2024-03.pdf", item.Title);
+    Assert.Equal("Page 3", item.Detail);
     Assert.Equal(SheetId, item.SheetId);
     Assert.Equal(BundleId, item.BundleId);
-    Assert.Equal("Document 10423, page 3, Invoice_2024-03.pdf", item.AccessibleName);
+    Assert.Equal("Document 10423 · Invoice_2024-03.pdf, page 3", item.AccessibleName);
+    Assert.Equal("No. 10423", item.DocumentNumberText);
     Assert.Empty(item.Snippet);
     Assert.False(item.HasSnippet);
     Assert.Null(item.Image);
@@ -38,13 +39,14 @@ public sealed class SearchResultItemTests
   }
 
   [Theory]
-  [InlineData("Invoice.pdf", true, "Page 3 · Invoice.pdf · Uploaded 1 Dec 2026")]
-  [InlineData(null, true, "Page 3 · Uploaded 1 Dec 2026")]
-  [InlineData("Invoice.pdf", false, "Page 3 · Invoice.pdf")]
-  [InlineData(null, false, "Page 3")]
-  public void DescribeDetail_Facts_LeavesOutMissingParts(string? fileName, bool hasUploadTime, string expected)
+  [InlineData("Lease", "Invoice.pdf", "Alex Morgan", true, "Page 3 · Invoice.pdf · Alex Morgan · Uploaded 1 Dec 2026")]
+  [InlineData(null, "Invoice.pdf", "Alex Morgan", true, "Page 3 · Alex Morgan · Uploaded 1 Dec 2026")]
+  [InlineData("Lease", null, null, true, "Page 3 · Uploaded 1 Dec 2026")]
+  [InlineData("Lease", "Invoice.pdf", " ", false, "Page 3 · Invoice.pdf")]
+  [InlineData(null, null, null, false, "Page 3")]
+  public void DescribeDetail_Facts_LeavesOutMissingParts(string? fileTitle, string? fileName, string? author, bool hasUploadTime, string expected)
   {
-    SearchHit hit = new(SheetId, BundleId, 3, 10423, fileName, UploadedAt: hasUploadTime ? Noon : null);
+    SearchHit hit = new(SheetId, BundleId, 3, 10423, fileName, UploadedAt: hasUploadTime ? Noon : null, FileTitle: fileTitle, FileAuthor: author);
 
     Assert.Equal(expected, SearchResultItem.DescribeDetail(hit, TimeZoneInfo.Utc));
   }
@@ -56,8 +58,8 @@ public sealed class SearchResultItemTests
 
     SearchResultItem item = SearchResultItem.From(hit, TimeZoneInfo.Utc);
 
-    Assert.Equal("Invoice.pdf", item.Detail);
-    Assert.Equal("Document 10423, Invoice.pdf", item.AccessibleName);
+    Assert.Equal(string.Empty, item.Detail);
+    Assert.Equal("Document 10423 · Invoice.pdf", item.AccessibleName);
   }
 
   [Fact]
@@ -70,12 +72,13 @@ public sealed class SearchResultItemTests
   }
 
   [Theory]
-  [InlineData("Invoice.pdf", true, "Document 10423, page 3, Invoice.pdf, uploaded 1 December 2026")]
-  [InlineData(null, true, "Document 10423, page 3, uploaded 1 December 2026")]
-  [InlineData(null, false, "Document 10423, page 3")]
-  public void DescribeAccessibleName_Facts_LeavesOutMissingParts(string? fileName, bool hasUploadTime, string expected)
+  [InlineData(null, "Invoice.pdf", true, "Document 10423 · Invoice.pdf, page 3, uploaded 1 December 2026")]
+  [InlineData(null, null, true, "Document 10423, page 3, uploaded 1 December 2026")]
+  [InlineData(null, null, false, "Document 10423, page 3")]
+  [InlineData("Lease agreement", "Lease.pdf", true, "Lease agreement, document 10423, page 3, Lease.pdf, uploaded 1 December 2026")]
+  public void DescribeAccessibleName_Facts_LeavesOutMissingParts(string? fileTitle, string? fileName, bool hasUploadTime, string expected)
   {
-    SearchHit hit = new(SheetId, BundleId, 3, 10423, fileName, UploadedAt: hasUploadTime ? Noon : null);
+    SearchHit hit = new(SheetId, BundleId, 3, 10423, fileName, UploadedAt: hasUploadTime ? Noon : null, FileTitle: fileTitle);
 
     Assert.Equal(expected, SearchResultItem.DescribeAccessibleName(hit, TimeZoneInfo.Utc));
     Assert.Equal(expected, SearchResultItem.From(hit, TimeZoneInfo.Utc).AccessibleName);
@@ -166,5 +169,43 @@ public sealed class SearchResultItemTests
     SearchResultItem item = new("Document 1", "Page 1", SheetId, BundleId);
 
     Assert.Null(item.ContentType);
+  }
+
+  [Fact]
+  public void From_HitWithFileTitleAuthorAndType_ShowsThemAll()
+  {
+    SearchHit hit = new(SheetId, BundleId, 3, 10423, "Lease.pdf", "application/pdf", Noon, FileTitle: " Lease agreement ", FileAuthor: "Alex Morgan");
+
+    SearchResultItem item = SearchResultItem.From(hit, TimeZoneInfo.Utc);
+
+    Assert.Equal("Lease agreement", item.Title);
+    Assert.Equal("Page 3 · Lease.pdf · Alex Morgan · Uploaded 1 Dec 2026", item.Detail);
+    Assert.Equal("PDF", item.TypeLabel);
+    Assert.True(item.HasTypeLabel);
+    Assert.Equal(10423, item.DocumentNumber);
+    Assert.Equal("Lease agreement, PDF, document 10423, page 3, Lease.pdf, Alex Morgan, uploaded 1 December 2026", item.AccessibleName);
+  }
+
+  [Theory]
+  [InlineData("application/pdf", "PDF")]
+  [InlineData("APPLICATION/PDF", "PDF")]
+  [InlineData("text/plain; charset=utf-8", "TXT")]
+  [InlineData("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "DOCX")]
+  [InlineData("image/tiff", "TIFF")]
+  [InlineData("application/x-unknown", null)]
+  [InlineData(" ", null)]
+  [InlineData(null, null)]
+  public void FileTypeLabel_ContentType_ReturnsTheBadgeText(string? contentType, string? expected)
+  {
+    Assert.Equal(expected, SearchResultItem.FileTypeLabel(contentType));
+  }
+
+  [Fact]
+  public void DocumentNumberText_NoNumber_IsEmpty()
+  {
+    SearchResultItem item = new("Document ?", "Page 1", SheetId, BundleId);
+
+    Assert.Equal(string.Empty, item.DocumentNumberText);
+    Assert.False(item.HasTypeLabel);
   }
 }

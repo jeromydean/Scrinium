@@ -10,7 +10,7 @@ public sealed class SearchFiltersViewModelTests
   {
     SearchFiltersViewModel filters = new();
 
-    bool valid = filters.TryBuild(out SearchFilters built, out string? error);
+    bool valid = filters.TryBuild(new DateOnly(2026, 12, 22), out SearchFilters built, out string? error);
 
     Assert.True(valid);
     Assert.Null(error);
@@ -35,7 +35,7 @@ public sealed class SearchFiltersViewModelTests
     Option(filters, "PDF").IsSelected = true;
     Option(filters, "TIFF").IsSelected = true;
 
-    bool valid = filters.TryBuild(out SearchFilters built, out string? error);
+    bool valid = filters.TryBuild(new DateOnly(2026, 12, 22), out SearchFilters built, out string? error);
 
     Assert.True(valid);
     Assert.Null(error);
@@ -59,7 +59,7 @@ public sealed class SearchFiltersViewModelTests
   {
     SearchFiltersViewModel filters = new() { FileName = text, Author = text, DocumentNumbers = text, UploadedTo = new DateTime(2026, 1, 1) };
 
-    filters.TryBuild(out SearchFilters built, out _);
+    filters.TryBuild(new DateOnly(2026, 12, 22), out SearchFilters built, out _);
 
     Assert.Null(built.FileName);
     Assert.Null(built.Author);
@@ -77,7 +77,7 @@ public sealed class SearchFiltersViewModelTests
   {
     SearchFiltersViewModel filters = new() { DocumentNumbers = "10, " + text };
 
-    bool valid = filters.TryBuild(out SearchFilters built, out string? error);
+    bool valid = filters.TryBuild(new DateOnly(2026, 12, 22), out SearchFilters built, out string? error);
 
     Assert.False(valid);
     Assert.Equal(SearchFiltersViewModel.DocumentNumberError, error);
@@ -89,7 +89,7 @@ public sealed class SearchFiltersViewModelTests
   {
     SearchFiltersViewModel filters = new() { DocumentNumbers = string.Join(",", Enumerable.Range(1, 20)) };
 
-    Assert.True(filters.TryBuild(out SearchFilters built, out _));
+    Assert.True(filters.TryBuild(new DateOnly(2026, 12, 22), out SearchFilters built, out _));
     Assert.Equal(20, built.DocumentNumbers.Count);
   }
 
@@ -98,7 +98,7 @@ public sealed class SearchFiltersViewModelTests
   {
     SearchFiltersViewModel filters = new() { DocumentNumbers = string.Join(" ", Enumerable.Range(1, 21)) };
 
-    Assert.False(filters.TryBuild(out _, out string? error));
+    Assert.False(filters.TryBuild(new DateOnly(2026, 12, 22), out _, out string? error));
     Assert.Equal(SearchFiltersViewModel.TooManyDocumentNumbersError, error);
   }
 
@@ -107,7 +107,7 @@ public sealed class SearchFiltersViewModelTests
   {
     SearchFiltersViewModel filters = new() { UploadedFrom = new DateTime(2026, 12, 2), UploadedTo = new DateTime(2026, 12, 1) };
 
-    Assert.False(filters.TryBuild(out _, out string? error));
+    Assert.False(filters.TryBuild(new DateOnly(2026, 12, 22), out _, out string? error));
     Assert.Equal(SearchFiltersViewModel.UploadedRangeError, error);
   }
 
@@ -116,7 +116,7 @@ public sealed class SearchFiltersViewModelTests
   {
     SearchFiltersViewModel filters = new() { CreatedFrom = new DateTime(2026, 12, 2), CreatedTo = new DateTime(2026, 12, 1) };
 
-    Assert.False(filters.TryBuild(out _, out string? error));
+    Assert.False(filters.TryBuild(new DateOnly(2026, 12, 22), out _, out string? error));
     Assert.Equal(SearchFiltersViewModel.CreatedRangeError, error);
   }
 
@@ -131,7 +131,7 @@ public sealed class SearchFiltersViewModelTests
       CreatedTo = new DateTime(2026, 12, 1),
     };
 
-    Assert.True(filters.TryBuild(out SearchFilters built, out _));
+    Assert.True(filters.TryBuild(new DateOnly(2026, 12, 22), out SearchFilters built, out _));
     Assert.Equal(built.UploadedFrom, built.UploadedTo);
   }
 
@@ -193,7 +193,7 @@ public sealed class SearchFiltersViewModelTests
     filters.Clear();
 
     Assert.Equal(0, filters.ActiveCount);
-    Assert.True(filters.TryBuild(out SearchFilters built, out _));
+    Assert.True(filters.TryBuild(new DateOnly(2026, 12, 22), out SearchFilters built, out _));
     Assert.Same(SearchFilters.None, built);
     Assert.All(filters.FileTypes, o => Assert.False(o.IsSelected));
   }
@@ -228,5 +228,141 @@ public sealed class SearchFiltersViewModelTests
 
     Assert.True(filters.HasActiveFilters);
     Assert.Contains(nameof(SearchFiltersViewModel.HasActiveFilters), changed);
+  }
+
+  [Theory]
+  [InlineData(UploadedPreset.None, null)]
+  [InlineData(UploadedPreset.Today, "2026-12-22")]
+  [InlineData(UploadedPreset.Last7Days, "2026-12-16")]
+  [InlineData(UploadedPreset.Last30Days, "2026-11-23")]
+  [InlineData(UploadedPreset.ThisYear, "2026-01-01")]
+  public void PresetStart_Preset_ReturnsItsFirstDay(UploadedPreset preset, string? expected)
+  {
+    DateOnly? expectedDay = expected is null ? null : DateOnly.Parse(expected, System.Globalization.CultureInfo.InvariantCulture);
+
+    Assert.Equal(expectedDay, SearchFiltersViewModel.PresetStart(preset, new DateOnly(2026, 12, 22)));
+  }
+
+  [Fact]
+  public void TryBuild_PresetSet_SendsTheRangeFromToday()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.SelectUploadedPreset(UploadedPreset.ThisYear);
+
+    Assert.True(filters.TryBuild(new DateOnly(2026, 12, 22), out SearchFilters built, out _));
+
+    Assert.Equal(new DateOnly(2026, 1, 1), built.UploadedFrom);
+    Assert.Null(built.UploadedTo);
+    Assert.Equal(1, filters.ActiveCount);
+  }
+
+  [Fact]
+  public void SelectUploadedPreset_DatesEnteredBefore_EmptiesThem()
+  {
+    SearchFiltersViewModel filters = new() { UploadedFrom = new DateTime(2026, 1, 1), UploadedTo = new DateTime(2026, 2, 1) };
+
+    filters.SelectUploadedPreset(UploadedPreset.Today);
+
+    Assert.Null(filters.UploadedFrom);
+    Assert.Null(filters.UploadedTo);
+    Assert.True(filters.IsUploadedToday);
+  }
+
+  [Fact]
+  public void UploadedFrom_EnteredWhilePresetSet_ClearsThePreset()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.SelectUploadedPreset(UploadedPreset.Last7Days);
+
+    filters.UploadedFrom = new DateTime(2026, 1, 1);
+
+    Assert.Equal(UploadedPreset.None, filters.UploadedPreset);
+    Assert.False(filters.IsUploadedLast7Days);
+  }
+
+  [Fact]
+  public void IsUploadedLast30Days_SetThenUnset_SelectsThenClearsThePreset()
+  {
+    SearchFiltersViewModel filters = new();
+
+    filters.IsUploadedLast30Days = true;
+    Assert.Equal(UploadedPreset.Last30Days, filters.UploadedPreset);
+
+    filters.IsUploadedLast30Days = false;
+    Assert.Equal(UploadedPreset.None, filters.UploadedPreset);
+  }
+
+  [Fact]
+  public void IsUploadedToday_UnsetWhileAnotherPresetIsSet_KeepsTheOther()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.SelectUploadedPreset(UploadedPreset.ThisYear);
+
+    filters.IsUploadedToday = false;
+
+    Assert.Equal(UploadedPreset.ThisYear, filters.UploadedPreset);
+  }
+
+  [Fact]
+  public void AppliesAtOnceChanged_FileTypePresetOrDate_IsRaisedButNotForText()
+  {
+    SearchFiltersViewModel filters = new();
+    int raised = 0;
+    filters.AppliesAtOnceChanged += (_, _) => raised++;
+
+    filters.FileName = "march";
+    filters.Author = "doe";
+    filters.DocumentNumbers = "1";
+    Assert.Equal(0, raised);
+
+    filters.FileTypes[0].IsSelected = true;
+    filters.SelectUploadedPreset(UploadedPreset.Today);
+    filters.CreatedTo = new DateTime(2026, 1, 1);
+
+    Assert.Equal(3, raised);
+  }
+
+  [Fact]
+  public void HasPendingTextChanges_TextChangedThenMarkApplied_FollowsTheText()
+  {
+    SearchFiltersViewModel filters = new();
+    Assert.False(filters.HasPendingTextChanges);
+
+    filters.Author = "doe";
+    Assert.True(filters.HasPendingTextChanges);
+
+    filters.MarkApplied();
+    Assert.False(filters.HasPendingTextChanges);
+  }
+
+  [Theory]
+  [InlineData(SearchFilterKind.FileType)]
+  [InlineData(SearchFilterKind.Uploaded)]
+  [InlineData(SearchFilterKind.Created)]
+  [InlineData(SearchFilterKind.DocumentNumber)]
+  [InlineData(SearchFilterKind.Author)]
+  [InlineData(SearchFilterKind.FileName)]
+  public void Remove_OneKind_EmptiesOnlyThatFilter(SearchFilterKind kind)
+  {
+    SearchFiltersViewModel filters = new()
+    {
+      FileName = "lease",
+      Author = "doe",
+      DocumentNumbers = "1",
+      CreatedFrom = new DateTime(2020, 1, 1),
+    };
+    filters.FileTypes[0].IsSelected = true;
+    filters.SelectUploadedPreset(UploadedPreset.Today);
+
+    filters.Remove(kind);
+
+    Assert.Equal(5, filters.ActiveCount);
+    Assert.DoesNotContain(SearchFilterChips.For(filters), c => c.Kind == kind);
+  }
+
+  [Fact]
+  public void IsOpen_New_IsTrue()
+  {
+    Assert.True(new SearchFiltersViewModel().IsOpen);
   }
 }

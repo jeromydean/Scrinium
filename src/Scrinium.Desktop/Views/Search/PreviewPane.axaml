@@ -1,0 +1,96 @@
+<!-- UI-17: the preview of the selected result on the right of the search area: title, facts, Open,
+     the page (pdf.js, like the viewer; the thumbnail stands in while it loads) and page flipping.
+     Hits, Details and Similar come with SEARCH-17, UI-14 and SEARCH-19; Open beside with UI-19. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:viewer="using:Scrinium.Desktop.Viewer"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             x:Class="Scrinium.Desktop.Views.Search.PreviewPane"
+             x:DataType="vm:MainWindowViewModel">
+  <Border x:Name="PreviewPanel"
+          Width="400"
+          Background="{DynamicResource ScCardBackgroundBrush}"
+          BorderBrush="{DynamicResource ScCardBorderBrush}"
+          BorderThickness="1,0,0,0"
+          IsVisible="{Binding Search.Preview.IsOpen}">
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Top" Margin="16,14,16,12" Spacing="4">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock x:Name="PreviewTitleText"
+                     Classes="h2"
+                     Text="{Binding Search.Preview.Title}"
+                     TextTrimming="CharacterEllipsis"
+                     VerticalAlignment="Center" />
+          <Button x:Name="PreviewCloseButton"
+                  Grid.Column="1"
+                  Classes="ghost"
+                  Command="{Binding Search.ClosePreviewCommand}"
+                  ToolTip.Tip="Close the preview (Esc)"
+                  AutomationProperties.Name="Close the preview">
+            <mi:MaterialIcon Kind="Close" />
+          </Button>
+        </Grid>
+        <TextBlock x:Name="PreviewFactsText" Classes="small muted" Text="{Binding Search.Preview.Facts}" />
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
+          <Button x:Name="PreviewOpenButton"
+                  Classes="accent withIcon"
+                  views:ButtonIcon.Kind="OpenInApp"
+                  Content="Open"
+                  Command="{Binding OpenPreviewCommand}" />
+        </StackPanel>
+      </StackPanel>
+      <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource ScCardBorderBrush}" />
+
+      <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*,Auto" Margin="12,8">
+        <Button x:Name="PreviewPreviousButton"
+                Classes="ghost"
+                Command="{Binding Search.Preview.PreviousCommand}"
+                ToolTip.Tip="Previous page"
+                AutomationProperties.Name="Previous page">
+          <mi:MaterialIcon Kind="ChevronLeft" />
+        </Button>
+        <TextBlock x:Name="PreviewPageText"
+                   Grid.Column="1"
+                   Classes="small muted"
+                   Text="{Binding Search.Preview.PageLabel}"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center" />
+        <Button x:Name="PreviewNextButton"
+                Grid.Column="2"
+                Classes="ghost"
+                Command="{Binding Search.Preview.NextCommand}"
+                ToolTip.Tip="Next page"
+                AutomationProperties.Name="Next page">
+          <mi:MaterialIcon Kind="ChevronRight" />
+        </Button>
+      </Grid>
+
+      <Border Background="{DynamicResource ScWindowBackgroundBrush}" Padding="16">
+        <Panel>
+          <Image x:Name="PreviewPlaceholder"
+                 Source="{Binding Search.Preview.Placeholder, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}"
+                 Stretch="Uniform"
+                 IsVisible="{Binding Search.Preview.Pdf, Converter={x:Static ObjectConverters.IsNull}}" />
+          <viewer:PdfPageView x:Name="PreviewPageView"
+                              Pdf="{Binding Search.Preview.Pdf}"
+                              IsVisible="{Binding Search.Preview.Pdf, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <ProgressBar x:Name="PreviewLoadingIndicator"
+                       IsIndeterminate="True"
+                       VerticalAlignment="Top"
+                       IsVisible="{Binding Search.Preview.IsLoading}" />
+          <StackPanel x:Name="PreviewErrorPanel"
+                      Orientation="Horizontal"
+                      Spacing="8"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      IsVisible="{Binding Search.Preview.HasError}">
+            <mi:MaterialIcon Kind="AlertCircleOutline" Width="18" Height="18" Foreground="{DynamicResource ScErrorBrush}" />
+            <TextBlock x:Name="PreviewErrorText" Classes="error" Text="{Binding Search.Preview.Error}" TextWrapping="Wrap" MaxWidth="300" />
+          </StackPanel>
+        </Panel>
+      </Border>
+    </DockPanel>
+  </Border>
+</UserControl>

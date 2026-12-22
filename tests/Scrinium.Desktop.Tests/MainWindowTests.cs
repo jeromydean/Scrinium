@@ -28,7 +28,7 @@ using Scrinium.Desktop.Views;
 
 namespace Scrinium.Desktop.Tests;
 
-public sealed class MainWindowTests
+public sealed partial class MainWindowTests
 {
   private static readonly IOptions<ScriniumClientOptions> ClientOptions =
     Options.Create(new ScriniumClientOptions { ApiBaseUrl = new Uri("http://api.test/") });
@@ -316,7 +316,7 @@ public sealed class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    apiClient.Setup(c => c.SearchAsync("invoice", It.IsAny<SearchFilters>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync("invoice", It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(3, 0, 50, [Hit(10423, 1), Hit(null, 1), Hit(10424, 3)]));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
@@ -335,7 +335,7 @@ public sealed class MainWindowTests
       Assert.Contains("Document 10423", texts);
       Assert.Contains("Document ?", texts);
       Assert.Contains("Page 3", texts);
-      Assert.Equal("3 of 3 shown", Find<TextBlock>(window, "ResultSummaryText").Text);
+      Assert.Equal("3 documents", Find<TextBlock>(window, "ResultSummaryText").Text);
     }
     finally
     {
@@ -348,7 +348,7 @@ public sealed class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    apiClient.Setup(c => c.SearchAsync("tax", It.IsAny<SearchFilters>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync("tax", It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(1, 0, 50, [Hit(88, 1)]));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
@@ -361,8 +361,8 @@ public sealed class MainWindowTests
       window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 1);
 
-      apiClient.Verify(c => c.SearchAsync("tax", It.IsAny<SearchFilters>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
-      Assert.Equal("1 of 1 shown", Find<TextBlock>(window, "ResultSummaryText").Text);
+      apiClient.Verify(c => c.SearchAsync("tax", It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
+      Assert.Equal("1 document", Find<TextBlock>(window, "ResultSummaryText").Text);
     }
     finally
     {
@@ -374,7 +374,7 @@ public sealed class MainWindowTests
   public async Task SearchErrorText_SearchFails_ShowsTheSentence()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("The API cannot be reached."));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
@@ -404,13 +404,13 @@ public sealed class MainWindowTests
       Dispatcher.UIThread.RunJobs();
       ScrollViewer scroll = Find<ListBox>(window, "ResultsList").GetVisualDescendants().OfType<ScrollViewer>().First();
       Assert.True(scroll.Extent.Height > 3 * scroll.Viewport.Height, "The first page should fill more than three viewports.");
-      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 50, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 50, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
 
       scroll.Offset = new Vector(0, scroll.Extent.Height - scroll.Viewport.Height);
       await WaitForAsync(() => viewModel.Search.Results.Count == 100);
 
-      apiClient.Verify(c => c.SearchAsync(string.Empty, It.IsAny<SearchFilters>(), 50, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
-      Assert.Equal("100 of 120 shown", Find<TextBlock>(window, "ResultSummaryText").Text);
+      apiClient.Verify(c => c.SearchAsync(string.Empty, It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 50, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
+      Assert.Equal("120 documents", Find<TextBlock>(window, "ResultSummaryText").Text);
     }
     finally
     {
@@ -562,8 +562,10 @@ public sealed class MainWindowTests
       await WaitForAsync(() => viewModel.Search.Results.Count == 1 && viewModel.Search.Results[0].Image is not null);
       Control row = ResultRow(window, 0);
 
-      Assert.Contains("Document 10423", TextsIn(row));
-      Assert.Contains("Page 3 · Invoice.pdf · Uploaded 1 Dec 2026", TextsIn(row));
+      Assert.Contains("Document 10423 · Invoice.pdf", TextsIn(row));
+      Assert.Contains("PDF", TextsIn(row));
+      Assert.Contains("No. 10423", TextsIn(row));
+      Assert.Contains("Page 3 · Uploaded 1 Dec 2026", TextsIn(row));
       Image thumbnail = row.GetVisualDescendants().OfType<Image>().Single();
       Assert.NotNull(thumbnail.Source);
       SnippetTextBlock snippet = row.GetVisualDescendants().OfType<SnippetTextBlock>().Single();
@@ -609,7 +611,7 @@ public sealed class MainWindowTests
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 1);
 
-      Assert.Equal("Document 10423, page 1, Invoice.pdf, uploaded 1 December 2026", AutomationProperties.GetName(ResultRow(window, 0)));
+      Assert.Equal("Document 10423 · Invoice.pdf, PDF, page 1, uploaded 1 December 2026", AutomationProperties.GetName(ResultRow(window, 0)));
     }
     finally
     {
@@ -618,7 +620,7 @@ public sealed class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task FiltersButton_Clicked_ShowsThePanel()
+  public async Task FiltersButton_ClickedTwice_HidesThenShowsThePanelThatStartsOpen()
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
@@ -626,10 +628,12 @@ public sealed class MainWindowTests
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
+      Assert.True(Find<Border>(window, "FiltersPanel").IsVisible);
+
+      Click(window, Find<ToggleButton>(window, "FiltersButton"));
       Assert.False(Find<Border>(window, "FiltersPanel").IsVisible);
 
       Click(window, Find<ToggleButton>(window, "FiltersButton"));
-
       Assert.True(Find<Border>(window, "FiltersPanel").IsVisible);
       Assert.Equal("Filters", Find<ToggleButton>(window, "FiltersButton").Content);
     }
@@ -648,7 +652,6 @@ public sealed class MainWindowTests
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      Click(window, Find<ToggleButton>(window, "FiltersButton"));
       Click(window, FileTypeCheckBox(window, "PDF"));
       Click(window, Find<TextBox>(window, "FilterFileNameBox"));
       window.KeyTextInput("march");
@@ -658,7 +661,7 @@ public sealed class MainWindowTests
       await WaitForAsync(() => !viewModel.Search.IsSearching);
 
       apiClient.Verify(
-        c => c.SearchAsync(string.Empty, It.Is<SearchFilters>(f => f.FileName == "march" && f.ContentTypes.Count == 1 && f.ContentTypes[0] == "application/pdf"), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()),
+        c => c.SearchAsync(string.Empty, It.Is<SearchFilters>(f => f.FileName == "march" && f.ContentTypes.Count == 1 && f.ContentTypes[0] == "application/pdf"), It.IsAny<SearchSort>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()),
         Times.Once);
       Assert.Equal("Filters (2)", Find<ToggleButton>(window, "FiltersButton").Content);
     }
@@ -677,7 +680,6 @@ public sealed class MainWindowTests
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      Click(window, Find<ToggleButton>(window, "FiltersButton"));
       Find<CalendarDatePicker>(window, "FilterUploadedFrom").SelectedDate = new DateTime(2026, 12, 2);
       Find<CalendarDatePicker>(window, "FilterUploadedTo").SelectedDate = new DateTime(2026, 12, 1);
 
@@ -687,7 +689,7 @@ public sealed class MainWindowTests
       Assert.True(error.IsVisible);
       Assert.Equal(SearchFiltersViewModel.UploadedRangeError, error.Text);
       // Only the search made by signing in.
-      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
     }
     finally
     {
@@ -704,7 +706,6 @@ public sealed class MainWindowTests
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      Click(window, Find<ToggleButton>(window, "FiltersButton"));
       Click(window, FileTypeCheckBox(window, "TIFF"));
       Click(window, Find<TextBox>(window, "FilterAuthorBox"));
       window.KeyTextInput("doe");
@@ -730,7 +731,7 @@ public sealed class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(4, 0, 50,
       [
         FactsHit(10423, 1, "Invoice_2026-11.pdf", [new SnippetPart("The ", false), new SnippetPart("invoice", true), new SnippetPart(" total is due within 30 days of receipt.", false)]),
@@ -1172,7 +1173,7 @@ public sealed class MainWindowTests
 
       Assert.False(viewModel.Search.Filters.HasActiveFilters);
       Assert.False(clear.IsVisible);
-      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), SearchFilters.None, 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Exactly(2));
+      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), SearchFilters.None, It.IsAny<SearchSort>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
     finally
     {
@@ -1204,7 +1205,7 @@ public sealed class MainWindowTests
   public async Task SearchErrorPanel_SearchFails_ShowsTheErrorAndNoEmptyState()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("The API cannot be reached."));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
@@ -1693,7 +1694,7 @@ public sealed class MainWindowTests
 
   private static void AnswerSearchWith(Mock<IScriniumApiClient> apiClient, params SearchHit[] hits)
   {
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(hits.Length, 0, 50, hits));
   }
 
@@ -1708,6 +1709,15 @@ public sealed class MainWindowTests
     await WaitForAsync(() => !viewModel.Viewer.IsLoading);
   }
 
+  // A fake clock in the computer's time zone: upload days read as with the real clock, and the
+  // filter debounce runs only when a test advances it.
+  private static FakeTimeProvider LocalClock()
+  {
+    FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+    clock.SetLocalTimeZone(TimeZoneInfo.Local);
+    return clock;
+  }
+
   private static Control ResultRow(Window window, int index)
   {
     Dispatcher.UIThread.RunJobs();
@@ -1716,10 +1726,12 @@ public sealed class MainWindowTests
   }
 
   // Two real clicks on the same spot, close enough in time for a double-click.
+  // Near the left edge: the first click opens the preview, which narrows the results column, so a
+  // row's centre can end up under the preview while its left part (the title) stays put.
   private static void DoubleClick(Window window, Control control)
   {
     Dispatcher.UIThread.RunJobs();
-    Point center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)
+    Point center = control.TranslatePoint(new Point(Math.Min(24, control.Bounds.Width / 2), control.Bounds.Height / 2), window)
       ?? throw new InvalidOperationException("The control is not in the window.");
     window.MouseDown(center, MouseButton.Left);
     window.MouseUp(center, MouseButton.Left);
@@ -1730,8 +1742,8 @@ public sealed class MainWindowTests
 
   private static void AnswerSearches(Mock<IScriniumApiClient> apiClient, long total, int count)
   {
-    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync((string _, SearchFilters _, int offset, int limit, CancellationToken _) => new SearchPage(
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((string _, SearchFilters _, SearchSort _, int offset, int limit, CancellationToken _) => new SearchPage(
         total,
         offset,
         limit,
@@ -1802,7 +1814,8 @@ public sealed class MainWindowTests
     IScriniumApiClient apiClient,
     ISignInFlow? signInFlow = null,
     IFilePicker? filePicker = null,
-    TimeProvider? uploadClock = null)
+    TimeProvider? uploadClock = null,
+    FakeTimeProvider? searchClock = null)
   {
     AuthenticationService authentication = new(
       signInFlow ?? new Mock<ISignInFlow>().Object,
@@ -1814,13 +1827,14 @@ public sealed class MainWindowTests
       apiClient,
       authentication,
       ClientOptions,
-      new SearchViewModel(apiClient, TimeProvider.System),
+      new SearchViewModel(apiClient, searchClock ?? LocalClock()),
       new UploadViewModel(apiClient, filePicker ?? new Mock<IFilePicker>().Object, uploadClock ?? new FakeTimeProvider()),
       new ViewerViewModel(apiClient));
     MainWindow window = new() { DataContext = viewModel };
 
     // WebView2 can't start on the headless platform's thread; the page area shows a placeholder.
     Find<PdfPageView>(window, "PageView").WebViewFactory = () => null;
+    Find<PdfPageView>(window, "PreviewPageView").WebViewFactory = () => null;
     window.Show();
     Dispatcher.UIThread.RunJobs();
     return (window, viewModel);

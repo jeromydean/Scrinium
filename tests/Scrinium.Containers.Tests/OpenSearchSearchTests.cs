@@ -288,6 +288,52 @@ public sealed class OpenSearchSearchTests
   }
 
   [ContainerFact]
+  public async Task SearchSheetsAsync_EachSort_OrdersTheBundlesAndPagesInThatOrder()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle oldest = TestBundle.Create([_token], "sorted ledger", "filler", documentNumber: 20, uploadedAt: UploadedAt);
+      TestBundle newest = TestBundle.Create([_token], "sorted ledger", "filler", documentNumber: 30, uploadedAt: UploadedAt.AddDays(2));
+      TestBundle middle = TestBundle.Create([_token], "sorted ledger", "filler", documentNumber: 10, uploadedAt: UploadedAt.AddDays(1));
+      OpenSearchSearchService service = await IndexAsync(client, ct, oldest, newest, middle);
+
+      async Task<List<Identity>> OrderAsync(string query, SearchSort sort, int offset = 0, int limit = 20) =>
+        (await service.SearchSheetsAsync(new SheetSearchRequest(query, offset, limit, SheetSearchFilters.None, sort), [_token], ct)).Hits.Select(h => h.BundleId).ToList();
+
+      Assert.Equal([newest.Bundle.Id, middle.Bundle.Id, oldest.Bundle.Id], await OrderAsync("ledger", SearchSort.UploadedNewest));
+      Assert.Equal([oldest.Bundle.Id, middle.Bundle.Id, newest.Bundle.Id], await OrderAsync("ledger", SearchSort.UploadedOldest));
+      Assert.Equal([middle.Bundle.Id, oldest.Bundle.Id, newest.Bundle.Id], await OrderAsync("ledger", SearchSort.DocumentNumber));
+      Assert.Equal([newest.Bundle.Id, middle.Bundle.Id, oldest.Bundle.Id], await OrderAsync(string.Empty, SearchSort.Relevance));
+      Assert.Equal([middle.Bundle.Id, newest.Bundle.Id], await OrderAsync("ledger", SearchSort.UploadedOldest, offset: 1, limit: 2));
+      SheetSearchResult sorted = await service.SearchSheetsAsync(new SheetSearchRequest("ledger", 0, 20, SheetSearchFilters.None, SearchSort.DocumentNumber), [_token], ct);
+      Assert.Equal(3, sorted.Total);
+      Assert.All(sorted.Hits, h => Assert.Equal(SheetPositions.First, h.Position));
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_FileWithTitleAndAuthor_ReturnsThemOnTheHit()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle titled = TestBundle.Create(
+        [_token], "titled covenant", "filler",
+        metadata: [new MetadataEntry(FileMetadataKeys.Title, "Lease agreement"), new MetadataEntry(FileMetadataKeys.Author, "Alex Morgan")]);
+      TestBundle plain = Page("plain covenant");
+      OpenSearchSearchService service = await IndexAsync(client, ct, titled, plain);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("covenant"), [_token], ct);
+
+      SheetSearchHit titledHit = result.Hits.Single(h => h.BundleId == titled.Bundle.Id);
+      Assert.Equal(("Lease agreement", "Alex Morgan"), (titledHit.FileTitle, titledHit.FileAuthor));
+      SheetSearchHit plainHit = result.Hits.Single(h => h.BundleId == plain.Bundle.Id);
+      Assert.Equal((null, null), (plainHit.FileTitle, plainHit.FileAuthor));
+    }
+  }
+
+  [ContainerFact]
   public async Task SearchSheetsAsync_Or_FindsDocumentsWithEitherWord()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
@@ -716,19 +762,28 @@ public sealed class OpenSearchSearchTests
   private sealed record TestBundle(Bundle Bundle, Sheet First, Sheet Second, SourceFile File, SearchIndexBatch Batch)
   {
     public static TestBundle Create(
-      string[] tokens, string firstText, string secondText, PageTextSource source = PageTextSource.TextLayer, string? fileName = null)
+      string[] tokens,
+      string firstText,
+      string secondText,
+      PageTextSource source = PageTextSource.TextLayer,
+      string? fileName = null,
+      long? documentNumber = null,
+      DateTimeOffset? uploadedAt = null,
+      IReadOnlyList<MetadataEntry>? metadata = null)
     {
       // The index doesn't require unique numbers; random ones keep bundles apart in failure output.
-      long number = Random.Shared.NextInt64(1, 10_000_000);
+      long number = documentNumber ?? Random.Shared.NextInt64(1, 10_000_000);
+      DateTimeOffset uploaded = uploadedAt ?? UploadedAt;
+      IReadOnlyList<MetadataEntry> fileMetadata = metadata ?? [];
       SourceFile file = SourceFile.CreateOriginal(
         Identity.FromGuid(Guid.NewGuid()), "blob", fileName ?? "Synthetic Document " + number + ".pdf", ContentTypes.Pdf, 100, new string('a', SourceFile.ContentHashLength), 2);
-      Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, UploadedAt, "test-uploader");
+      Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, uploaded, "test-uploader");
       bundle.SetAllowedAccessTokens(tokens);
-      Sheet first = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First, file.Id, 0, UploadedAt, "test-uploader");
+      Sheet first = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First, file.Id, 0, uploaded, "test-uploader");
       first.SetPageText(firstText, source);
-      Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.After(SheetPositions.First), file.Id, 1, UploadedAt, "test-uploader");
+      Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.After(SheetPositions.First), file.Id, 1, uploaded, "test-uploader");
       second.SetPageText(secondText, source);
-      SearchIndexBatch batch = new([new SheetIndexEntry(first, number, file, [], bundle.AllowedAccessTokens), new SheetIndexEntry(second, number, file, [], bundle.AllowedAccessTokens)], [], []);
+      SearchIndexBatch batch = new([new SheetIndexEntry(first, number, file, fileMetadata, bundle.AllowedAccessTokens), new SheetIndexEntry(second, number, file, fileMetadata, bundle.AllowedAccessTokens)], [], []);
       return new TestBundle(bundle, first, second, file, batch);
     }
   }

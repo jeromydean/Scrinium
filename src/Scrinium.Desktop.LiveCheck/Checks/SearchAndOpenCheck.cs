@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Avalonia.Controls;
 using Scrinium.Client;
@@ -23,7 +24,10 @@ public sealed class SearchAndOpenCheck : ILiveCheck
 
     await session.SearchForUploadAsync(ct);
     LiveSession.Expect(session.Find<ListBox>("ResultsList").ItemCount == 1, "The results list shows one row for the bundle.");
-    string expectedDetail = "Page 1 · " + upload.FileName + " · Uploaded ";
+    // UI-17: without a title in the file's metadata, the row's title names the document and the file.
+    string expectedRowTitle = string.Format(CultureInfo.InvariantCulture, "Document {0} · {1}", upload.DocumentNumber, upload.FileName);
+    LiveSession.Expect(session.ViewModel.Search.Results[0].Title == expectedRowTitle, $"The row's title reads '{expectedRowTitle}'.");
+    string expectedDetail = "Page 1 · Uploaded ";
     LiveSession.Expect(session.ViewModel.Search.Results[0].Detail.StartsWith(expectedDetail, StringComparison.Ordinal), $"The row's detail starts with '{expectedDetail}'.");
     session.SaveScreenshot("search-results");
 

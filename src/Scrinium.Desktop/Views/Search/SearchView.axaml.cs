@@ -6,9 +6,11 @@ using Scrinium.Client.ViewModels;
 namespace Scrinium.Desktop.Views.Search;
 
 /// <summary>
-/// The search area (UI-16): filters, results and their empty states. Its data context is a
-/// <see cref="MainWindowViewModel"/>. The code-behind only loads the next page near the end of the
-/// list and opens the selected result on a double-click or Enter.
+/// The search area (UI-17): the filter panel, the results header and rows, the preview pane and the
+/// empty states. Its data context is a <see cref="MainWindowViewModel"/>. The code-behind only loads
+/// the next page near the end of the list, tells the view model which rows are on screen (their
+/// thumbnails load only then, UI-10), opens the selected result on a double-click or Enter, and
+/// closes the preview on Escape.
 /// </summary>
 public sealed partial class SearchView : UserControl
 {
@@ -17,6 +19,8 @@ public sealed partial class SearchView : UserControl
     InitializeComponent();
     ResultsList.AddHandler(ScrollViewer.ScrollChangedEvent, OnResultsScrolled);
     ResultsList.DoubleTapped += OnResultDoubleTapped;
+    ResultsList.ContainerPrepared += OnResultContainerPrepared;
+    ResultsList.ContainerClearing += OnResultContainerClearing;
 
     // Tunnel: the list would otherwise take Enter for itself.
     ResultsList.AddHandler(KeyDownEvent, OnResultsKeyDown, RoutingStrategies.Tunnel);
@@ -42,6 +46,27 @@ public sealed partial class SearchView : UserControl
     }
   }
 
+  // The virtualizing list prepares a container for each row it shows and clears it when the row
+  // scrolls away (or the list is emptied).
+  private void OnResultContainerPrepared(object? sender, ContainerPreparedEventArgs e)
+  {
+    // ItemFromContainer isn't set yet while the container is being prepared; the index is.
+    if (ResultsList.Items.Count > e.Index
+      && ResultsList.Items[e.Index] is SearchResultItem item
+      && ViewModel is { } viewModel)
+    {
+      viewModel.Search.ShowThumbnail(item);
+    }
+  }
+
+  private void OnResultContainerClearing(object? sender, ContainerClearingEventArgs e)
+  {
+    if (e.Container.DataContext is SearchResultItem item && ViewModel is { } viewModel)
+    {
+      viewModel.Search.HideThumbnail(item);
+    }
+  }
+
   private void OnResultDoubleTapped(object? sender, TappedEventArgs e)
   {
     OpenSelectedResult();
@@ -51,6 +76,11 @@ public sealed partial class SearchView : UserControl
   {
     if (e.Key == Key.Enter && OpenSelectedResult())
     {
+      e.Handled = true;
+    }
+    else if (e.Key == Key.Escape && ViewModel is { Search.Preview.IsOpen: true } viewModel)
+    {
+      viewModel.Search.ClosePreviewCommand.Execute(null);
       e.Handled = true;
     }
   }

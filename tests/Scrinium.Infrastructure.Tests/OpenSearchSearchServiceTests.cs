@@ -22,7 +22,8 @@ public class OpenSearchSearchServiceTests
     Guid bundle = Guid.NewGuid();
     RecordingHttpMessageHandler handler = new($$$$"""
       {"hits":{"total":null,"hits":[{"_id":"{{{{bundle}}}}!{{{{id}}}}","_source":{"sheet_id":"{{{{id}}}}","bundle_id":"{{{{bundle}}}}","position":2048,"doc_number":10423,
-        "file_name":"Invoice_2024-03.pdf","content_type":"application/pdf","uploaded_at":"2026-12-19T10:00:00.000Z"},
+        "file_name":"Invoice_2024-03.pdf","content_type":"application/pdf","uploaded_at":"2026-12-19T10:00:00.000Z",
+        "file_title":"March invoice","file_author":"Alex Morgan"},
         "highlight":{"page_text":["the \uE000invoice\uE001 total"]}}]},
        "aggregations":{"bundles":{"value":7}}}
       """);
@@ -40,6 +41,8 @@ public class OpenSearchSearchServiceTests
     Assert.Equal("application/pdf", hit.ContentType);
     Assert.Equal(new DateTimeOffset(2026, 12, 19, 10, 0, 0, TimeSpan.Zero), hit.UploadedAt);
     Assert.Equal([new("the ", false), new("invoice", true), new(" total", false)], hit.Snippet);
+    Assert.Equal("March invoice", hit.FileTitle);
+    Assert.Equal("Alex Morgan", hit.FileAuthor);
   }
 
   [Fact]
@@ -58,6 +61,8 @@ public class OpenSearchSearchServiceTests
     Assert.Null(hit.FileName);
     Assert.Null(hit.DocumentNumber);
     Assert.Null(hit.UploadedAt);
+    Assert.Null(hit.FileTitle);
+    Assert.Null(hit.FileAuthor);
   }
 
   [Fact]
@@ -81,6 +86,44 @@ public class OpenSearchSearchServiceTests
     Assert.False(json["track_total_hits"]?.GetValue<bool>());
     Assert.Equal(160, json["highlight"]?["fields"]?["page_text"]?["fragment_size"]?.GetValue<int>());
     Assert.Equal("\uE000", json["highlight"]?["pre_tags"]?[0]?.GetValue<string>());
+  }
+
+  [Fact]
+  public void BuildSearchBody_Always_AsksForTheHitFieldsIncludingTitleAndAuthor()
+  {
+    JsonObject? body = OpenSearchSearchService.BuildSearchBody(Request("x"), Tokens);
+
+    Assert.NotNull(body);
+    Assert.Equal(
+      """["sheet_id","bundle_id","position","doc_number","file_name","content_type","uploaded_at","file_title","file_author"]""",
+      body["_source"]?.ToJsonString());
+  }
+
+  [Theory]
+  [InlineData(SearchSort.Relevance, true, """{"_score":{"order":"desc"}}""")]
+  [InlineData(SearchSort.Relevance, false, """{"uploaded_at":{"order":"desc","missing":"_last"}}""")]
+  [InlineData(SearchSort.UploadedNewest, true, """{"uploaded_at":{"order":"desc","missing":"_last"}}""")]
+  [InlineData(SearchSort.UploadedOldest, true, """{"uploaded_at":{"order":"asc","missing":"_last"}}""")]
+  [InlineData(SearchSort.DocumentNumber, false, """{"doc_number":{"order":"asc","missing":"_last"}}""")]
+  public void BuildSort_Order_PutsItsFieldFirstThenBundleAndPosition(SearchSort sort, bool hasQuery, string first)
+  {
+    JsonArray clauses = OpenSearchSearchService.BuildSort(sort, hasQuery);
+
+    Assert.Equal("[" + first + """,{"bundle_id":{"order":"asc"}},{"position":{"order":"asc"}}]""", clauses.ToJsonString());
+  }
+
+  [Fact]
+  public void BuildSearchBody_SortAndBlankQuery_UsesTheSortClauses()
+  {
+    JsonObject? body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest(" ", 0, 20, SheetSearchFilters.None, SearchSort.DocumentNumber), Tokens);
+
+    Assert.Equal(OpenSearchSearchService.BuildSort(SearchSort.DocumentNumber, false).ToJsonString(), body?["sort"]?.ToJsonString());
+  }
+
+  [Fact]
+  public void BuildSort_UnknownOrder_ThrowsArgumentOutOfRangeException()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => OpenSearchSearchService.BuildSort((SearchSort)99, true));
   }
 
   [Fact]

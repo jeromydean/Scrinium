@@ -8,7 +8,7 @@ namespace Scrinium.API.Endpoints;
 
 /// <summary>
 /// Reads and checks the query parameters of <c>GET /api/search</c>: <c>q</c>, <c>offset</c>,
-/// <c>limit</c> and the structured filters. Pure: no HTTP, so it's tested directly. Unknown
+/// <c>limit</c>, <c>sort</c> and the structured filters. Pure: no HTTP, so it's tested directly. Unknown
 /// parameters are ignored; a blank value counts as not given. Pass the parameters with case-insensitive
 /// keys, as ASP.NET Core reads them.
 /// </summary>
@@ -37,6 +37,18 @@ public static class SearchRequestParser
 
   /// <summary>The longest allowed filter value, in characters.</summary>
   public const int MaxValueLength = 200;
+
+  /// <summary>The <c>sort</c> values and the order each one means.</summary>
+  public static IReadOnlyDictionary<string, SearchSort> SortValues { get; } = new Dictionary<string, SearchSort>(StringComparer.OrdinalIgnoreCase)
+  {
+    ["relevance"] = SearchSort.Relevance,
+    ["uploaded_desc"] = SearchSort.UploadedNewest,
+    ["uploaded_asc"] = SearchSort.UploadedOldest,
+    ["doc_number"] = SearchSort.DocumentNumber,
+  };
+
+  /// <summary>The error for an unknown <c>sort</c> value.</summary>
+  public const string SortError = "sort must be one of relevance, uploaded_desc, uploaded_asc or doc_number.";
 
   private const string DateFormat = "yyyy-MM-dd";
 
@@ -68,6 +80,12 @@ public static class SearchRequestParser
 
     int offset = reader.Int("offset", 0, 0, MaxOffset);
     int limit = reader.Int("limit", DefaultLimit, 1, MaxLimit);
+    SearchSort sort = SearchSort.Relevance;
+    string? sortText = reader.Single("sort");
+    if (sortText is not null && !SortValues.TryGetValue(sortText, out sort))
+    {
+      reader.Fail(SortError);
+    }
 
     SheetSearchFilters filters = new()
     {
@@ -92,7 +110,7 @@ public static class SearchRequestParser
       return false;
     }
 
-    request = new SheetSearchRequest(q, offset, limit, filters);
+    request = new SheetSearchRequest(q, offset, limit, filters, sort);
     return true;
   }
 

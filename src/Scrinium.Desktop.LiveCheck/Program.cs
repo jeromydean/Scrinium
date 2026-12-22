@@ -22,7 +22,7 @@ namespace Scrinium.Desktop.LiveCheck;
 internal static class Program
 {
   // Add a new check here (one per UI behavior; see Checks/).
-  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new ShellCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck()];
+  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new ShellCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck(), new SearchScreenCheck()];
 
   // The Keycloak client get-dev-token.ps1 gets tokens from; a refresh must use the client that issued the token.
   private const string DevClientId = "scrinium-dev";
@@ -73,6 +73,7 @@ internal static class Program
 
       // WebView2 can't run headless; checks read the page PDFs from the view model instead.
       NamedControlFinder.Find<PdfPageView>(window, "PageView").WebViewFactory = () => null;
+      NamedControlFinder.Find<PdfPageView>(window, "PreviewPageView").WebViewFactory = () => null;
       window.Show();
       try
       {

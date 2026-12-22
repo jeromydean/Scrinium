@@ -71,7 +71,7 @@ public sealed class LiveUploadTests
     string sent = Assert.Single(_uploaded);
     Assert.StartsWith(LiveUpload.FileNameFor(RunId) + "|application/pdf|%PDF-1.4", sent, StringComparison.Ordinal);
     Assert.Contains(RunId, sent.Split('|')[2], StringComparison.Ordinal);
-    _apiClient.Verify(c => c.SearchAsync(RunId, It.IsAny<SearchFilters>(), 0, 1, It.IsAny<CancellationToken>()), Times.Once);
+    _apiClient.Verify(c => c.SearchAsync(RunId, It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, 1, It.IsAny<CancellationToken>()), Times.Once);
   }
 
   [Fact]
@@ -82,7 +82,7 @@ public sealed class LiveUploadTests
     LiveUpload upload = await RunWithClockAsync(LiveUpload.CreateAsync(_apiClient.Object, RunId, _time, TestContext.Current.CancellationToken));
 
     Assert.Equal(2, upload.SheetCount);
-    _apiClient.Verify(c => c.SearchAsync(RunId, It.IsAny<SearchFilters>(), 0, 1, It.IsAny<CancellationToken>()), Times.Exactly(3));
+    _apiClient.Verify(c => c.SearchAsync(RunId, It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, 1, It.IsAny<CancellationToken>()), Times.Exactly(3));
   }
 
   [Fact]
@@ -193,7 +193,7 @@ public sealed class LiveUploadTests
   private void AnswerSearches(params bool[] found)
   {
     int call = 0;
-    _apiClient.Setup(c => c.SearchAsync(RunId, It.IsAny<SearchFilters>(), 0, 1, It.IsAny<CancellationToken>()))
+    _apiClient.Setup(c => c.SearchAsync(RunId, It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, 1, It.IsAny<CancellationToken>()))
       .ReturnsAsync(() =>
       {
         Guid bundleId = found[Math.Min(call++, found.Length - 1)] ? _bundleId : Guid.NewGuid();

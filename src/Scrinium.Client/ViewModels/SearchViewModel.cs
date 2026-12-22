@@ -7,16 +7,18 @@ using Scrinium.Client.Api;
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>
-/// The search box, the filter panel and the result list, which loads more pages as the user scrolls.
-/// Each loaded page's thumbnails are fetched after its rows are shown.
+/// The search box, the filter panel and its chips, the sort, the result list (which loads more pages
+/// as the user scrolls) and the preview of the selected result. Thumbnails are fetched only for rows
+/// on screen (<see cref="Thumbnails"/>). File types, the upload preset and the dates apply at once,
+/// after <see cref="FilterDebounce"/> so several clicks send one search.
 /// </summary>
-public sealed partial class SearchViewModel : ObservableObject
+public sealed partial class SearchViewModel : ObservableObject, IDisposable
 {
   /// <summary>How many results one page loads.</summary>
   public const int PageSize = 50;
 
-  /// <summary>How many thumbnails are fetched at the same time (the viewer's limit).</summary>
-  public const int ThumbnailConcurrency = ViewerViewModel.ThumbnailConcurrency;
+  /// <summary>How long after the last click on a filter that applies at once the search runs.</summary>
+  public static readonly TimeSpan FilterDebounce = TimeSpan.FromMilliseconds(300);
 
   /// <summary>The largest <c>offset</c> the API accepts.</summary>
   public const int MaxOffset = 10_000;
@@ -28,7 +30,12 @@ public sealed partial class SearchViewModel : ObservableObject
   private int _generation;
   private string _currentQuery = string.Empty;
   private SearchFilters _currentFilters = SearchFilters.None;
+  private SearchSort _currentSort = SearchSort.Relevance;
   private bool _hasResults;
+
+  // Set while a command changes several filters itself, so their changes don't schedule a search.
+  private bool _suppressFilterApply;
+  private CancellationTokenSource? _filterDebounce;
 
   public SearchViewModel(IScriniumApiClient apiClient, TimeProvider timeProvider)
   {
@@ -36,7 +43,16 @@ public sealed partial class SearchViewModel : ObservableObject
     ArgumentNullException.ThrowIfNull(timeProvider);
     _apiClient = apiClient;
     _timeProvider = timeProvider;
+    Thumbnails = new ResultThumbnailLoader(apiClient);
+    Preview = new PreviewViewModel(apiClient);
+    SelectedSort = SearchSortOption.All[0];
     Results.CollectionChanged += (_, _) => NotifyResultState();
+    Filters.AppliesAtOnceChanged += OnFiltersAppliesAtOnce;
+    Filters.PropertyChanged += (_, _) => RefreshFilterChips();
+    foreach (SearchFileTypeOption option in Filters.FileTypes)
+    {
+      option.PropertyChanged += (_, _) => RefreshFilterChips();
+    }
   }
 
   /// <summary>The search text.</summary>
@@ -46,8 +62,31 @@ public sealed partial class SearchViewModel : ObservableObject
   /// <summary>The filter panel. Its values apply when the search runs.</summary>
   public SearchFiltersViewModel Filters { get; } = new();
 
+  /// <summary>One chip per set filter, in the panel's order.</summary>
+  public ObservableCollection<SearchFilterChip> FilterChips { get; } = [];
+
+  /// <summary><c>true</c> when at least one filter chip is shown.</summary>
+  public bool HasFilterChips => FilterChips.Count > 0;
+
+  /// <summary>The order of the results. Changing it searches again once a search has answered.</summary>
+  [ObservableProperty]
+  public partial SearchSortOption SelectedSort { get; set; }
+
   /// <summary>The results loaded so far.</summary>
   public ObservableCollection<SearchResultItem> Results { get; } = [];
+
+  /// <summary>The selected result, shown in the preview; <c>null</c> for none.</summary>
+  [ObservableProperty]
+  public partial SearchResultItem? SelectedResult { get; set; }
+
+  /// <summary>The preview pane.</summary>
+  public PreviewViewModel Preview { get; }
+
+  /// <summary>Fetches the thumbnails of the rows on screen.</summary>
+  public ResultThumbnailLoader Thumbnails { get; }
+
+  /// <summary>The search a filter change scheduled, until it has run; for tests.</summary>
+  public Task PendingFilterApply { get; private set; } = Task.CompletedTask;
 
   /// <summary>How many bundles match in all.</summary>
   [ObservableProperty]
@@ -71,7 +110,7 @@ public sealed partial class SearchViewModel : ObservableObject
   public bool HasSearchError => SearchError is not null;
 
   /// <summary>
-  /// "No documents found." or "{shown} of {total} shown"; <c>null</c> until a search has answered.
+  /// "No documents found.", "1 document" or "1,284 documents"; <c>null</c> until a search has answered.
   /// </summary>
   public string? ResultSummary => _hasResults ? Summarize(Results.Count, Total) : null;
 
@@ -81,7 +120,10 @@ public sealed partial class SearchViewModel : ObservableObject
   /// <summary><c>true</c> when a search has answered with no results.</summary>
   public bool IsEmptyResult => _hasResults && Results.Count == 0;
 
-  /// <summary>Returns the summary shown under the search box.</summary>
+  /// <summary>
+  /// Returns the results header: "No documents found.", "1 document" or "1,284 documents", with
+  /// " (showing the first 10,000)" once the list has reached the API's offset limit.
+  /// </summary>
   /// <param name="shown">How many results are loaded.</param>
   /// <param name="total">How many match in all.</param>
   public static string Summarize(int shown, long total)
@@ -91,16 +133,42 @@ public sealed partial class SearchViewModel : ObservableObject
       return "No documents found.";
     }
 
-    string summary = string.Format(CultureInfo.InvariantCulture, "{0} of {1} shown", shown, total);
+    string summary = total == 1
+      ? "1 document"
+      : string.Format(CultureInfo.InvariantCulture, "{0:N0} documents", total);
     return IsAtOffsetLimit(shown, total) ? summary + " (showing the first 10,000)" : summary;
   }
 
-  /// <summary>Empties the query, the results and any error, and drops answers still on their way.</summary>
+  /// <summary>Cancels everything still loading.</summary>
+  public void Dispose()
+  {
+    _generation++;
+    _filterDebounce?.Cancel();
+    _filterDebounce?.Dispose();
+    _filterDebounce = null;
+    Thumbnails.Dispose();
+    Preview.Dispose();
+  }
+
+  /// <summary>A row came on screen: fetches its thumbnail (see <see cref="ResultThumbnailLoader.Show"/>).</summary>
+  public void ShowThumbnail(SearchResultItem item) => Thumbnails.Show(item);
+
+  /// <summary>A row left the screen: lets go of its thumbnail (see <see cref="ResultThumbnailLoader.Hide"/>).</summary>
+  public void HideThumbnail(SearchResultItem item) => Thumbnails.Hide(item);
+
+  /// <summary>
+  /// Empties the query, the results, the preview and any error, forgets the cached thumbnails, and
+  /// drops answers still on their way.
+  /// </summary>
   public void Clear()
   {
     _generation++;
     SearchCommand.Cancel();
     LoadMoreCommand.Cancel();
+    _filterDebounce?.Cancel();
+    Thumbnails.ResetAndClearCache();
+    SelectedResult = null;
+    Preview.Close();
     Query = string.Empty;
     _currentQuery = string.Empty;
     _currentFilters = SearchFilters.None;
@@ -112,6 +180,93 @@ public sealed partial class SearchViewModel : ObservableObject
     IsLoadingMore = false;
     NotifyResultState();
   }
+
+  partial void OnSelectedResultChanged(SearchResultItem? value)
+  {
+    if (value is null)
+    {
+      Preview.Close();
+      return;
+    }
+
+    byte[]? placeholder = Thumbnails.TryGetCached(value.SheetId, out byte[] image) ? image : null;
+    _ = Preview.ShowAsync(value, placeholder);
+  }
+
+  partial void OnSelectedSortChanged(SearchSortOption value)
+  {
+    if (_hasResults)
+    {
+      SearchCommand.Execute(null);
+    }
+  }
+
+  private void OnFiltersAppliesAtOnce(object? sender, EventArgs e)
+  {
+    if (_suppressFilterApply || !_hasResults)
+    {
+      return;
+    }
+
+    _filterDebounce?.Cancel();
+    _filterDebounce?.Dispose();
+    _filterDebounce = new CancellationTokenSource();
+    PendingFilterApply = ApplyFiltersAfterDelayAsync(_filterDebounce.Token);
+  }
+
+  private async Task ApplyFiltersAfterDelayAsync(CancellationToken ct)
+  {
+    try
+    {
+      await Task.Delay(FilterDebounce, _timeProvider, ct);
+    }
+    catch (OperationCanceledException)
+    {
+      // Another click came first; its own delay runs the search.
+      return;
+    }
+
+    await SearchCommand.ExecuteAsync(null);
+  }
+
+  private void RefreshFilterChips()
+  {
+    IReadOnlyList<SearchFilterChip> chips = SearchFilterChips.For(Filters);
+    if (chips.SequenceEqual(FilterChips))
+    {
+      return;
+    }
+
+    FilterChips.Clear();
+    foreach (SearchFilterChip chip in chips)
+    {
+      FilterChips.Add(chip);
+    }
+
+    OnPropertyChanged(nameof(HasFilterChips));
+  }
+
+  // Runs the search after changing filters without the change scheduling a second one.
+  private async Task ChangeFiltersAndSearchAsync(Action change)
+  {
+    _suppressFilterApply = true;
+    try
+    {
+      _filterDebounce?.Cancel();
+      change();
+    }
+    finally
+    {
+      _suppressFilterApply = false;
+    }
+
+    if (_hasResults)
+    {
+      await SearchCommand.ExecuteAsync(null);
+    }
+  }
+
+  private DateOnly Today => DateOnly.FromDateTime(_timeProvider.GetLocalNow().DateTime);
 
   private void NotifyResultState()
   {
@@ -127,7 +282,8 @@ public sealed partial class SearchViewModel : ObservableObject
   [RelayCommand(AllowConcurrentExecutions = true)]
   private async Task SearchAsync(CancellationToken ct)
   {
-    if (!Filters.TryBuild(out SearchFilters filters, out string? filterError))
+    _filterDebounce?.Cancel();
+    if (!Filters.TryBuild(Today, out SearchFilters filters, out string? filterError))
     {
       // Nothing is sent; the list stays as it was.
       SearchError = filterError;
@@ -138,6 +294,10 @@ public sealed partial class SearchViewModel : ObservableObject
     LoadMoreCommand.Cancel();
     _currentQuery = Query?.Trim() ?? string.Empty;
     _currentFilters = filters;
+    _currentSort = SelectedSort?.Sort ?? SearchSort.Relevance;
+    Filters.MarkApplied();
+    Thumbnails.Reset();
+    SelectedResult = null;
     Results.Clear();
     _hasResults = false;
     Total = 0;
@@ -145,16 +305,15 @@ public sealed partial class SearchViewModel : ObservableObject
     IsLoadingMore = false;
     IsSearching = true;
     NotifyResultState();
-    IReadOnlyList<SearchResultItem> added = [];
     try
     {
-      SearchPage page = await _apiClient.SearchAsync(_currentQuery, filters, 0, PageSize, ct);
+      SearchPage page = await _apiClient.SearchAsync(_currentQuery, filters, _currentSort, 0, PageSize, ct);
       if (generation != _generation)
       {
         return;
       }
 
-      added = Append(page);
+      Append(page);
       IsSearching = false;
     }
     catch (ScriniumApiException ex) when (generation == _generation)
@@ -176,20 +335,33 @@ public sealed partial class SearchViewModel : ObservableObject
         IsSearching = false;
       }
     }
-
-    await LoadThumbnailsAsync(added, generation, ct);
   }
 
   /// <summary>Empties the filter panel, and searches again when a search has already answered.</summary>
   [RelayCommand]
-  private async Task ClearFiltersAsync(CancellationToken ct)
+  private Task ClearFiltersAsync() => ChangeFiltersAndSearchAsync(Filters.Clear);
+
+  /// <summary>Empties the chip's filter, and searches again when a search has already answered.</summary>
+  [RelayCommand]
+  private Task RemoveFilterChipAsync(SearchFilterChip? chip) =>
+    chip is null ? Task.CompletedTask : ChangeFiltersAndSearchAsync(() => Filters.Remove(chip.Kind));
+
+  /// <summary>
+  /// Searches again when a text filter changed since the last search and a search has answered
+  /// (a text box lost focus).
+  /// </summary>
+  [RelayCommand]
+  private async Task ApplyTextFiltersAsync()
   {
-    Filters.Clear();
-    if (_hasResults)
+    if (_hasResults && Filters.HasPendingTextChanges)
     {
-      await SearchAsync(ct);
+      await SearchCommand.ExecuteAsync(null);
     }
   }
+
+  /// <summary>Closes the preview and clears the selection.</summary>
+  [RelayCommand]
+  private void ClosePreview() => SelectedResult = null;
 
   // Concurrent runs are allowed so a run still fetching its thumbnails doesn't block the next page;
   // IsLoadingMore keeps two page loads from overlapping.
@@ -205,16 +377,15 @@ public sealed partial class SearchViewModel : ObservableObject
     int generation = _generation;
     SearchError = null;
     IsLoadingMore = true;
-    IReadOnlyList<SearchResultItem> added = [];
     try
     {
-      SearchPage page = await _apiClient.SearchAsync(_currentQuery, _currentFilters, offset, PageSize, ct);
+      SearchPage page = await _apiClient.SearchAsync(_currentQuery, _currentFilters, _currentSort, offset, PageSize, ct);
       if (generation != _generation)
       {
         return;
       }
 
-      added = Append(page);
+      Append(page);
       IsLoadingMore = false;
     }
     catch (ScriniumApiException ex) when (generation == _generation)
@@ -236,80 +407,19 @@ public sealed partial class SearchViewModel : ObservableObject
         IsLoadingMore = false;
       }
     }
-
-    await LoadThumbnailsAsync(added, generation, ct);
   }
 
-  private List<SearchResultItem> Append(SearchPage page)
+  private void Append(SearchPage page)
   {
     TimeZoneInfo zone = _timeProvider.LocalTimeZone;
-    List<SearchResultItem> added = new(page.Hits.Count);
     foreach (SearchHit hit in page.Hits)
     {
-      SearchResultItem item = SearchResultItem.From(hit, zone);
-      added.Add(item);
-      Results.Add(item);
+      Results.Add(SearchResultItem.From(hit, zone));
     }
 
     // An empty page means fewer results exist than the total said (documents were removed): stop loading.
     Total = page.Hits.Count == 0 ? Results.Count : Math.Max(page.Total, Results.Count);
     _hasResults = true;
     NotifyResultState();
-    return added;
-  }
-
-  // Fetches the rows' thumbnails in row order, at most ThumbnailConcurrency at a time. A newer search
-  // or Clear stops the workers after their current fetch and drops its answer.
-  private async Task LoadThumbnailsAsync(IReadOnlyList<SearchResultItem> items, int generation, CancellationToken ct)
-  {
-    if (items.Count == 0)
-    {
-      return;
-    }
-
-    int next = -1;
-
-    async Task WorkAsync()
-    {
-      while (generation == _generation)
-      {
-        int i = Interlocked.Increment(ref next);
-        if (i >= items.Count)
-        {
-          return;
-        }
-
-        SearchResultItem item = items[i];
-        try
-        {
-          byte[] image = await _apiClient.GetThumbnailAsync(item.SheetId, ct);
-          if (generation == _generation)
-          {
-            item.Image = image;
-          }
-        }
-        catch (ScriniumApiException)
-        {
-          // Not retried; the row keeps its placeholder, and the search itself didn't fail.
-          if (generation == _generation)
-          {
-            item.HasFailed = true;
-          }
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-          // The search was cancelled (Clear).
-          return;
-        }
-      }
-    }
-
-    Task[] workers = new Task[Math.Min(ThumbnailConcurrency, items.Count)];
-    for (int w = 0; w < workers.Length; w++)
-    {
-      workers[w] = WorkAsync();
-    }
-
-    await Task.WhenAll(workers);
   }
 }

@@ -5,4 +5,5 @@ namespace Scrinium.Core.Models;
 /// <param name="Offset">How many bundles to skip (0 or more).</param>
 /// <param name="Limit">The most bundles to return (1 or more).</param>
 /// <param name="Filters">The structured filters.</param>
-public sealed record SheetSearchRequest(string Query, int Offset, int Limit, SheetSearchFilters Filters);
+/// <param name="Sort">The order of the bundles.</param>
+public sealed record SheetSearchRequest(string Query, int Offset, int Limit, SheetSearchFilters Filters, SearchSort Sort = SearchSort.Relevance);

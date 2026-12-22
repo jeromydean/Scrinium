@@ -16,4 +16,16 @@ public class DocumentTitleTests
   {
     Assert.Equal("Document ?", DocumentTitle.For(null));
   }
+
+  [Theory]
+  [InlineData("Lease agreement", 10423L, "Lease.pdf", "Lease agreement")]
+  [InlineData("  Lease agreement ", 10423L, "Lease.pdf", "Lease agreement")]
+  [InlineData(" ", 10423L, "Lease.pdf", "Document 10423 · Lease.pdf")]
+  [InlineData(null, 10423L, "Lease.pdf", "Document 10423 · Lease.pdf")]
+  [InlineData(null, 10423L, null, "Document 10423")]
+  [InlineData(null, null, "Lease.pdf", "Document ? · Lease.pdf")]
+  public void ForResult_Parts_UsesTheFileTitleElseNumberAndFileName(string? fileTitle, long? number, string? fileName, string expected)
+  {
+    Assert.Equal(expected, DocumentTitle.ForResult(fileTitle, number, fileName));
+  }
 }

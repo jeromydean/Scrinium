@@ -6,19 +6,20 @@ using Scrinium.Client.Api;
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>
-/// One row of the result list: the matching sheet's thumbnail, the bundle's title, the facts line
-/// and the snippet. The thumbnail arrives after the row is shown.
+/// One row of the result list: the matching sheet's thumbnail, the type badge, the title, the
+/// document number, the facts line and the snippet. The thumbnail arrives while the row is on screen.
 /// </summary>
 public sealed partial class SearchResultItem : ObservableObject
 {
   /// <summary>Creates a row.</summary>
-  /// <param name="title">The bundle's title, e.g. "Document 10423" (see <see cref="DocumentTitle"/>).</param>
-  /// <param name="detail">The facts line, e.g. "Page 1 · Invoice.pdf · Uploaded 1 Dec 2026".</param>
+  /// <param name="title">The title, e.g. "Lease agreement" or "Document 10423 · Invoice.pdf" (see <see cref="DocumentTitle.ForResult"/>).</param>
+  /// <param name="detail">The facts line, e.g. "Page 1 · Alex Morgan · Uploaded 1 Dec 2026".</param>
   /// <param name="sheetId">The matching sheet's id.</param>
   /// <param name="bundleId">The bundle's id.</param>
   /// <param name="accessibleName">The screen reader label; <c>null</c> for "title, detail".</param>
   /// <param name="snippet">The snippet's parts, whitespace already collapsed; <c>null</c> for none.</param>
   /// <param name="contentType">The source file's content type, e.g. "application/pdf"; <c>null</c> when unknown.</param>
+  /// <param name="documentNumber">The bundle's document number; <c>null</c> when unknown.</param>
   public SearchResultItem(
     string title,
     string detail,
@@ -26,7 +27,8 @@ public sealed partial class SearchResultItem : ObservableObject
     Guid bundleId,
     string? accessibleName = null,
     IReadOnlyList<SnippetPart>? snippet = null,
-    string? contentType = null)
+    string? contentType = null,
+    long? documentNumber = null)
   {
     ArgumentNullException.ThrowIfNull(title);
     ArgumentNullException.ThrowIfNull(detail);
@@ -37,12 +39,14 @@ public sealed partial class SearchResultItem : ObservableObject
     AccessibleName = accessibleName ?? string.Format(CultureInfo.InvariantCulture, "{0}, {1}", title, detail);
     Snippet = snippet ?? [];
     ContentType = contentType;
+    DocumentNumber = documentNumber;
+    TypeLabel = FileTypeLabel(contentType);
   }
 
-  /// <summary>The bundle's title, e.g. "Document 10423".</summary>
+  /// <summary>The title, e.g. "Lease agreement" or "Document 10423 · Invoice.pdf".</summary>
   public string Title { get; }
 
-  /// <summary>The facts: page, file name and upload day, e.g. "Page 3 · Invoice.pdf · Uploaded 1 Dec 2026".</summary>
+  /// <summary>The facts: page, file name (unless the title has it), author and upload day.</summary>
   public string Detail { get; }
 
   /// <summary>The matching sheet's id (opened by the viewer, and the thumbnail shown).</summary>
@@ -51,7 +55,7 @@ public sealed partial class SearchResultItem : ObservableObject
   /// <summary>The bundle's id (opened by the viewer).</summary>
   public Guid BundleId { get; }
 
-  /// <summary>The screen reader label, e.g. "Document 10423, page 3, Invoice.pdf, uploaded 1 December 2026".</summary>
+  /// <summary>The screen reader label, e.g. "Lease agreement, PDF, document 10423, page 3, Invoice.pdf, Alex Morgan, uploaded 1 December 2026".</summary>
   public string AccessibleName { get; }
 
   /// <summary>The page text around the match, in parts; empty when the page text didn't match.</summary>
@@ -60,10 +64,23 @@ public sealed partial class SearchResultItem : ObservableObject
   /// <summary>The source file's content type, e.g. "application/pdf"; <c>null</c> when unknown.</summary>
   public string? ContentType { get; }
 
+  /// <summary>The bundle's document number; <c>null</c> when unknown.</summary>
+  public long? DocumentNumber { get; }
+
+  /// <summary>"No. 10423"; empty when the number is unknown.</summary>
+  public string DocumentNumberText =>
+    DocumentNumber is long number ? string.Format(CultureInfo.InvariantCulture, "No. {0}", number) : string.Empty;
+
+  /// <summary>The type badge's text, e.g. "PDF" or "DOCX"; <c>null</c> when the type is unknown.</summary>
+  public string? TypeLabel { get; }
+
+  /// <summary><c>true</c> when <see cref="TypeLabel"/> is set.</summary>
+  public bool HasTypeLabel => TypeLabel is not null;
+
   /// <summary><c>true</c> when <see cref="Snippet"/> has text.</summary>
   public bool HasSnippet => Snippet.Count > 0;
 
-  /// <summary>The thumbnail's image bytes; <c>null</c> until loaded or when loading failed.</summary>
+  /// <summary>The thumbnail's image bytes; <c>null</c> while the row is off screen, loading, or when loading failed.</summary>
   [ObservableProperty]
   public partial byte[]? Image { get; internal set; }
 
@@ -80,18 +97,34 @@ public sealed partial class SearchResultItem : ObservableObject
     ArgumentNullException.ThrowIfNull(zone);
 
     return new SearchResultItem(
-      DocumentTitle.For(hit.DocumentNumber),
+      DocumentTitle.ForResult(hit.FileTitle, hit.DocumentNumber, hit.FileName),
       DescribeDetail(hit, zone),
       hit.SheetId,
       hit.BundleId,
       DescribeAccessibleName(hit, zone),
       CollapseSnippet(hit.Snippet),
-      hit.ContentType);
+      hit.ContentType,
+      hit.DocumentNumber);
   }
 
   /// <summary>
-  /// Returns the facts line: "Page &lt;n&gt; · &lt;file name&gt; · Uploaded &lt;d MMM yyyy&gt;". A missing
-  /// page number, file name or upload time drops that part.
+  /// Returns the type badge's text for a content type, from <see cref="SearchFileTypes.All"/> (e.g.
+  /// "PDF", "DOCX"); <c>null</c> for a missing or unknown type. Parameters such as "; charset=" are ignored.
+  /// </summary>
+  public static string? FileTypeLabel(string? contentType)
+  {
+    if (string.IsNullOrWhiteSpace(contentType))
+    {
+      return null;
+    }
+
+    string mediaType = contentType.Split(';')[0].Trim();
+    return SearchFileTypes.All.FirstOrDefault(t => string.Equals(t.ContentType, mediaType, StringComparison.OrdinalIgnoreCase))?.Label;
+  }
+
+  /// <summary>
+  /// Returns the facts line: "Page &lt;n&gt; · &lt;file name&gt; · &lt;author&gt; · Uploaded &lt;d MMM yyyy&gt;".
+  /// The file name is left out when the title already shows it (no file title); a missing part is dropped.
   /// </summary>
   public static string DescribeDetail(SearchHit hit, TimeZoneInfo zone)
   {
@@ -104,9 +137,14 @@ public sealed partial class SearchResultItem : ObservableObject
       parts.Add(string.Format(CultureInfo.InvariantCulture, "Page {0}", page));
     }
 
-    if (!string.IsNullOrWhiteSpace(hit.FileName))
+    if (DocumentTitle.HasFileTitle(hit.FileTitle) && !string.IsNullOrWhiteSpace(hit.FileName))
     {
       parts.Add(hit.FileName);
+    }
+
+    if (!string.IsNullOrWhiteSpace(hit.FileAuthor))
+    {
+      parts.Add(hit.FileAuthor.Trim());
     }
 
     if (UploadDay(hit, zone) is DateTime day)
@@ -118,23 +156,40 @@ public sealed partial class SearchResultItem : ObservableObject
   }
 
   /// <summary>
-  /// Returns the screen reader label: "Document &lt;n&gt;, page &lt;n&gt;, &lt;file name&gt;, uploaded
-  /// &lt;d MMMM yyyy&gt;". A missing page number, file name or upload time drops that part.
+  /// Returns the screen reader label: "&lt;title&gt;, &lt;type&gt;, document &lt;n&gt;, page &lt;n&gt;,
+  /// &lt;file name&gt;, &lt;author&gt;, uploaded &lt;d MMMM yyyy&gt;". The document number and file name
+  /// are left out when the title already holds them; a missing part is dropped.
   /// </summary>
   public static string DescribeAccessibleName(SearchHit hit, TimeZoneInfo zone)
   {
     ArgumentNullException.ThrowIfNull(hit);
     ArgumentNullException.ThrowIfNull(zone);
 
-    List<string> parts = [DocumentTitle.For(hit.DocumentNumber)];
+    bool hasFileTitle = DocumentTitle.HasFileTitle(hit.FileTitle);
+    List<string> parts = [DocumentTitle.ForResult(hit.FileTitle, hit.DocumentNumber, hit.FileName)];
+    if (FileTypeLabel(hit.ContentType) is string type)
+    {
+      parts.Add(type);
+    }
+
+    if (hasFileTitle && hit.DocumentNumber is long number)
+    {
+      parts.Add(string.Format(CultureInfo.InvariantCulture, "document {0}", number));
+    }
+
     if (hit.PageNumber is int page)
     {
       parts.Add(string.Format(CultureInfo.InvariantCulture, "page {0}", page));
     }
 
-    if (!string.IsNullOrWhiteSpace(hit.FileName))
+    if (hasFileTitle && !string.IsNullOrWhiteSpace(hit.FileName))
     {
       parts.Add(hit.FileName);
+    }
+
+    if (!string.IsNullOrWhiteSpace(hit.FileAuthor))
+    {
+      parts.Add(hit.FileAuthor.Trim());
     }
 
     if (UploadDay(hit, zone) is DateTime day)

@@ -1,0 +1,274 @@
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Scrinium.Client.Api;
+
+namespace Scrinium.Client.ViewModels;
+
+/// <summary>
+/// The search's preview pane: the selected result's page, with its title and facts, and flipping
+/// through the bundle's pages. Only the latest selection's answers are shown.
+/// </summary>
+public sealed partial class PreviewViewModel : ObservableObject, IDisposable
+{
+  private readonly IScriniumApiClient _apiClient;
+
+  // Bumped by every ShowAsync and Close; an answer for an older generation is dropped.
+  private int _generation;
+
+  // Bumped by every page change; a page answer for an older one is dropped.
+  private int _pageGeneration;
+
+  private CancellationTokenSource _cancellation = new();
+  private IReadOnlyList<BundleSheet> _sheets = [];
+  private int _index;
+
+  /// <summary>Creates the preview.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="apiClient"/> is null.</exception>
+  public PreviewViewModel(IScriniumApiClient apiClient)
+  {
+    ArgumentNullException.ThrowIfNull(apiClient);
+    _apiClient = apiClient;
+  }
+
+  /// <summary>The previewed result, or <c>null</c> while the pane is closed.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsOpen), nameof(Title))]
+  public partial SearchResultItem? Item { get; private set; }
+
+  /// <summary><c>true</c> while a result is previewed.</summary>
+  public bool IsOpen => Item is not null;
+
+  /// <summary>The previewed result's title; empty while closed.</summary>
+  public string Title => Item?.Title ?? string.Empty;
+
+  /// <summary>"No. 10423 · PDF · Page 3 of 12"; parts not known yet are left out.</summary>
+  [ObservableProperty]
+  public partial string Facts { get; private set; } = string.Empty;
+
+  /// <summary>"Page 3 of 12", or empty while the page list loads.</summary>
+  [ObservableProperty]
+  public partial string PageLabel { get; private set; } = string.Empty;
+
+  /// <summary>The current page's PDF; <c>null</c> while it loads or when it failed.</summary>
+  [ObservableProperty]
+  public partial byte[]? Pdf { get; private set; }
+
+  /// <summary>The thumbnail shown in the page's place while the PDF loads, or <c>null</c>.</summary>
+  [ObservableProperty]
+  public partial byte[]? Placeholder { get; private set; }
+
+  /// <summary><c>true</c> while the current page loads.</summary>
+  [ObservableProperty]
+  public partial bool IsLoading { get; private set; }
+
+  /// <summary>Why the page or the page list could not be loaded, or <c>null</c>.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasError))]
+  public partial string? Error { get; private set; }
+
+  /// <summary><c>true</c> when <see cref="Error"/> is set.</summary>
+  public bool HasError => Error is not null;
+
+  /// <summary>The bundle of the previewed result, or <c>null</c> while closed.</summary>
+  public Guid? BundleId => Item?.BundleId;
+
+  /// <summary>The sheet shown now (the result's own until the user flips), or <c>null</c> while closed.</summary>
+  public Guid? CurrentSheetId => Item is null ? null : _sheets.Count > 0 ? _sheets[_index].SheetId : Item.SheetId;
+
+  /// <summary><c>true</c> when a page before the current one exists.</summary>
+  public bool CanGoPrevious => _sheets.Count > 0 && _index > 0;
+
+  /// <summary><c>true</c> when a page after the current one exists.</summary>
+  public bool CanGoNext => _index < _sheets.Count - 1;
+
+  /// <summary>
+  /// Previews a result: its own page first, and the bundle's page list for flipping. Anything still
+  /// loading for the previous result is cancelled.
+  /// </summary>
+  /// <param name="item">The result.</param>
+  /// <param name="placeholder">Its thumbnail, if already loaded; otherwise the row's image is used.</param>
+  /// <returns>A task that completes when the page and the page list have loaded or failed.</returns>
+  /// <exception cref="ArgumentNullException"><paramref name="item"/> is null.</exception>
+  public async Task ShowAsync(SearchResultItem item, byte[]? placeholder = null)
+  {
+    ArgumentNullException.ThrowIfNull(item);
+    CancellationToken ct = Reset();
+    int generation = _generation;
+    Item = item;
+    Placeholder = placeholder ?? item.Image;
+    Facts = DescribeFacts(item, -1, 0);
+
+    Task page = LoadPageAsync(item.SheetId, ct);
+    Task sheets = LoadSheetsAsync(item, generation, ct);
+    await Task.WhenAll(page, sheets);
+  }
+
+  /// <summary>Cancels everything still loading.</summary>
+  public void Dispose()
+  {
+    _generation++;
+    _pageGeneration++;
+    _cancellation.Cancel();
+    _cancellation.Dispose();
+  }
+
+  /// <summary>Closes the pane and cancels everything still loading.</summary>
+  [RelayCommand]
+  public void Close()
+  {
+    Reset();
+  }
+
+  /// <summary>Returns "No. 10423 · PDF · Page 3 of 12"; a missing number, type or page is left out.</summary>
+  /// <param name="item">The result.</param>
+  /// <param name="index">The 0-based page shown, or -1 while unknown.</param>
+  /// <param name="count">How many pages the bundle has, or 0 while unknown.</param>
+  public static string DescribeFacts(SearchResultItem item, int index, int count)
+  {
+    ArgumentNullException.ThrowIfNull(item);
+
+    List<string> parts = [];
+    if (item.DocumentNumberText.Length > 0)
+    {
+      parts.Add(item.DocumentNumberText);
+    }
+
+    if (item.TypeLabel is string type)
+    {
+      parts.Add(type);
+    }
+
+    if (index >= 0 && count > 0)
+    {
+      parts.Add(ViewerViewModel.DescribePage(index, count));
+    }
+
+    return string.Join(" · ", parts);
+  }
+
+  [RelayCommand(CanExecute = nameof(CanGoPrevious), AllowConcurrentExecutions = true)]
+  private Task PreviousAsync() => CanGoPrevious ? GoToAsync(_index - 1) : Task.CompletedTask;
+
+  [RelayCommand(CanExecute = nameof(CanGoNext), AllowConcurrentExecutions = true)]
+  private Task NextAsync() => CanGoNext ? GoToAsync(_index + 1) : Task.CompletedTask;
+
+  private Task GoToAsync(int index)
+  {
+    _index = index;
+    Placeholder = null;
+    RefreshPosition();
+    return LoadPageAsync(_sheets[index].SheetId, _cancellation.Token);
+  }
+
+  private async Task LoadSheetsAsync(SearchResultItem item, int generation, CancellationToken ct)
+  {
+    try
+    {
+      BundleSheets bundle = await _apiClient.GetBundleSheetsAsync(item.BundleId, ct);
+      if (generation != _generation)
+      {
+        return;
+      }
+
+      int index = -1;
+      for (int i = 0; i < bundle.Sheets.Count; i++)
+      {
+        if (bundle.Sheets[i].SheetId == item.SheetId)
+        {
+          index = i;
+          break;
+        }
+      }
+
+      // A sheet no longer in the bundle keeps showing, but can't be flipped from.
+      if (index >= 0)
+      {
+        _sheets = bundle.Sheets;
+        _index = index;
+        RefreshPosition();
+      }
+    }
+    catch (ScriniumApiException ex) when (generation == _generation)
+    {
+      Error ??= ex.Message;
+    }
+    catch (ScriniumApiException)
+    {
+      // Replaced by another result or closed; its error doesn't matter.
+    }
+    catch (OperationCanceledException) when (generation != _generation)
+    {
+      // Replaced by another result or closed.
+    }
+  }
+
+  private async Task LoadPageAsync(Guid sheetId, CancellationToken ct)
+  {
+    int pageGeneration = ++_pageGeneration;
+    Pdf = null;
+    Error = null;
+    IsLoading = true;
+    try
+    {
+      byte[] pdf = await _apiClient.GetPagePdfAsync(sheetId, ct);
+      if (pageGeneration == _pageGeneration)
+      {
+        Pdf = pdf;
+      }
+    }
+    catch (ScriniumApiException ex) when (pageGeneration == _pageGeneration)
+    {
+      Error = ex.Message;
+    }
+    catch (ScriniumApiException)
+    {
+      // Replaced by another page, result or Close.
+    }
+    catch (OperationCanceledException) when (pageGeneration != _pageGeneration)
+    {
+      // Replaced by another page, result or Close.
+    }
+    finally
+    {
+      if (pageGeneration == _pageGeneration)
+      {
+        IsLoading = false;
+      }
+    }
+  }
+
+  private CancellationToken Reset()
+  {
+    _generation++;
+    _pageGeneration++;
+    _cancellation.Cancel();
+    _cancellation.Dispose();
+    _cancellation = new CancellationTokenSource();
+    _sheets = [];
+    _index = 0;
+    Item = null;
+    Facts = string.Empty;
+    Pdf = null;
+    Placeholder = null;
+    Error = null;
+    IsLoading = false;
+    RefreshPosition();
+    return _cancellation.Token;
+  }
+
+  private void RefreshPosition()
+  {
+    PageLabel = _sheets.Count == 0 ? string.Empty : ViewerViewModel.DescribePage(_index, _sheets.Count);
+    if (Item is not null)
+    {
+      Facts = DescribeFacts(Item, _sheets.Count == 0 ? -1 : _index, _sheets.Count);
+    }
+
+    OnPropertyChanged(nameof(CanGoPrevious));
+    OnPropertyChanged(nameof(CanGoNext));
+    OnPropertyChanged(nameof(CurrentSheetId));
+    PreviousCommand.NotifyCanExecuteChanged();
+    NextCommand.NotifyCanExecuteChanged();
+  }
+}

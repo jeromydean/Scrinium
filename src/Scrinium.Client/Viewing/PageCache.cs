@@ -1,8 +1,8 @@
 namespace Scrinium.Client.Viewing;
 
 /// <summary>
-/// Keeps the most recently used page PDFs, by sheet id. When full, adding a page drops the one used
-/// longest ago. Not thread-safe: the viewer uses it from the UI thread only.
+/// Keeps the most recently used page PDFs (or thumbnails), by sheet id. When full, adding one drops
+/// the one used longest ago. Not thread-safe: callers use it from one thread or under a lock.
 /// </summary>
 public sealed class PageCache
 {

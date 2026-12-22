@@ -105,7 +105,33 @@ public sealed class SearchRequestParserTests
   [Fact]
   public void TryParse_UnknownParameter_IsIgnored()
   {
-    Assert.Equal("x", Parse([("q", "x"), ("sort", "id desc")]).Query);
+    Assert.Equal("x", Parse([("q", "x"), ("order", "id desc")]).Query);
+  }
+
+  [Theory]
+  [InlineData("relevance", SearchSort.Relevance)]
+  [InlineData("uploaded_desc", SearchSort.UploadedNewest)]
+  [InlineData("uploaded_asc", SearchSort.UploadedOldest)]
+  [InlineData("doc_number", SearchSort.DocumentNumber)]
+  [InlineData("DOC_NUMBER", SearchSort.DocumentNumber)]
+  public void TryParse_Sort_IsRead(string value, SearchSort expected)
+  {
+    Assert.Equal(expected, Parse([("sort", value)]).Sort);
+  }
+
+  [Fact]
+  public void TryParse_NoSort_IsRelevance()
+  {
+    Assert.Equal(SearchSort.Relevance, Parse([]).Sort);
+  }
+
+  [Theory]
+  [InlineData("id desc")]
+  [InlineData("newest")]
+  public void TryParse_UnknownSort_ReturnsTheSortError(string value)
+  {
+    Assert.False(SearchRequestParser.TryParse(Query([("sort", value)]), out SheetSearchRequest? _, out string? errorMessage));
+    Assert.Equal(SearchRequestParser.SortError, errorMessage);
   }
 
   [Theory]

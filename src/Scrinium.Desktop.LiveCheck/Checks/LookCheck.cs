@@ -51,12 +51,11 @@ public sealed class LookCheck : ILiveCheck
     LiveSession.Expect(fileIcon.Kind == Material.Icons.MaterialIconKind.FilePdfBox, "The PDF upload's row shows the PDF icon.");
     LiveSession.Expect(fileIcon.GetVisualDescendants().Any(), "The file-type icon has its template (MaterialIconStyles is loaded).");
 
-    session.Click(session.Find<ToggleButton>("FiltersButton"));
+    // The filter panel is open from the start (UI-17).
     session.SaveScreenshot("look-results-light");
     session.Window.RequestedThemeVariant = ThemeVariant.Dark;
     session.SaveScreenshot("look-results-dark");
 
-    session.Click(session.Find<ToggleButton>("FiltersButton"));
     await session.OpenUploadAsync(ct);
     await session.WaitForAsync(() => session.ViewModel.Viewer.Thumbnails.All(t => t.Image is not null || t.HasFailed), "the viewer's thumbnails", ct);
     session.SaveScreenshot("look-viewer-dark");

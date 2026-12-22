@@ -43,7 +43,10 @@ public sealed class OcrSearchCheck : ILiveCheck
 
     SearchResultItem item = search.Results[0];
     LiveSession.Expect(item.BundleId == upload.BundleId, "The result is the upload's bundle.");
-    string expectedDetail = "Page 1 · " + upload.FileName + " · Uploaded ";
+    // UI-17: without a title in the file's metadata, the row's title names the document and the file.
+    string expectedTitle = string.Format(CultureInfo.InvariantCulture, "Document {0} · {1}", upload.DocumentNumber, upload.FileName);
+    LiveSession.Expect(item.Title == expectedTitle, $"The row's title reads '{expectedTitle}' (got '{item.Title}').");
+    string expectedDetail = "Page 1 · Uploaded ";
     LiveSession.Expect(item.Detail.StartsWith(expectedDetail, StringComparison.Ordinal), $"The row's facts start with '{expectedDetail}' (got '{item.Detail}').");
     session.Note("Snippet: " + string.Concat(item.Snippet.Select(p => p.Match ? "[" + p.Text + "]" : p.Text)));
     LiveSession.Expect(

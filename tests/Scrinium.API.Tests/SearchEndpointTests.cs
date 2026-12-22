@@ -106,7 +106,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     SheetSearchResult result = new(42,
     [
       new SheetSearchHit(Identity.FromGuid(secondSheetId), Identity.FromGuid(bundleId), 2048, 10423, "Invoice_2024-03.pdf", "application/pdf", uploadedAt,
-        [new SearchSnippetPart("the ", false), new SearchSnippetPart("invoice", true)]),
+        [new SearchSnippetPart("the ", false), new SearchSnippetPart("invoice", true)], "March invoice", "Alex Morgan"),
       new SheetSearchHit(Identity.FromGuid(unknownSheetId), Identity.FromGuid(unknownBundleId), 1024, null),
     ]);
     SetupSearch(result);
@@ -136,6 +136,8 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
           Assert.Equal("Invoice_2024-03.pdf", hit.GetProperty("fileName").GetString());
           Assert.Equal("application/pdf", hit.GetProperty("contentType").GetString());
           Assert.Equal(uploadedAt, hit.GetProperty("uploadedAt").GetDateTimeOffset());
+          Assert.Equal("March invoice", hit.GetProperty("fileTitle").GetString());
+          Assert.Equal("Alex Morgan", hit.GetProperty("fileAuthor").GetString());
           Assert.Collection(
             hit.GetProperty("snippet").EnumerateArray(),
             part =>
@@ -159,6 +161,8 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
           Assert.Equal(JsonValueKind.Null, hit.GetProperty("fileName").ValueKind);
           Assert.Equal(JsonValueKind.Null, hit.GetProperty("uploadedAt").ValueKind);
           Assert.Equal(JsonValueKind.Null, hit.GetProperty("snippet").ValueKind);
+          Assert.Equal(JsonValueKind.Null, hit.GetProperty("fileTitle").ValueKind);
+          Assert.Equal(JsonValueKind.Null, hit.GetProperty("fileAuthor").ValueKind);
         });
     }
   }
@@ -187,7 +191,19 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     Assert.Equal([new MetadataEntry("dept", "a=b")], filters.FileMeta);
   }
 
+  [Fact]
+  public async Task Search_Sort_ReachesTheService()
+  {
+    SearchCall call = SetupSearch(SheetSearchResult.Empty);
+
+    HttpResponseMessage response = await GetAsync(SearchPath + "?sort=uploaded_asc", DevUserToken());
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    Assert.Equal(SearchSort.UploadedOldest, call.Sort);
+  }
+
   [Theory]
+  [InlineData("sort=newest")]
   [InlineData("createdFrom=2026-13-01")]
   [InlineData("uploadedFrom=2026-12-02&uploadedTo=2026-12-01")]
   [InlineData("fileMeta=no-equals")]
@@ -262,6 +278,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
         call.Offset = request.Offset;
         call.Limit = request.Limit;
         call.Filters = request.Filters;
+        call.Sort = request.Sort;
       })
       .ReturnsAsync(result);
     return call;
@@ -317,5 +334,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     public int Limit { get; set; } = -1;
 
     public SheetSearchFilters? Filters { get; set; }
+
+    public SearchSort? Sort { get; set; }
   }
 }

@@ -214,6 +214,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
   private Task OpenResultAsync(SearchResultItem? item) =>
     item is null || !IsSignedIn ? Task.CompletedTask : Viewer.OpenAsync(item.BundleId, item.SheetId);
 
+  /// <summary>Opens the previewed bundle in the viewer, at the page the preview shows.</summary>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task OpenPreviewAsync() =>
+    IsSignedIn && Search.Preview.BundleId is Guid bundleId && Search.Preview.CurrentSheetId is Guid sheetId
+      ? Viewer.OpenAsync(bundleId, sheetId)
+      : Task.CompletedTask;
+
   // The upload list stays: it is a record of this session's uploads. Files still being processed
   // are no longer checked.
   [RelayCommand]

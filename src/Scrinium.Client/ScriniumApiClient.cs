@@ -94,7 +94,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     }
   }
 
-  public async Task<SearchPage> SearchAsync(string query, SearchFilters filters, int offset, int limit, CancellationToken ct = default)
+  public async Task<SearchPage> SearchAsync(string query, SearchFilters filters, SearchSort sort, int offset, int limit, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(query);
     ArgumentNullException.ThrowIfNull(filters);
@@ -105,6 +105,11 @@ public sealed class ScriniumApiClient : IScriniumApiClient
       new("offset", offset.ToString(CultureInfo.InvariantCulture)),
       new("limit", limit.ToString(CultureInfo.InvariantCulture)),
     ];
+    if (SortParameter(sort) is string sortValue)
+    {
+      parameters.Add(new("sort", sortValue));
+    }
+
     AddFilterParameters(parameters, filters);
     string path = SearchPath + BuildQueryString(parameters);
 
@@ -132,6 +137,20 @@ public sealed class ScriniumApiClient : IScriniumApiClient
       throw new ScriniumApiException(UnreachableMessage, null, ex);
     }
   }
+
+  /// <summary>
+  /// Returns the API's <c>sort</c> value for an order, or <c>null</c> for relevance (the API's default,
+  /// so it isn't sent).
+  /// </summary>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="sort"/> isn't a known order.</exception>
+  public static string? SortParameter(SearchSort sort) => sort switch
+  {
+    SearchSort.Relevance => null,
+    SearchSort.UploadedNewest => "uploaded_desc",
+    SearchSort.UploadedOldest => "uploaded_asc",
+    SearchSort.DocumentNumber => "doc_number",
+    _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown search order."),
+  };
 
   /// <remarks><paramref name="content"/> is read to its end and disposed with the request.</remarks>
   public async Task<UploadAccepted> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default)

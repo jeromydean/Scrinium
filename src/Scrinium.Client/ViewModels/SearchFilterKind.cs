@@ -1,0 +1,23 @@
+namespace Scrinium.Client.ViewModels;
+
+/// <summary>One filter of the filter panel, as a filter chip removes it.</summary>
+public enum SearchFilterKind
+{
+  /// <summary>The file type check boxes.</summary>
+  FileType,
+
+  /// <summary>The upload preset or range.</summary>
+  Uploaded,
+
+  /// <summary>The creation range.</summary>
+  Created,
+
+  /// <summary>The document numbers.</summary>
+  DocumentNumber,
+
+  /// <summary>The author words.</summary>
+  Author,
+
+  /// <summary>The file name words.</summary>
+  FileName,
+}

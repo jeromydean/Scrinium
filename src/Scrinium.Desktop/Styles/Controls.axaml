@@ -265,6 +265,32 @@
     <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
   </Style>
 
+  <!-- A chip that toggles (the Uploaded presets): framed when off, tinted accent when on. -->
+  <Style Selector="ToggleButton.chipToggle">
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Padding" Value="9,2" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Background" Value="{DynamicResource ScSurfaceAltBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+
+  <!-- A text link in the accent color (Clear all, Clear filters). -->
+  <Style Selector="Button.link">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="2,0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+  </Style>
+  <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+  </Style>
+
   <!-- Text-only, in the accent color. -->
   <Style Selector="Button.subtle">
     <Setter Property="Background" Value="Transparent" />

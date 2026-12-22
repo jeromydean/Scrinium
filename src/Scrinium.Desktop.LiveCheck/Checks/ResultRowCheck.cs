@@ -2,7 +2,6 @@ using System.Globalization;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -12,9 +11,9 @@ using Scrinium.Desktop.Views;
 namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
-/// UI-9 and ING-5: the upload's result row shows its thumbnail, the facts and a snippet of page 1's text (read by Tika)
-/// with the run id highlighted, carries an accessible name, and the filter panel's file type and upload date filters keep
-/// or drop it on the real server.
+/// UI-9, ING-5 and UI-17: the upload's result row shows its thumbnail, title, type badge, number, facts and a snippet of
+/// page 1's text (read by Tika) with the run id highlighted, carries an accessible name, and the filter panel's file type
+/// and upload date filters, applied at once, keep or drop it on the real server.
 /// </summary>
 public sealed class ResultRowCheck : ILiveCheck
 {
@@ -38,8 +37,14 @@ public sealed class ResultRowCheck : ILiveCheck
 
     DateTimeOffset now = TimeZoneInfo.ConvertTime(session.UtcNow, TimeZoneInfo.Local);
     string today = now.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
-    string expectedDetail = string.Format(CultureInfo.InvariantCulture, "Page 1 · {0} · Uploaded {1}", upload.FileName, today);
+    // The synthetic PDF has no title in its metadata, so the title names the document and the file (UI-17).
+    string expectedTitle = string.Format(CultureInfo.InvariantCulture, "Document {0} · {1}", upload.DocumentNumber, upload.FileName);
+    LiveSession.Expect(item.Title == expectedTitle, $"The row's title reads '{expectedTitle}' (got '{item.Title}').");
+    string expectedDetail = string.Format(CultureInfo.InvariantCulture, "Page 1 · Uploaded {0}", today);
     LiveSession.Expect(item.Detail == expectedDetail, $"The row's facts read '{expectedDetail}' (got '{item.Detail}').");
+    LiveSession.Expect(item.TypeLabel == "PDF", $"The row's type badge reads 'PDF' (got '{item.TypeLabel}').");
+    string expectedNumber = string.Format(CultureInfo.InvariantCulture, "No. {0}", upload.DocumentNumber);
+    LiveSession.Expect(item.DocumentNumberText == expectedNumber, $"The row shows '{expectedNumber}'.");
 
     session.Note("Snippet: " + string.Concat(item.Snippet.Select(p => p.Match ? "[" + p.Text + "]" : p.Text)));
     // ING-5: every page of the run's PDF names the run in its text layer, which Tika reads, so the row shows
@@ -53,23 +58,24 @@ public sealed class ResultRowCheck : ILiveCheck
     string? accessibleName = AutomationProperties.GetName(row);
     session.Note("Accessible name: " + accessibleName);
     LiveSession.Expect(
-      accessibleName == string.Format(CultureInfo.InvariantCulture, "Document {0}, page 1, {1}, uploaded {2}", upload.DocumentNumber, upload.FileName, now.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)),
+      accessibleName == string.Format(CultureInfo.InvariantCulture, "{0}, PDF, page 1, uploaded {1}", expectedTitle, now.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)),
       "The row's accessible name is built from the facts.");
     session.SaveScreenshot("result-row");
 
-    // Filters: PDF and "uploaded from yesterday" (the server compares UTC days, SEARCH-6) keep the row.
-    session.Click(session.Find<ToggleButton>("FiltersButton"));
-    LiveSession.Expect(session.Find<Border>("FiltersPanel").IsVisible, "Clicking Filters shows the panel.");
+    // UI-17: the filter panel is open from the start, and file types and dates apply at once.
+    // PDF and "uploaded from yesterday" (the server compares UTC days, SEARCH-6) keep the row.
+    LiveSession.Expect(session.Find<Border>("FiltersPanel").IsVisible, "The filter panel is open from the start.");
     session.Click(FileTypeCheckBox(session, "PDF"));
     session.Find<CalendarDatePicker>("FilterUploadedFrom").SelectedDate = now.Date.AddDays(-1);
-    await SearchAgainAsync(session, ct);
+    await FiltersAppliedAsync(session, ct);
     LiveSession.Expect(search.Results.Count == 1, "PDF and 'uploaded from yesterday' keep the row.");
     LiveSession.Expect(session.Find<ToggleButton>("FiltersButton").Content as string == "Filters (2)", "The button reads 'Filters (2)'.");
+    LiveSession.Expect(search.FilterChips.Count == 2, $"The results header shows two filter chips (got {search.FilterChips.Count}).");
     session.SaveScreenshot("result-row-filters");
 
     session.Find<CalendarDatePicker>("FilterUploadedFrom").SelectedDate = null;
     session.Find<CalendarDatePicker>("FilterUploadedTo").SelectedDate = new DateTime(2000, 1, 1);
-    await SearchAgainAsync(session, ct);
+    await FiltersAppliedAsync(session, ct);
     LiveSession.Expect(search.Results.Count == 0, "'Uploaded to 2000-01-01' drops the row.");
     LiveSession.Expect(session.Find<TextBlock>("ResultSummaryText").Text == "No documents found.", "The summary reads 'No documents found.'.");
 
@@ -78,12 +84,11 @@ public sealed class ResultRowCheck : ILiveCheck
     LiveSession.Expect(search.Filters.ActiveCount == 0, "Clear filters empties every filter.");
   }
 
-  private static async Task SearchAgainAsync(LiveSession session, CancellationToken ct)
+  // The panel's file types and dates search on their own after a short pause (UI-17).
+  private static async Task FiltersAppliedAsync(LiveSession session, CancellationToken ct)
   {
     SearchViewModel search = session.ViewModel.Search;
-    session.Click(session.Find<TextBox>("SearchBox"));
-    session.PressKey(Key.Enter, PhysicalKey.Enter);
-    await session.WaitForAsync(() => !search.IsSearching, "the filtered search to answer", ct);
+    await session.WaitForAsync(() => search.PendingFilterApply.IsCompleted && !search.IsSearching, "the filter change to search", ct);
     LiveSession.Expect(search.SearchError is null, $"The filtered search succeeded (error: {search.SearchError}).");
   }
 

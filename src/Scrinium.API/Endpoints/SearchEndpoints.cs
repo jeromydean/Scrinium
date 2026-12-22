@@ -47,6 +47,9 @@ public static class SearchEndpoints
     (an unclosed quote or parenthesis, an operator with nothing on one side) is read as plain words.
     At most 500 characters and 64 words. `total` is exact up to about 40,000 bundles and an estimate
     (within about 1%) above that.
+
+    `sort` orders the bundles: `relevance` (the default; best match first, or newest uploaded first
+    when `q` is blank), `uploaded_desc`, `uploaded_asc` or `doc_number` (lowest first).
     """;
 
   /// <summary>Maps the search endpoint.</summary>
@@ -90,5 +93,7 @@ public static class SearchEndpoints
       hit.FileName,
       hit.ContentType,
       hit.UploadedAt,
-      hit.Snippet?.Select(p => new SnippetPartResponse(p.Text, p.Match)).ToList());
+      hit.Snippet?.Select(p => new SnippetPartResponse(p.Text, p.Match)).ToList(),
+      hit.FileTitle,
+      hit.FileAuthor);
 }

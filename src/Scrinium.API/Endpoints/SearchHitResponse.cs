@@ -9,6 +9,8 @@ namespace Scrinium.API.Endpoints;
 /// <param name="ContentType">The content type of the original file, or <c>null</c>.</param>
 /// <param name="UploadedAt">When the sheet was uploaded, or <c>null</c>.</param>
 /// <param name="Snippet">The page text around the match in parts, or <c>null</c> when the page text didn't match.</param>
+/// <param name="FileTitle">The file's own title from its metadata, or <c>null</c>.</param>
+/// <param name="FileAuthor">The file's author from its metadata, or <c>null</c>.</param>
 public sealed record SearchHitResponse(
   Guid SheetId,
   Guid BundleId,
@@ -17,4 +19,6 @@ public sealed record SearchHitResponse(
   string? FileName,
   string? ContentType,
   DateTimeOffset? UploadedAt,
-  IReadOnlyList<SnippetPartResponse>? Snippet);
+  IReadOnlyList<SnippetPartResponse>? Snippet,
+  string? FileTitle,
+  string? FileAuthor);
