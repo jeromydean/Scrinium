@@ -6,6 +6,21 @@ namespace Scrinium.SearchBenchmark.Running;
 /// <summary>Everything the report shows.</summary>
 public sealed record RunResults
 {
+  /// <summary>The report's title, or <c>null</c> for the engine's default.</summary>
+  public string? Title { get; init; }
+
+  /// <summary>The engine measured, e.g. <c>Solr</c> or <c>OpenSearch</c>.</summary>
+  public string Engine { get; init; } = "Solr";
+
+  /// <summary>The engine settings worth reporting (e.g. OpenSearch's concurrent segment search); empty when none.</summary>
+  public string EngineSettings { get; init; } = string.Empty;
+
+  /// <summary>How far a checked count was allowed to be off, as a share (0: exact).</summary>
+  public double CountTolerance { get; init; }
+
+  /// <summary>The furthest a checked count was off, as a share of the generator's count.</summary>
+  public double MaxCountError { get; init; }
+
   /// <summary>What it ran on.</summary>
   public required MachineInfo Machine { get; init; }
 

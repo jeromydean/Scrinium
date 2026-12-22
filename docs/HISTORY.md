@@ -2,6 +2,13 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-22: SEARCH-12 OpenSearch spike
+
+- [x] **SEARCH-12** ([spec](tasks/SEARCH-12.md); findings and recommendation in [OPENSEARCH_EVALUATION.md](OPENSEARCH_EVALUATION.md); benchmark [benchmarks/SEARCH-12.md](benchmarks/SEARCH-12.md)) OpenSearch in place of Solr, evaluated. The decision is SEARCH-13 *(user)*.
+  - Step 0 (SEC-2's indexing half): `SheetIndexEntry.AccessTokens`; `SearchIndexConsumer` passes the bundle's tokens; Solr field `access_tokens` on every sheet document (`SolrSchema`, `SolrSheetDocument`); search unchanged. Tests: `SolrSheetDocumentTests`, `SolrSearchServiceTests`, `SearchIndexConsumerTests`, container test `SolrSearchTests.UpdateAsync_Sheet_StoresItsBundlesTokensInAccessTokensOnly`.
+  - 12a: `src/Scrinium.Infrastructure/Search/OpenSearch/` (`OpenSearchSearchService`, `OpenSearchIndexInitializer`, `OpenSearchMapping`, `OpenSearchMainQuery`, `OpenSearchBulk`) on OpenSearch 3.10.1, not wired into any app; compose profile `opensearch`. Tests: `OpenSearch*Tests` (unit), container tests `OpenSearchSearchTests`, `OpenSearchIndexTests` (cardinality within 0.53% at 200,000 bundles).
+  - 12b: `IBenchEngine` in `Scrinium.SearchBenchmark` (Solr and OpenSearch engines, `--engine`, `--title`, count tolerance), `search-benchmark.ps1 -Engine opensearch -Report`. 1M sheets, variant C: Solr about twice as fast for narrow and medium users, OpenSearch about twice as fast for broad and everything users; OpenSearch counts at most 0.247% off. Tests: `BenchmarkOptionsTests`, `ReportWriterTests`, `SolrPartsTests`, `OpenSearchBenchEngineTests`, container test `SearchBenchmarkOpenSearchTests`.
+
 ## 2026-12-22: SEARCH-9 edismax search box syntax
 
 - [x] **SEARCH-9** ([spec](tasks/SEARCH-9.md), approved 2026-12-21; benchmark [docs/benchmarks/SEARCH-9.md](benchmarks/SEARCH-9.md)) The search box text goes to Solr's edismax parser: `OR`, `-word` / `NOT word`, `"phrase"`, `word*`, parentheses.

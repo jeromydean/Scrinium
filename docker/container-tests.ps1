@@ -32,7 +32,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repoRoot 'tests\Scrinium.Containers.Tests'
 $sessionLabel = 'scrinium.tests.session'
-$services = @('postgres', 'solr', 'seaweedfs', 'gotenberg')
+$services = @('postgres', 'solr', 'opensearch', 'seaweedfs', 'gotenberg')
 
 if ($TimeoutMinutes -lt 1) {
   Write-Host '-TimeoutMinutes must be 1 or more.' -ForegroundColor Red

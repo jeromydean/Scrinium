@@ -1,22 +1,23 @@
 using System.Globalization;
 using Scrinium.SearchBenchmark.Data;
+using Scrinium.SearchBenchmark.Engines;
 
 namespace Scrinium.SearchBenchmark.Solr;
 
 /// <summary>
-/// Streams the world's documents to Solr: container documents first, then batches of consecutive
+/// Streams the world's documents to the engine's index: container documents first, then batches of consecutive
 /// bundles (their sheets and bundle documents) over several parallel requests. Only the bundle list is
 /// in memory; each batch's sheets are built just before they're sent.
 /// </summary>
 public sealed class IndexLoader
 {
-  private readonly SolrBenchClient _client;
+  private readonly IBenchIndexWriter _client;
   private readonly BenchDocuments _documents;
   private readonly TimeProvider _time;
   private readonly TextWriter _output;
 
   /// <summary>Creates the loader.</summary>
-  public IndexLoader(SolrBenchClient client, BenchDocuments documents, TimeProvider time, TextWriter output)
+  public IndexLoader(IBenchIndexWriter client, BenchDocuments documents, TimeProvider time, TextWriter output)
   {
     ArgumentNullException.ThrowIfNull(client);
     ArgumentNullException.ThrowIfNull(documents);

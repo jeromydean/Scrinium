@@ -1,6 +1,6 @@
 using System.Text.Json;
-using Scrinium.Infrastructure.Search.Solr;
 using Scrinium.SearchBenchmark.Data;
+using Scrinium.SearchBenchmark.Engines;
 using Scrinium.SearchBenchmark.Queries;
 using Scrinium.SearchBenchmark.Reporting;
 using Scrinium.SearchBenchmark.Running;
@@ -9,8 +9,8 @@ using Scrinium.SearchBenchmark.Solr;
 namespace Scrinium.SearchBenchmark;
 
 /// <summary>
-/// Entry point and composition root of the search ACL benchmark (SEARCH-7). Run it with
-/// <c>docker/search-benchmark.ps1</c>, which starts the benchmark's own Solr container.
+/// Entry point and composition root of the search ACL benchmark (SEARCH-7 on Solr, SEARCH-12b on
+/// OpenSearch). Run it with <c>docker/search-benchmark.ps1</c>, which starts the benchmark's own container.
 /// </summary>
 internal static class Program
 {
@@ -35,6 +35,7 @@ internal static class Program
     using (SocketsHttpHandler handler = new() { MaxConnectionsPerServer = Math.Max(options.LoadParallelism, options.Settings.LoadClients) + 4 })
     using (HttpClient solr = new(handler, disposeHandler: false) { BaseAddress = options.SolrUrl, Timeout = RequestTimeout })
     using (HttpClient core = new(handler, disposeHandler: false) { BaseAddress = new Uri(options.SolrUrl, Uri.EscapeDataString(options.Core) + "/"), Timeout = RequestTimeout })
+    using (HttpClient openSearch = new(handler, disposeHandler: false) { BaseAddress = options.OpenSearchUrl, Timeout = RequestTimeout })
     {
       try
       {
@@ -42,27 +43,32 @@ internal static class Program
         BenchWorld world = WorldGenerator.Generate(options.Shape);
         await output.WriteLineAsync($"{world.Bundles.Count:N0} bundles, {world.OverriddenBundleCount:N0} with their own tokens, {world.Containers.Count} containers, {world.Users.Count:N0} users");
 
-        SolrBenchClient client = new(solr, options.Core, time);
+        IBenchEngine engine = options.Engine == BenchEngineKind.OpenSearch
+          ? new OpenSearchBenchEngine(openSearch, options.Core, time)
+          : new SolrBenchEngine(new SolrBenchClient(solr, options.Core, time), core, world, time);
         BenchDocuments documents = new(world);
-        IndexLoader loader = new(client, documents, time, output);
-        if (await client.StatusAsync(CancellationToken.None) is null)
+        IndexLoader loader = new(engine, documents, time, output);
+        bool generating = options.Phase is BenchmarkPhase.Generate or BenchmarkPhase.All;
+
+        // OpenSearch creates the index while generating; Solr's core must exist already (the script precreates it).
+        if (!(generating && options.Engine == BenchEngineKind.OpenSearch) && !await engine.ExistsAsync(CancellationToken.None))
         {
-          await output.WriteLineAsync($"Solr at {options.SolrUrl} has no core '{options.Core}'.");
+          await output.WriteLineAsync($"{engine.Name} has no core or index '{options.Core}'.");
           return BenchmarkExitCodes.Failed;
         }
 
-        if (options.Phase is BenchmarkPhase.Generate or BenchmarkPhase.All)
+        if (generating)
         {
-          await GenerateAsync(client, core, loader, world, options, time, output);
+          await GenerateAsync(engine, loader, world, options, time, output);
         }
 
         if (options.Phase is BenchmarkPhase.Run or BenchmarkPhase.All)
         {
-          BenchMeta meta = await ReadMetaAsync(client, world, options.Shape);
+          BenchMeta meta = await ReadMetaAsync(engine, world, options.Shape);
           RunSettings run = options.Settings;
-          await output.WriteLineAsync($"Run: {run.Requests} requests per point, {run.SameUserRepeats} repeats, {run.Warmup} warm-up, load {run.LoadClients} clients x {run.LoadSeconds} s, variants {string.Concat(run.Variants.Select(v => v.Letter()))}");
-          BenchmarkRunner runner = new(client, world, loader, documents, options.Settings, time, output);
-          RunResults results = await runner.RunAsync(meta, CancellationToken.None);
+          await output.WriteLineAsync($"Run on {engine.Name}: {run.Requests} requests per point, {run.SameUserRepeats} repeats, {run.Warmup} warm-up, load {run.LoadClients} clients x {run.LoadSeconds} s, variants {string.Concat(run.Variants.Select(v => v.Letter()))}");
+          BenchmarkRunner runner = new(engine, world, loader, documents, options.Settings, time, output);
+          RunResults results = (await runner.RunAsync(meta, CancellationToken.None)) with { Title = options.Title };
           string? existing = File.Exists(options.ReportPath) ? await File.ReadAllTextAsync(options.ReportPath) : null;
           Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(options.ReportPath))!);
           await File.WriteAllTextAsync(options.ReportPath, ReportWriter.Merge(existing, results));
@@ -76,7 +82,7 @@ internal static class Program
         await output.WriteLineAsync("MISMATCH: " + ex.Message);
         return BenchmarkExitCodes.Failed;
       }
-      catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException or JsonException)
+      catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException or JsonException or KeyNotFoundException)
       {
         await output.WriteLineAsync("FAILED: " + ex.Message);
         return BenchmarkExitCodes.Failed;
@@ -84,23 +90,20 @@ internal static class Program
     }
   }
 
-  private static async Task GenerateAsync(SolrBenchClient client, HttpClient core, IndexLoader loader, BenchWorld world, BenchmarkOptions options, TimeProvider time, TextWriter output)
+  private static async Task GenerateAsync(IBenchEngine engine, IndexLoader loader, BenchWorld world, BenchmarkOptions options, TimeProvider time, TextWriter output)
   {
-    await output.WriteLineAsync("Applying the production schema and the benchmark fields");
-    await new SolrSchemaInitializer(core).EnsureSchemaAsync(CancellationToken.None);
-    await new SolrSchemaInitializer(core, BenchSchema.Model).EnsureSchemaAsync(CancellationToken.None);
-
-    await output.WriteLineAsync("Deleting the core's documents");
-    await client.DeleteAllAsync(CancellationToken.None);
+    await output.WriteLineAsync($"Preparing {engine.Name} '{engine.IndexName}': the production schema and the benchmark fields, no documents");
+    await engine.PrepareAsync(CancellationToken.None);
 
     long started = time.GetTimestamp();
     long documents = await loader.LoadAsync(world, options.LoadParallelism, options.BatchSheets, CancellationToken.None);
     BenchMeta meta = new(options.Shape, documents, time.GetElapsedTime(started).TotalSeconds, time.GetUtcNow());
-    await client.WriteMetaAsync(JsonSerializer.Serialize(meta), CancellationToken.None);
+    await engine.FinishLoadAsync(CancellationToken.None);
+    await engine.WriteMetaAsync(JsonSerializer.Serialize(meta), CancellationToken.None);
     await output.WriteLineAsync($"Generated {documents:N0} documents in {TimeSpan.FromSeconds(meta.Seconds):hh\\:mm\\:ss}");
   }
 
-  private static async Task<BenchMeta> ReadMetaAsync(SolrBenchClient client, BenchWorld world, DataShape shape)
+  private static async Task<BenchMeta> ReadMetaAsync(IBenchEngine client, BenchWorld world, DataShape shape)
   {
     string json = await client.ReadMetaAsync(CancellationToken.None)
       ?? throw new InvalidOperationException("The core holds no generated data. Run the generate phase first.");
@@ -110,7 +113,7 @@ internal static class Program
       throw new InvalidOperationException($"The core was generated with another shape ({meta.Shape}). Pass the same values, or generate again.");
     }
 
-    CoreStatus status = await client.StatusAsync(CancellationToken.None) ?? throw new InvalidOperationException("The core vanished.");
+    CoreStatus status = await client.StatusAsync(CancellationToken.None) ?? throw new InvalidOperationException("The core or index vanished.");
     long expected = world.TotalSheets + world.Bundles.Count + world.Containers.Count + 1;
     if (status.NumDocs != expected)
     {

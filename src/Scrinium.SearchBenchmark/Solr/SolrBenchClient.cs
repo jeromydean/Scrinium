@@ -9,7 +9,7 @@ namespace Scrinium.SearchBenchmark.Solr;
 /// The benchmark's calls to Solr. The <see cref="HttpClient.BaseAddress"/> is Solr's root, ending in
 /// <c>/solr/</c>; core calls go under the core's name.
 /// </summary>
-public sealed class SolrBenchClient
+public sealed class SolrBenchClient : Engines.IBenchIndexWriter
 {
   private static readonly MediaTypeHeaderValue Json = new("application/json");
   private static readonly MediaTypeHeaderValue Form = new("application/x-www-form-urlencoded");

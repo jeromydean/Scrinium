@@ -8,4 +8,14 @@ namespace Scrinium.Core.Models;
 /// was made from. Its name, content type and size are indexed.
 /// </param>
 /// <param name="Metadata">The original's metadata pairs, in order.</param>
-public sealed record SheetIndexEntry(Sheet Sheet, long DocumentNumber, SourceFile OriginalFile, IReadOnlyList<MetadataEntry> Metadata);
+/// <param name="AccessTokens">
+/// The access tokens of the sheet's bundle (<see cref="Bundle.AllowedAccessTokens"/>) when the sheet was
+/// read, so the index can filter sheets without a join (D8). An ACL change doesn't update them until the
+/// sheet is indexed again (SEC-2).
+/// </param>
+public sealed record SheetIndexEntry(
+  Sheet Sheet,
+  long DocumentNumber,
+  SourceFile OriginalFile,
+  IReadOnlyList<MetadataEntry> Metadata,
+  IReadOnlyList<string> AccessTokens);

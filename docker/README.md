@@ -32,6 +32,7 @@ Podman is used when installed, otherwise Docker. On Windows/macOS, if Podman can
 | Gotenberg | http://localhost:3000/ | `http://gotenberg:3000/` | none. Converts Office and text files to PDF (CONV-1); only the processing worker calls it. |
 | Tika | http://localhost:9998/ | `http://tika:9998/` | none. Reads file metadata and PDF page text (ING-5) and OCRs pages through its `ocr` preset (ING-3); only the processing worker calls it. |
 | Keycloak | http://localhost:8180/admin | `http://keycloak:8080` | `admin` / `scrinium-dev-only` |
+| OpenSearch (profile `opensearch`, not started by `up.ps1`) | http://localhost:9200/ | `http://opensearch:9200/` | none: the security plugin is off. SEARCH-12 spike only; see [OpenSearch](#opensearch-search-12-spike). |
 
 App settings already match: `Search:Solr:BaseUrl` = `http://localhost:8983/solr/scrinium/`, `Storage:SeaweedFS:BaseUrl` = `http://localhost:8888/`, `Conversion:Gotenberg:BaseUrl` = `http://localhost:3000/` and `Extraction:Tika:BaseUrl` = `http://localhost:9998/` (processing worker).
 
@@ -202,9 +203,23 @@ Settings are in `docker/tika/tika-config.json` (Tika 4.x reads only JSON), mount
 
 What Tika answers for each kind of file (measured, not guessed) is in `docs/benchmarks/ING-5.md` ("Re-run on Tika 4.3.0"): for a PDF that needs a password or an empty file, `tika/xml` answers 422 and `meta` answers 200 with a `tk:exception:container-exception` key; either way the file is stored without metadata or text. Tika 4.x picks its parser from the bytes, so bytes that aren't the declared type are parsed as what they are; `TikaExtractor` keeps page texts only when Tika read a PDF. (The client sends the type the API checked, so this doesn't happen in the pipeline.) A truncated PDF is a 200 with the pages Tika could recover. When a parse times out, Tika answers 503; the processing worker's stage retries it. The dev stack has outbound network access; a deployment should give Tika none (OPS item in `PLAN.md`).
 
+## OpenSearch (SEARCH-12 spike)
+
+The `opensearch` service exists for the SEARCH-12 spike (`src/Scrinium.Infrastructure/Search/OpenSearch/`): the API and Worker still search with Solr, so nothing needs it. It sits behind a compose profile, so `up.ps1` and `down.ps1` leave it alone. Start and stop it by hand:
+
+```powershell
+podman compose --profile opensearch up -d opensearch    # http://localhost:9200/
+podman compose --profile opensearch stop opensearch
+```
+
+- **`vm.max_map_count`:** OpenSearch refuses to start below 262144. On Windows the setting belongs to the Podman machine, not to Windows. Check it with `podman machine ssh "sysctl vm.max_map_count"` (this machine had 1048576 on 2026-12-21). If it is lower, set it until the next restart with `podman machine ssh "sudo sysctl -w vm.max_map_count=262144"`. To keep it, add `vm.max_map_count=262144` to `/etc/sysctl.d/99-opensearch.conf` inside the machine.
+- **Security plugin off (dev only):** `DISABLE_SECURITY_PLUGIN=true` and `DISABLE_INSTALL_DEMO_CONFIG=true` run the single local node over plain HTTP without a login. Otherwise OpenSearch 2.12+ needs `OPENSEARCH_INITIAL_ADMIN_PASSWORD` and TLS. Never run a shared or reachable node like this. SEC-4 covers TLS.
+- **Heap:** 1 GiB in compose (`OPENSEARCH_JAVA_OPTS`), 512 MiB in the container tests.
+- **Data:** volume `scrinium_opensearch-data`. `down.ps1 -Volumes` only removes it when the profile is active (`podman compose --profile opensearch down -v`).
+
 ## Container tests
 
-`tests/Scrinium.Containers.Tests` (TEST-2) tests the code only real services can check: the outbox claim (`FOR UPDATE SKIP LOCKED`), the `NOTIFY` trigger and listener, the dead-letter view, retention, the document number sequence and the EF migrations on PostgreSQL; schema setup, indexing, ACL-filtered search, highlighting, deletes and the reset on Solr; blob round trips on SeaweedFS; conversions of Office and text files to PDF on Gotenberg; metadata and page text on Tika. The tests start their own containers with [Testcontainers](https://dotnet.testcontainers.org/), one per service per run, on random ports, so they run whether the dev stack is up or not and never touch its data.
+`tests/Scrinium.Containers.Tests` (TEST-2) tests the code only real services can check: the outbox claim (`FOR UPDATE SKIP LOCKED`), the `NOTIFY` trigger and listener, the dead-letter view, retention, the document number sequence and the EF migrations on PostgreSQL; schema setup, indexing, ACL-filtered search, highlighting, deletes and the reset on Solr; blob round trips on SeaweedFS; conversions of Office and text files to PDF on Gotenberg; metadata and page text on Tika; the SEARCH-12 OpenSearch prototype (strict mapping, bulk failures, search cases, the `cardinality` count's error). The tests start their own containers with [Testcontainers](https://dotnet.testcontainers.org/), one per service per run, on random ports, so they run whether the dev stack is up or not and never touch its data.
 
 ```powershell
 .\docker\container-tests.ps1                          # all of them (about a minute with a warm build)
@@ -215,7 +230,7 @@ What Tika answers for each kind of file (measured, not guessed) is in `docs/benc
 - **Off by default.** The tests run only when `SCRINIUM_CONTAINER_TESTS=1`. A plain `dotnet test` reports them as *skipped* and starts no container; that skipped count is expected. With the variable set, a missing or broken runtime **fails** the tests, never skips them.
 - **What the script does:** finds the Docker-compatible endpoint and sets `DOCKER_HOST` (on Windows `npipe://./pipe/podman-machine-default`, from `podman machine inspect`; an existing `DOCKER_HOST` wins), sets `TESTCONTAINERS_RYUK_DISABLED=true` with Podman (rootless Podman can't give the Ryuk cleanup container the socket mount it needs), sets the variable and a session id, pulls missing images, runs `dotnet test` on the project and kills it after the time limit (a hung xUnit v3 test isn't stopped by `--blame-hang-timeout`, ISSUE-10). Every container carries the label `scrinium.tests.session=<id>`; with Ryuk off the fixtures remove their containers, and the script then removes any still labelled with its session id, only those. Exit codes: 0 passed, 1 a test failed, the run timed out or the runtime is unreachable, 2 bad arguments.
 - **Images** are the dev stack's, held in `ContainerImages` and checked against `docker-compose.yml` by `ContainerImagesTests` (a plain test). Change both together.
-- **Isolation:** each PostgreSQL test class gets its own database with the real migrations applied; each Solr test class gets its own core (a copy of Solr's `_default` configset, so managed schemas don't mix; the container runs standalone with `solr-precreate`, like the dev stack); SeaweedFS tests use their own keys.
+- **Isolation:** each PostgreSQL test class gets its own database with the real migrations applied; each Solr test class gets its own core (a copy of Solr's `_default` configset, so managed schemas don't mix; the container runs standalone with `solr-precreate`, like the dev stack); each OpenSearch test class gets its own index names on one single-node container (security off, like the compose service); SeaweedFS tests use their own keys.
 - **Running them by hand** (e.g. from an IDE): set `DOCKER_HOST`, `TESTCONTAINERS_RYUK_DISABLED=true` and `SCRINIUM_CONTAINER_TESTS=1`, then `dotnet test tests/Scrinium.Containers.Tests`. Containers of a run you kill are left behind: `podman ps -a --filter label=scrinium.tests.session` lists them.
 
 ## Search benchmark
@@ -230,7 +245,11 @@ What Tika answers for each kind of file (measured, not guessed) is in `docs/benc
 .\docker\search-benchmark.ps1 -Heap 6g                 # Solr heap (default 4g); recreates the container, keeps the volume
 .\docker\search-benchmark.ps1 -Phase run -- --requests 10 --variants AE   # more tool options after --
 .\docker\search-benchmark.ps1 -Remove                  # delete the container and its volume, nothing else
+.\docker\search-benchmark.ps1 -Engine opensearch -Sheets 1000000 -Heap 2g   # SEARCH-12b: OpenSearch, variant C
+.\docker\search-benchmark.ps1 -Report docs\benchmarks\x.md -- --title "My run"  # another report file and title
 ```
+
+- **OpenSearch (SEARCH-12b):** `-Engine opensearch` uses its own container, `scrinium-bench-opensearch`: the compose OpenSearch image, single node, security off, index `scrinium-bench` with one primary shard and no replicas, host port **9201**, volume `scrinium-bench-opensearch`. It runs variant C only, with the production request (`OpenSearchSearchService.BuildSearchBody`) and the bundle count from `cardinality`, so a checked count may be off by up to 1% (the report gives the largest error). The default report is `docs/benchmarks/SEARCH-12-opensearch.md`. `-Heap` sets `-Xms`/`-Xmx`. **Each engine runs alone:** the script stops the other engine's benchmark container before it starts (the data stays). `-Remove` deletes only the chosen engine's container and volume.
 
 - **Variants**, all in one core (every document carries every variant's fields, so text, scoring and layout are the same): A join to the bundle document (today), B container ids plus override tokens, C tokens copied onto every sheet, D join to a container document, E C with each group token a separately cached `filter(...)` clause, F B with each container a separately cached clause.
 - **Correctness:** every empty search's hit count must equal the generator's count of bundles the user may see; a mismatch stops the run with exit code 1. `SearchBenchmarkTests` (container tests) checks the same on 5,000 sheets bundle by bundle.
@@ -272,7 +291,7 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 | `../docker-compose.yml` | Service definitions |
 | `../.env.example` | Dev-only defaults, copied to `.env` |
 | `container-tests.ps1` | Runs the container tests (TEST-2) against Podman or Docker |
-| `search-benchmark.ps1` | Search ACL benchmark (SEARCH-7) on its own Solr container; writes `docs/benchmarks/SEARCH-7.md` |
+| `search-benchmark.ps1` | Search ACL benchmark (SEARCH-7) on its own Solr container, or (SEARCH-12b, `-Engine opensearch`) on its own OpenSearch container; writes `docs/benchmarks/SEARCH-7.md` or `SEARCH-12-opensearch.md` |
 | `DevStack.ps1` | Shared helpers: Podman/Docker detection, `.env` handling |
 | `up.ps1` / `down.ps1` | Start (with migrations and user-secrets) / stop (`-Volumes` wipes data) |
 | `get-dev-token.ps1` | Dev access token from Keycloak |

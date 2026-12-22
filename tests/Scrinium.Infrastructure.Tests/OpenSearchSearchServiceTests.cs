@@ -1,0 +1,229 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Scrinium.Core.Models;
+using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Search.OpenSearch;
+
+namespace Scrinium.Infrastructure.Tests;
+
+public class OpenSearchSearchServiceTests
+{
+  private const string EmptyResponse = """{"hits":{"hits":[]},"aggregations":{"bundles":{"value":0}}}""";
+
+  private static readonly Uri Node = new("http://opensearch.test/");
+  private static readonly string[] Tokens = ["user_1"];
+  private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
+
+  [Fact]
+  public async Task SearchSheetsAsync_Response_ReadsTheCardinalityTotalHitFieldsAndSnippet()
+  {
+    Guid id = Guid.NewGuid();
+    Guid bundle = Guid.NewGuid();
+    RecordingHttpMessageHandler handler = new($$$$"""
+      {"hits":{"total":null,"hits":[{"_id":"{{{{bundle}}}}!{{{{id}}}}","_source":{"sheet_id":"{{{{id}}}}","bundle_id":"{{{{bundle}}}}","position":2048,"doc_number":10423,
+        "file_name":"Invoice_2024-03.pdf","content_type":"application/pdf","uploaded_at":"2026-12-19T10:00:00.000Z"},
+        "highlight":{"page_text":["the \uE000invoice\uE001 total"]}}]},
+       "aggregations":{"bundles":{"value":7}}}
+      """);
+    OpenSearchSearchService service = CreateService(handler);
+
+    SheetSearchResult result = await service.SearchSheetsAsync(Request("invoice"), Tokens, TestContext.Current.CancellationToken);
+
+    Assert.Equal(7, result.Total);
+    SheetSearchHit hit = Assert.Single(result.Hits);
+    Assert.Equal(new Identity(id), hit.SheetId);
+    Assert.Equal(new Identity(bundle), hit.BundleId);
+    Assert.Equal(2048, hit.Position);
+    Assert.Equal(10423, hit.DocumentNumber);
+    Assert.Equal("Invoice_2024-03.pdf", hit.FileName);
+    Assert.Equal("application/pdf", hit.ContentType);
+    Assert.Equal(new DateTimeOffset(2026, 12, 19, 10, 0, 0, TimeSpan.Zero), hit.UploadedAt);
+    Assert.Equal([new("the ", false), new("invoice", true), new(" total", false)], hit.Snippet);
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_HitWithoutHighlight_HasNoSnippetAndMissingFieldsAreNull()
+  {
+    Guid id = Guid.NewGuid();
+    Guid bundle = Guid.NewGuid();
+    RecordingHttpMessageHandler handler = new($$$$"""
+      {"hits":{"hits":[{"_source":{"sheet_id":"{{{{id}}}}","bundle_id":"{{{{bundle}}}}","position":1024}}]},"aggregations":{"bundles":{"value":1}}}
+      """);
+
+    SheetSearchResult result = await CreateService(handler).SearchSheetsAsync(Request("smoke"), Tokens, TestContext.Current.CancellationToken);
+
+    SheetSearchHit hit = Assert.Single(result.Hits);
+    Assert.Null(hit.Snippet);
+    Assert.Null(hit.FileName);
+    Assert.Null(hit.DocumentNumber);
+    Assert.Null(hit.UploadedAt);
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_Request_PostsToTheIndexSearchWithAccessFilterCollapseSortAndCardinality()
+  {
+    RecordingHttpMessageHandler handler = new(EmptyResponse);
+
+    await CreateService(handler).SearchSheetsAsync(new SheetSearchRequest("acme", 40, 20, SheetSearchFilters.None), Tokens, TestContext.Current.CancellationToken);
+
+    (HttpMethod method, Uri uri, string? body) = Assert.Single(handler.Requests);
+    Assert.Equal(HttpMethod.Post, method);
+    Assert.Equal("http://opensearch.test/scrinium/_search", uri.ToString());
+    JsonNode json = JsonNode.Parse(body!)!; // The service always sends a body.
+    Assert.Equal(40, json["from"]?.GetValue<int>());
+    Assert.Equal(20, json["size"]?.GetValue<int>());
+    Assert.Equal("""[{"term":{"doc_type":"sheet"}},{"terms":{"access_tokens":["user_1"]}}]""", json["query"]?["bool"]?["filter"]?.ToJsonString());
+    Assert.Equal("acme", json["query"]?["bool"]?["must"]?["simple_query_string"]?["query"]?.GetValue<string>());
+    Assert.Equal("""{"field":"bundle_id"}""", json["collapse"]?.ToJsonString());
+    Assert.Equal("""[{"_score":{"order":"desc"}},{"bundle_id":{"order":"asc"}},{"position":{"order":"asc"}}]""", json["sort"]?.ToJsonString());
+    Assert.Equal("""{"bundles":{"cardinality":{"field":"bundle_id","precision_threshold":40000}}}""", json["aggs"]?.ToJsonString());
+    Assert.False(json["track_total_hits"]?.GetValue<bool>());
+    Assert.Equal(160, json["highlight"]?["fields"]?["page_text"]?["fragment_size"]?.GetValue<int>());
+    Assert.Equal("\uE000", json["highlight"]?["pre_tags"]?[0]?.GetValue<string>());
+  }
+
+  [Fact]
+  public void BuildSearchBody_BlankQuery_MatchesAllWithoutHighlight()
+  {
+    JsonObject? body = OpenSearchSearchService.BuildSearchBody(Request("  "), Tokens);
+
+    Assert.NotNull(body);
+    Assert.Equal("""{"match_all":{}}""", body["query"]?["bool"]?["must"]?.ToJsonString());
+    Assert.Null(body["highlight"]);
+  }
+
+  [Fact]
+  public void BuildSearchBody_DuplicateAndBlankTokens_SendsEachUsableTokenOnce()
+  {
+    JsonObject? body = OpenSearchSearchService.BuildSearchBody(Request("x"), ["user_1", " ", "user_1", "dept_a"]);
+
+    Assert.Equal("""{"terms":{"access_tokens":["user_1","dept_a"]}}""", body?["query"]?["bool"]?["filter"]?[1]?.ToJsonString());
+  }
+
+  [Theory]
+  [MemberData(nameof(NoUsableTokens))]
+  public async Task SearchSheetsAsync_NoUsableTokens_ReturnsEmptyWithoutARequest(string[] tokens)
+  {
+    RecordingHttpMessageHandler handler = new(EmptyResponse);
+
+    SheetSearchResult result = await CreateService(handler).SearchSheetsAsync(Request("x"), tokens, TestContext.Current.CancellationToken);
+
+    Assert.Same(SheetSearchResult.Empty, result);
+    Assert.Empty(handler.Requests);
+  }
+
+  public static TheoryData<string[]> NoUsableTokens => new([], [""], [" ", "\t"]);
+
+  [Fact]
+  public void BuildFilters_EveryFilter_OneClauseEachInApiOrder()
+  {
+    SheetSearchFilters filters = new()
+    {
+      DocumentNumbers = [5, 5, 9],
+      ContentTypes = ["application/pdf"],
+      FileName = "acme invoice",
+      Author = "Doe",
+      CreatedFrom = new DateOnly(2024, 1, 1),
+      CreatedTo = new DateOnly(2024, 1, 31),
+      UploadedTo = new DateOnly(2026, 12, 19),
+      UploadedBy = ["alice"],
+      FileMeta = [new("dept", "a=b")],
+    };
+
+    List<string> clauses = OpenSearchSearchService.BuildFilters(filters).Select(f => f.ToJsonString()).ToList();
+
+    Assert.Equal(
+      [
+        """{"terms":{"doc_number":[5,9]}}""",
+        """{"terms":{"content_type":["application/pdf"]}}""",
+        """{"match":{"file_name":{"query":"acme invoice","operator":"and"}}}""",
+        """{"match":{"file_author":{"query":"Doe","operator":"and"}}}""",
+        """{"range":{"file_created":{"format":"strict_date","gte":"2024-01-01","lte":"2024-01-31||/d"}}}""",
+        """{"range":{"uploaded_at":{"format":"strict_date","lte":"2026-12-19||/d"}}}""",
+        """{"terms":{"uploaded_by":["alice"]}}""",
+        """{"terms":{"file_meta":["dept=a=b"]}}""",
+      ],
+      clauses);
+  }
+
+  [Fact]
+  public void BuildFilters_None_ReturnsNoClauses()
+  {
+    Assert.Empty(OpenSearchSearchService.BuildFilters(SheetSearchFilters.None));
+  }
+
+  [Fact]
+  public void BuildFilters_FromDayOnly_LeavesTheUpperSideOpen()
+  {
+    JsonObject range = Assert.Single(OpenSearchSearchService.BuildFilters(new SheetSearchFilters { UploadedFrom = new DateOnly(2026, 1, 2) }));
+
+    Assert.Equal("""{"range":{"uploaded_at":{"format":"strict_date","gte":"2026-01-02"}}}""", range.ToJsonString());
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_ErrorStatus_ThrowsHttpRequestException()
+  {
+    OpenSearchSearchService service = CreateService(new RecordingHttpMessageHandler("{}", HttpStatusCode.BadRequest));
+
+    await Assert.ThrowsAsync<HttpRequestException>(() => service.SearchSheetsAsync(Request("x"), Tokens, TestContext.Current.CancellationToken));
+  }
+
+  [Theory]
+  [InlineData(-1, 10)]
+  [InlineData(0, 0)]
+  public async Task SearchSheetsAsync_BadPage_ThrowsArgumentOutOfRangeException(int offset, int limit)
+  {
+    OpenSearchSearchService service = CreateService(new RecordingHttpMessageHandler(EmptyResponse));
+
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+      () => service.SearchSheetsAsync(new SheetSearchRequest("x", offset, limit, SheetSearchFilters.None), Tokens, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task UpdateAsync_Batch_PostsNdjsonToTheIndexBulk()
+  {
+    RecordingHttpMessageHandler handler = new("""{"errors":false,"items":[{"index":{"_id":"a","status":201}}]}""");
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 3, UploadedAt, "alice");
+
+    await CreateService(handler).UpdateAsync(new SearchIndexBatch([], [bundle], [], []), TestContext.Current.CancellationToken);
+
+    (HttpMethod method, Uri uri, string? body) = Assert.Single(handler.Requests);
+    Assert.Equal(HttpMethod.Post, method);
+    Assert.Equal("http://opensearch.test/scrinium/_bulk", uri.ToString());
+    Assert.Equal(2, body!.TrimEnd('\n').Split('\n').Length); // The service always sends a body.
+  }
+
+  [Fact]
+  public async Task UpdateAsync_BulkResponseWithErrors_ThrowsHttpRequestException()
+  {
+    RecordingHttpMessageHandler handler = new("""{"errors":true,"items":[{"index":{"_id":"a","status":400,"error":{"reason":"bad field"}}}]}""");
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 3, UploadedAt, "alice");
+
+    HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(
+      () => CreateService(handler).UpdateAsync(new SearchIndexBatch([], [bundle], [], []), TestContext.Current.CancellationToken));
+
+    Assert.Contains("bad field", ex.Message, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task UpdateAsync_EmptyBatch_SendsNothing()
+  {
+    RecordingHttpMessageHandler handler = new();
+
+    await CreateService(handler).UpdateAsync(SearchIndexBatch.Empty, TestContext.Current.CancellationToken);
+
+    Assert.Empty(handler.Requests);
+  }
+
+  [Fact]
+  public void Constructor_BlankIndexName_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(() => new OpenSearchSearchService(new HttpClient(), " "));
+  }
+
+  private static OpenSearchSearchService CreateService(RecordingHttpMessageHandler handler) =>
+    new(new HttpClient(handler) { BaseAddress = Node }, "scrinium");
+
+  private static SheetSearchRequest Request(string query) => new(query, 0, 20, SheetSearchFilters.None);
+}

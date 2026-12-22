@@ -121,6 +121,42 @@ public class SearchIndexConsumerTests
   }
 
   [Fact]
+  public async Task HandleBatchAsync_Sheet_CarriesItsBundlesAccessTokens()
+  {
+    Bundle bundle = AddBundle();
+    bundle.SetAllowedAccessTokens(["user:alice", "group:finance"]);
+    Sheet sheet = AddSheet(bundle, AddOriginal("a.pdf"));
+
+    await HandleAsync(Indexed(sheet));
+
+    Assert.Equal(["user:alice", "group:finance"], SingleUpsert().AccessTokens);
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_MovedSheet_CarriesItsNewBundlesTokensNotTheOldOnes()
+  {
+    Bundle oldBundle = AddBundle();
+    oldBundle.SetAllowedAccessTokens(["user:alice"]);
+    Bundle newBundle = AddBundle();
+    newBundle.SetAllowedAccessTokens(["user:bob"]);
+    Sheet sheet = AddSheet(newBundle, AddOriginal("a.pdf"));
+
+    await HandleAsync(SheetEvent(OutboxMessageTypes.SheetIndexed, new SheetDocumentKey(oldBundle.Id, sheet.Id)));
+
+    Assert.Equal(["user:bob"], SingleUpsert().AccessTokens);
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_SheetOfABundleWithoutTokens_CarriesNoTokens()
+  {
+    Sheet sheet = AddSheet(AddBundle(), AddOriginal("a.pdf"));
+
+    await HandleAsync(Indexed(sheet));
+
+    Assert.Empty(SingleUpsert().AccessTokens);
+  }
+
+  [Fact]
   public async Task HandleBatchAsync_SheetsOfOneBundle_LoadTheBundleOnce()
   {
     Bundle bundle = AddBundle(number: 77);

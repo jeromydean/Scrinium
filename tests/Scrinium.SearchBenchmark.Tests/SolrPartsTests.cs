@@ -64,6 +64,31 @@ public sealed class SolrPartsTests
     BenchmarkRunner.Verify(AclVariant.SheetTokens, QueryKind.All, new BenchUser(0, ["user_a"]), 10, 10);
   }
 
+  [Theory]
+  [InlineData(1000, 1009, 0.01, 0.009)]
+  [InlineData(1000, 990, 0.01, -0.01)]
+  [InlineData(0, 0, 0.01, 0)]
+  public void Verify_CountWithinTolerance_ReturnsTheRelativeError(long expected, long actual, double tolerance, double error)
+  {
+    double result = BenchmarkRunner.Verify(AclVariant.SheetTokens, QueryKind.All, new BenchUser(0, ["user_a"]), expected, actual, tolerance);
+
+    Assert.Equal(error, result, 6);
+  }
+
+  [Theory]
+  [InlineData(1000, 1011, 0.01)]
+  [InlineData(0, 1, 0.5)]
+  public void Verify_CountBeyondTolerance_Throws(long expected, long actual, double tolerance)
+  {
+    Assert.Throws<BenchmarkMismatchException>(() => BenchmarkRunner.Verify(AclVariant.SheetTokens, QueryKind.All, new BenchUser(0, ["user_a"]), expected, actual, tolerance));
+  }
+
+  [Fact]
+  public void Verify_NegativeTolerance_ThrowsArgumentOutOfRangeException()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => BenchmarkRunner.Verify(AclVariant.SheetTokens, QueryKind.All, new BenchUser(0, ["user_a"]), 1, 1, -0.1));
+  }
+
   [Fact]
   public void BenchUrls_Build_EscapesValues()
   {

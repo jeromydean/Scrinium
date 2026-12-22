@@ -30,14 +30,27 @@ public sealed record BenchmarkOptions(
   /// <summary>The core when <c>--core</c> isn't given.</summary>
   public const string DefaultCore = "scrinium-bench";
 
+  /// <summary>The OpenSearch node when <c>--opensearch-url</c> isn't given (the script's container).</summary>
+  public static readonly Uri DefaultOpenSearchUrl = new("http://localhost:9201/");
+
+  /// <summary>The engine to load and query (<c>--engine</c>); Solr unless given.</summary>
+  public BenchEngineKind Engine { get; init; } = BenchEngineKind.Solr;
+
+  /// <summary>The OpenSearch node's address, ending in <c>/</c> (<c>--opensearch-url</c>); the index is <see cref="Core"/>.</summary>
+  public Uri OpenSearchUrl { get; init; } = DefaultOpenSearchUrl;
+
+  /// <summary>The report's title (<c>--title</c>), or <c>null</c> for the engine's default.</summary>
+  public string? Title { get; init; }
+
   /// <summary>The usage text printed for bad arguments.</summary>
   public const string Usage =
-    "Usage: Scrinium.SearchBenchmark --phase generate|run|all [--solr-url <url>] [--core <name>] [--report <path>]\n"
+    "Usage: Scrinium.SearchBenchmark --phase generate|run|all [--engine solr|opensearch] [--solr-url <url>] [--opensearch-url <url>]\n"
+    + "         [--core <core or index name>] [--report <path>] [--title <text>]\n"
     + "  data:  [--sheets N] [--seed N] [--mean-bundle-size X] [--max-bundle-size N] [--containers N] [--users N]\n"
     + "         [--departments N] [--roles N] [--wide-roles N] [--override-share X] [--words-per-page N] [--vocabulary N]\n"
     + "  run:   [--requests N] [--repeats N] [--warmup N] [--load-seconds N] [--load-clients N] [--variants ABCDEF]\n"
     + "  load:  [--parallelism N] [--batch-sheets N]\n"
-    + "docker/search-benchmark.ps1 starts the Solr container and passes these.";
+    + "OpenSearch runs variant C only (the default there). docker/search-benchmark.ps1 starts the engine's container and passes these.";
 
   /// <summary>Reads the options.</summary>
   /// <param name="args">The command-line arguments.</param>
@@ -56,6 +69,10 @@ public sealed record BenchmarkOptions(
     RunSettings settings = new();
     int parallelism = 8;
     int batchSheets = 5000;
+    BenchEngineKind engine = BenchEngineKind.Solr;
+    Uri openSearchUrl = DefaultOpenSearchUrl;
+    string? title = null;
+    bool variantsGiven = false;
 
     for (int i = 0; i < args.Count; i++)
     {
@@ -83,7 +100,21 @@ public sealed record BenchmarkOptions(
           };
           break;
         case "--solr-url":
-          solrUrl = ParseUrl(value);
+          solrUrl = ParseUrl(name, value);
+          break;
+        case "--opensearch-url":
+          openSearchUrl = ParseUrl(name, value);
+          break;
+        case "--engine":
+          engine = value.ToLowerInvariant() switch
+          {
+            "solr" => BenchEngineKind.Solr,
+            "opensearch" => BenchEngineKind.OpenSearch,
+            _ => throw new ArgumentException($"--engine must be solr or opensearch, not '{value}'."),
+          };
+          break;
+        case "--title":
+          title = value;
           break;
         case "--core":
           core = value;
@@ -144,6 +175,7 @@ public sealed record BenchmarkOptions(
           break;
         case "--variants":
           settings = settings with { Variants = ParseVariants(value) };
+          variantsGiven = true;
           break;
         case "--parallelism":
           parallelism = Positive(name, value);
@@ -168,8 +200,25 @@ public sealed record BenchmarkOptions(
       throw new ArgumentException("--warmup and --load-seconds must not be negative.");
     }
 
+    if (engine == BenchEngineKind.OpenSearch)
+    {
+      if (!variantsGiven)
+      {
+        settings = settings with { Variants = [AclVariant.SheetTokens] };
+      }
+      else if (settings.Variants.Any(v => v != AclVariant.SheetTokens))
+      {
+        throw new ArgumentException("--engine opensearch runs variant C only.");
+      }
+    }
+
     shape.Validate();
-    return new BenchmarkOptions(chosen, solrUrl, core, report, shape, settings, parallelism, batchSheets);
+    return new BenchmarkOptions(chosen, solrUrl, core, report, shape, settings, parallelism, batchSheets)
+    {
+      Engine = engine,
+      OpenSearchUrl = openSearchUrl,
+      Title = title,
+    };
   }
 
   private static List<AclVariant> ParseVariants(string value)
@@ -208,11 +257,11 @@ public sealed record BenchmarkOptions(
       ? number
       : throw new ArgumentException($"{name} needs a number, not '{value}'.");
 
-  private static Uri ParseUrl(string value)
+  private static Uri ParseUrl(string name, string value)
   {
     if (!Uri.TryCreate(value, UriKind.Absolute, out Uri? url) || (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps))
     {
-      throw new ArgumentException($"--solr-url '{value}' is not an http(s) address.");
+      throw new ArgumentException($"{name} '{value}' is not an http(s) address.");
     }
 
     return url.AbsoluteUri.EndsWith('/') ? url : new Uri(url.AbsoluteUri + "/");

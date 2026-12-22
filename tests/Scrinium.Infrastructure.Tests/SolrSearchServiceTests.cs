@@ -254,7 +254,7 @@ public class SolrSearchServiceTests
     Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 2048, file.Id, 1, UploadedAt, "alice");
 
     await service.UpdateAsync(
-      new SearchIndexBatch([new SheetIndexEntry(first, 10423, file, [new("author", "Doe")]), new SheetIndexEntry(second, 10423, file, [])], [bundle], [], []),
+      new SearchIndexBatch([new SheetIndexEntry(first, 10423, file, [new("author", "Doe")], bundle.AllowedAccessTokens), new SheetIndexEntry(second, 10423, file, [], bundle.AllowedAccessTokens)], [bundle], [], []),
       TestContext.Current.CancellationToken);
 
     (HttpMethod method, Uri uri, string? body) = Assert.Single(handler.Requests);
@@ -272,6 +272,7 @@ public class SolrSearchServiceTests
       Assert.Equal(10423, doc.GetProperty("doc_number").GetInt64());
       Assert.Equal("Doe", doc.GetProperty("file_author").GetString());
       Assert.False(doc.TryGetProperty("allowed_access_tokens", out _));
+      Assert.Equal("user_1", Assert.Single(doc.GetProperty("access_tokens").EnumerateArray()).GetString());
       Assert.Equal(second.Id.Value.ToString(), json.RootElement[2].GetProperty("sheet_id").GetString());
     }
   }
@@ -303,7 +304,7 @@ public class SolrSearchServiceTests
 
     // The sheet moved: its new document is written and the one under its old bundle deleted.
     await service.UpdateAsync(
-      new SearchIndexBatch([new SheetIndexEntry(sheet, 1, file, [])], [], [new SheetDocumentKey(Identity.FromGuid(Guid.NewGuid()), sheet.Id)], []),
+      new SearchIndexBatch([new SheetIndexEntry(sheet, 1, file, [], [])], [], [new SheetDocumentKey(Identity.FromGuid(Guid.NewGuid()), sheet.Id)], []),
       TestContext.Current.CancellationToken);
 
     Assert.Equal(2, handler.Requests.Count);
@@ -332,7 +333,7 @@ public class SolrSearchServiceTests
     RecordingHttpMessageHandler handler = new();
     Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
     SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
-    SearchIndexBatch batch = new([new SheetIndexEntry(sheet, 1, file, [])], [], [new SheetDocumentKey(sheet.BundleId, sheet.Id)], []);
+    SearchIndexBatch batch = new([new SheetIndexEntry(sheet, 1, file, [], [])], [], [new SheetDocumentKey(sheet.BundleId, sheet.Id)], []);
 
     await Assert.ThrowsAsync<ArgumentException>(() => CreateService(handler).UpdateAsync(batch, TestContext.Current.CancellationToken));
     Assert.Empty(handler.Requests);

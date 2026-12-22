@@ -110,13 +110,35 @@ public sealed class SolrSearchTests
       await service.UpdateAsync(bundle.Batch, ct);
       await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
 
-      // Only the bundle document is rewritten; the sheet documents carry no tokens.
+      // Only the bundle document is rewritten. The sheet documents keep the old token in access_tokens
+      // (SEC-2 re-indexes them later), and the join must not admit the bundle through it.
       bundle.Bundle.SetAllowedAccessTokens([newToken]);
       await service.UpdateAsync(new SearchIndexBatch([], [bundle.Bundle], [], []), ct);
 
       await SearchUntilAsync(service, _word, [newToken], r => r.Total == 1, ct);
       SheetSearchResult oldToken = await service.SearchSheetsAsync(Request(_word), [_token], ct);
       Assert.Equal(0, oldToken.Total);
+    }
+  }
+
+  [ContainerFact]
+  public async Task UpdateAsync_Sheet_StoresItsBundlesTokensInAccessTokensOnly()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      SolrSearchService service = new(client);
+      TestBundle bundle = TestBundle.Create([_token], "Page about " + _word, "More");
+      await service.UpdateAsync(bundle.Batch, ct);
+      await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
+
+      string id = Uri.EscapeDataString(SolrDocumentIds.ForSheet(bundle.Bundle.Id, bundle.First.Id));
+      using (JsonDocument doc = JsonDocument.Parse(await client.GetStringAsync("get?id=" + id + "&fl=access_tokens,allowed_access_tokens&wt=json", ct)))
+      {
+        JsonElement sheet = doc.RootElement.GetProperty("doc");
+        Assert.Equal(_token, Assert.Single(sheet.GetProperty("access_tokens").EnumerateArray()).GetString());
+        Assert.False(sheet.TryGetProperty("allowed_access_tokens", out _));
+      }
     }
   }
 
@@ -188,7 +210,7 @@ public sealed class SolrSearchTests
       // What the consumer sends for a move: the sheet under its new bundle, and its old document deleted.
       Identity oldBundleId = source.Second.BundleId;
       source.Second.MoveTo(target.Bundle.Id, target.Second.Position + SheetPositions.Step);
-      SheetIndexEntry moved = new(source.Second, target.Bundle.DocumentNumber, source.File, []);
+      SheetIndexEntry moved = new(source.Second, target.Bundle.DocumentNumber, source.File, [], target.Bundle.AllowedAccessTokens);
       await service.UpdateAsync(new SearchIndexBatch([moved], [], [new SheetDocumentKey(oldBundleId, source.Second.Id)], []), ct);
 
       SheetSearchResult result = await SearchUntilAsync(service, _word, [_token], r => r.Total == 1 && r.Hits[0].BundleId == target.Bundle.Id, ct);
@@ -593,7 +615,7 @@ public sealed class SolrSearchTests
       first.SetPageText(firstText, source);
       Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.After(SheetPositions.First), file.Id, 1, UploadedAt, "test-uploader");
       second.SetPageText(secondText, source);
-      SearchIndexBatch batch = new([new SheetIndexEntry(first, number, file, []), new SheetIndexEntry(second, number, file, [])], [bundle], [], []);
+      SearchIndexBatch batch = new([new SheetIndexEntry(first, number, file, [], bundle.AllowedAccessTokens), new SheetIndexEntry(second, number, file, [], bundle.AllowedAccessTokens)], [bundle], [], []);
       return new TestBundle(bundle, first, second, file, batch);
     }
   }

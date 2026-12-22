@@ -16,6 +16,27 @@ public sealed class BenchmarkOptionsTests
     Assert.Equal(10_000_000, options.Shape.Sheets);
     Assert.Equal(7, options.Shape.Seed);
     Assert.Equal(AclVariants.All, options.Settings.Variants);
+    Assert.Equal(BenchEngineKind.Solr, options.Engine);
+    Assert.Null(options.Title);
+  }
+
+  [Fact]
+  public void Parse_OpenSearchWithoutVariants_RunsVariantCAtTheGivenNode()
+  {
+    BenchmarkOptions options = BenchmarkOptions.Parse(["--phase", "run", "--engine", "OpenSearch", "--opensearch-url", "http://h:9/", "--title", "T"], "r.md");
+
+    Assert.Equal(BenchEngineKind.OpenSearch, options.Engine);
+    Assert.Equal([AclVariant.SheetTokens], options.Settings.Variants);
+    Assert.Equal("http://h:9/", options.OpenSearchUrl.ToString());
+    Assert.Equal("T", options.Title);
+  }
+
+  [Fact]
+  public void Parse_OpenSearchWithVariantC_Accepts()
+  {
+    BenchmarkOptions options = BenchmarkOptions.Parse(["--phase", "run", "--engine", "opensearch", "--variants", "c"], "r.md");
+
+    Assert.Equal([AclVariant.SheetTokens], options.Settings.Variants);
   }
 
   [Fact]
@@ -42,6 +63,9 @@ public sealed class BenchmarkOptionsTests
   [InlineData("--phase", "run", "--variants", "AZ")]
   [InlineData("--phase", "run", "--requests", "0")]
   [InlineData("--phase", "run", "--solr-url", "ftp://x")]
+  [InlineData("--phase", "run", "--opensearch-url", "nope")]
+  [InlineData("--phase", "run", "--engine", "lucene")]
+  [InlineData("--phase", "run", "--engine", "opensearch", "--variants", "AC")]
   [InlineData("--phase", "run", "--what", "1")]
   [InlineData("--phase")]
   [InlineData("run")]

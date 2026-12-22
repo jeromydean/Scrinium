@@ -12,6 +12,9 @@ public static class ContainerImages
   /// <summary>The <c>solr</c> service's image.</summary>
   public const string Solr = "solr:10.1";
 
+  /// <summary>The <c>opensearch</c> service's image (SEARCH-12 spike, behind a compose profile).</summary>
+  public const string OpenSearch = "opensearchproject/opensearch:3.10.1";
+
   /// <summary>The <c>seaweedfs</c> service's image.</summary>
   public const string SeaweedFs = "chrislusf/seaweedfs:4.58";
 

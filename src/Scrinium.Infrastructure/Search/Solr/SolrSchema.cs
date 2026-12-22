@@ -47,6 +47,7 @@ public static class SolrSchema
     new(SolrQuery.PageTextField, "text_en"),
     new(SolrQuery.TextSourceField, "string"),
     new(SolrQuery.AccessTokensField, "string", MultiValued: true),
+    new(SolrQuery.SheetAccessTokensField, "string", MultiValued: true),
     new(SolrQuery.UploadedAtField, "pdate"),
     new(SolrQuery.UploadedByField, "string"),
     new(SolrQuery.FileNameField, FileNameTypeName),

@@ -1,0 +1,274 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Scrinium.Core.Ingestion;
+using Scrinium.Core.Models;
+using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Search.OpenSearch;
+using Scrinium.Infrastructure.Search.Solr;
+
+namespace Scrinium.Containers.Tests;
+
+// OpenSearchIndexInitializer and OpenSearchSearchService's writes on a real node (SEARCH-12 spike): the
+// strict mapping, the file name analyzer, per-item bulk failures, and how far the cardinality bundle count is
+// off. Each test works on its own index (the class's name plus a suffix).
+public sealed class OpenSearchIndexTests
+{
+  private static readonly DateTimeOffset UploadedAt = new(2026, 12, 20, 9, 0, 0, TimeSpan.Zero);
+
+  private readonly OpenSearchFixture _openSearch;
+
+  public OpenSearchIndexTests(OpenSearchFixture openSearch)
+  {
+    _openSearch = openSearch;
+  }
+
+  [ContainerFact]
+  public async Task EnsureSchemaAsync_NoIndex_CreatesItStrictWithRoutingRequiredAndEveryField()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    (HttpClient client, string index) = await NewIndexAsync(ct);
+    using (client)
+    {
+      await new OpenSearchIndexInitializer(client, index).EnsureSchemaAsync(ct);
+
+      JsonNode mappings = await GetMappingsAsync(client, index, ct);
+      Assert.Equal("strict", mappings["dynamic"]?.GetValue<string>());
+      Assert.True(mappings["_routing"]?["required"]?.GetValue<bool>());
+      JsonObject properties = Assert.IsType<JsonObject>(mappings["properties"]);
+      Assert.All(OpenSearchMapping.Fields, f => Assert.True(f.Matches(Assert.IsType<JsonObject>(properties[f.Name])), f.Name));
+    }
+  }
+
+  [ContainerFact]
+  public async Task EnsureSchemaAsync_IndexLacksAField_AddsItAndKeepsTheOthers()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    (HttpClient client, string index) = await NewIndexAsync(ct);
+    using (client)
+    {
+      await CreateIndexAsync(client, index, new JsonObject { [SolrQuery.BundleIdField] = new JsonObject { ["type"] = "keyword" } }, ct);
+
+      await new OpenSearchIndexInitializer(client, index).EnsureSchemaAsync(ct);
+
+      JsonObject properties = Assert.IsType<JsonObject>((await GetMappingsAsync(client, index, ct))["properties"]);
+      Assert.Equal("keyword", properties[SolrQuery.SheetAccessTokensField]?["type"]?.GetValue<string>());
+      Assert.Equal("english", properties[SolrQuery.PageTextField]?["analyzer"]?.GetValue<string>());
+    }
+  }
+
+  [ContainerFact]
+  public async Task EnsureSchemaAsync_FieldWithAnotherType_ThrowsInvalidOperationException()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    (HttpClient client, string index) = await NewIndexAsync(ct);
+    using (client)
+    {
+      // What schemaless guessing would do: bundle_id as text, which collapse can't use.
+      await CreateIndexAsync(client, index, new JsonObject { [SolrQuery.BundleIdField] = new JsonObject { ["type"] = "text" } }, ct);
+
+      InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() => new OpenSearchIndexInitializer(client, index).EnsureSchemaAsync(ct));
+
+      Assert.Contains(SolrQuery.BundleIdField, ex.Message, StringComparison.Ordinal);
+    }
+  }
+
+  [ContainerFact]
+  public async Task ResetAsync_FieldWithAnotherType_RecreatesTheIndexWithTheCurrentMapping()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    (HttpClient client, string index) = await NewIndexAsync(ct);
+    using (client)
+    {
+      await CreateIndexAsync(client, index, new JsonObject { [SolrQuery.BundleIdField] = new JsonObject { ["type"] = "text" } }, ct);
+
+      await new OpenSearchIndexInitializer(client, index).ResetAsync(ct);
+
+      JsonObject properties = Assert.IsType<JsonObject>((await GetMappingsAsync(client, index, ct))["properties"]);
+      Assert.Equal("keyword", properties[SolrQuery.BundleIdField]?["type"]?.GetValue<string>());
+    }
+  }
+
+  [ContainerFact]
+  public async Task Analyze_FileNameAnalyzer_SplitsLikeSolrsTextFilename()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    (HttpClient client, string index) = await NewIndexAsync(ct);
+    using (client)
+    {
+      await new OpenSearchIndexInitializer(client, index).EnsureSchemaAsync(ct);
+      string body = JsonSerializer.Serialize(new { analyzer = OpenSearchMapping.FileNameAnalyzer, text = "Café_Invoice 2024-03 (copy) [v2].PDF" });
+
+      using (StringContent content = new(body, Encoding.UTF8, "application/json"))
+      using (HttpResponseMessage response = await client.PostAsync(Uri.EscapeDataString(index) + "/_analyze", content, ct))
+      {
+        response.EnsureSuccessStatusCode();
+        using (JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)))
+        {
+          List<string?> tokens = doc.RootElement.GetProperty("tokens").EnumerateArray().Select(t => t.GetProperty("token").GetString()).ToList();
+          Assert.Equal(["cafe", "invoice", "2024", "03", "copy", "v2", "pdf"], tokens);
+        }
+      }
+    }
+  }
+
+  [ContainerFact]
+  public async Task UpdateAsync_IndexRejectsOneItem_ThrowsHttpRequestExceptionNamingIt()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    (HttpClient client, string index) = await NewIndexAsync(ct);
+    using (client)
+    {
+      // A strict index that maps the bundle document's fields but not the sheet's: the bundle is written,
+      // the sheet is refused with 400 inside a 200 response.
+      JsonObject bundleFields = new();
+      foreach (string field in new[] { SolrQuery.IdField, SolrQuery.DocTypeField, SolrQuery.BundleIdField, SolrQuery.DocNumberField, SolrQuery.CreatedAtField, SolrQuery.AccessTokensField })
+      {
+        bundleFields[field] = OpenSearchMapping.Fields.Single(f => f.Name == field).ToJson();
+      }
+
+      await CreateIndexAsync(client, index, bundleFields, ct);
+      (Bundle bundle, SheetIndexEntry sheet) = CreateBundle("user_x");
+      OpenSearchSearchService service = new(client, index);
+
+      HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() => service.UpdateAsync(new SearchIndexBatch([sheet], [bundle], [], []), ct));
+
+      Assert.Contains("1 of 2", ex.Message, StringComparison.Ordinal);
+      Assert.Contains(SolrDocumentIds.ForSheet(bundle.Id, sheet.Sheet.Id), ex.Message, StringComparison.Ordinal);
+    }
+  }
+
+  [ContainerFact]
+  public async Task UpdateAsync_DeleteOfDocumentsThatDontExist_Succeeds()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    (HttpClient client, string index) = await NewIndexAsync(ct);
+    using (client)
+    {
+      await new OpenSearchIndexInitializer(client, index).EnsureSchemaAsync(ct);
+      OpenSearchSearchService service = new(client, index);
+      Identity bundleId = Identity.FromGuid(Guid.NewGuid());
+
+      await service.UpdateAsync(new SearchIndexBatch([], [], [new SheetDocumentKey(bundleId, Identity.FromGuid(Guid.NewGuid()))], [bundleId]), ct);
+    }
+  }
+
+  // How far the cardinality count is off (SEARCH-12a). One sheet per bundle, written as raw bulk documents
+  // with only the fields the search reads, so loading 200,000 bundles stays quick.
+  [ContainerFact]
+  public Task SearchSheetsAsync_1000Bundles_TotalIsAlmostExact() => AssertTotalAsync(1_000);
+
+  [ContainerFact]
+  public Task SearchSheetsAsync_50000Bundles_TotalIsWithinTheCardinalityError() => AssertTotalAsync(50_000);
+
+  [ContainerFact]
+  public Task SearchSheetsAsync_200000Bundles_TotalIsWithinTheCardinalityError() => AssertTotalAsync(200_000);
+
+  private async Task AssertTotalAsync(int bundles)
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    (HttpClient client, string index) = await NewIndexAsync(ct);
+    using (client)
+    {
+      client.Timeout = TimeSpan.FromMinutes(5);
+      await new OpenSearchIndexInitializer(client, index, refreshInterval: "-1").EnsureSchemaAsync(ct);
+      string token = "user_count";
+      await LoadSheetsAsync(client, index, bundles, token, ct);
+      OpenSearchSearchService service = new(client, index);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(new SheetSearchRequest(string.Empty, 0, 10, SheetSearchFilters.None), [token], ct);
+
+      double error = (result.Total - bundles) / (double)bundles;
+      TestContext.Current.TestOutputHelper?.WriteLine(
+        "cardinality: " + bundles + " bundles counted as " + result.Total + " (" + error.ToString("P3", System.Globalization.CultureInfo.InvariantCulture) + ")");
+      if (bundles <= OpenSearchSearchService.CardinalityPrecisionThreshold)
+      {
+        // Below the precision threshold the count is close to exact; OpenSearch documents no hard guarantee.
+        Assert.InRange(Math.Abs(error), 0, 0.001);
+      }
+      else
+      {
+        // "Within 6% in most other cases" (OpenSearch docs); far closer in practice with the maximum threshold.
+        Assert.InRange(Math.Abs(error), 0, 0.06);
+      }
+
+      Assert.Equal(10, result.Hits.Count);
+    }
+  }
+
+  private static async Task LoadSheetsAsync(HttpClient client, string index, int bundles, string token, CancellationToken ct)
+  {
+    const int BatchSize = 10_000;
+    string path = Uri.EscapeDataString(index);
+    for (int start = 0; start < bundles; start += BatchSize)
+    {
+      StringBuilder body = new();
+      for (int i = start; i < Math.Min(bundles, start + BatchSize); i++)
+      {
+        string bundleId = Guid.NewGuid().ToString();
+        string sheetId = Guid.NewGuid().ToString();
+        body.Append(JsonSerializer.Serialize(new { index = new Dictionary<string, string> { ["_id"] = bundleId + "!" + sheetId, ["routing"] = bundleId } })).Append('\n');
+        body.Append(JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+          [SolrQuery.IdField] = bundleId + "!" + sheetId,
+          [SolrQuery.DocTypeField] = SolrSheetDocument.SheetDocType,
+          [SolrQuery.SheetIdField] = sheetId,
+          [SolrQuery.BundleIdField] = bundleId,
+          [SolrQuery.PositionField] = SheetPositions.First,
+          [SolrQuery.SheetAccessTokensField] = new[] { token },
+        })).Append('\n');
+      }
+
+      using (StringContent content = new(body.ToString(), Encoding.UTF8, "application/x-ndjson"))
+      using (HttpResponseMessage response = await client.PostAsync(path + "/_bulk", content, ct))
+      {
+        response.EnsureSuccessStatusCode();
+        OpenSearchBulk.ThrowIfAnyItemFailed(await response.Content.ReadAsStringAsync(ct));
+      }
+    }
+
+    using (HttpResponseMessage refresh = await client.PostAsync(path + "/_refresh", null, ct))
+    {
+      refresh.EnsureSuccessStatusCode();
+    }
+  }
+
+  // A client for the node and a fresh index name of this class; the index doesn't exist yet.
+  private async Task<(HttpClient Client, string Index)> NewIndexAsync(CancellationToken ct)
+  {
+    OpenSearchTestIndex classIndex = await _openSearch.IndexForAsync(GetType(), ct);
+    return (classIndex.CreateClient(), classIndex.Name + "_" + Guid.NewGuid().ToString("N")[..8]);
+  }
+
+  // A strict index with the application's settings (analyzers included) but only the given fields,
+  // created by hand (not by the initializer).
+  private static async Task CreateIndexAsync(HttpClient client, string index, JsonObject properties, CancellationToken ct)
+  {
+    JsonObject body = OpenSearchMapping.BuildCreateIndexBody();
+    body["mappings"] = new JsonObject { ["dynamic"] = "strict", ["properties"] = properties };
+    using (StringContent content = new(body.ToJsonString(), Encoding.UTF8, "application/json"))
+    using (HttpResponseMessage response = await client.PutAsync(Uri.EscapeDataString(index), content, ct))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+  }
+
+  private static async Task<JsonNode> GetMappingsAsync(HttpClient client, string index, CancellationToken ct)
+  {
+    JsonNode? root = JsonNode.Parse(await client.GetStringAsync(Uri.EscapeDataString(index) + "/_mapping", ct));
+    JsonNode? mappings = root?[index]?["mappings"];
+    Assert.NotNull(mappings);
+    return mappings;
+  }
+
+  private static (Bundle Bundle, SheetIndexEntry Sheet) CreateBundle(string token)
+  {
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, UploadedAt, "test-uploader");
+    bundle.SetAllowedAccessTokens([token]);
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 100, new string('a', SourceFile.ContentHashLength), 1);
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First, file.Id, 0, UploadedAt, "test-uploader");
+    sheet.SetPageText("page text", PageTextSource.TextLayer);
+    return (bundle, new SheetIndexEntry(sheet, bundle.DocumentNumber, file, [], bundle.AllowedAccessTokens));
+  }
+}

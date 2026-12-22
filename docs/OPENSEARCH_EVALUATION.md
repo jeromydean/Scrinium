@@ -1,6 +1,6 @@
 # OpenSearch instead of Solr: first look
 
-Started 2026-12-21. This first look covers code, docs and a web check of the main facts (sources at the end): nothing has run yet, because a benchmark was using the machine. It belongs with ARCH-4, the search part of the portability review. Points still marked *verify* weren't confirmed by a source. None of this has been measured. Current versions: OpenSearch 3.10.1 and 2.19.8 (2026-11-24); 3.6 is the first long-term-support release.
+Started 2026-12-21. This first look covers code, docs and a web check of the main facts (sources at the end). The SEARCH-12 spike that followed (prototype and benchmark) is reported further down, before the recommendation. It belongs with ARCH-4, the search part of the portability review. Points still marked *verify* weren't confirmed by a source. The first look itself measured nothing. Current versions: OpenSearch 3.10.1 and 2.19.8 (2026-11-24); 3.6 is the first long-term-support release.
 
 ## Short answer
 
@@ -140,14 +140,77 @@ A cheaper middle step for ARCH-4: keep Solr, but take the Solr wording out of th
 3. **Its own spike, next:** SEARCH-12, spec [docs/tasks/SEARCH-12.md](tasks/SEARCH-12.md) (ready).
 4. (2026-12-22) Access filter: tokens on every sheet, by building SEC-2's indexing half first. Benchmark at 1M sheets on one shard, no sharding test. OpenSearch 3.10.1, the newest release.
 
-## Hands-on checks for after the benchmark
+## SEARCH-12a: what the prototype showed (2026-12-21)
 
-Nothing below has been run.
+Built: `src/Scrinium.Infrastructure/Search/OpenSearch/` (`OpenSearchSearchService`, `OpenSearchIndexInitializer`, `OpenSearchMapping`, `OpenSearchMainQuery`, `OpenSearchBulk`), on OpenSearch **3.10.1** (`opensearchproject/opensearch:3.10.1`, the newest 3.10.x on 2026-12-21). It writes the Solr documents unchanged (`SolrSheetDocument`, `SolrBundleDocument`), routed by bundle, into a `"dynamic": "strict"` index that requires routing. No new packages. Tests: 85 unit tests (`OpenSearch*Tests` in `Scrinium.Infrastructure.Tests`), 41 container tests (`OpenSearchSearchTests`, `OpenSearchIndexTests`) and 3 benchmark-engine container tests (`SearchBenchmarkOpenSearchTests`).
 
-1. Check the points still marked *verify*: query cache rules, `tie_breaker` on `simple_query_string`, `routing`/`collapse` on Serverless, external versioning, global ordinals cost.
-2. Start an OpenSearch container next to the dev stack (not the bench container), create the mapping, index the synthetic documents the container tests use, and run the same requests: syntax cases from `SolrSearchTests`, collapse plus highlighting, stemming differences.
-3. Measure how far `cardinality` is off with realistic `precision_threshold` values, at 0.5M to 1M bundles.
-4. If 1 to 3 hold up: run the SEARCH-7 variant C shape (tokens on sheets, collapse, seven fields, 50 rows) at 10M sheets on the same machine, cold and warm, distinct users. That's a bench port of a few days, so it waits for a decision.
+**What maps cleanly** (same result as Solr, with a test each): access through a `terms` filter on the sheets' `access_tokens`, failing closed without tokens; one hit per bundle, its best sheet with the lowest position on a tie (`collapse` plus the sort `_score desc, bundle_id asc, position asc`, no `inner_hits` needed); snippets with the `SearchSnippet` markers (unified highlighter); moves, sheet deletes and the reset; `OR`, `-word`, `NOT`, `"phrase"`, `word*`, `(a OR b)`, words found in different fields, lowercase operators not acting as operators, broken quotes and parentheses searched as text, no field syntax or parser switch (`allowed_access_tokens:*` and `{!lucene}*:*` find nothing), the document number for a whole number, English stemming, the eight API filters, the `text_filename` analyzer (same tokens as Solr's).
+
+**How the search box text is handled:** `simple_query_string` over the seven fields, `default_operator: and`, flags `AND|OR|NOT|PREFIX|PHRASE|PRECEDENCE|WHITESPACE|ESCAPE` (no fuzzy, slop or near), `lenient: true`. `OpenSearchMainQuery.Rewrite` turns the uppercase words `OR`, `AND`, `NOT` outside quotes into `|`, `+` and a `-` on the next word; that is the whole rewrite (14 unit cases).
+
+**Cases whose result differs from Solr** (each has a container test asserting OpenSearch's result):
+
+| Case | Solr (SEARCH-9) | OpenSearch | Why |
+|---|---|---|---|
+| `acme invoice OR receipt` | acme required, invoice and receipt optional: finds acme invoice, acme receipt, acme memo | `(acme invoice) OR receipt`: acme invoice and acme receipt, not acme memo | `simple_query_string` reads left to right without precedence. Arguably closer to what people mean; parentheses behave the same in both |
+| Dangling operator: `invoice OR`, `AND acme` | finds nothing (SEARCH-11) | the operator is ignored; finds the page | lenient parser. Fixes SEARCH-11 for free |
+| `*:*` | matches everything the user may see | searched as text, finds nothing | no match-all syntax. Harmless: the empty box lists everything |
+| `black or white` (lowercase) | "or" is a word that must match (finds only `black-or-white.pdf`) | "or" is an ignored stop word: finds `black-or-white.pdf` and `black-and-white.pdf` | see the next row; still not an operator |
+| `the invoice` (a stop word) | finds "the invoice is attached" | same, **but only because** every text field drops English stop words from query text (`standard_search`, `text_filename_search` search analyzers) | without that, `simple_query_string` required "the" in some field other than `page_text` (whose `english` analyzer drops it) and found nothing. Cost: a stop word alone can't find a file name, and "or"/"and"/"not" in lowercase are ignored |
+| Bundle document deleted, sheets not | sheets hidden at once (the join finds no bundle) | sheets stay found until their own deletes arrive | tokens live on the sheets (D8). The indexer already deletes every sheet that leaves; RET-1 must delete a bundle's sheets with it |
+| ACL changed, only the bundle re-indexed | new tokens apply at once | old tokens stay until the sheets are re-indexed | the known gap of step 0; SEC-2's "re-index the bundle" message closes it in both engines. A test shows that re-indexing the sheets makes them follow the new tokens together |
+
+**Bundle count (`cardinality` on `bundle_id`, `precision_threshold` 40,000)**, from `OpenSearchIndexTests` over two runs (random bundle ids each run): 1,000 bundles counted exactly; 50,000 within 0.06% (49,987 and 50,029); 200,000 within 0.53% (198,958 and 200,129). OpenSearch documents no hard bound; the tests allow 0.1% below the threshold and 6% above.
+
+**Other findings**
+- `_bulk` answers 200 with `"errors": true` when an item fails; `OpenSearchBulk.ThrowIfAnyItemFailed` reads every item and throws (a delete of a missing document, 404, is not a failure), so `SearchIndexConsumer`'s one-at-a-time retry works unchanged. Tested against a real strict index that refuses one of two documents.
+- Analyzers are fixed when an index is created. `EnsureSchemaAsync` can add a missing field, but not one whose analyzer the index lacks: that needs `ResetAsync` (delete and recreate). Fine while the index is rebuilt from PostgreSQL (D5).
+- `index.max_result_window` must be raised to 10,100 (the API's largest offset plus limit); the default 10,000 would refuse the last page.
+- The node starts in about 15 s in the container tests with a 512 MiB heap. `vm.max_map_count` was already 1,048,576 in the Podman machine.
+
+## SEARCH-12b: the benchmark (2026-12-21)
+
+Full numbers: [docs/benchmarks/SEARCH-12.md](benchmarks/SEARCH-12.md). This was the SEARCH-7 variant C benchmark at 1M sheets. Both engines had one shard and a 2 GiB heap, and each ran alone on the same machine. OpenSearch used the production request shape from 12a.
+
+- **Both are fast enough.** Every p95 for a new user is under 80 ms, and most are under 15 ms.
+- **Narrow and medium users (the common case): Solr is about twice as fast.** An empty search takes 4–6 ms against 7 ms. Under load Solr serves 2,603 req/s against 1,276 for narrow users and 1,292 against 773 for medium users.
+- **Broad and everything users: OpenSearch is about twice as fast.** An empty search takes 14–17 ms against 27–45 ms, and a facet 25–35 ms against 47–68 ms. Under load OpenSearch is 5–15% ahead.
+- **Repeated searches:** Solr answers the same user's empty search from its query result cache in 0 ms. OpenSearch recomputes it every time: its request cache only caches `size: 0` requests.
+- **Size and indexing:** OpenSearch takes 2.2 GiB of disk against Solr's 1.4 GiB. It used less heap after the queries, and indexed at about the same speed (25 s against 28 s).
+- **Cost of an ACL change:** the largest container takes 7.6 s on OpenSearch and 5.9 s on Solr. Both are fine.
+- **Counts:** OpenSearch's bundle counts were at most 0.247% off across 64,035 checks. Solr's were exact.
+
+The speed difference points both ways and doesn't decide the question on its own.
+
+## Recommendation: go, with conditions (for the user to decide)
+
+**Go.** The prototype answered the two questions that could have stopped a switch:
+- The bundle count is within 0.25% at 100,000 bundles and 0.53% at 200,000. Decision 1 accepted approximate counts.
+- The search syntax maps with one small rewrite step. The cases that differ are listed above. Two of them are arguably improvements: dangling operators are ignored, which fixes SEARCH-11, and `a b OR c` reads left to right.
+
+The benchmark shows no performance reason against OpenSearch at 1M sheets. The narrow-user throughput is lower, but 1,276 req/s on one node is far beyond Scrinium's load. The user's two reasons, managed hosting (with a BAA route through AWS) and sharding with far less operations work, still hold, and nothing in the spike weakens them.
+
+**Conditions:**
+1. **Decide before SEARCH-4 and SEARCH-8.** Both would otherwise be built and measured on Solr-only features (`unique(bundle_id)`, the query result cache) and then built again.
+2. **One engine, not both.** Replace `Search/Solr/` with `Search/OpenSearch/` and retire Solr: the dev stack, the container tests, the benchmark's Solr engine, the OpenAPI wording. Keeping both doubles every search feature and its tests.
+3. **Finish SEC-2 first, or as part of the switch.** OpenSearch has no join, so it needs what step 0 started:
+   - the "re-index the bundle's sheets" message on an ACL change;
+   - the search filter on `access_tokens`.
+
+   **RET-1 must delete a bundle's sheets with the bundle**, because on OpenSearch a deleted bundle document no longer hides its sheets.
+4. **Accept the stop-word rule.** Stop words are dropped from the query text in every field. So a stop word alone (`the`, lowercase `or`/`and`/`not`) matches nothing and doesn't narrow a search. Then describe the syntax in Scrinium's own terms in the API contract (ARCH-4's middle step), not as edismax or `simple_query_string`.
+5. **Set a version range and test against it.** Managed services lag upstream. A container test run against the oldest version allowed (for example the 3.6 LTS line, or whatever Amazon OpenSearch Service offers) belongs in the switch.
+6. **Size disk at about 1.6 times Solr's,** and set `max_result_window` to 10,100. Keep `"dynamic": "strict"`, and keep the `_bulk` per-item error check (both are in the prototype).
+7. **Watch repeated searches.** Paging and refreshing cost full price on OpenSearch. If that matters later, add a short-lived application cache keyed by user and query. The benchmark gives no reason to build it now.
+
+**No-go would be right if** exact bundle counts became a requirement again, or if managed hosting and sharding stopped being goals. Then Solr is the simpler choice: it is already built, it is faster for the common narrow user, and its counts are exact.
+
+## Hands-on checks still open
+
+1. The points still marked *verify*: query cache rules, `tie_breaker` (`simple_query_string` has none, so scores for words in several fields differ from edismax's `tie=0.1`), `routing`/`collapse` on Serverless, external versioning, and the cost of global ordinals while indexing.
+2. A 10M run, if the decision is go: before the switch is finished, on the real index.
+3. Concurrent segment search was off (the 3.x default). It is worth one run on the broad profiles if they ever become slow.
+
 ## Sources (checked 2026-12-21)
 
 - OpenSearch collapse: https://docs.opensearch.org/latest/search-plugins/searching-data/collapse-search/

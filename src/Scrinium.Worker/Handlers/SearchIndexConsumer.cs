@@ -14,9 +14,9 @@ namespace Scrinium.Worker.Handlers;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A sheet is indexed under its current bundle with its own fields, its bundle's document number, and its
-/// original file's name, type, size and metadata (following a conversion to its original). A bundle is
-/// indexed with its ACL tokens, which the search joins every sheet of the bundle to. A sheet event names
+/// A sheet is indexed under its current bundle with its own fields, its bundle's document number and
+/// access tokens, and its original file's name, type, size and metadata (following a conversion to its
+/// original). A bundle is indexed with its ACL tokens, which the search joins every sheet of the bundle to. A sheet event names
 /// the bundle the sheet's document may be filed under; when the sheet has left that bundle (or is gone),
 /// that document is deleted.
 /// </para>
@@ -135,7 +135,7 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
       Dictionary<Identity, string> errors = new();
       Dictionary<Identity, Sheet> sheets = (await _sheetRepository.GetByIdsAsync(sheetIds, ct)).ToDictionary(s => s.Id);
 
-      // A sheet's document number is its bundle's: load those bundles with the ones the batch names.
+      // A sheet's document number and access tokens are its bundle's: load those bundles with the ones the batch names.
       List<Identity> neededBundleIds = bundleIds.Concat(sheets.Values.Select(s => s.BundleId)).Distinct().ToList();
       Dictionary<Identity, Bundle> bundles = neededBundleIds.Count == 0
         ? new()
@@ -165,7 +165,7 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
             List<MetadataEntry> entries = metadata.TryGetValue(original.Id, out IReadOnlyList<SourceFileMetadata>? rows)
               ? rows.Select(r => new MetadataEntry(r.Key, r.Value)).ToList()
               : [];
-            entry = new SheetIndexEntry(sheet, bundle.DocumentNumber, original, entries);
+            entry = new SheetIndexEntry(sheet, bundle.DocumentNumber, original, entries, bundle.AllowedAccessTokens);
           }
           else
           {

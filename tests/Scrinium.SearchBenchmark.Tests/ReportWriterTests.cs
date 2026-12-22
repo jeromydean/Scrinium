@@ -30,6 +30,30 @@ public sealed class ReportWriterTests
   }
 
   [Fact]
+  public void Write_OpenSearchResults_NamesTheEngineItsSettingsAndTheCountTolerance()
+  {
+    RunResults results = Results() with { Engine = "OpenSearch", EngineSettings = "search.concurrent_segment_search.mode=auto", CountTolerance = 0.01, MaxCountError = 0.0021 };
+
+    string report = ReportWriter.Write(results);
+
+    Assert.StartsWith("# SEARCH-12: search ACL filter benchmark on OpenSearch\n", report, StringComparison.Ordinal);
+    Assert.Contains("| OpenSearch | ", report, StringComparison.Ordinal);
+    Assert.Contains("search.concurrent_segment_search.mode=auto |", report, StringComparison.Ordinal);
+    Assert.Contains("were within 1% of the generator's count of visible bundles; the furthest was 0.21% off", report, StringComparison.Ordinal);
+    Assert.Contains("_cache/clear", report, StringComparison.Ordinal);
+    Assert.Contains("## OpenSearch heap in use", report, StringComparison.Ordinal);
+    Assert.DoesNotContain("| Solr |", report, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void Write_Title_ReplacesTheDefault()
+  {
+    string report = ReportWriter.Write(Results() with { Title = "SEARCH-12: Solr at 1M sheets" });
+
+    Assert.StartsWith("# SEARCH-12: Solr at 1M sheets\n", report, StringComparison.Ordinal);
+  }
+
+  [Fact]
   public void Merge_ExistingReport_KeepsTheTextAfterTheMarker()
   {
     string existing = "# old numbers\n" + ReportWriter.EndMarker + "\n\n## Summary\n\nMy recommendation.\n";

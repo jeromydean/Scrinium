@@ -1,22 +1,21 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Scrinium.SearchBenchmark.Data;
+using Scrinium.SearchBenchmark.Engines;
 using Scrinium.SearchBenchmark.Queries;
 using Scrinium.SearchBenchmark.Solr;
 
 namespace Scrinium.SearchBenchmark.Running;
 
 /// <summary>
-/// The run phase: for each variant, reloads the core (empty caches), measures every query kind for
-/// every profile with distinct users and with one repeated user, runs the load, then measures what ACL
-/// changes cost. Every empty search's hit count is checked against the generator.
+/// The run phase: for each variant, empties the engine's caches, measures every query kind for every
+/// profile with distinct users and with one repeated user, runs the load, then measures what ACL changes
+/// cost. Every empty search's hit count is checked against the generator, within the engine's
+/// <see cref="IBenchEngine.CountTolerance"/>.
 /// </summary>
 public sealed class BenchmarkRunner
 {
-  private const int ReadyAttempts = 120;
-  private static readonly TimeSpan ReadyDelay = TimeSpan.FromSeconds(1);
-
-  private readonly SolrBenchClient _client;
+  private readonly IBenchEngine _client;
   private readonly BenchWorld _world;
   private readonly IndexLoader _loader;
   private readonly BenchDocuments _documents;
@@ -26,9 +25,11 @@ public sealed class BenchmarkRunner
   private readonly QueryWords _words;
   private long _requestUsers;
   private int _checks;
+  private double _maxCountError;
+  private readonly object _errorGate = new();
 
   /// <summary>Creates the runner.</summary>
-  public BenchmarkRunner(SolrBenchClient client, BenchWorld world, IndexLoader loader, BenchDocuments documents, RunSettings settings, TimeProvider time, TextWriter output)
+  public BenchmarkRunner(IBenchEngine client, BenchWorld world, IndexLoader loader, BenchDocuments documents, RunSettings settings, TimeProvider time, TextWriter output)
   {
     ArgumentNullException.ThrowIfNull(client);
     ArgumentNullException.ThrowIfNull(world);
@@ -66,8 +67,8 @@ public sealed class BenchmarkRunner
     List<(AclVariant, long)> heap = [];
     foreach (AclVariant variant in _settings.Variants)
     {
-      await _output.WriteLineAsync($"Variant {variant.Label()}: reloading the core");
-      await ReloadAsync(ct);
+      await _output.WriteLineAsync($"Variant {variant.Label()}: emptying {_client.Name}'s caches");
+      await _client.ClearCachesAsync(ct);
 
       foreach (QueryKind kind in QueryKinds.All)
       {
@@ -126,9 +127,13 @@ public sealed class BenchmarkRunner
     List<AclChangeResult> aclChanges = await MeasureAclChangesAsync(ct);
 
     SolrSystemInfo system = await _client.SystemInfoAsync(ct);
-    CoreStatus index = await _client.StatusAsync(ct) ?? throw new InvalidOperationException($"Core {_client.Core} vanished.");
+    CoreStatus index = await _client.StatusAsync(ct) ?? throw new InvalidOperationException($"Index {_client.IndexName} vanished.");
     return new RunResults
     {
+      Engine = _client.Name,
+      EngineSettings = await _client.SettingsNoteAsync(ct),
+      CountTolerance = _client.CountTolerance,
+      MaxCountError = _maxCountError,
       Machine = new MachineInfo(RuntimeInformation.OSDescription, Environment.ProcessorCount, system.SolrVersion, system.Processors, system.PhysicalMemoryBytes, system.HeapMaxBytes),
       Generation = generation,
       Bundles = _world.Bundles.Count,
@@ -154,10 +159,21 @@ public sealed class BenchmarkRunner
 
   /// <summary>Checks a hit count against the generator.</summary>
   /// <exception cref="BenchmarkMismatchException">The counts differ.</exception>
-  public static void Verify(AclVariant variant, QueryKind kind, BenchUser user, long expected, long actual)
+  public static void Verify(AclVariant variant, QueryKind kind, BenchUser user, long expected, long actual) =>
+    Verify(variant, kind, user, expected, actual, 0);
+
+  /// <summary>
+  /// Checks a hit count against the generator, allowing it to be off by <paramref name="tolerance"/> of
+  /// the expected count (0: exact), and returns how far off it is, as a share of the expected count.
+  /// </summary>
+  /// <exception cref="BenchmarkMismatchException">The count is further off than allowed.</exception>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is negative.</exception>
+  public static double Verify(AclVariant variant, QueryKind kind, BenchUser user, long expected, long actual, double tolerance)
   {
     ArgumentNullException.ThrowIfNull(user);
-    if (expected != actual)
+    ArgumentOutOfRangeException.ThrowIfNegative(tolerance);
+    double error = expected == 0 ? (actual == 0 ? 0 : 1) : (actual - expected) / (double)expected;
+    if (expected != actual && Math.Abs(error) > tolerance)
     {
       throw new BenchmarkMismatchException(string.Format(
         CultureInfo.InvariantCulture,
@@ -169,25 +185,8 @@ public sealed class BenchmarkRunner
         actual,
         expected));
     }
-  }
 
-  private async Task ReloadAsync(CancellationToken ct)
-  {
-    await _client.ReloadAsync(ct);
-    for (int attempt = 0; attempt < ReadyAttempts; attempt++)
-    {
-      try
-      {
-        await _client.SelectAsync(BenchUrls.Build("select", BenchUrls.Param("q", "*:*"), BenchUrls.Param("rows", "0"), BenchUrls.Param("wt", "json")), false, ct);
-        return;
-      }
-      catch (HttpRequestException)
-      {
-        await Task.Delay(ReadyDelay, _time, ct);
-      }
-    }
-
-    throw new InvalidOperationException($"Core {_client.Core} did not answer after the reload.");
+    return error;
   }
 
   // A user of the pool under a new user token: a distinct user, so a filter the cache hasn't seen.
@@ -199,13 +198,15 @@ public sealed class BenchmarkRunner
 
   private async Task<SelectResult> MeasureAsync(AclVariant variant, QueryKind kind, BenchUser user, int request, CancellationToken ct)
   {
-    AclFilter filter = AclFilters.Build(variant, _world, user.Tokens.ToList())
-      ?? throw new InvalidOperationException("A generated user has no tokens.");
-    SelectResult result = await _client.SelectAsync(BenchRequests.SelectUrl(kind, _words.QueryFor(kind, request), filter), false, ct);
+    SelectResult result = await _client.SearchAsync(variant, kind, _words.QueryFor(kind, request), user.Tokens.ToList(), BenchRequests.PageRows, false, ct);
     if (kind.MatchesEverything())
     {
-      Verify(variant, kind, user, _world.VisibleBundleCount(user.Tokens), result.NumFound);
+      double error = Verify(variant, kind, user, _world.VisibleBundleCount(user.Tokens), result.NumFound, _client.CountTolerance);
       Interlocked.Increment(ref _checks);
+      lock (_errorGate)
+      {
+        _maxCountError = Math.Max(_maxCountError, Math.Abs(error));
+      }
     }
 
     return result;

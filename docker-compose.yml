@@ -72,6 +72,28 @@ services:
       timeout: 5s
       retries: 30
 
+  opensearch:
+    # SEARCH-12 spike only: the API and Worker search with Solr. Behind a profile, so up.ps1 doesn't start it;
+    # start it with: podman compose --profile opensearch up -d opensearch (docker/README.md "OpenSearch").
+    image: opensearchproject/opensearch:3.10.1
+    container_name: scrinium-opensearch
+    profiles: ["opensearch"]
+    environment:
+      discovery.type: single-node
+      # Dev only: no TLS and no login on this single local node. Never run a shared node like this.
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+    ports:
+      - "9200:9200"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=1s' > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
   seaweedfs:
     image: chrislusf/seaweedfs:4.58
     container_name: scrinium-seaweedfs
@@ -164,4 +186,5 @@ volumes:
   postgres-data:
   pgadmin-data:
   solr-data:
+  opensearch-data:
   seaweedfs-data:

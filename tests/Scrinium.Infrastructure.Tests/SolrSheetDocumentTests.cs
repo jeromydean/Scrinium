@@ -16,7 +16,7 @@ public class SolrSheetDocumentTests
     Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundleId, 2048, Identity.FromGuid(Guid.NewGuid()), 1, UploadedAt, "alice");
     SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "Invoice_2024-03.pdf", "application/pdf", 1234, Hash, 3);
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(sheet, 10423, file, []));
+    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(sheet, 10423, file, [], []));
 
     Assert.Equal(bundleId.Value + "!" + sheet.Id.Value, doc["id"]);
     Assert.Equal("sheet", doc["doc_type"]);
@@ -41,11 +41,29 @@ public class SolrSheetDocumentTests
   [InlineData("is_root")]
   [InlineData("sequence_number")]
   [InlineData("name")]
-  public void From_Sheet_CarriesNoTokensAndNoRetiredFields(string field)
+  public void From_SheetWithTokens_HasNoBundleTokenFieldAndNoRetiredFields(string field)
+  {
+    // allowed_access_tokens is the field Solr's join filter reads: a sheet token there would admit the whole bundle.
+    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), [], ["user:alice"]));
+
+    Assert.False(doc.ContainsKey(field));
+  }
+
+  [Fact]
+  public void From_SheetWithTokens_WritesTheBundlesTokensToAccessTokens()
+  {
+    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), [], ["user:alice", "group:finance"]));
+
+    Assert.Equal(["user:alice", "group:finance"], Assert.IsType<string[]>(doc["access_tokens"]));
+    Assert.False(doc.ContainsKey("allowed_access_tokens"));
+  }
+
+  [Fact]
+  public void From_SheetWithoutTokens_WritesAnEmptyAccessTokensList()
   {
     Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), []));
 
-    Assert.False(doc.ContainsKey(field));
+    Assert.Empty(Assert.IsType<string[]>(doc["access_tokens"]));
   }
 
   [Fact]
@@ -55,7 +73,7 @@ public class SolrSheetDocumentTests
     SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob2", 9000, new string('b', 64), 2);
     Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, conversion.Id, 0, UploadedAt, "alice");
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(sheet, 1, original, [new("author", "Doe")]));
+    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(sheet, 1, original, [new("author", "Doe")], []));
 
     Assert.Equal(conversion.Id.Value.ToString(), doc["source_file_id"]);
     Assert.Equal("Report.docx", doc["file_name"]);
@@ -192,7 +210,7 @@ public class SolrSheetDocumentTests
     Sheet sheet = CreateSheet();
     SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", fileName, "application/pdf", 1, Hash, 1);
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(sheet, 1, file, []));
+    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(sheet, 1, file, [], []));
 
     Assert.Equal(expected, doc.TryGetValue("file_ext", out object? ext) ? ext : null);
   }
@@ -205,6 +223,6 @@ public class SolrSheetDocumentTests
 
   private static Sheet CreateSheet() => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
 
-  private static SheetIndexEntry Entry(Sheet sheet, IReadOnlyList<MetadataEntry> metadata) =>
-    new(sheet, 1, SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, Hash, 1), metadata);
+  private static SheetIndexEntry Entry(Sheet sheet, IReadOnlyList<MetadataEntry> metadata, IReadOnlyList<string>? tokens = null) =>
+    new(sheet, 1, SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, Hash, 1), metadata, tokens ?? []);
 }

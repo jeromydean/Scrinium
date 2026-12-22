@@ -89,8 +89,19 @@ public static class SolrQuery
   /// <summary>The Solr field holding the document kind.</summary>
   public const string DocTypeField = "doc_type";
 
-  /// <summary>The Solr field holding the security tokens (set on bundle documents only).</summary>
+  /// <summary>
+  /// The Solr field holding the security tokens (set on bundle documents only). The access filter joins
+  /// from it to every document of the bundle, so sheet tokens must never be written here: a stale sheet
+  /// token would admit the whole bundle.
+  /// </summary>
   public const string AccessTokensField = "allowed_access_tokens";
+
+  /// <summary>
+  /// The Solr field holding a copy of the bundle's security tokens on each of its sheet documents (D8,
+  /// SEC-2's indexing half). Search doesn't read it yet: until SEC-2 re-indexes sheets on an ACL change,
+  /// it can be stale.
+  /// </summary>
+  public const string SheetAccessTokensField = "access_tokens";
 
   /// <summary>The Solr field holding the bundle id, on the bundle document and on each of its sheets.</summary>
   public const string BundleIdField = "bundle_id";

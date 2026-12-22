@@ -8,8 +8,10 @@ namespace Scrinium.Infrastructure.Search.Solr;
 /// Maps one sheet's <see cref="SheetIndexEntry"/> to its Solr document, filed under its bundle
 /// (<see cref="SolrDocumentIds.ForSheet(Core.ValueObjects.Identity, Core.ValueObjects.Identity)"/>): the
 /// sheet's own fields, its page text and where it came from, its bundle's id and document number, its upload facts, and its original file's
-/// name, type, size and metadata. It carries no tokens: access comes from the bundle document. Fields
-/// without a value are left out.
+/// name, type, size and metadata. It carries a copy of its bundle's tokens in <c>access_tokens</c>
+/// (<see cref="SolrQuery.SheetAccessTokensField"/>), never in <c>allowed_access_tokens</c>, which the
+/// access filter joins from: search access still comes from the bundle document. Fields without a value
+/// are left out.
 /// </summary>
 public static class SolrSheetDocument
 {
@@ -30,6 +32,7 @@ public static class SolrSheetDocument
     ArgumentNullException.ThrowIfNull(entry.Sheet);
     ArgumentNullException.ThrowIfNull(entry.OriginalFile);
     ArgumentNullException.ThrowIfNull(entry.Metadata);
+    ArgumentNullException.ThrowIfNull(entry.AccessTokens);
 
     Sheet sheet = entry.Sheet;
     SourceFile file = entry.OriginalFile;
@@ -51,6 +54,9 @@ public static class SolrSheetDocument
       { SolrQuery.FileNameField, file.FileName },
       { SolrQuery.ContentTypeField, file.ContentType },
       { SolrQuery.FileSizeField, file.SizeBytes },
+
+      // A copy for the sheet-level filter of D8; never allowed_access_tokens (see SheetAccessTokensField).
+      { SolrQuery.SheetAccessTokensField, entry.AccessTokens.ToArray() },
     };
 
     if (sheet.PageText is not null)
