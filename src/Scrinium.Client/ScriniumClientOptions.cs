@@ -32,4 +32,10 @@ public sealed class ScriniumClientOptions
 
   /// <summary>The redirect URI registered for <see cref="ClientId"/>.</summary>
   public Uri RedirectUri { get; set; } = DefaultRedirectUri;
+
+  /// <summary>
+  /// <c>true</c> to hide the planned parts the app otherwise shows disabled (UI-28), e.g. for demos and
+  /// clean screenshots. Off by default.
+  /// </summary>
+  public bool HidePlanned { get; set; }
 }

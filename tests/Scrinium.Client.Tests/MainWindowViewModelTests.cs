@@ -88,6 +88,30 @@ public class MainWindowViewModelTests
     Assert.Equal(expected, viewModel.ApiHost);
   }
 
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public void HidePlanned_FromTheOptions_IsKept(bool hidePlanned)
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    IOptions<ScriniumClientOptions> options = Microsoft.Extensions.Options.Options.Create(new ScriniumClientOptions { HidePlanned = hidePlanned });
+    MainWindowViewModel viewModel = new(
+      apiClient.Object,
+      CreateAuthentication(new Mock<ISignInFlow>()),
+      options,
+      new SearchViewModel(apiClient.Object, TimeProvider.System),
+      new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System),
+      new ViewerViewModel(apiClient.Object));
+
+    Assert.Equal(hidePlanned, viewModel.HidePlanned);
+  }
+
+  [Fact]
+  public void HidePlanned_DefaultOptions_IsOff()
+  {
+    Assert.False(new ScriniumClientOptions().HidePlanned);
+  }
+
   [Fact]
   public async Task CheckApiCommand_WhileProbing_IsCheckingAndStatusCleared()
   {

@@ -1,10 +1,13 @@
 <!-- UI-17: the filter panel on the left of the search area. File types, the Uploaded presets and the
      dates apply at once; the text boxes apply on Enter or when they lose focus. Its data context is
-     the main window's view model. No counts until SEARCH-4. -->
+     the main window's view model. No counts until SEARCH-4. UI-28: Saved searches, Document type,
+     Uploaded by and Tags are planned sections (heading, PLAN tag, one line), never sample values. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Scrinium.Client.ViewModels"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:planned="using:Scrinium.Client.Planned"
              x:Class="Scrinium.Desktop.Views.Search.FilterPanel"
              x:DataType="vm:MainWindowViewModel">
   <UserControl.Styles>
@@ -30,6 +33,9 @@
                   Command="{Binding Search.ClearFiltersCommand}"
                   AutomationProperties.Name="Clear all filters" />
         </Grid>
+
+        <views:PlannedSection x:Name="PlannedSavedSearches" Feature="{x:Static planned:PlannedFeatures.SavedSearches}" />
+        <views:PlannedSection x:Name="PlannedDocumentType" Feature="{x:Static planned:PlannedFeatures.DocumentType}" />
 
         <StackPanel>
           <TextBlock Classes="label" Text="FILE TYPE" />
@@ -89,6 +95,8 @@
           </Grid>
         </StackPanel>
 
+        <views:PlannedSection x:Name="PlannedUploadedBy" Feature="{x:Static planned:PlannedFeatures.UploadedBy}" />
+
         <StackPanel>
           <TextBlock Classes="label" Text="CREATED" />
           <Grid ColumnDefinitions="*,6,*">
@@ -139,6 +147,8 @@
             </TextBox.KeyBindings>
           </TextBox>
         </StackPanel>
+
+        <views:PlannedSection x:Name="PlannedTagsFilter" Feature="{x:Static planned:PlannedFeatures.TagsFilter}" />
       </StackPanel>
     </ScrollViewer>
   </Border>

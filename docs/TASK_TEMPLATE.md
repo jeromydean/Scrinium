@@ -45,4 +45,5 @@ Specs live in `docs/tasks/<ID>.md`. Start each with `# <ID>: <title>` and a `**P
 - One task per conversation. Long tasks lose early context; the agent writes a handoff into PLAN.md "Current focus" and you start a new task.
 - Name the example file to copy. Small models imitate code much better than they follow prose.
 - Say what's out of scope. Otherwise "helpful" extra changes appear.
+- If the item has planned parts in the desktop app (UI-28: entries in `src/Scrinium.Client/Planned/PlannedFeatures.cs` naming its ID), say in **Done when** that its controls are enabled and its catalog entries removed. `docker/ui-live-check.ps1` fails while an entry names an item that is no longer open in PLAN.md.
 - If the task needs a package that isn't pre-approved (AGENTS.md "Ask first"), say in the prompt whether it's approved.

@@ -1,14 +1,35 @@
 <!-- UI-17: the preview of the selected result on the right of the search area: title, facts, Open,
      the page (pdf.js, like the viewer; the thumbnail stands in while it loads) and page flipping.
-     Hits, Details and Similar come with SEARCH-17, UI-14 and SEARCH-19; Open beside with UI-19. -->
+     UI-28: Open beside and New window (UI-19) and the Hits, Details and Similar tabs (SEARCH-17,
+     UI-14, SEARCH-19) are planned parts; Preview is the one working tab. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Scrinium.Client.ViewModels"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              xmlns:viewer="using:Scrinium.Desktop.Viewer"
              xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:planned="using:Scrinium.Client.Planned"
              x:Class="Scrinium.Desktop.Views.Search.PreviewPane"
              x:DataType="vm:MainWindowViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.tab">
+      <Setter Property="Padding" Value="0,0,0,8" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.tab > TextBlock">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource ScFaintForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.tab.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+    </Style>
+    <Style Selector="Border.tab.selected > TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource ScForegroundBrush}" />
+    </Style>
+  </UserControl.Styles>
   <Border x:Name="PreviewPanel"
           Width="400"
           Background="{DynamicResource ScCardBackgroundBrush}"
@@ -39,6 +60,30 @@
                   views:ButtonIcon.Kind="OpenInApp"
                   Content="Open"
                   Command="{Binding OpenPreviewCommand}" />
+          <Button x:Name="PreviewOpenBesideButton"
+                  Classes="outline withIcon"
+                  views:ButtonIcon.Kind="DockRight"
+                  Content="Open beside"
+                  views:Planned.Feature="{x:Static planned:PlannedFeatures.OpenBeside}" />
+          <Button x:Name="PreviewNewWindowButton"
+                  Classes="outline withIcon"
+                  views:ButtonIcon.Kind="OpenInNew"
+                  Content="New window"
+                  views:Planned.Feature="{x:Static planned:PlannedFeatures.NewWindow}" />
+        </StackPanel>
+        <StackPanel x:Name="PreviewTabs" Orientation="Horizontal" Spacing="18" Margin="0,10,0,-12">
+          <Border x:Name="PreviewTabPreview" Classes="tab selected" AutomationProperties.Name="Preview, selected tab">
+            <TextBlock Text="Preview" />
+          </Border>
+          <Border x:Name="PreviewTabHits" Classes="tab" views:Planned.Feature="{x:Static planned:PlannedFeatures.HitsTab}">
+            <TextBlock Text="Hits" />
+          </Border>
+          <Border x:Name="PreviewTabDetails" Classes="tab" views:Planned.Feature="{x:Static planned:PlannedFeatures.DetailsTab}">
+            <TextBlock Text="Details" />
+          </Border>
+          <Border x:Name="PreviewTabSimilar" Classes="tab" views:Planned.Feature="{x:Static planned:PlannedFeatures.SimilarTab}">
+            <TextBlock Text="Similar" />
+          </Border>
         </StackPanel>
       </StackPanel>
       <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource ScCardBorderBrush}" />

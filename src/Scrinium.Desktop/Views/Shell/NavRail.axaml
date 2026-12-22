@@ -1,16 +1,13 @@
 <!-- UI-16: the navigation rail, dark in both themes. It shows the final layout; only Search is built,
-     so the other areas are disabled with a "Coming soon" tooltip until their items ship. No badges yet. -->
+     so the other areas are planned parts (UI-28): disabled, with a tooltip naming their PLAN items.
+     No badges yet. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:planned="using:Scrinium.Client.Planned"
              x:Class="Scrinium.Desktop.Views.Shell.NavRail"
              Width="76">
-  <UserControl.Styles>
-    <Style Selector="Button.rail:disabled">
-      <Setter Property="ToolTip.Tip" Value="Coming soon" />
-      <Setter Property="ToolTip.ShowOnDisabled" Value="True" />
-    </Style>
-  </UserControl.Styles>
   <Border Background="{DynamicResource ScRailBrush}">
     <DockPanel Margin="6,10">
       <Image DockPanel.Dock="Top"
@@ -19,33 +16,33 @@
              Margin="0,0,0,14"
              AutomationProperties.Name="Scrinium" />
       <StackPanel DockPanel.Dock="Bottom" Spacing="2">
-        <Button x:Name="RailAdmin" Classes="rail" IsEnabled="False" AutomationProperties.Name="Admin, coming soon">
+        <Button x:Name="RailAdmin" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Admin}">
           <StackPanel><mi:MaterialIcon Kind="CogOutline" /><TextBlock Text="Admin" /></StackPanel>
         </Button>
       </StackPanel>
       <StackPanel Spacing="2">
-        <Button x:Name="RailHome" Classes="rail" IsEnabled="False" AutomationProperties.Name="Home, coming soon">
+        <Button x:Name="RailHome" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Home}">
           <StackPanel><mi:MaterialIcon Kind="ViewDashboardOutline" /><TextBlock Text="Home" /></StackPanel>
         </Button>
         <Button x:Name="RailSearch" Classes="rail active" ToolTip.Tip="Search" AutomationProperties.Name="Search">
           <StackPanel><mi:MaterialIcon Kind="Magnify" /><TextBlock Text="Search" /></StackPanel>
         </Button>
-        <Button x:Name="RailOpen" Classes="rail" IsEnabled="False" AutomationProperties.Name="Open, coming soon">
+        <Button x:Name="RailOpen" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.OpenDocuments}">
           <StackPanel><mi:MaterialIcon Kind="FileDocumentMultipleOutline" /><TextBlock Text="Open" /></StackPanel>
         </Button>
-        <Button x:Name="RailSaved" Classes="rail" IsEnabled="False" AutomationProperties.Name="Saved, coming soon">
+        <Button x:Name="RailSaved" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Saved}">
           <StackPanel><mi:MaterialIcon Kind="StarOutline" /><TextBlock Text="Saved" /></StackPanel>
         </Button>
-        <Button x:Name="RailTags" Classes="rail" IsEnabled="False" AutomationProperties.Name="Tags, coming soon">
+        <Button x:Name="RailTags" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Tags}">
           <StackPanel><mi:MaterialIcon Kind="TagMultipleOutline" /><TextBlock Text="Tags" /></StackPanel>
         </Button>
-        <Button x:Name="RailInbox" Classes="rail" IsEnabled="False" AutomationProperties.Name="Inbox, coming soon">
+        <Button x:Name="RailInbox" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Inbox}">
           <StackPanel><mi:MaterialIcon Kind="InboxArrowDownOutline" /><TextBlock Text="Inbox" /></StackPanel>
         </Button>
-        <Button x:Name="RailProcessing" Classes="rail" IsEnabled="False" AutomationProperties.Name="Processing, coming soon">
+        <Button x:Name="RailProcessing" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Processing}">
           <StackPanel><mi:MaterialIcon Kind="ProgressClock" /><TextBlock Text="Processing" /></StackPanel>
         </Button>
-        <Button x:Name="RailAudit" Classes="rail" IsEnabled="False" AutomationProperties.Name="Audit, coming soon">
+        <Button x:Name="RailAudit" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Audit}">
           <StackPanel><mi:MaterialIcon Kind="ShieldSearch" /><TextBlock Text="Audit" /></StackPanel>
         </Button>
       </StackPanel>

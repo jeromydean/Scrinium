@@ -1,12 +1,14 @@
 <!-- UI-16: the top bar. The app name, the global search box (Ctrl+K reaches it from anywhere) with the
      syntax help (UI-15; the ? button or F1) and the Search button at its right end, Filters, Upload,
-     the uploads pane toggle and the signed-in user. -->
+     the uploads pane toggle and the signed-in user. UI-28: the scope picker, notifications and help
+     are planned parts, shown disabled. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              xmlns:vm="using:Scrinium.Client.ViewModels"
              xmlns:client="using:Scrinium.Client"
              xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:planned="using:Scrinium.Client.Planned"
              x:Class="Scrinium.Desktop.Views.Shell.TopBar"
              x:DataType="vm:MainWindowViewModel"
              Height="56">
@@ -25,16 +27,35 @@
     <Style Selector="TextBox#SearchBox:focus /template/ Border#PART_BorderElement">
       <Setter Property="Background" Value="{DynamicResource ScCardBackgroundBrush}" />
     </Style>
+    <!-- UI-28: in a narrow window the planned scope picker gives its room to the search box. -->
+    <ContainerQuery Name="TopBar" Query="max-width:1100">
+      <Style Selector="Button#SearchScopeButton">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+    </ContainerQuery>
   </UserControl.Styles>
   <Border Background="{DynamicResource ScHeaderBackgroundBrush}"
           BorderBrush="{DynamicResource ScCardBorderBrush}"
           BorderThickness="0,0,0,1"
-          Padding="16,0">
+          Padding="16,0"
+          Container.Name="TopBar"
+          Container.Sizing="Width">
     <Grid ColumnDefinitions="Auto,*,Auto">
       <TextBlock Classes="appName" Text="Scrinium" Margin="0,0,24,0" />
 
-      <Grid Grid.Column="1" ColumnDefinitions="*,Auto" MaxWidth="760" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+      <Grid Grid.Column="1" ColumnDefinitions="Auto,*,Auto" MaxWidth="900" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+        <Button x:Name="SearchScopeButton"
+                Classes="outline"
+                Margin="0,0,8,0"
+                MinHeight="36"
+                views:Planned.Feature="{x:Static planned:PlannedFeatures.SearchScope}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Classes="small" Text="All documents" VerticalAlignment="Center" />
+            <mi:MaterialIcon Kind="ChevronDown" Width="14" Height="14" />
+          </StackPanel>
+        </Button>
         <TextBox x:Name="SearchBox"
+                 Grid.Column="1"
                  Text="{Binding Search.Query}"
                  PlaceholderText="Search text, numbers, file names…"
                  ToolTip.Tip="{x:Static client:SearchSyntaxHelp.ToolTip}"
@@ -48,7 +69,7 @@
           </TextBox.KeyBindings>
         </TextBox>
         <!-- Over the box's right end; the box keeps room for it with its right padding. -->
-        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,4,0" HorizontalAlignment="Right" VerticalAlignment="Center">
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="0,0,4,0" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button x:Name="SearchHelpButton"
                   Classes="ghost"
                   Padding="4"
@@ -90,7 +111,7 @@
           </Button>
         </StackPanel>
         <ToggleButton x:Name="FiltersButton"
-                      Grid.Column="1"
+                      Grid.Column="2"
                       Margin="8,0,0,0"
                       Classes="outline withIcon"
                       views:ButtonIcon.Kind="FilterVariant"
@@ -122,6 +143,16 @@
                      IsVisible="{Binding Upload.IsUploading}" />
           </Panel>
         </ToggleButton>
+        <Button x:Name="NotificationsButton"
+                Classes="ghost"
+                views:Planned.Feature="{x:Static planned:PlannedFeatures.Notifications}">
+          <mi:MaterialIcon Kind="BellOutline" />
+        </Button>
+        <Button x:Name="HelpButton"
+                Classes="ghost"
+                views:Planned.Feature="{x:Static planned:PlannedFeatures.Help}">
+          <mi:MaterialIcon Kind="HelpCircleOutline" />
+        </Button>
 
         <Border Width="1" Margin="6,14" Background="{DynamicResource ScCardBorderBrush}" IsVisible="{Binding IsSignedIn}" />
 

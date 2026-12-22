@@ -30,7 +30,7 @@ public sealed class ShellCheck : ILiveCheck
     {
       Button entry = session.Find<Button>(name);
       LiveSession.Expect(!entry.IsEffectivelyEnabled, $"{name} is disabled.");
-      LiveSession.Expect(Equals(ToolTip.GetTip(entry), "Coming soon"), $"{name} has the tooltip 'Coming soon'.");
+      LiveSession.Expect(ToolTip.GetTip(entry) is string tip && tip.StartsWith("Coming soon: ", StringComparison.Ordinal), $"{name} has a 'Coming soon: …' tooltip naming its PLAN item.");
     }
 
     await session.SearchForUploadAsync(ct);

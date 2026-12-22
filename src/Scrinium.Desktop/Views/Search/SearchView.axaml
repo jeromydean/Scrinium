@@ -1,6 +1,7 @@
 <!-- UI-17: the search area, as in design/ui-revamp/02-search-*.png: the filter panel on the left, the
      results header (count, sort, filter chips) and result rows in the middle, and the preview of the
-     selected result on the right. Its data context is the main window's view model. -->
+     selected result on the right. Its data context is the main window's view model. UI-28: matching
+     pages, the table and grid views, save search, export and the row check boxes are planned parts. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
@@ -8,6 +9,7 @@
              xmlns:viewer="using:Scrinium.Desktop.Viewer"
              xmlns:views="using:Scrinium.Desktop.Views"
              xmlns:search="using:Scrinium.Desktop.Views.Search"
+             xmlns:planned="using:Scrinium.Client.Planned"
              x:Class="Scrinium.Desktop.Views.Search.SearchView"
              x:DataType="vm:MainWindowViewModel">
   <UserControl.Styles>
@@ -18,6 +20,17 @@
       <Setter Property="BorderThickness" Value="0,0,0,1" />
       <Setter Property="Background" Value="{DynamicResource ScCardBackgroundBrush}" />
     </Style>
+    <!-- UI-28: the planned tools and tag give way first when the results column is narrow (UI-27). -->
+    <ContainerQuery Name="ResultsHeader" Query="max-width:690">
+      <Style Selector="StackPanel#ResultTools">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+    </ContainerQuery>
+    <ContainerQuery Name="ResultsHeader" Query="max-width:480">
+      <Style Selector="Border#MatchingPagesTag">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+    </ContainerQuery>
     <Style Selector="ListBox#ResultsList > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox#ResultsList > ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource ScSelectedRowBrush}" />
     </Style>
@@ -34,13 +47,22 @@
               BorderBrush="{DynamicResource ScCardBorderBrush}"
               BorderThickness="0,0,0,1"
               Padding="16,10"
+              Container.Name="ResultsHeader"
+              Container.Sizing="Width"
               IsVisible="{Binding CanUseDocuments}">
         <StackPanel Spacing="8">
           <Grid ColumnDefinitions="*,Auto" MinHeight="30">
-            <TextBlock x:Name="ResultSummaryText"
-                       Classes="h2"
-                       Text="{Binding Search.ResultSummary}"
-                       VerticalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock x:Name="ResultSummaryText"
+                         Classes="h2"
+                         Text="{Binding Search.ResultSummary}"
+                         VerticalAlignment="Center" />
+              <Border x:Name="MatchingPagesTag"
+                      Classes="planned"
+                      views:Planned.Feature="{x:Static planned:PlannedFeatures.MatchingPages}">
+                <TextBlock Text="{Binding PlanIdText, Source={x:Static planned:PlannedFeatures.MatchingPages}}" />
+              </Border>
+            </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
               <TextBlock Classes="small muted" Text="Sort" VerticalAlignment="Center" />
               <ComboBox x:Name="SortBox"
@@ -54,6 +76,31 @@
                   </DataTemplate>
                 </ComboBox.ItemTemplate>
               </ComboBox>
+              <StackPanel x:Name="ResultTools" Orientation="Horizontal" Spacing="6">
+              <Border Width="1" Margin="4,6" Background="{DynamicResource ScCardBorderBrush}" />
+              <Border x:Name="ListViewIndicator"
+                      CornerRadius="4"
+                      Padding="6"
+                      VerticalAlignment="Center"
+                      Background="{DynamicResource ScAccentSoftBrush}"
+                      ToolTip.Tip="List view"
+                      AutomationProperties.Name="List view, selected">
+                <mi:MaterialIcon Kind="ViewAgendaOutline" Width="18" Height="18" Foreground="{DynamicResource ScAccentBrush}" />
+              </Border>
+              <Button x:Name="TableViewButton" Classes="ghost" views:Planned.Feature="{x:Static planned:PlannedFeatures.TableView}">
+                <mi:MaterialIcon Kind="TableLarge" />
+              </Button>
+              <Button x:Name="GridViewButton" Classes="ghost" views:Planned.Feature="{x:Static planned:PlannedFeatures.GridView}">
+                <mi:MaterialIcon Kind="ViewGridOutline" />
+              </Button>
+              <Border Width="1" Margin="4,6" Background="{DynamicResource ScCardBorderBrush}" />
+              <Button x:Name="SaveSearchButton" Classes="ghost" views:Planned.Feature="{x:Static planned:PlannedFeatures.SaveSearch}">
+                <mi:MaterialIcon Kind="StarOutline" />
+              </Button>
+              <Button x:Name="ExportResultsButton" Classes="ghost" views:Planned.Feature="{x:Static planned:PlannedFeatures.ExportResults}">
+                <mi:MaterialIcon Kind="FileExportOutline" />
+              </Button>
+              </StackPanel>
             </StackPanel>
           </Grid>
           <StackPanel x:Name="SearchErrorPanel"
@@ -114,13 +161,18 @@
                    Background="Transparent">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:SearchResultItem">
-                <Grid ColumnDefinitions="Auto,*">
-                  <Panel x:Name="ResultThumbnail" Width="64" Height="84" VerticalAlignment="Top">
+                <Grid ColumnDefinitions="Auto,Auto,*">
+                  <CheckBox x:Name="ResultSelectBox"
+                            VerticalAlignment="Top"
+                            Margin="0,28,10,0"
+                            MinWidth="0"
+                            views:Planned.Feature="{x:Static planned:PlannedFeatures.SelectResult}" />
+                  <Panel x:Name="ResultThumbnail" Grid.Column="1" Width="64" Height="84" VerticalAlignment="Top">
                     <Border Classes="thumbnailPlaceholder" />
                     <Image Source="{Binding Image, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}"
                            Stretch="Uniform" />
                   </Panel>
-                  <StackPanel Grid.Column="1" Spacing="4" Margin="14,0,0,0">
+                  <StackPanel Grid.Column="2" Spacing="4" Margin="14,0,0,0">
                     <Grid ColumnDefinitions="Auto,*,Auto">
                       <Border x:Name="ResultTypeBadge" Classes="typeBadge" Margin="0,0,8,0" IsVisible="{Binding HasTypeLabel}">
                         <StackPanel Orientation="Horizontal" Spacing="3">

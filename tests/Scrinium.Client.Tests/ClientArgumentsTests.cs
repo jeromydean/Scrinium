@@ -31,6 +31,23 @@ public class ClientArgumentsTests
   }
 
   [Fact]
+  public void Parse_NoHidePlannedFlag_ShowsPlannedParts()
+  {
+    Assert.False(ClientArguments.Parse(["--api-url", "https://api.example"]).HidePlanned);
+  }
+
+  [Theory]
+  [InlineData("--hide-planned")]
+  [InlineData("--HIDE-PLANNED")]
+  public void Parse_HidePlannedFlag_HidesPlannedParts(string flag)
+  {
+    ClientSettings settings = ClientArguments.Parse(["--api-url", "https://api.example", flag]);
+
+    Assert.True(settings.HidePlanned);
+    Assert.Equal(new Uri("https://api.example/"), settings.ApiBaseUrl);
+  }
+
+  [Fact]
   public void Parse_BothOptions_ReturnsBoth()
   {
     ClientSettings settings = ClientArguments.Parse(["--authority", "https://id.example/realms/x", "--api-url", "https://api.example"]);

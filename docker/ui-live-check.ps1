@@ -13,6 +13,9 @@
 #   .\docker\ui-live-check.ps1 -Only thumbnails      # one check
 #   .\docker\ui-live-check.ps1 -Output C:\temp\shots # where screenshots go (default: the tool's screenshots\ folder)
 #
+# Before the checks, every PLAN item named by a planned part (UI-28, PlannedFeatures.cs) must still be
+# open in PLAN.md: when an item ships, its planned parts are enabled and their catalog entries removed.
+#
 # Exits 0 when every check passes, 1 when one fails or the stack isn't ready, 2 for bad arguments.
 
 [CmdletBinding()]
@@ -27,6 +30,17 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repoRoot 'src\Scrinium.Desktop.LiveCheck'
+
+# UI-28: nothing is shown disabled without an open PLAN item behind it.
+$catalog = Get-Content -Raw (Join-Path $repoRoot 'src\Scrinium.Client\Planned\PlannedFeatures.cs')
+$plan = Get-Content -Raw (Join-Path $repoRoot 'PLAN.md')
+$planIds = [regex]::Matches($catalog, '"([A-Z]+-[0-9]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+$closed = @($planIds | Where-Object { $plan -notmatch ('(?m)^- \[ \] \*\*' + [regex]::Escape($_) + '\*\*') })
+if ($closed.Count -gt 0) {
+  Write-Host "  FAIL  planned parts: no open PLAN item for $($closed -join ', '). Enable the part and remove its PlannedFeatures entry, or reopen the item."
+  exit 1
+}
+Write-Host "  PASS  planned parts: $($planIds.Count) PLAN items behind them are open"
 
 # The refresh token lets the client renew against Keycloak (the 'renewal' check, UI-6).
 $response = if ($User) { & "$PSScriptRoot\get-dev-token.ps1" -User $User -Raw } else { & "$PSScriptRoot\get-dev-token.ps1" -Raw }

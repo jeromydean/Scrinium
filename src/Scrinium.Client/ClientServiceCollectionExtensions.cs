@@ -34,6 +34,7 @@ public static class ClientServiceCollectionExtensions
     {
       o.ApiBaseUrl = BaseAddress.Create(settings.ApiBaseUrl.ToString());
       o.Authority = settings.Authority;
+      o.HidePlanned = settings.HidePlanned;
     });
     services.TryAddSingleton(TimeProvider.System);
     services.AddSingleton<ITokenStore, InMemoryTokenStore>();

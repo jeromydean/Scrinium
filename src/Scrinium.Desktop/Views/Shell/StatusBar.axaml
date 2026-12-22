@@ -1,9 +1,12 @@
 <!-- UI-16: the status bar. The connection dot and the API host (or the problem), the uploads still
-     running, and a reminder that results are filtered by the user's access. -->
+     running, and a reminder that results are filtered by the user's access. UI-28: the index status
+     and the session timer are planned parts; they name themselves, never a made-up state. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:planned="using:Scrinium.Client.Planned"
              x:Class="Scrinium.Desktop.Views.Shell.StatusBar"
              x:DataType="vm:MainWindowViewModel"
              Height="26">
@@ -32,6 +35,15 @@
                      TextTrimming="CharacterEllipsis"
                      Text="{Binding ConnectionText}" />
         </StackPanel>
+        <StackPanel x:Name="IndexStatusPanel"
+                    Orientation="Horizontal"
+                    Spacing="5"
+                    Background="Transparent"
+                    views:Planned.Feature="{x:Static planned:PlannedFeatures.IndexStatus}">
+          <mi:MaterialIcon Kind="DatabaseSearchOutline" Width="13" Height="13" VerticalAlignment="Center"
+                           Foreground="{DynamicResource ScFaintForegroundBrush}" />
+          <TextBlock Classes="tiny faint" VerticalAlignment="Center" Text="Search index status" />
+        </StackPanel>
         <StackPanel x:Name="ActiveUploadsPanel"
                     Orientation="Horizontal"
                     Spacing="5"
@@ -45,6 +57,16 @@
         </StackPanel>
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
+        <StackPanel x:Name="SessionTimerPanel"
+                    Orientation="Horizontal"
+                    Spacing="5"
+                    Margin="0,0,16,0"
+                    Background="Transparent"
+                    views:Planned.Feature="{x:Static planned:PlannedFeatures.SessionTimer}">
+          <mi:MaterialIcon Kind="TimerOutline" Width="13" Height="13" VerticalAlignment="Center"
+                           Foreground="{DynamicResource ScFaintForegroundBrush}" />
+          <TextBlock Classes="tiny faint" VerticalAlignment="Center" Text="Session timer" />
+        </StackPanel>
         <mi:MaterialIcon Kind="ShieldLockOutline" Width="13" Height="13" VerticalAlignment="Center"
                          Foreground="{DynamicResource ScMutedForegroundBrush}" />
         <TextBlock x:Name="AccessNoteText"

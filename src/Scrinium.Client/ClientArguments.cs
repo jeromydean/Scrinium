@@ -9,9 +9,12 @@ public static class ClientArguments
   /// <summary>The option that sets the sign-in issuer, e.g. <c>--authority http://localhost:8180/realms/scrinium</c>.</summary>
   public const string AuthorityOption = "--authority";
 
+  /// <summary>The flag that hides the planned parts shown disabled (UI-28): <c>--hide-planned</c>, no value.</summary>
+  public const string HidePlannedOption = "--hide-planned";
+
   /// <summary>
-  /// Returns the settings from <c>--api-url</c> and <c>--authority</c>; each falls back to its
-  /// default in <see cref="ScriniumClientOptions"/>. Other arguments are ignored.
+  /// Returns the settings from <c>--api-url</c>, <c>--authority</c> and <c>--hide-planned</c>; each
+  /// falls back to its default in <see cref="ScriniumClientOptions"/>. Other arguments are ignored.
   /// </summary>
   /// <param name="args">The command-line arguments.</param>
   /// <returns>The settings; the API address ends with <c>/</c>.</returns>
@@ -26,7 +29,8 @@ public static class ClientArguments
 
     return new ClientSettings(
       apiUrl is null ? ScriniumClientOptions.DefaultApiBaseUrl : ParseUrl(apiUrl, BaseAddress.Create, nameof(args)),
-      authority is null ? ScriniumClientOptions.DefaultAuthority : ParseUrl(authority, CreateAbsoluteHttpUri, nameof(args)));
+      authority is null ? ScriniumClientOptions.DefaultAuthority : ParseUrl(authority, CreateAbsoluteHttpUri, nameof(args)),
+      args.Any(a => string.Equals(a, HidePlannedOption, StringComparison.OrdinalIgnoreCase)));
   }
 
   private static string? FindValue(string[] args, string option)

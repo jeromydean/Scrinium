@@ -1444,16 +1444,17 @@ public sealed partial class MainWindowTests
     }
   }
 
+  // UI-28: the tooltip names the PLAN items that build the area (was a plain "Coming soon", UI-16).
   [AvaloniaTheory]
-  [InlineData("RailHome", "Home")]
-  [InlineData("RailOpen", "Open")]
-  [InlineData("RailSaved", "Saved")]
-  [InlineData("RailTags", "Tags")]
-  [InlineData("RailInbox", "Inbox")]
-  [InlineData("RailProcessing", "Processing")]
-  [InlineData("RailAudit", "Audit")]
-  [InlineData("RailAdmin", "Admin")]
-  public void RailEntry_NotBuiltYet_IsDisabledAndComingSoon(string name, string label)
+  [InlineData("RailHome", "Home", "UI-23")]
+  [InlineData("RailOpen", "Open", "UI-18")]
+  [InlineData("RailSaved", "Saved", "SEARCH-18")]
+  [InlineData("RailTags", "Tags", "LATER-1, UI-22")]
+  [InlineData("RailInbox", "Inbox", "INBOX-1")]
+  [InlineData("RailProcessing", "Processing", "UI-20")]
+  [InlineData("RailAudit", "Audit", "AUDIT-2")]
+  [InlineData("RailAdmin", "Admin", "UI-22")]
+  public void RailEntry_NotBuiltYet_IsDisabledAndNamesItsPlanItems(string name, string label, string planIds)
   {
     (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
     try
@@ -1462,7 +1463,7 @@ public sealed partial class MainWindowTests
 
       Assert.False(entry.IsEffectivelyEnabled);
       Assert.DoesNotContain("active", entry.Classes);
-      Assert.Equal("Coming soon", ToolTip.GetTip(entry));
+      Assert.StartsWith($"Coming soon: {label} ({planIds})\n", ToolTip.GetTip(entry) as string, StringComparison.Ordinal);
       Assert.True(ToolTip.GetShowOnDisabled(entry));
       Assert.Equal(label + ", coming soon", AutomationProperties.GetName(entry));
       Assert.Contains(label, TextsIn(entry));
@@ -1815,7 +1816,8 @@ public sealed partial class MainWindowTests
     ISignInFlow? signInFlow = null,
     IFilePicker? filePicker = null,
     TimeProvider? uploadClock = null,
-    FakeTimeProvider? searchClock = null)
+    FakeTimeProvider? searchClock = null,
+    IOptions<ScriniumClientOptions>? options = null)
   {
     AuthenticationService authentication = new(
       signInFlow ?? new Mock<ISignInFlow>().Object,
@@ -1826,7 +1828,7 @@ public sealed partial class MainWindowTests
     MainWindowViewModel viewModel = new(
       apiClient,
       authentication,
-      ClientOptions,
+      options ?? ClientOptions,
       new SearchViewModel(apiClient, searchClock ?? LocalClock()),
       new UploadViewModel(apiClient, filePicker ?? new Mock<IFilePicker>().Object, uploadClock ?? new FakeTimeProvider()),
       new ViewerViewModel(apiClient));

@@ -255,6 +255,13 @@ public sealed class LiveSession
       ct);
   }
 
+  /// <summary>Moves the real mouse pointer onto the middle of the control (e.g. to open its tooltip).</summary>
+  public void Hover(Control control)
+  {
+    Window.MouseMove(CenterOf(control));
+    Dispatcher.UIThread.RunJobs();
+  }
+
   private Point CenterOf(Control control)
   {
     ArgumentNullException.ThrowIfNull(control);

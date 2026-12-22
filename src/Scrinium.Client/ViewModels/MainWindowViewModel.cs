@@ -44,6 +44,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Viewer = viewer;
     ApiBaseUrl = options.Value.ApiBaseUrl.ToString();
     ApiHost = options.Value.ApiBaseUrl.Authority;
+    HidePlanned = options.Value.HidePlanned;
     _uiContext = SynchronizationContext.Current;
     _authentication.SessionEnded += OnSessionEnded;
     RefreshSignedIn();
@@ -54,6 +55,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   /// <summary>The API's host and port as the status bar shows them, e.g. <c>localhost:5000</c> (default ports left out).</summary>
   public string ApiHost { get; }
+
+  /// <summary>
+  /// <c>true</c> when the planned parts shown disabled (UI-28) are hidden (<see cref="ScriniumClientOptions.HidePlanned"/>).
+  /// </summary>
+  public bool HidePlanned { get; }
 
   /// <summary>The search box and result list.</summary>
   public SearchViewModel Search { get; }

@@ -1,11 +1,13 @@
 <!-- UI-16: the viewer area: the page toolbar, the thumbnail strip and the page. Its data context is the
-     main window's view model. -->
+     main window's view model. UI-28: zoom, fit, rotate, find (UI-18), selectable OCR text (VIEW-2),
+     download (ASM-2) and the details panel (UI-14) are planned parts in the toolbar. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              xmlns:vm="using:Scrinium.Client.ViewModels"
              xmlns:viewer="using:Scrinium.Desktop.Viewer"
              xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:planned="using:Scrinium.Client.Planned"
              x:Class="Scrinium.Desktop.Views.Viewer.ViewerView"
              x:DataType="vm:MainWindowViewModel">
   <UserControl.Styles>
@@ -64,6 +66,39 @@
                   ToolTip.Tip="Last page (End)" AutomationProperties.Name="Last page">
             <mi:MaterialIcon Kind="PageLast" />
           </Button>
+          <Border Width="1" Margin="6,8" Background="{DynamicResource ScCardBorderBrush}" />
+          <Button x:Name="ZoomOutButton" Classes="iconOnly" views:Planned.Feature="{x:Static planned:PlannedFeatures.ZoomOut}">
+            <mi:MaterialIcon Kind="MagnifyMinusOutline" />
+          </Button>
+          <Button x:Name="ZoomInButton" Classes="iconOnly" views:Planned.Feature="{x:Static planned:PlannedFeatures.ZoomIn}">
+            <mi:MaterialIcon Kind="MagnifyPlusOutline" />
+          </Button>
+          <Button x:Name="FitWidthButton" Classes="iconOnly" views:Planned.Feature="{x:Static planned:PlannedFeatures.FitWidth}">
+            <mi:MaterialIcon Kind="ArrowExpandHorizontal" />
+          </Button>
+          <Button x:Name="RotateButton" Classes="iconOnly" views:Planned.Feature="{x:Static planned:PlannedFeatures.Rotate}">
+            <mi:MaterialIcon Kind="RotateRight" />
+          </Button>
+          <Border Width="1" Margin="6,8" Background="{DynamicResource ScCardBorderBrush}" />
+          <TextBox x:Name="FindInDocumentBox"
+                   Width="190"
+                   VerticalAlignment="Center"
+                   PlaceholderText="Find in document"
+                   views:Planned.Feature="{x:Static planned:PlannedFeatures.FindInDocument}">
+            <TextBox.InnerLeftContent>
+              <mi:MaterialIcon Kind="Magnify" Width="15" Height="15" Margin="8,0,0,0"
+                               Foreground="{DynamicResource ScFaintForegroundBrush}" />
+            </TextBox.InnerLeftContent>
+          </TextBox>
+          <ToggleButton x:Name="OcrTextLayerButton" Classes="iconOnly" views:Planned.Feature="{x:Static planned:PlannedFeatures.OcrTextLayer}">
+            <mi:MaterialIcon Kind="FormatTextVariantOutline" />
+          </ToggleButton>
+          <Button x:Name="DownloadButton" Classes="iconOnly" views:Planned.Feature="{x:Static planned:PlannedFeatures.Download}">
+            <mi:MaterialIcon Kind="TrayArrowDown" />
+          </Button>
+          <ToggleButton x:Name="DetailsPanelButton" Classes="iconOnly" views:Planned.Feature="{x:Static planned:PlannedFeatures.DetailsPanel}">
+            <mi:MaterialIcon Kind="PageLayoutSidebarRight" />
+          </ToggleButton>
         </StackPanel>
       </Grid>
       <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Viewer.HasPageError}">

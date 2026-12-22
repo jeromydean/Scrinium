@@ -17,6 +17,7 @@
         MinWidth="1100"
         MinHeight="680"
         Background="{DynamicResource ScWindowBackgroundBrush}"
+        Classes.hidePlanned="{Binding HidePlanned}"
         DragDrop.AllowDrop="True">
   <Panel>
     <DockPanel>

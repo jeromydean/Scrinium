@@ -1,0 +1,17 @@
+<!-- UI-28: a planned section of a panel (e.g. the filter panel's Saved searches): its heading, the
+     purple tag naming its PLAN items, and one muted line saying what it will do. Never sample values. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:planned="using:Scrinium.Client.Planned"
+             x:Class="Scrinium.Desktop.Views.PlannedSection"
+             x:DataType="planned:PlannedFeature">
+  <StackPanel Spacing="4">
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock x:Name="PlannedHeading" Classes="label" Text="{Binding Heading}" VerticalAlignment="Center" />
+      <Border x:Name="PlannedTag" Grid.Column="1" Classes="planned">
+        <TextBlock Text="{Binding PlanIdText}" />
+      </Border>
+    </Grid>
+    <TextBlock x:Name="PlannedDescription" Classes="small faint" Text="{Binding Description}" TextWrapping="Wrap" />
+  </StackPanel>
+</UserControl>
