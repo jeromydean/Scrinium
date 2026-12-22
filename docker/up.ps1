@@ -66,7 +66,7 @@ Write-Host ''
 Write-Host 'Scrinium dev stack is up (details: docker/README.md)' -ForegroundColor Green
 Write-Host "  pgAdmin     http://localhost:5050          (no login; server 'Scrinium (dev)' preconfigured)"
 Write-Host "  PostgreSQL  localhost:5432                 db '$($config.POSTGRES_DB)', user '$($config.POSTGRES_USER)'"
-Write-Host '  Solr        http://localhost:8983/solr/    core ''scrinium'''
+Write-Host '  OpenSearch  http://localhost:9200/         index ''scrinium'' (created by the Worker; no login, dev only)'
 Write-Host '  SeaweedFS   http://localhost:8888/         filer   (master UI: http://localhost:9333)'
 Write-Host '  Gotenberg   http://localhost:3000/         Office/text to PDF (processing worker only)'
 Write-Host '  Tika        http://localhost:9998/         metadata and page text (processing worker only)'

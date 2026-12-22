@@ -1,5 +1,5 @@
 using Scrinium.Core.Models;
-using Scrinium.Infrastructure.Search.Solr;
+using Scrinium.Infrastructure.Search;
 
 namespace Scrinium.Infrastructure.Tests;
 

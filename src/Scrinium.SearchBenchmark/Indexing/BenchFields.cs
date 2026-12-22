@@ -1,8 +1,26 @@
-namespace Scrinium.SearchBenchmark.Solr;
+namespace Scrinium.SearchBenchmark.Indexing;
 
-/// <summary>The benchmark-only Solr fields and document kinds, added next to the production schema.</summary>
+/// <summary>
+/// The benchmark-only fields and document kinds, added next to the production mapping. The world still
+/// holds bundle, container and meta documents (from the SEARCH-7 variants); production holds sheets only.
+/// </summary>
 public static class BenchFields
 {
+  /// <summary>The document kind: <see cref="SheetDocType"/>, <see cref="BundleDocType"/>, <see cref="ContainerDocType"/> or <see cref="MetaDocType"/>.</summary>
+  public const string DocType = "doc_type";
+
+  /// <summary><c>doc_type</c> of a sheet.</summary>
+  public const string SheetDocType = "sheet";
+
+  /// <summary><c>doc_type</c> of a bundle document.</summary>
+  public const string BundleDocType = "bundle";
+
+  /// <summary>When a bundle was created, on bundle documents only.</summary>
+  public const string CreatedAt = "created_at";
+
+  /// <summary>A bundle's effective tokens, on bundle documents only (variant A's join target on Solr).</summary>
+  public const string BundleAccessTokens = "allowed_access_tokens";
+
   /// <summary>Variants B and D: the sheet's container id (also on the container document, for D's join).</summary>
   public const string ContainerId = "bench_container_id";
 

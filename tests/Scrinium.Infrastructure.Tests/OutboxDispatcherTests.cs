@@ -73,13 +73,13 @@ public class OutboxDispatcherTests
     SetupClaim(first, second);
     _consumer
       .Setup(c => c.HandleBatchAsync(It.IsAny<IReadOnlyList<OutboxMessage>>(), It.IsAny<CancellationToken>()))
-      .ThrowsAsync(new HttpRequestException("Solr down"));
+      .ThrowsAsync(new HttpRequestException("Search index down"));
     SetupFail(1);
 
     await CreateDispatcher(_consumer.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
 
-    _repository.Verify(r => r.FailAsync("indexer", WorkerId.Value, first.Id, "Solr down", It.IsAny<CancellationToken>()), Times.Once);
-    _repository.Verify(r => r.FailAsync("indexer", WorkerId.Value, second.Id, "Solr down", It.IsAny<CancellationToken>()), Times.Once);
+    _repository.Verify(r => r.FailAsync("indexer", WorkerId.Value, first.Id, "Search index down", It.IsAny<CancellationToken>()), Times.Once);
+    _repository.Verify(r => r.FailAsync("indexer", WorkerId.Value, second.Id, "Search index down", It.IsAny<CancellationToken>()), Times.Once);
     _repository.Verify(r => r.CompleteAsync(
       It.IsAny<string>(), It.IsAny<string>(), It.Is<IReadOnlyCollection<Identity>>(ids => ids.Count > 0), It.IsAny<CancellationToken>()), Times.Never);
   }

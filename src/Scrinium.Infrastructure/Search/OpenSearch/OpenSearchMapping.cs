@@ -1,15 +1,12 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
 /// <summary>
-/// The OpenSearch index's settings and mapping (SEARCH-12 spike). The documents are the Solr ones
-/// (<see cref="SolrSheetDocument"/>, <see cref="SolrBundleDocument"/>), so the fields are
-/// <see cref="SolrSchema.RequiredFields"/> plus <c>id</c>, each Solr type translated to its OpenSearch
-/// counterpart. The mapping is <c>"dynamic": "strict"</c> (an unknown field is an error, not a guess) and
-/// requires routing on every write, so a bundle's documents always share a shard.
+/// The OpenSearch index's settings and mapping: the fields of <see cref="OpenSearchSheetDocument"/>. The
+/// mapping is <c>"dynamic": "strict"</c> (an unknown field is an error, not a guess) and requires routing
+/// on every write, so a bundle's sheets always share a shard (the collapse and the bundle count need that).
 /// </summary>
 /// <remarks>
 /// The <c>standard</c> and file name fields drop English stop words from query text (but not when
@@ -20,10 +17,14 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// </remarks>
 public static class OpenSearchMapping
 {
-  /// <summary>The analyzer for file names, equal to Solr's <see cref="SolrSchema.FileNameType"/>.</summary>
-  public const string FileNameAnalyzer = SolrSchema.FileNameTypeName;
+  /// <summary>
+  /// The analyzer for file names. It splits a file name at whitespace, <c>.</c>, <c>_</c>, <c>-</c>,
+  /// parentheses and brackets, then lowercases and folds accents: <c>Invoice_2024-03.pdf</c> becomes
+  /// <c>invoice</c>, <c>2024</c>, <c>03</c>, <c>pdf</c>.
+  /// </summary>
+  public const string FileNameAnalyzer = "text_filename";
 
-  /// <summary>The pattern <see cref="FileNameAnalyzer"/> splits at, the one in <see cref="SolrSchema.FileNameType"/>.</summary>
+  /// <summary>The pattern <see cref="FileNameAnalyzer"/> splits at.</summary>
   public const string FileNamePattern = """[\s._\-()\[\]]+""";
 
   /// <summary>
@@ -40,41 +41,35 @@ public static class OpenSearchMapping
 
   private const string FileNameTokenizer = "filename_tokenizer";
 
-  /// <summary>
-  /// The mapping of each field: its OpenSearch type and, for text, its analyzer. Keyed by field name, in
-  /// <see cref="SolrSchema.RequiredFields"/> order after <c>id</c>.
-  /// </summary>
+  /// <summary>The mapping of each field: its OpenSearch type and, for text, its analyzers.</summary>
   public static IReadOnlyList<OpenSearchFieldMapping> Fields { get; } =
   [
-    new(SolrQuery.IdField, "keyword"),
-    .. SolrSchema.RequiredFields.Select(f => Translate(f.Name, f.Type)),
+    Keyword(OpenSearchFields.IdField),
+    Keyword(OpenSearchFields.BundleIdField),
+    Keyword(OpenSearchFields.SheetIdField),
+    new(OpenSearchFields.PositionField, "long"),
+    Keyword(OpenSearchFields.SourceFileIdField),
+    new(OpenSearchFields.SourceIndexField, "integer"),
+    new(OpenSearchFields.DocNumberField, "long"),
+    new(OpenSearchFields.PageTextField, "text", "english"),
+    Keyword(OpenSearchFields.TextSourceField),
+    Keyword(OpenSearchFields.AccessTokensField),
+    new(OpenSearchFields.UploadedAtField, "date"),
+    Keyword(OpenSearchFields.UploadedByField),
+    new(OpenSearchFields.FileNameField, "text", FileNameAnalyzer, FileNameSearchAnalyzer),
+    Keyword(OpenSearchFields.FileExtField),
+    Keyword(OpenSearchFields.ContentTypeField),
+    new(OpenSearchFields.FileSizeField, "long"),
+    StandardText(OpenSearchFields.FileTitleField),
+    StandardText(OpenSearchFields.FileAuthorField),
+    StandardText(OpenSearchFields.FileSubjectField),
+    StandardText(OpenSearchFields.FileKeywordsField),
+    new(OpenSearchFields.FileCreatedField, "date"),
+    new(OpenSearchFields.FileModifiedField, "date"),
+    Keyword(OpenSearchFields.FileCreatorAppField),
+    Keyword(OpenSearchFields.FileMetaField),
+    StandardText(OpenSearchFields.FileMetaTextField),
   ];
-
-  /// <summary>
-  /// Translates one Solr field type to OpenSearch: <c>string</c> → <c>keyword</c>, <c>plong</c> →
-  /// <c>long</c>, <c>pint</c> → <c>integer</c>, <c>pdate</c> → <c>date</c>, <c>text_en</c> → <c>text</c>
-  /// with the <c>english</c> analyzer, <c>text_general</c> → <c>text</c> with <c>standard</c> (searched
-  /// with <see cref="StandardSearchAnalyzer"/>), <c>text_filename</c> → <c>text</c> with
-  /// <see cref="FileNameAnalyzer"/> (searched with <see cref="FileNameSearchAnalyzer"/>).
-  /// </summary>
-  /// <exception cref="ArgumentException"><paramref name="solrType"/> has no translation.</exception>
-  public static OpenSearchFieldMapping Translate(string name, string solrType)
-  {
-    ArgumentException.ThrowIfNullOrWhiteSpace(name);
-    ArgumentNullException.ThrowIfNull(solrType);
-
-    return solrType switch
-    {
-      "string" => new(name, "keyword"),
-      "plong" => new(name, "long"),
-      "pint" => new(name, "integer"),
-      "pdate" => new(name, "date"),
-      "text_en" => new(name, "text", "english"),
-      "text_general" => new(name, "text", "standard", StandardSearchAnalyzer),
-      SolrSchema.FileNameTypeName => new(name, "text", FileNameAnalyzer, FileNameSearchAnalyzer),
-      _ => throw new ArgumentException("Solr type '" + solrType + "' of field '" + name + "' has no OpenSearch mapping.", nameof(solrType)),
-    };
-  }
 
   /// <summary>The <c>mappings</c> object: strict, routing required, every field of <see cref="Fields"/>.</summary>
   public static JsonObject BuildMappings()
@@ -96,7 +91,7 @@ public static class OpenSearchMapping
   /// <summary>The body that creates the index: shards, replicas, refresh interval, the file name analyzer and the mappings.</summary>
   /// <param name="shards">Primary shards (fixed at creation).</param>
   /// <param name="replicas">Replicas of each primary.</param>
-  /// <param name="refreshInterval">How often new writes become searchable, e.g. <c>1s</c> (like Solr's <c>commitWithin=1000</c>).</param>
+  /// <param name="refreshInterval">How often new writes become searchable, e.g. <c>1s</c>.</param>
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="shards"/> is below 1 or <paramref name="replicas"/> is negative.</exception>
   /// <exception cref="ArgumentException"><paramref name="refreshInterval"/> is blank.</exception>
   public static JsonObject BuildCreateIndexBody(int shards = 1, int replicas = 0, string refreshInterval = "1s")
@@ -151,4 +146,9 @@ public static class OpenSearchMapping
       ["mappings"] = BuildMappings(),
     };
   }
+
+  private static OpenSearchFieldMapping Keyword(string name) => new(name, "keyword");
+
+  // Words split by the standard tokenizer; query text also loses English stop words (see the remarks).
+  private static OpenSearchFieldMapping StandardText(string name) => new(name, "text", "standard", StandardSearchAnalyzer);
 }

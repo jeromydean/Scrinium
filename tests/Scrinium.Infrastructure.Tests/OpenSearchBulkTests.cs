@@ -10,36 +10,33 @@ public class OpenSearchBulkTests
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
 
   [Fact]
-  public void BuildBody_BundleAndSheet_IndexesBundleFirstEachRoutedByItsBundle()
+  public void BuildBody_Sheet_IsIndexedRoutedByItsBundleWithItsBundlesTokens()
   {
     (Bundle bundle, SheetIndexEntry sheet) = CreateBundle();
 
-    string? body = OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [bundle], [], []));
+    string? body = OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [], []));
 
     string[] lines = Lines(body);
-    Assert.Equal(4, lines.Length);
-    AssertAction(lines[0], "index", bundle.Id.Value + "!bundle", bundle.Id.Value.ToString());
-    AssertAction(lines[2], "index", bundle.Id.Value + "!" + sheet.Sheet.Id.Value, bundle.Id.Value.ToString());
-    using (JsonDocument sheetDoc = JsonDocument.Parse(lines[3]))
+    Assert.Equal(2, lines.Length);
+    AssertAction(lines[0], "index", bundle.Id.Value + "!" + sheet.Sheet.Id.Value, bundle.Id.Value.ToString());
+    using (JsonDocument sheetDoc = JsonDocument.Parse(lines[1]))
     {
       Assert.Equal("user_1", Assert.Single(sheetDoc.RootElement.GetProperty("access_tokens").EnumerateArray()).GetString());
-      Assert.False(sheetDoc.RootElement.TryGetProperty("allowed_access_tokens", out _));
     }
   }
 
   [Fact]
-  public void BuildBody_Deletes_RouteEachByTheBundleItWasFiledUnderAndDropDuplicates()
+  public void BuildBody_Deletes_RouteEachByTheBundleItWasFiledUnderAndDropDuplicatesButLeaveBundleDeletesOut()
   {
     Identity bundle = Identity.FromGuid(Guid.NewGuid());
     Identity oldBundle = Identity.FromGuid(Guid.NewGuid());
     Identity sheet = Identity.FromGuid(Guid.NewGuid());
 
-    string? body = OpenSearchBulk.BuildBody(new SearchIndexBatch([], [], [new SheetDocumentKey(oldBundle, sheet), new SheetDocumentKey(oldBundle, sheet)], [bundle]));
+    string? body = OpenSearchBulk.BuildBody(new SearchIndexBatch([], [new SheetDocumentKey(oldBundle, sheet), new SheetDocumentKey(oldBundle, sheet)], [bundle]));
 
     string[] lines = Lines(body);
-    Assert.Equal(2, lines.Length);
-    AssertAction(lines[0], "delete", bundle.Value + "!bundle", bundle.Value.ToString());
-    AssertAction(lines[1], "delete", oldBundle.Value + "!" + sheet.Value, oldBundle.Value.ToString());
+    // A bundle's sheets go by _delete_by_query (OpenSearchSearchService), not by id.
+    AssertAction(Assert.Single(lines), "delete", oldBundle.Value + "!" + sheet.Value, oldBundle.Value.ToString());
   }
 
   [Fact]
@@ -49,11 +46,17 @@ public class OpenSearchBulkTests
   }
 
   [Fact]
+  public void BuildBody_OnlyBundleDeletes_ReturnsNull()
+  {
+    Assert.Null(OpenSearchBulk.BuildBody(new SearchIndexBatch([], [], [Identity.FromGuid(Guid.NewGuid())])));
+  }
+
+  [Fact]
   public void BuildBody_DocumentIndexedAndDeleted_ThrowsArgumentException()
   {
     (Bundle bundle, SheetIndexEntry sheet) = CreateBundle();
 
-    Assert.Throws<ArgumentException>(() => OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [], [new SheetDocumentKey(bundle.Id, sheet.Sheet.Id)], [])));
+    Assert.Throws<ArgumentException>(() => OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [new SheetDocumentKey(bundle.Id, sheet.Sheet.Id)], [])));
   }
 
   [Fact]

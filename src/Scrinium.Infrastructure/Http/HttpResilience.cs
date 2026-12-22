@@ -8,7 +8,7 @@ namespace Scrinium.Infrastructure.Http;
 
 /// <summary>
 /// The standard retries, timeouts and circuit breaker for the typed <see cref="HttpClient"/>s that
-/// call Scrinium's internal services (SeaweedFS, Solr, Gotenberg, Tika; later S3).
+/// call Scrinium's internal services (SeaweedFS, OpenSearch, Gotenberg, Tika; later S3).
 /// </summary>
 /// <remarks>
 /// Every request is tried at most 1 + <see cref="MaxRetries"/> times, with exponential backoff and
@@ -22,7 +22,7 @@ public static class HttpResilience
   /// <summary>Configuration section of the blob storage client.</summary>
   public const string StorageSection = "Http:Resilience:Storage";
 
-  /// <summary>Configuration section of the Solr clients.</summary>
+  /// <summary>Configuration section of the search clients (OpenSearch).</summary>
   public const string SearchSection = "Http:Resilience:Search";
 
   /// <summary>Configuration section of the document converter client (Gotenberg).</summary>

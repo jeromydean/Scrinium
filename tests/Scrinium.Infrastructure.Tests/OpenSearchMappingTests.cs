@@ -1,44 +1,57 @@
 using System.Text.Json.Nodes;
+using Scrinium.Core.Ingestion;
+using Scrinium.Core.Models;
+using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Search.OpenSearch;
-using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Infrastructure.Tests;
 
 public class OpenSearchMappingTests
 {
   [Fact]
-  public void Fields_EverySolrFieldAndTheId_AreMapped()
+  public void Fields_EveryFieldOfAFullSheetDocument_IsMappedOnce()
   {
-    IEnumerable<string> expected = new[] { SolrQuery.IdField }.Concat(SolrSchema.RequiredFields.Select(f => f.Name));
+    // The mapping is strict: a document field it doesn't list makes OpenSearch reject the document.
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, DateTimeOffset.UnixEpoch, "alice");
+    sheet.SetPageText("text", PageTextSource.Ocr);
+    SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
+    List<MetadataEntry> metadata =
+    [
+      new(FileMetadataKeys.Title, "t"),
+      new(FileMetadataKeys.Author, "a"),
+      new(FileMetadataKeys.Subject, "s"),
+      new(FileMetadataKeys.Keyword, "k"),
+      new(FileMetadataKeys.Created, "2024-01-02T03:04:05Z"),
+      new(FileMetadataKeys.Modified, "2024-01-02T03:04:05Z"),
+      new(FileMetadataKeys.CreatorApp, "app"),
+    ];
 
-    Assert.Equal(expected, OpenSearchMapping.Fields.Select(f => f.Name));
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 1, file, metadata, ["user:alice"]));
+
+    List<string> mapped = OpenSearchMapping.Fields.Select(f => f.Name).ToList();
+    Assert.Equal(mapped.Count, mapped.Distinct().Count());
+    Assert.All(document.Keys, key => Assert.Contains(key, mapped));
+    Assert.Equal(mapped.Order(StringComparer.Ordinal), document.Keys.Order(StringComparer.Ordinal));
   }
 
   [Theory]
-  [InlineData("string", "keyword", null, null)]
-  [InlineData("plong", "long", null, null)]
-  [InlineData("pint", "integer", null, null)]
-  [InlineData("pdate", "date", null, null)]
-  [InlineData("text_en", "text", "english", null)]
-  [InlineData("text_general", "text", "standard", OpenSearchMapping.StandardSearchAnalyzer)]
-  [InlineData("text_filename", "text", OpenSearchMapping.FileNameAnalyzer, OpenSearchMapping.FileNameSearchAnalyzer)]
-  public void Translate_SolrType_GivesTheOpenSearchTypeAndAnalyzers(string solrType, string type, string? analyzer, string? searchAnalyzer)
+  [InlineData(OpenSearchFields.BundleIdField, "keyword", null, null)]
+  [InlineData(OpenSearchFields.PositionField, "long", null, null)]
+  [InlineData(OpenSearchFields.SourceIndexField, "integer", null, null)]
+  [InlineData(OpenSearchFields.UploadedAtField, "date", null, null)]
+  [InlineData(OpenSearchFields.PageTextField, "text", "english", null)]
+  [InlineData(OpenSearchFields.FileAuthorField, "text", "standard", OpenSearchMapping.StandardSearchAnalyzer)]
+  [InlineData(OpenSearchFields.FileNameField, "text", OpenSearchMapping.FileNameAnalyzer, OpenSearchMapping.FileNameSearchAnalyzer)]
+  public void Fields_Field_HasItsTypeAndAnalyzers(string name, string type, string? analyzer, string? searchAnalyzer)
   {
-    Assert.Equal(new OpenSearchFieldMapping("f", type, analyzer, searchAnalyzer), OpenSearchMapping.Translate("f", solrType));
-  }
-
-  [Fact]
-  public void Translate_UnknownType_ThrowsArgumentException()
-  {
-    Assert.Throws<ArgumentException>(() => OpenSearchMapping.Translate("f", "pdouble"));
+    Assert.Equal(new OpenSearchFieldMapping(name, type, analyzer, searchAnalyzer), OpenSearchMapping.Fields.Single(f => f.Name == name));
   }
 
   [Fact]
   public void Fields_TokenFields_AreKeywords()
   {
-    Assert.Equal("keyword", OpenSearchMapping.Fields.Single(f => f.Name == SolrQuery.SheetAccessTokensField).Type);
-    Assert.Equal("keyword", OpenSearchMapping.Fields.Single(f => f.Name == SolrQuery.AccessTokensField).Type);
-    Assert.Equal("keyword", OpenSearchMapping.Fields.Single(f => f.Name == SolrQuery.BundleIdField).Type);
+    Assert.Equal("keyword", OpenSearchMapping.Fields.Single(f => f.Name == OpenSearchFields.AccessTokensField).Type);
+    Assert.Equal("keyword", OpenSearchMapping.Fields.Single(f => f.Name == OpenSearchFields.BundleIdField).Type);
   }
 
   [Fact]
@@ -48,7 +61,7 @@ public class OpenSearchMappingTests
 
     Assert.Equal("strict", mappings["dynamic"]?.GetValue<string>());
     Assert.True(mappings["_routing"]?["required"]?.GetValue<bool>());
-    Assert.Equal("""{"type":"text","analyzer":"english"}""", mappings["properties"]?[SolrQuery.PageTextField]?.ToJsonString());
+    Assert.Equal("""{"type":"text","analyzer":"english"}""", mappings["properties"]?[OpenSearchFields.PageTextField]?.ToJsonString());
   }
 
   [Fact]
@@ -63,14 +76,12 @@ public class OpenSearchMappingTests
   }
 
   [Fact]
-  public void BuildCreateIndexBody_FileNameAnalyzer_IsSolrsPatternLowercaseAndAsciiFolding()
+  public void BuildCreateIndexBody_FileNameAnalyzer_IsPatternLowercaseAndAsciiFolding()
   {
     JsonNode? analysis = OpenSearchMapping.BuildCreateIndexBody()["settings"]?["analysis"];
 
     Assert.Equal(OpenSearchMapping.FileNamePattern, analysis?["tokenizer"]?["filename_tokenizer"]?["pattern"]?.GetValue<string>());
-    Assert.Equal(
-      SolrSchema.FileNameType.Analyzer?["tokenizer"]?["pattern"]?.GetValue<string>(),
-      analysis?["tokenizer"]?["filename_tokenizer"]?["pattern"]?.GetValue<string>());
+    Assert.Equal("""[\s._\-()\[\]]+""", OpenSearchMapping.FileNamePattern);
     Assert.Equal("""["lowercase","asciifolding"]""", analysis?["analyzer"]?[OpenSearchMapping.FileNameAnalyzer]?["filter"]?.ToJsonString());
     Assert.Equal("""["lowercase","asciifolding","english_stop"]""", analysis?["analyzer"]?[OpenSearchMapping.FileNameSearchAnalyzer]?["filter"]?.ToJsonString());
   }

@@ -18,7 +18,7 @@ Specs live in `docs/tasks/<ID>.md`. Start each with `# <ID>: <title>` and a `**P
 
 **Files:** <files/folders to change; "copy X" if there is an example in AGENTS.md "Copy these files">
 
-**Out of scope:** <what NOT to touch, e.g. "don't change the Solr schema", "no new packages">
+**Out of scope:** <what NOT to touch, e.g. "don't change the OpenSearch mapping", "no new packages">
 
 **PLAN item:** <roadmap line in PLAN.md this belongs to, or "new">
 ```
@@ -35,7 +35,7 @@ Specs live in `docs/tasks/<ID>.md`. Start each with `# <ID>: <title>` and a `**P
 
 **Files:** `src/Scrinium.Core/Models/`, `tests/Scrinium.Core.Tests/`. Copy the test style of `UploadValidatorTests.cs`.
 
-**Out of scope:** repositories, EF mapping, endpoints, Solr (separate tasks).
+**Out of scope:** repositories, EF mapping, endpoints, OpenSearch (separate tasks).
 
 **PLAN item:** new.
 ```

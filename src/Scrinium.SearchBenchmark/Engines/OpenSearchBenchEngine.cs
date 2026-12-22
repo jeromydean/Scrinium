@@ -4,9 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Scrinium.Core.Models;
 using Scrinium.Infrastructure.Search.OpenSearch;
-using Scrinium.Infrastructure.Search.Solr;
+using Scrinium.SearchBenchmark.Indexing;
 using Scrinium.SearchBenchmark.Queries;
-using Scrinium.SearchBenchmark.Solr;
 
 namespace Scrinium.SearchBenchmark.Engines;
 
@@ -14,7 +13,7 @@ namespace Scrinium.SearchBenchmark.Engines;
 /// OpenSearch under the benchmark (SEARCH-12b): the production mapping (<see cref="OpenSearchMapping"/>)
 /// plus the benchmark fields, one primary shard and no replicas, variant C only. A sheet's
 /// <c>bench_sheet_tokens</c> are also written to the production <c>access_tokens</c>, so each request is
-/// exactly <see cref="OpenSearchSearchService.BuildSearchBody"/>'s, without highlighting (as on Solr).
+/// exactly <see cref="OpenSearchSearchService.BuildSearchBody"/>'s, without highlighting.
 /// Writes route by bundle; documents without a bundle (containers, the meta document) by their own id.
 /// </summary>
 public sealed class OpenSearchBenchEngine : IBenchEngine
@@ -63,6 +62,10 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
   {
     JsonObject body = OpenSearchMapping.BuildCreateIndexBody(shards: 1, replicas: 0, refreshInterval: "-1");
     JsonObject properties = body["mappings"]!["properties"]!.AsObject(); // Always set by BuildCreateIndexBody.
+    // The world's bundle, container and meta documents; production indexes sheets only.
+    properties[BenchFields.DocType] = new JsonObject { ["type"] = "keyword" };
+    properties[BenchFields.CreatedAt] = new JsonObject { ["type"] = "date" };
+    properties[BenchFields.BundleAccessTokens] = new JsonObject { ["type"] = "keyword" };
     properties[BenchFields.ContainerId] = new JsonObject { ["type"] = "keyword" };
     properties[BenchFields.Override] = new JsonObject { ["type"] = "boolean" };
     properties[BenchFields.OverrideTokens] = new JsonObject { ["type"] = "keyword" };
@@ -84,16 +87,16 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
     StringBuilder body = new();
     foreach (Dictionary<string, object> document in documents)
     {
-      if (!document.TryGetValue(SolrQuery.IdField, out object? idValue) || idValue is not string id)
+      if (!document.TryGetValue(OpenSearchFields.IdField, out object? idValue) || idValue is not string id)
       {
         throw new ArgumentException("Every document needs a string id.", nameof(documents));
       }
 
-      string routing = document.TryGetValue(SolrQuery.BundleIdField, out object? bundle) && bundle is string bundleId ? bundleId : id;
+      string routing = document.TryGetValue(OpenSearchFields.BundleIdField, out object? bundle) && bundle is string bundleId ? bundleId : id;
       Dictionary<string, object> source = document;
       if (document.TryGetValue(BenchFields.SheetTokens, out object? tokens))
       {
-        source = new Dictionary<string, object>(document) { [SolrQuery.SheetAccessTokensField] = tokens };
+        source = new Dictionary<string, object>(document) { [OpenSearchFields.AccessTokensField] = tokens };
       }
 
       body.Append(JsonSerializer.Serialize(new { index = new Dictionary<string, string> { ["_id"] = id, ["routing"] = routing } })).Append('\n');
@@ -120,14 +123,14 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
     {
       body["aggs"]![FacetAggregation] = new JsonObject // Always set by BuildSearchBody.
       {
-        ["terms"] = new JsonObject { ["field"] = SolrQuery.FileExtField },
+        ["terms"] = new JsonObject { ["field"] = OpenSearchFields.FileExtField },
         ["aggs"] = new JsonObject
         {
           ["bundles"] = new JsonObject
           {
             ["cardinality"] = new JsonObject
             {
-              ["field"] = SolrQuery.BundleIdField,
+              ["field"] = OpenSearchFields.BundleIdField,
               ["precision_threshold"] = OpenSearchSearchService.CardinalityPrecisionThreshold,
             },
           },
@@ -153,7 +156,7 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
       {
         foreach (JsonElement hit in root.GetProperty("hits").GetProperty("hits").EnumerateArray())
         {
-          ids.Add(hit.GetProperty("_source").GetProperty(SolrQuery.BundleIdField).GetString() ?? throw new InvalidOperationException("A hit has a null bundle_id."));
+          ids.Add(hit.GetProperty("_source").GetProperty(OpenSearchFields.BundleIdField).GetString() ?? throw new InvalidOperationException("A hit has a null bundle_id."));
         }
       }
 
@@ -212,7 +215,7 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
 
   public Task ClearCachesAsync(CancellationToken ct) => SendAsync(HttpMethod.Post, _indexPath + "/_cache/clear", null, null, ct);
 
-  public async Task<CoreStatus?> StatusAsync(CancellationToken ct)
+  public async Task<IndexStatus?> StatusAsync(CancellationToken ct)
   {
     using (HttpResponseMessage response = await _httpClient.GetAsync(_indexPath + "/_stats/docs,store,segments", ct))
     {
@@ -225,7 +228,7 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
       using (JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)))
       {
         JsonElement primaries = document.RootElement.GetProperty("_all").GetProperty("primaries");
-        return new CoreStatus(
+        return new IndexStatus(
           primaries.GetProperty("docs").GetProperty("count").GetInt64(),
           primaries.GetProperty("store").GetProperty("size_in_bytes").GetInt64(),
           primaries.GetProperty("segments").GetProperty("count").GetInt32());
@@ -233,7 +236,7 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
     }
   }
 
-  public async Task<SolrSystemInfo> SystemInfoAsync(CancellationToken ct)
+  public async Task<EngineSystemInfo> SystemInfoAsync(CancellationToken ct)
   {
     string root = await SendAsync(HttpMethod.Get, string.Empty, null, null, ct);
     string stats = await SendAsync(HttpMethod.Get, "_nodes/_local/stats/jvm,os", null, null, ct);
@@ -242,7 +245,7 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
   }
 
   /// <summary>Reads the version from <c>/</c>, heap and memory from <c>_nodes/_local/stats</c>, processors from <c>_nodes/_local/os</c>.</summary>
-  public static SolrSystemInfo ParseSystemInfo(string root, string stats, string info)
+  public static EngineSystemInfo ParseSystemInfo(string root, string stats, string info)
   {
     ArgumentNullException.ThrowIfNull(root);
     ArgumentNullException.ThrowIfNull(stats);
@@ -251,7 +254,7 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
     JsonNode? version = JsonNode.Parse(root)?["version"]?["number"];
     JsonNode? node = FirstNode(stats);
     JsonNode? osNode = FirstNode(info);
-    return new SolrSystemInfo(
+    return new EngineSystemInfo(
       version?.GetValue<string>() ?? "unknown",
       osNode?["os"]?["available_processors"]?.GetValue<int>() ?? 0,
       node?["os"]?["mem"]?["total_in_bytes"]?.GetValue<long>() ?? 0,
@@ -310,8 +313,8 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
     ArgumentException.ThrowIfNullOrWhiteSpace(json);
     Dictionary<string, object> document = new()
     {
-      { SolrQuery.IdField, BenchFields.MetaDocId },
-      { SolrQuery.DocTypeField, BenchFields.MetaDocType },
+      { OpenSearchFields.IdField, BenchFields.MetaDocId },
+      { BenchFields.DocType, BenchFields.MetaDocType },
       { BenchFields.Meta, json },
     };
     await IndexAsync([document], ct);

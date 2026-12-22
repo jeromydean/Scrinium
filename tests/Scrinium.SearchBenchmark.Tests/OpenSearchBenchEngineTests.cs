@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Scrinium.SearchBenchmark.Engines;
+using Scrinium.SearchBenchmark.Indexing;
 using Scrinium.SearchBenchmark.Queries;
-using Scrinium.SearchBenchmark.Solr;
 
 namespace Scrinium.SearchBenchmark.Tests;
 
@@ -61,7 +61,7 @@ public sealed class OpenSearchBenchEngineTests
 
     Assert.Null(body["highlight"]);
     Assert.Equal(50, body["size"]?.GetValue<int>());
-    Assert.Equal("""{"terms":{"access_tokens":["user_a","dept_b"]}}""", body["query"]?["bool"]?["filter"]?[1]?.ToJsonString());
+    Assert.Equal("""{"terms":{"access_tokens":["user_a","dept_b"]}}""", body["query"]?["bool"]?["filter"]?[0]?.ToJsonString());
     Assert.Equal("""{"field":"bundle_id"}""", body["collapse"]?.ToJsonString());
     Assert.Null(body["aggs"]?[OpenSearchBenchEngine.FacetAggregation]);
   }
@@ -103,18 +103,18 @@ public sealed class OpenSearchBenchEngineTests
   [Fact]
   public void ParseSystemInfo_Responses_ReadVersionProcessorsMemoryAndHeap()
   {
-    SolrSystemInfo info = OpenSearchBenchEngine.ParseSystemInfo(
+    EngineSystemInfo info = OpenSearchBenchEngine.ParseSystemInfo(
       """{"version":{"number":"3.10.1"}}""",
       """{"nodes":{"n1":{"os":{"mem":{"total_in_bytes":8000}},"jvm":{"mem":{"heap_used_in_bytes":100,"heap_max_in_bytes":400}}}}}""",
       """{"nodes":{"n1":{"os":{"available_processors":8}}}}""");
 
-    Assert.Equal(new SolrSystemInfo("3.10.1", 8, 8000, 100, 400), info);
+    Assert.Equal(new EngineSystemInfo("3.10.1", 8, 8000, 100, 400), info);
   }
 
   [Fact]
   public void ParseSystemInfo_MissingParts_ReadAsZeroOrUnknown()
   {
-    Assert.Equal(new SolrSystemInfo("unknown", 0, 0, 0, 0), OpenSearchBenchEngine.ParseSystemInfo("{}", "{}", """{"nodes":{}}"""));
+    Assert.Equal(new EngineSystemInfo("unknown", 0, 0, 0, 0), OpenSearchBenchEngine.ParseSystemInfo("{}", "{}", """{"nodes":{}}"""));
   }
 
   [Fact]

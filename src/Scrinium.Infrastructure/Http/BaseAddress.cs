@@ -7,7 +7,7 @@ public static class BaseAddress
   /// Creates an absolute base address that always ends with <c>/</c>, so relative request
   /// paths (e.g. <c>select</c>) are appended instead of replacing the last path segment.
   /// </summary>
-  /// <param name="url">The configured URL, e.g. <c>http://localhost:8983/solr/scrinium</c>.</param>
+  /// <param name="url">The configured URL, e.g. <c>http://localhost:9200</c>.</param>
   /// <returns>The normalized base address.</returns>
   /// <exception cref="ArgumentException">The URL is empty or not absolute.</exception>
   public static Uri Create(string url)

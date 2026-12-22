@@ -19,6 +19,13 @@ public interface ISheetRepository
   /// <summary>Returns a bundle's sheets ordered by <see cref="Sheet.Position"/>, each with its page text.</summary>
   Task<IReadOnlyList<Sheet>> GetByBundleAsync(Identity bundleId, CancellationToken ct = default);
 
+  /// <summary>
+  /// Returns the id and bundle of every sheet in the given bundles, without loading the sheets (the
+  /// search indexer re-indexes a bundle's sheets with these).
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="bundleIds"/> is null.</exception>
+  Task<IReadOnlyList<SheetDocumentKey>> GetKeysInBundlesAsync(IReadOnlyCollection<Identity> bundleIds, CancellationToken ct = default);
+
   /// <summary>Returns how many sheets a bundle has.</summary>
   Task<int> CountInBundleAsync(Identity bundleId, CancellationToken ct = default);
 

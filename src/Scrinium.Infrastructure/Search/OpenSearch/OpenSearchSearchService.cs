@@ -5,21 +5,20 @@ using System.Text.Json.Nodes;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
-using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
 /// <summary>
-/// OpenSearch implementation of <see cref="ISearchService"/> (SEARCH-12 spike; the API and Worker still
-/// use <see cref="SolrSearchService"/>). The <see cref="HttpClient.BaseAddress"/> must point at the node
-/// and end with <c>/</c>, e.g. <c>http://localhost:9200/</c> (use <see cref="Http.BaseAddress.Create"/>).
+/// OpenSearch implementation of <see cref="ISearchService"/>. The <see cref="HttpClient.BaseAddress"/>
+/// must point at the node and end with <c>/</c>, e.g. <c>http://localhost:9200/</c> (use
+/// <see cref="Http.BaseAddress.Create"/>).
 /// </summary>
 /// <remarks>
 /// <para>
-/// The documents are Solr's (<see cref="SolrSheetDocument"/>, <see cref="SolrBundleDocument"/>), written
-/// with <c>routing=bundleId</c> so a bundle's documents share a shard. Access is a <c>terms</c> filter on
-/// each sheet's own <c>access_tokens</c> (D8), not a join: a sheet keeps the tokens it was indexed with
-/// until it is indexed again, so an ACL change reaches search only after SEC-2 re-indexes the bundle's sheets.
+/// The index holds only sheet documents (<see cref="OpenSearchSheetDocument"/>), written with
+/// <c>routing=bundleId</c> so a bundle's sheets share a shard. Access is a <c>terms</c> filter on each
+/// sheet's own <c>access_tokens</c> (D8): a sheet keeps the tokens it was indexed with until it is
+/// indexed again, so an ACL change must re-index the bundle's sheets (a <c>BundleIndexed</c> message).
 /// </para>
 /// <para>
 /// One hit per bundle comes from <c>collapse</c> on <c>bundle_id</c>, which keeps each bundle's first
@@ -34,17 +33,20 @@ public sealed class OpenSearchSearchService : ISearchService
   /// <summary>The <c>precision_threshold</c> of the bundle count, OpenSearch's maximum.</summary>
   public const int CardinalityPrecisionThreshold = 40_000;
 
+  /// <summary>How many characters a snippet holds, roughly (the highlight's <c>fragment_size</c>).</summary>
+  public const int SnippetSize = 160;
+
   private const string TotalAggregation = "bundles";
 
   private static readonly string[] SourceFields =
   [
-    SolrQuery.SheetIdField,
-    SolrQuery.BundleIdField,
-    SolrQuery.PositionField,
-    SolrQuery.DocNumberField,
-    SolrQuery.FileNameField,
-    SolrQuery.ContentTypeField,
-    SolrQuery.UploadedAtField,
+    OpenSearchFields.SheetIdField,
+    OpenSearchFields.BundleIdField,
+    OpenSearchFields.PositionField,
+    OpenSearchFields.DocNumberField,
+    OpenSearchFields.FileNameField,
+    OpenSearchFields.ContentTypeField,
+    OpenSearchFields.UploadedAtField,
   ];
 
   private readonly HttpClient _httpClient;
@@ -96,13 +98,13 @@ public sealed class OpenSearchSearchService : ISearchService
     ArgumentNullException.ThrowIfNull(request);
     ArgumentNullException.ThrowIfNull(tokens);
 
-    JsonObject? accessFilter = BuildTermsFilter(SolrQuery.SheetAccessTokensField, tokens);
+    JsonObject? accessFilter = BuildTermsFilter(OpenSearchFields.AccessTokensField, tokens);
     if (accessFilter is null)
     {
       return null;
     }
 
-    JsonArray filters = new(Term(SolrQuery.DocTypeField, SolrSheetDocument.SheetDocType), accessFilter);
+    JsonArray filters = new(accessFilter);
     foreach (JsonObject filter in BuildFilters(request.Filters))
     {
       filters.Add(filter);
@@ -120,11 +122,11 @@ public sealed class OpenSearchSearchService : ISearchService
           ["filter"] = filters,
         },
       },
-      ["collapse"] = new JsonObject { ["field"] = SolrQuery.BundleIdField },
+      ["collapse"] = new JsonObject { ["field"] = OpenSearchFields.BundleIdField },
       ["sort"] = new JsonArray(
         Sort("_score", "desc"),
-        Sort(SolrQuery.BundleIdField, "asc"),
-        Sort(SolrQuery.PositionField, "asc")),
+        Sort(OpenSearchFields.BundleIdField, "asc"),
+        Sort(OpenSearchFields.PositionField, "asc")),
       ["_source"] = ToArray(SourceFields),
       // The sheet count isn't used; the bundle count comes from the aggregation.
       ["track_total_hits"] = false,
@@ -134,7 +136,7 @@ public sealed class OpenSearchSearchService : ISearchService
         {
           ["cardinality"] = new JsonObject
           {
-            ["field"] = SolrQuery.BundleIdField,
+            ["field"] = OpenSearchFields.BundleIdField,
             ["precision_threshold"] = CardinalityPrecisionThreshold,
           },
         },
@@ -149,11 +151,11 @@ public sealed class OpenSearchSearchService : ISearchService
         ["post_tags"] = new JsonArray(SearchSnippet.MatchEnd.ToString()),
         ["fields"] = new JsonObject
         {
-          [SolrQuery.PageTextField] = new JsonObject
+          [OpenSearchFields.PageTextField] = new JsonObject
           {
             ["type"] = "unified",
             ["number_of_fragments"] = 1,
-            ["fragment_size"] = SolrSearchService.SnippetSize,
+            ["fragment_size"] = SnippetSize,
           },
         },
       };
@@ -163,8 +165,8 @@ public sealed class OpenSearchSearchService : ISearchService
   }
 
   /// <summary>
-  /// Builds one filter per given API filter, in <see cref="SolrSearchService.BuildFilterQueries"/>'s
-  /// order: <c>terms</c> for value lists, <c>match</c> with every word required for file name and author,
+  /// Builds one filter per given API filter, in the order of <see cref="SheetSearchFilters"/>'s
+  /// properties: <c>terms</c> for value lists, <c>match</c> with every word required for file name and author,
   /// and day <c>range</c>s from the start of the first day to the end of the last (UTC).
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="filters"/> is null.</exception>
@@ -174,14 +176,14 @@ public sealed class OpenSearchSearchService : ISearchService
 
     JsonObject?[] candidates =
     [
-      filters.DocumentNumbers.Count == 0 ? null : Terms(SolrQuery.DocNumberField, filters.DocumentNumbers.Distinct().Select(n => JsonValue.Create(n))),
-      BuildTermsFilter(SolrQuery.ContentTypeField, filters.ContentTypes),
-      AllWords(SolrQuery.FileNameField, filters.FileName),
-      AllWords(SolrQuery.FileAuthorField, filters.Author),
-      DayRange(SolrQuery.FileCreatedField, filters.CreatedFrom, filters.CreatedTo),
-      DayRange(SolrQuery.UploadedAtField, filters.UploadedFrom, filters.UploadedTo),
-      BuildTermsFilter(SolrQuery.UploadedByField, filters.UploadedBy),
-      BuildTermsFilter(SolrQuery.FileMetaField, filters.FileMeta.Select(p => Core.Ingestion.MetadataPairs.Encode(p.Key, p.Value))),
+      filters.DocumentNumbers.Count == 0 ? null : Terms(OpenSearchFields.DocNumberField, filters.DocumentNumbers.Distinct().Select(n => JsonValue.Create(n))),
+      BuildTermsFilter(OpenSearchFields.ContentTypeField, filters.ContentTypes),
+      AllWords(OpenSearchFields.FileNameField, filters.FileName),
+      AllWords(OpenSearchFields.FileAuthorField, filters.Author),
+      DayRange(OpenSearchFields.FileCreatedField, filters.CreatedFrom, filters.CreatedTo),
+      DayRange(OpenSearchFields.UploadedAtField, filters.UploadedFrom, filters.UploadedTo),
+      BuildTermsFilter(OpenSearchFields.UploadedByField, filters.UploadedBy),
+      BuildTermsFilter(OpenSearchFields.FileMetaField, filters.FileMeta.Select(p => Core.Ingestion.MetadataPairs.Encode(p.Key, p.Value))),
     ];
 
     return candidates.OfType<JsonObject>().ToList();
@@ -202,21 +204,76 @@ public sealed class OpenSearchSearchService : ISearchService
     return distinct.Count == 0 ? null : Terms(field, distinct.Select(v => JsonValue.Create(v)));
   }
 
+  /// <summary>
+  /// Writes the batch: one <c>_bulk</c> for the sheet documents to index and delete, then, when bundles
+  /// were deleted, a <c>_refresh</c> (so the query sees every sheet written so far) and one
+  /// <c>_delete_by_query</c> per bundle on <c>bundle_id</c>, routed to the bundle's shard. Any failure throws.
+  /// </summary>
   public async Task UpdateAsync(SearchIndexBatch batch, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(batch);
 
     string? body = OpenSearchBulk.BuildBody(batch);
-    if (body is null)
+    if (body is not null)
+    {
+      using (StringContent content = new(body, Encoding.UTF8, "application/x-ndjson"))
+      using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + "_bulk", content, ct))
+      {
+        response.EnsureSuccessStatusCode();
+        OpenSearchBulk.ThrowIfAnyItemFailed(await response.Content.ReadAsStringAsync(ct));
+      }
+    }
+
+    List<Identity> bundleDeletes = batch.BundleDeletes.Distinct().ToList();
+    if (bundleDeletes.Count == 0)
     {
       return;
     }
 
-    using (StringContent content = new(body, Encoding.UTF8, "application/x-ndjson"))
-    using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + "_bulk", content, ct))
+    using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + "_refresh", null, ct))
     {
       response.EnsureSuccessStatusCode();
-      OpenSearchBulk.ThrowIfAnyItemFailed(await response.Content.ReadAsStringAsync(ct));
+    }
+
+    foreach (Identity bundleId in bundleDeletes)
+    {
+      await DeleteBundleSheetsAsync(bundleId, ct);
+    }
+  }
+
+  /// <summary>The <c>_delete_by_query</c> URL (relative to the index) that deletes a bundle's sheets.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="bundleId"/> is null.</exception>
+  public static string BuildDeleteByQueryUrl(Identity bundleId)
+  {
+    ArgumentNullException.ThrowIfNull(bundleId);
+    return "_delete_by_query?routing=" + Uri.EscapeDataString(bundleId.Value.ToString("D")) + "&conflicts=proceed&refresh=true";
+  }
+
+  /// <summary>The <c>_delete_by_query</c> body: every document whose <c>bundle_id</c> is the bundle's.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="bundleId"/> is null.</exception>
+  public static JsonObject BuildDeleteByQueryBody(Identity bundleId)
+  {
+    ArgumentNullException.ThrowIfNull(bundleId);
+    return new JsonObject { ["query"] = Term(OpenSearchFields.BundleIdField, bundleId.Value.ToString("D")) };
+  }
+
+  // A version conflict means another write got there first (conflicts=proceed counts it and goes on);
+  // any entry in "failures" means a sheet may still be in the index, so the message is retried.
+  private async Task DeleteBundleSheetsAsync(Identity bundleId, CancellationToken ct)
+  {
+    using (StringContent content = new(BuildDeleteByQueryBody(bundleId).ToJsonString(), Encoding.UTF8, "application/json"))
+    using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + BuildDeleteByQueryUrl(bundleId), content, ct))
+    {
+      response.EnsureSuccessStatusCode();
+      using (JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)))
+      {
+        if (doc.RootElement.TryGetProperty("failures", out JsonElement failures)
+          && failures.ValueKind == JsonValueKind.Array
+          && failures.GetArrayLength() > 0)
+        {
+          throw new HttpRequestException("Deleting the sheets of bundle " + bundleId.Value + " failed: " + failures[0].ToString());
+        }
+      }
     }
   }
 
@@ -244,18 +301,18 @@ public sealed class OpenSearchSearchService : ISearchService
   private static SheetSearchHit ParseHit(JsonElement hit)
   {
     JsonElement source = hit.GetProperty("_source");
-    string? uploadedAtText = ReadString(source, SolrQuery.UploadedAtField);
+    string? uploadedAtText = ReadString(source, OpenSearchFields.UploadedAtField);
     DateTimeOffset? uploadedAt = DateTimeOffset.TryParse(uploadedAtText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset parsed)
       ? parsed
       : null;
 
     return new SheetSearchHit(
-      new Identity(Guid.Parse(ReadString(source, SolrQuery.SheetIdField) ?? string.Empty)),
-      new Identity(Guid.Parse(ReadString(source, SolrQuery.BundleIdField) ?? string.Empty)),
-      ReadInt64(source, SolrQuery.PositionField) ?? 0,
-      ReadInt64(source, SolrQuery.DocNumberField),
-      ReadString(source, SolrQuery.FileNameField),
-      ReadString(source, SolrQuery.ContentTypeField),
+      new Identity(Guid.Parse(ReadString(source, OpenSearchFields.SheetIdField) ?? string.Empty)),
+      new Identity(Guid.Parse(ReadString(source, OpenSearchFields.BundleIdField) ?? string.Empty)),
+      ReadInt64(source, OpenSearchFields.PositionField) ?? 0,
+      ReadInt64(source, OpenSearchFields.DocNumberField),
+      ReadString(source, OpenSearchFields.FileNameField),
+      ReadString(source, OpenSearchFields.ContentTypeField),
       uploadedAt,
       ReadSnippet(hit));
   }
@@ -264,7 +321,7 @@ public sealed class OpenSearchSearchService : ISearchService
   private static IReadOnlyList<SearchSnippetPart>? ReadSnippet(JsonElement hit)
   {
     if (!hit.TryGetProperty("highlight", out JsonElement highlight)
-      || !highlight.TryGetProperty(SolrQuery.PageTextField, out JsonElement fragments)
+      || !highlight.TryGetProperty(OpenSearchFields.PageTextField, out JsonElement fragments)
       || fragments.ValueKind != JsonValueKind.Array
       || fragments.GetArrayLength() == 0)
     {

@@ -73,7 +73,7 @@ public class OpenSearchSearchServiceTests
     JsonNode json = JsonNode.Parse(body!)!; // The service always sends a body.
     Assert.Equal(40, json["from"]?.GetValue<int>());
     Assert.Equal(20, json["size"]?.GetValue<int>());
-    Assert.Equal("""[{"term":{"doc_type":"sheet"}},{"terms":{"access_tokens":["user_1"]}}]""", json["query"]?["bool"]?["filter"]?.ToJsonString());
+    Assert.Equal("""[{"terms":{"access_tokens":["user_1"]}}]""", json["query"]?["bool"]?["filter"]?.ToJsonString());
     Assert.Equal("acme", json["query"]?["bool"]?["must"]?["simple_query_string"]?["query"]?.GetValue<string>());
     Assert.Equal("""{"field":"bundle_id"}""", json["collapse"]?.ToJsonString());
     Assert.Equal("""[{"_score":{"order":"desc"}},{"bundle_id":{"order":"asc"}},{"position":{"order":"asc"}}]""", json["sort"]?.ToJsonString());
@@ -98,7 +98,7 @@ public class OpenSearchSearchServiceTests
   {
     JsonObject? body = OpenSearchSearchService.BuildSearchBody(Request("x"), ["user_1", " ", "user_1", "dept_a"]);
 
-    Assert.Equal("""{"terms":{"access_tokens":["user_1","dept_a"]}}""", body?["query"]?["bool"]?["filter"]?[1]?.ToJsonString());
+    Assert.Equal("""{"terms":{"access_tokens":["user_1","dept_a"]}}""", body?["query"]?["bool"]?["filter"]?[0]?.ToJsonString());
   }
 
   [Theory]
@@ -184,9 +184,8 @@ public class OpenSearchSearchServiceTests
   public async Task UpdateAsync_Batch_PostsNdjsonToTheIndexBulk()
   {
     RecordingHttpMessageHandler handler = new("""{"errors":false,"items":[{"index":{"_id":"a","status":201}}]}""");
-    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 3, UploadedAt, "alice");
 
-    await CreateService(handler).UpdateAsync(new SearchIndexBatch([], [bundle], [], []), TestContext.Current.CancellationToken);
+    await CreateService(handler).UpdateAsync(new SearchIndexBatch([Entry()], [], []), TestContext.Current.CancellationToken);
 
     (HttpMethod method, Uri uri, string? body) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Post, method);
@@ -198,12 +197,54 @@ public class OpenSearchSearchServiceTests
   public async Task UpdateAsync_BulkResponseWithErrors_ThrowsHttpRequestException()
   {
     RecordingHttpMessageHandler handler = new("""{"errors":true,"items":[{"index":{"_id":"a","status":400,"error":{"reason":"bad field"}}}]}""");
-    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 3, UploadedAt, "alice");
 
     HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(
-      () => CreateService(handler).UpdateAsync(new SearchIndexBatch([], [bundle], [], []), TestContext.Current.CancellationToken));
+      () => CreateService(handler).UpdateAsync(new SearchIndexBatch([Entry()], [], []), TestContext.Current.CancellationToken));
 
     Assert.Contains("bad field", ex.Message, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task UpdateAsync_BundleDeletes_RefreshThenDeleteEachBundlesSheetsByQueryRoutedToItsShard()
+  {
+    RecordingHttpMessageHandler handler = new("""{"deleted":2,"failures":[]}""");
+    Identity first = Identity.FromGuid(Guid.Parse("11111111-1111-1111-1111-111111111111"));
+    Identity second = Identity.FromGuid(Guid.Parse("22222222-2222-2222-2222-222222222222"));
+
+    await CreateService(handler).UpdateAsync(new SearchIndexBatch([], [], [first, second, first]), TestContext.Current.CancellationToken);
+
+    Assert.Collection(
+      handler.Requests,
+      r => Assert.Equal("http://opensearch.test/scrinium/_refresh", r.Uri.ToString()),
+      r =>
+      {
+        Assert.Equal(HttpMethod.Post, r.Method);
+        Assert.Equal("http://opensearch.test/scrinium/_delete_by_query?routing=11111111-1111-1111-1111-111111111111&conflicts=proceed&refresh=true", r.Uri.ToString());
+        Assert.Equal("""{"query":{"term":{"bundle_id":"11111111-1111-1111-1111-111111111111"}}}""", r.Body);
+      },
+      r => Assert.Equal("http://opensearch.test/scrinium/_delete_by_query?routing=22222222-2222-2222-2222-222222222222&conflicts=proceed&refresh=true", r.Uri.ToString()));
+  }
+
+  [Fact]
+  public async Task UpdateAsync_SheetsAndBundleDelete_SendsTheBulkFirst()
+  {
+    RecordingHttpMessageHandler handler = new("""{"deleted":0,"failures":[]}""");
+    handler.ResponseBodies.Enqueue("""{"errors":false,"items":[{"index":{"_id":"a","status":201}}]}""");
+
+    await CreateService(handler).UpdateAsync(new SearchIndexBatch([Entry()], [], [Identity.FromGuid(Guid.NewGuid())]), TestContext.Current.CancellationToken);
+
+    Assert.Equal(["_bulk", "_refresh", "_delete_by_query"], handler.Requests.Select(r => r.Uri.AbsolutePath.Split('/')[^1]));
+  }
+
+  [Fact]
+  public async Task UpdateAsync_DeleteByQueryReportsFailures_ThrowsHttpRequestException()
+  {
+    RecordingHttpMessageHandler handler = new("""{"deleted":0,"failures":[{"cause":{"reason":"shard down"}}]}""");
+
+    HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(
+      () => CreateService(handler).UpdateAsync(new SearchIndexBatch([], [], [Identity.FromGuid(Guid.NewGuid())]), TestContext.Current.CancellationToken));
+
+    Assert.Contains("shard down", ex.Message, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -220,6 +261,13 @@ public class OpenSearchSearchServiceTests
   public void Constructor_BlankIndexName_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(() => new OpenSearchSearchService(new HttpClient(), " "));
+  }
+
+  private static SheetIndexEntry Entry()
+  {
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
+    SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
+    return new SheetIndexEntry(sheet, 3, file, [], ["user_1"]);
   }
 
   private static OpenSearchSearchService CreateService(RecordingHttpMessageHandler handler) =>

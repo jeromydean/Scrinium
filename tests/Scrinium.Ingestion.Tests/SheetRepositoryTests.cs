@@ -145,6 +145,32 @@ public sealed class SheetRepositoryTests : IDisposable
   }
 
   [Fact]
+  public async Task GetKeysInBundlesAsync_TwoOfThreeBundles_ReturnsOnlyTheirSheets()
+  {
+    Bundle bundle = await AddBundleAsync();
+    Bundle other = await AddBundleAsync();
+    Bundle skipped = await AddBundleAsync();
+    Sheet first = await AddSheetAsync(bundle, 1024);
+    Sheet second = await AddSheetAsync(bundle, 2048);
+    Sheet third = await AddSheetAsync(other, 1024);
+    await AddSheetAsync(skipped, 1024);
+
+    IReadOnlyList<SheetDocumentKey> keys = await _repository.GetKeysInBundlesAsync([bundle.Id, other.Id], TestContext.Current.CancellationToken);
+
+    Assert.Equal(
+      new HashSet<SheetDocumentKey> { new(bundle.Id, first.Id), new(bundle.Id, second.Id), new(other.Id, third.Id) },
+      keys.ToHashSet());
+  }
+
+  [Fact]
+  public async Task GetKeysInBundlesAsync_NoBundles_ReturnsEmpty()
+  {
+    await AddSheetAsync(await AddBundleAsync(), 1024);
+
+    Assert.Empty(await _repository.GetKeysInBundlesAsync([], TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task CountInBundleAsync_CountsOnlyThatBundlesSheets()
   {
     Bundle bundle = await AddBundleAsync();

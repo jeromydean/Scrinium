@@ -11,7 +11,6 @@ public sealed class ContainerImagesTests
     IReadOnlyDictionary<string, string> images = ComposeImages.Parse(yaml);
 
     Assert.Equal(ContainerImages.Postgres, images["postgres"]);
-    Assert.Equal(ContainerImages.Solr, images["solr"]);
     Assert.Equal(ContainerImages.OpenSearch, images["opensearch"]);
     Assert.Equal(ContainerImages.SeaweedFs, images["seaweedfs"]);
     Assert.Equal(ContainerImages.Gotenberg, images["gotenberg"]);

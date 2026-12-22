@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Moq;
+using Scrinium.API.Endpoints;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
@@ -271,6 +272,23 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     _factory.Search.Verify(
       s => s.SearchSheetsAsync(It.IsAny<SheetSearchRequest>(), It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()),
       Times.Never);
+  }
+
+  [Theory]
+  [InlineData("Solr")]
+  [InlineData("edismax")]
+  [InlineData("OpenSearch")]
+  [InlineData("simple_query_string")]
+  public void Description_Always_DoesNotNameTheSearchEngineOrItsParser(string engineTerm)
+  {
+    Assert.DoesNotContain(engineTerm, SearchEndpoints.Description, StringComparison.OrdinalIgnoreCase);
+  }
+
+  [Fact]
+  public void Description_Always_StatesTheLeftToRightAndStopWordRules()
+  {
+    Assert.Contains("read left to", SearchEndpoints.Description, StringComparison.Ordinal);
+    Assert.Contains("are ignored", SearchEndpoints.Description, StringComparison.Ordinal);
   }
 
   private async Task<HttpResponseMessage> GetAsync(string pathAndQuery, string? token)

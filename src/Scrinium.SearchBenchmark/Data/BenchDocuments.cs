@@ -1,12 +1,12 @@
 using System.Text;
 using Scrinium.Core.ValueObjects;
-using Scrinium.Infrastructure.Search.Solr;
-using Scrinium.SearchBenchmark.Solr;
+using Scrinium.Infrastructure.Search.OpenSearch;
+using Scrinium.SearchBenchmark.Indexing;
 
 namespace Scrinium.SearchBenchmark.Data;
 
 /// <summary>
-/// Builds the Solr documents of a <see cref="BenchWorld"/>: sheets with the production fields plus every
+/// Builds the index documents of a <see cref="BenchWorld"/>: sheets with the production fields plus every
 /// variant's fields, bundle documents (variant A) and container documents (variant D). A sheet depends
 /// only on the seed and its own number, so any bundle's sheets can be rebuilt alone.
 /// </summary>
@@ -48,7 +48,7 @@ public sealed class BenchDocuments
     int seed = _world.Shape.Seed;
     (string extension, string contentType, _) = FileType(bundle);
     long createdMs = (WorldGenerator.FirstBundleAt + (WorldGenerator.BundleSpacing * bundle.Index)).ToUnixTimeMilliseconds();
-    string uploadedAt = SolrSheetDocument.FormatDate(DateTimeOffset.FromUnixTimeMilliseconds(createdMs));
+    string uploadedAt = OpenSearchSheetDocument.FormatDate(DateTimeOffset.FromUnixTimeMilliseconds(createdMs));
     string uploadedBy = _world.Users[(int)(StableHash.Of(seed, StableHash.Purpose.User, bundle.Index, 7) % (ulong)_world.Users.Count)].UserToken[5..];
     string sourceFileId = StableHash.Uuid7(seed, StableHash.Purpose.SourceFile, bundle.Index, 0, createdMs).ToString("D");
     string fileName = "Synthetic_Document_" + bundle.DocumentNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) + "." + extension;
@@ -63,21 +63,21 @@ public sealed class BenchDocuments
       Guid sheetId = StableHash.Uuid7(seed, StableHash.Purpose.Sheet, sheetNumber, 0, createdMs);
       Dictionary<string, object> document = new()
       {
-        { SolrQuery.IdField, SolrDocumentIds.ForSheet(new Identity(bundle.Id), new Identity(sheetId)) },
-        { SolrQuery.DocTypeField, SolrSheetDocument.SheetDocType },
-        { SolrQuery.SheetIdField, sheetId.ToString("D") },
-        { SolrQuery.BundleIdField, bundleId },
-        { SolrQuery.PositionField, (i + 1L) * PositionGap },
-        { SolrQuery.DocNumberField, bundle.DocumentNumber },
-        { SolrQuery.UploadedAtField, uploadedAt },
-        { SolrQuery.UploadedByField, uploadedBy },
-        { SolrQuery.SourceFileIdField, sourceFileId },
-        { SolrQuery.SourceIndexField, i },
-        { SolrQuery.FileNameField, fileName },
-        { SolrQuery.FileExtField, extension },
-        { SolrQuery.ContentTypeField, contentType },
-        { SolrQuery.FileSizeField, fileSize },
-        { SolrQuery.PageTextField, PageText(sheetNumber) },
+        { OpenSearchFields.IdField, OpenSearchDocumentIds.ForSheet(new Identity(bundle.Id), new Identity(sheetId)) },
+        { BenchFields.DocType, BenchFields.SheetDocType },
+        { OpenSearchFields.SheetIdField, sheetId.ToString("D") },
+        { OpenSearchFields.BundleIdField, bundleId },
+        { OpenSearchFields.PositionField, (i + 1L) * PositionGap },
+        { OpenSearchFields.DocNumberField, bundle.DocumentNumber },
+        { OpenSearchFields.UploadedAtField, uploadedAt },
+        { OpenSearchFields.UploadedByField, uploadedBy },
+        { OpenSearchFields.SourceFileIdField, sourceFileId },
+        { OpenSearchFields.SourceIndexField, i },
+        { OpenSearchFields.FileNameField, fileName },
+        { OpenSearchFields.FileExtField, extension },
+        { OpenSearchFields.ContentTypeField, contentType },
+        { OpenSearchFields.FileSizeField, fileSize },
+        { OpenSearchFields.PageTextField, PageText(sheetNumber) },
         { BenchFields.ContainerId, container.Id },
         { BenchFields.SheetTokens, effective },
       };
@@ -100,12 +100,12 @@ public sealed class BenchDocuments
     DateTimeOffset createdAt = WorldGenerator.FirstBundleAt + (WorldGenerator.BundleSpacing * bundle.Index);
     return new Dictionary<string, object>
     {
-      { SolrQuery.IdField, SolrDocumentIds.ForBundle(new Identity(bundle.Id)) },
-      { SolrQuery.DocTypeField, SolrBundleDocument.BundleDocType },
-      { SolrQuery.BundleIdField, bundle.Id.ToString("D") },
-      { SolrQuery.DocNumberField, bundle.DocumentNumber },
-      { SolrQuery.CreatedAtField, SolrSheetDocument.FormatDate(createdAt) },
-      { SolrQuery.AccessTokensField, _world.EffectiveTokens(bundle).ToArray() },
+      { OpenSearchFields.IdField, bundle.Id.ToString("D") + "!bundle" },
+      { BenchFields.DocType, BenchFields.BundleDocType },
+      { OpenSearchFields.BundleIdField, bundle.Id.ToString("D") },
+      { OpenSearchFields.DocNumberField, bundle.DocumentNumber },
+      { BenchFields.CreatedAt, OpenSearchSheetDocument.FormatDate(createdAt) },
+      { BenchFields.BundleAccessTokens, _world.EffectiveTokens(bundle).ToArray() },
     };
   }
 
@@ -116,8 +116,8 @@ public sealed class BenchDocuments
     ArgumentNullException.ThrowIfNull(container);
     return new Dictionary<string, object>
     {
-      { SolrQuery.IdField, "container!" + container.Id },
-      { SolrQuery.DocTypeField, BenchFields.ContainerDocType },
+      { OpenSearchFields.IdField, "container!" + container.Id },
+      { BenchFields.DocType, BenchFields.ContainerDocType },
       { BenchFields.ContainerId, container.Id },
       { BenchFields.ContainerTokens, container.Tokens.ToArray() },
     };

@@ -6,7 +6,7 @@ using Scrinium.Core.Interfaces;
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
 /// <summary>
-/// Creates the OpenSearch index from <see cref="OpenSearchMapping"/> (SEARCH-12 spike). The
+/// Creates the OpenSearch index from <see cref="OpenSearchMapping"/>. The
 /// <see cref="HttpClient.BaseAddress"/> must point at the node, like <see cref="OpenSearchSearchService"/>'s.
 /// OpenSearch can add fields to a live index but can't change a field's type, and its analyzers are fixed
 /// when the index is created, so a field with another definition (or one whose analyzer the index lacks)

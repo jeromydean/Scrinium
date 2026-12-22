@@ -7,7 +7,6 @@ using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
-using Scrinium.Infrastructure.Search.Solr;
 using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Storage.SeaweedFS;
 using Scrinium.Ingestion.Rendering;
@@ -70,8 +69,6 @@ internal static class Program
 
     services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>
       client.BaseAddress = BaseAddress.Create("http://localhost:8888/"));
-    services.AddHttpClient<ISearchService, SolrSearchService>(client =>
-      client.BaseAddress = BaseAddress.Create("http://localhost:8983/solr/scrinium/"));
 
     using (ServiceProvider serviceProvider = services.BuildServiceProvider(validateScopes: true))
     using (IServiceScope scope = serviceProvider.CreateScope())

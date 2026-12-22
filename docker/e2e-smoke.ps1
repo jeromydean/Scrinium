@@ -1,5 +1,5 @@
 # End-to-end smoke test (E2E-1): upload a file through the API as a dev user (202, ARCH-3), wait for
-# the processing worker to make its sheets and the Worker to index them, then check Solr's access filter, the rendered pages (ING-1), rendering on request (RENDER-1), the outbox and the search API
+# the processing worker to make its sheets and the Worker to index them, then check the search index's access filter (OpenSearch), the rendered pages (ING-1), rendering on request (RENDER-1), the outbox and the search API
 # (SEARCH-1, TEXT-1, SEARCH-2: one hit per bundle, file facts, snippets, filters).
 #
 # Prerequisites (each in its own terminal):
@@ -17,7 +17,7 @@
 [CmdletBinding()]
 param(
   [string] $ApiUrl = 'http://localhost:5233',
-  [string] $SolrCoreUrl = 'http://localhost:8983/solr/scrinium',
+  [string] $OpenSearchIndexUrl = 'http://localhost:9200/scrinium',
   [string] $FilerUrl = 'http://localhost:8888',
   [string] $User,
   [int] $TimeoutSeconds = 60
@@ -54,30 +54,30 @@ function Get-AccessTokens($claims) {
   return $tokens
 }
 
-function ConvertTo-SolrPhrase([string] $value) {
-  return '"' + $value.Replace('\', '\\').Replace('"', '\"') + '"'
-}
-
-# Sheets of one bundle that the given tokens may see, using the same bundle join as SolrQuery.
+# Sheet documents of one bundle that the given tokens may see, with the same access filter as
+# OpenSearchSearchService (a terms filter on each sheet's access_tokens), routed to the bundle's shard.
 function Find-BundleSheets([string] $bundleId, [string[]] $tokens) {
-  $accessFilter = '{!join from=bundle_id to=bundle_id}allowed_access_tokens:(' + (($tokens | ForEach-Object { ConvertTo-SolrPhrase $_ }) -join ' OR ') + ')'
-  $query = @(
-    'wt=json'
-    'rows=100'
-    'q=' + [Uri]::EscapeDataString('*:*')
-    'fq=' + [Uri]::EscapeDataString('doc_type:sheet')
-    'fq=' + [Uri]::EscapeDataString('bundle_id:' + (ConvertTo-SolrPhrase $bundleId))
-    'fq=' + [Uri]::EscapeDataString($accessFilter)
-  ) -join '&'
+  $body = @{
+    size  = 100
+    query = @{
+      bool = @{
+        filter = @(
+          @{ term = @{ bundle_id = $bundleId } }
+          @{ terms = @{ access_tokens = @($tokens) } }
+        )
+      }
+    }
+  } | ConvertTo-Json -Depth 10
+  $url = "$OpenSearchIndexUrl/_search?routing=" + [Uri]::EscapeDataString($bundleId)
   try {
-    $response = Invoke-RestMethod -Uri "$SolrCoreUrl/select?$query"
+    $response = Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/json' -Body $body
   }
   catch {
-    # Schemaless Solr knows a field only after the first document has it: nothing is indexed yet.
-    if ("$($_.ErrorDetails.Message)" -match 'undefined field') { return @() }
+    # The Worker creates the index on start: before that there is nothing to find.
+    if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) { return @() }
     throw
   }
-  return @($response.response.docs)
+  return @($response.hits.hits | ForEach-Object { $_._source })
 }
 
 function Invoke-Psql([string] $sql) {
@@ -97,7 +97,7 @@ Write-Host "User '$($claims.preferred_username)' has tokens: $($tokens -join ', 
 
 # 2. Upload a unique PDF (unique content, so ingestion stores a new source file instead of reusing one).
 $runId = [Guid]::NewGuid().ToString('N')
-# The hyphen after the run id matters: Solr's tokenizer keeps "<id>.pdf" as one word when the id ends in a letter.
+# The hyphen after the run id matters: the file name analyzer splits at it, so the run id is a word of its own.
 $fileName = "scrinium-e2e-$runId-smoke.pdf"
 $pdfPath = Join-Path ([System.IO.Path]::GetTempPath()) $fileName
 try {
@@ -164,10 +164,10 @@ do {
 } while ((Get-Date) -lt $deadline)
 
 # 4. Checks
-Write-Check ($visible.Count -eq $sheetCount) "Solr returns all $sheetCount sheet(s) of the bundle for the user's tokens (got $($visible.Count))"
+Write-Check ($visible.Count -eq $sheetCount) "OpenSearch returns all $sheetCount sheet(s) of the bundle for the user's tokens (got $($visible.Count))"
 
 $unrelated = Find-BundleSheets $bundleId @("user_e2e-unrelated-$runId")
-Write-Check ($unrelated.Count -eq 0) "Solr returns nothing for an unrelated token (got $($unrelated.Count))"
+Write-Check ($unrelated.Count -eq 0) "OpenSearch returns nothing for an unrelated token (got $($unrelated.Count))"
 
 Write-Check ($pending -eq 0) "The outbox has no unprocessed deliveries (got $pending)"
 
@@ -303,17 +303,16 @@ do {
 $firstOnly = @($bundleHits | Where-Object { "$($_.sheetId)" -eq $firstSheetId -and $_.documentNumber -eq $documentNumber })
 Write-Check ($bundleHits.Count -eq 1 -and $firstOnly.Count -eq 1) "A blank search returns the bundle once, as its first sheet (got $($bundleHits.Count) hit(s))"
 
-# Every Solr document of the bundle carries the bundle's number and the file name (SEARCH-2 copies them onto every sheet).
-$numbered = @($visible | Where-Object { @($_.doc_number)[0] -eq $documentNumber -and "$(@($_.file_name)[0])" -eq $fileName })
-Write-Check ($numbered.Count -eq $visible.Count) "Every Solr document of the bundle has doc_number and file_name (got $($numbered.Count) of $($visible.Count))"
+# Every sheet document of the bundle carries the bundle's number and the file name (SEARCH-2 copies them onto every sheet).
+$numbered = @($visible | Where-Object { $_.doc_number -eq $documentNumber -and "$($_.file_name)" -eq $fileName })
+Write-Check ($numbered.Count -eq $visible.Count) "Every sheet document of the bundle has doc_number and file_name (got $($numbered.Count) of $($visible.Count))"
 
-# ARCH-2: the bundle's own Solr document holds the ACL; the sheet documents hold none.
-$bundleDocQuery = 'wt=json&q=' + [Uri]::EscapeDataString('id:' + (ConvertTo-SolrPhrase "$bundleId!bundle"))
-$bundleDocs = @((Invoke-RestMethod -Uri "$SolrCoreUrl/select?$bundleDocQuery").response.docs)
-$bundleDoc = $bundleDocs | Select-Object -First 1
-Write-Check ($bundleDocs.Count -eq 1 -and "$(@($bundleDoc.doc_type)[0])" -eq 'bundle' -and @($bundleDoc.allowed_access_tokens).Count -gt 0) "Solr has the bundle document $bundleId!bundle with its access tokens (got $($bundleDocs.Count))"
-$withTokens = @($visible | Where-Object { $null -ne $_.PSObject.Properties['allowed_access_tokens'] })
-Write-Check ($withTokens.Count -eq 0) "No sheet document of the bundle carries access tokens (got $($withTokens.Count))"
+# SEC-2 / SEARCH-14: each sheet document carries its bundle's read tokens; there is no bundle document.
+$withTokens = @($visible | Where-Object { @($_.access_tokens).Count -gt 0 -and @($_.access_tokens) -contains $tokens[0] })
+Write-Check ($withTokens.Count -eq $visible.Count) "Every sheet document of the bundle carries the bundle's tokens in access_tokens (got $($withTokens.Count) of $($visible.Count))"
+$bundleDocQuery = @{ query = @{ term = @{ id = "$bundleId!bundle" } } } | ConvertTo-Json -Depth 5
+$bundleDocs = (Invoke-RestMethod -Method Post -Uri "$OpenSearchIndexUrl/_count" -ContentType 'application/json' -Body $bundleDocQuery).count
+Write-Check ($bundleDocs -eq 0) "The index has no bundle document $bundleId!bundle (got $bundleDocs)"
 
 $failed = [int](Invoke-Psql 'SELECT count(*) FROM "OutboxDeliveries" WHERE "ProcessedAt" IS NULL AND "LastError" IS NOT NULL;')
 if ($failed -gt 0) {

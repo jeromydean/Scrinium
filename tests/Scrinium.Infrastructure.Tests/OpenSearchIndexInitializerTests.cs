@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Scrinium.Infrastructure.Search.OpenSearch;
-using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Infrastructure.Tests;
 
@@ -36,7 +35,7 @@ public class OpenSearchIndexInitializerTests
   {
     JsonObject mappings = OpenSearchMapping.BuildMappings();
     JsonObject properties = mappings["properties"]!.AsObject(); // Set by BuildMappings.
-    properties.Remove(SolrQuery.SheetAccessTokensField);
+    properties.Remove(OpenSearchFields.AccessTokensField);
     StatusHandler handler = new((HttpStatusCode.OK, MappingResponse(mappings)), (HttpStatusCode.OK, """{"acknowledged":true}"""));
 
     await CreateInitializer(handler).EnsureSchemaAsync(TestContext.Current.CancellationToken);
@@ -49,7 +48,7 @@ public class OpenSearchIndexInitializerTests
   public async Task EnsureSchemaAsync_FieldWithAnotherType_ThrowsInvalidOperationException()
   {
     JsonObject mappings = OpenSearchMapping.BuildMappings();
-    mappings["properties"]![SolrQuery.BundleIdField] = new JsonObject { ["type"] = "text" }; // Set by BuildMappings.
+    mappings["properties"]![OpenSearchFields.BundleIdField] = new JsonObject { ["type"] = "text" }; // Set by BuildMappings.
     StatusHandler handler = new((HttpStatusCode.OK, MappingResponse(mappings)));
 
     InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(

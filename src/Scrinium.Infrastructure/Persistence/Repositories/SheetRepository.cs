@@ -61,6 +61,22 @@ public sealed class SheetRepository : ISheetRepository
   }
 
   /// <inheritdoc />
+  public async Task<IReadOnlyList<SheetDocumentKey>> GetKeysInBundlesAsync(IReadOnlyCollection<Identity> bundleIds, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(bundleIds);
+    if (bundleIds.Count == 0)
+    {
+      return [];
+    }
+
+    List<Identity> ids = bundleIds.Distinct().ToList();
+    return await _context.Sheets
+      .Where(s => ids.Contains(s.BundleId))
+      .Select(s => new SheetDocumentKey(s.BundleId, s.Id))
+      .ToListAsync(ct);
+  }
+
+  /// <inheritdoc />
   public async Task<int> CountInBundleAsync(Identity bundleId, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(bundleId);

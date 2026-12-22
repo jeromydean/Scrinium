@@ -4,7 +4,7 @@ namespace Scrinium.Core.Security;
 
 /// <summary>
 /// Expands an authenticated identity into the polymorphic security tokens stored in ACLs
-/// and in Solr's <c>allowed_access_tokens</c> field (e.g. <c>user_123</c>, <c>role_admin</c>, <c>dept_finance</c>).
+/// and in the search index's <c>access_tokens</c> field (on every sheet) (e.g. <c>user_123</c>, <c>role_admin</c>, <c>dept_finance</c>).
 /// </summary>
 public static class AccessTokens
 {

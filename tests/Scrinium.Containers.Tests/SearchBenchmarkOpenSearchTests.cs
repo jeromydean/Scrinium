@@ -1,7 +1,7 @@
 using Scrinium.SearchBenchmark.Data;
 using Scrinium.SearchBenchmark.Engines;
+using Scrinium.SearchBenchmark.Indexing;
 using Scrinium.SearchBenchmark.Queries;
-using Scrinium.SearchBenchmark.Solr;
 
 namespace Scrinium.Containers.Tests;
 
@@ -66,7 +66,7 @@ public sealed class SearchBenchmarkOpenSearchTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     (OpenSearchBenchEngine engine, BenchWorld world) = await LoadedAsync(ct);
 
-    CoreStatus? status = await engine.StatusAsync(ct);
+    IndexStatus? status = await engine.StatusAsync(ct);
 
     Assert.NotNull(status);
     Assert.Equal(world.TotalSheets + world.Bundles.Count + world.Containers.Count + 1, status.NumDocs);

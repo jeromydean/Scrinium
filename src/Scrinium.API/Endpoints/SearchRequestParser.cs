@@ -20,7 +20,7 @@ public static class SearchRequestParser
   /// <summary>The largest allowed <c>limit</c>.</summary>
   public const int MaxLimit = 100;
 
-  /// <summary>The largest allowed <c>offset</c>; Solr gets slower the deeper a page is.</summary>
+  /// <summary>The largest allowed <c>offset</c>; a search gets slower the deeper a page is, and the index refuses pages past its <c>max_result_window</c> (10,100).</summary>
   public const int MaxOffset = 10_000;
 
   /// <summary>The longest allowed <c>q</c>, in characters.</summary>
@@ -28,7 +28,7 @@ public static class SearchRequestParser
 
   /// <summary>
   /// The most whitespace-separated words allowed in <c>q</c>. Each word becomes one clause per search
-  /// field, and Solr's total clause limit (<c>maxBooleanClauses</c>, 1024) counts them all.
+  /// field, and the index's total clause limit (<c>indices.query.bool.max_clause_count</c>) counts them all.
   /// </summary>
   public const int MaxQueryWords = 64;
 

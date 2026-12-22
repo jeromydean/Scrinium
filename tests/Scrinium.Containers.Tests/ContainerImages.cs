@@ -9,10 +9,7 @@ public static class ContainerImages
   /// <summary>The <c>postgres</c> service's image.</summary>
   public const string Postgres = "postgres:19-alpine";
 
-  /// <summary>The <c>solr</c> service's image.</summary>
-  public const string Solr = "solr:10.1";
-
-  /// <summary>The <c>opensearch</c> service's image (SEARCH-12 spike, behind a compose profile).</summary>
+  /// <summary>The <c>opensearch</c> service's image (SEARCH-14).</summary>
   public const string OpenSearch = "opensearchproject/opensearch:3.10.1";
 
   /// <summary>The <c>seaweedfs</c> service's image.</summary>

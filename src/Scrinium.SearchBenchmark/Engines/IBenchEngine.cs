@@ -1,15 +1,15 @@
+using Scrinium.SearchBenchmark.Indexing;
 using Scrinium.SearchBenchmark.Queries;
-using Scrinium.SearchBenchmark.Solr;
 
 namespace Scrinium.SearchBenchmark.Engines;
 
 /// <summary>
-/// One search engine under the benchmark (SEARCH-7 Solr, SEARCH-12 OpenSearch): it prepares and fills the
+/// The search engine under the benchmark (OpenSearch since SEARCH-14; SEARCH-7 also ran Solr): it prepares and fills the
 /// index, runs a request of each kind in the production shape, and reports index and node facts.
 /// </summary>
 public interface IBenchEngine : IBenchIndexWriter
 {
-  /// <summary>The engine's name for messages and the report, e.g. <c>Solr</c>.</summary>
+  /// <summary>The engine's name for messages and the report, e.g. <c>OpenSearch</c>.</summary>
   string Name { get; }
 
   /// <summary>The core or index the benchmark uses.</summary>
@@ -17,7 +17,7 @@ public interface IBenchEngine : IBenchIndexWriter
 
   /// <summary>
   /// How far an empty search's bundle count may be from the generator's, as a share of it: 0 where the
-  /// count is exact (Solr's collapse), more where it is an estimate (OpenSearch's <c>cardinality</c>).
+  /// count is exact, more where it is an estimate (OpenSearch's <c>cardinality</c>).
   /// </summary>
   double CountTolerance { get; }
 
@@ -43,14 +43,14 @@ public interface IBenchEngine : IBenchIndexWriter
   /// <param name="ct">The cancellation token.</param>
   Task<SelectResult> SearchAsync(AclVariant variant, QueryKind kind, string? userQuery, IReadOnlyList<string> tokens, int rows, bool readBundleIds, CancellationToken ct);
 
-  /// <summary>Empties the engine's query caches (Solr: reloads the core) and waits until it answers again.</summary>
+  /// <summary>Empties the engine's query caches and waits until it answers again.</summary>
   Task ClearCachesAsync(CancellationToken ct);
 
   /// <summary>The index's documents, size and segments, or <c>null</c> when it doesn't exist.</summary>
-  Task<CoreStatus?> StatusAsync(CancellationToken ct);
+  Task<IndexStatus?> StatusAsync(CancellationToken ct);
 
   /// <summary>The engine's version, processors, machine memory and heap.</summary>
-  Task<SolrSystemInfo> SystemInfoAsync(CancellationToken ct);
+  Task<EngineSystemInfo> SystemInfoAsync(CancellationToken ct);
 
   /// <summary>The engine's settings that matter for the report, e.g. OpenSearch's concurrent segment search; empty when none.</summary>
   Task<string> SettingsNoteAsync(CancellationToken ct);

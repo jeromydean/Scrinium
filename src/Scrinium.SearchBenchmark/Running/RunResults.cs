@@ -9,8 +9,8 @@ public sealed record RunResults
   /// <summary>The report's title, or <c>null</c> for the engine's default.</summary>
   public string? Title { get; init; }
 
-  /// <summary>The engine measured, e.g. <c>Solr</c> or <c>OpenSearch</c>.</summary>
-  public string Engine { get; init; } = "Solr";
+  /// <summary>The engine measured, e.g. <c>OpenSearch</c>.</summary>
+  public string Engine { get; init; } = "OpenSearch";
 
   /// <summary>The engine settings worth reporting (e.g. OpenSearch's concurrent segment search); empty when none.</summary>
   public string EngineSettings { get; init; } = string.Empty;
@@ -34,7 +34,7 @@ public sealed record RunResults
   public required int OverriddenBundles { get; init; }
 
   /// <summary>The index after generation.</summary>
-  public required Solr.CoreStatus Index { get; init; }
+  public required Indexing.IndexStatus Index { get; init; }
 
   /// <summary>How much was measured.</summary>
   public required RunSettings Settings { get; init; }
@@ -54,7 +54,7 @@ public sealed record RunResults
   /// <summary>The ACL-change costs.</summary>
   public required IReadOnlyList<AclChangeResult> AclChanges { get; init; }
 
-  /// <summary>Solr's heap in use after each variant's queries.</summary>
+  /// <summary>The engine's heap in use after each variant's queries.</summary>
   public required IReadOnlyList<(AclVariant Variant, long HeapUsedBytes)> Heap { get; init; }
 
   /// <summary>How many hit counts were checked against the generator.</summary>

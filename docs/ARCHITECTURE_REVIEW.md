@@ -2,6 +2,8 @@
 
 Reference material: a review of the architecture against the goal of an enterprise document management system that grows with companies and can scale out any layer. Findings are numbered F1–F8; the decisions they raise are numbered D1–D20 and tracked in [Decision log](#decision-log). When a decision is made, record it as a row in [ARCHITECTURE.md](ARCHITECTURE.md) "Decisions (and why)", add the work to [PLAN.md](../PLAN.md), and set its status here.
 
+> **Since SEARCH-14 (2026-12-21) Scrinium searches with OpenSearch, not Solr.** This review describes the Solr design of 2026-12-20; its Solr findings (join, compositeId routing, commits) are history. The current design is in `docs/ARCHITECTURE.md`.
+
 ## Summary
 
 The backbone is right, but five structural choices will block horizontal scaling and enterprise features if they are not changed during alpha. The backbone: PostgreSQL as the source of truth, Solr as a rebuildable copy, and a transactional outbox between them. The five choices:

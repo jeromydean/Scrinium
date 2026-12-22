@@ -39,6 +39,9 @@ public class SearchIndexConsumerTests
         _steps.Add("read");
         return Pick(_sheetRows, ids);
       });
+    _sheets.Setup(r => r.GetKeysInBundlesAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((IReadOnlyCollection<Identity> ids, CancellationToken _) =>
+        (IReadOnlyList<SheetDocumentKey>)_sheetRows.Values.Where(s => ids.Contains(s.BundleId)).Select(s => new SheetDocumentKey(s.BundleId, s.Id)).ToList());
     _bundles.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((IReadOnlyCollection<Identity> ids, CancellationToken _) => Pick(_bundleRows, ids));
     _files.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
@@ -85,7 +88,6 @@ public class SearchIndexConsumerTests
     SearchIndexBatch batch = Assert.Single(_updates);
     Assert.Same(sheet, Assert.Single(batch.Sheets).Sheet);
     Assert.Equal([gone, removed], batch.SheetDeletes);
-    Assert.Empty(batch.Bundles);
     Assert.Empty(batch.BundleDeletes);
     Assert.Equal([DeliveryOutcome.Success(indexSheet.Id), DeliveryOutcome.Success(indexGone.Id), DeliveryOutcome.Success(remove.Id)], outcomes);
   }
@@ -216,45 +218,91 @@ public class SearchIndexConsumerTests
   }
 
   [Fact]
-  public async Task HandleBatchAsync_BundleIndexedForAnExistingBundle_IndexesTheBundle()
+  public async Task HandleBatchAsync_BundleIndexedForAnExistingBundle_ReindexesItsSheetsWithItsCurrentTokens()
   {
-    Bundle bundle = AddBundle();
+    Bundle bundle = AddBundle(number: 42);
+    bundle.SetAllowedAccessTokens(["group:finance"]);
+    SourceFile file = AddOriginal("a.pdf");
+    Sheet first = AddSheet(bundle, file, position: 1024);
+    Sheet second = AddSheet(bundle, file, position: 2048);
+    AddSheet(AddBundle(), file);
     OutboxMessage message = BundleEvent(bundle.Id);
 
     IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(message);
 
     SearchIndexBatch batch = Assert.Single(_updates);
-    Assert.Same(bundle, Assert.Single(batch.Bundles));
+    Assert.Equal(new HashSet<Identity> { first.Id, second.Id }, batch.Sheets.Select(e => e.Sheet.Id).ToHashSet());
+    Assert.All(batch.Sheets, e => Assert.Equal(["group:finance"], e.AccessTokens));
+    Assert.All(batch.Sheets, e => Assert.Equal(42, e.DocumentNumber));
+    Assert.Empty(batch.SheetDeletes);
     Assert.Empty(batch.BundleDeletes);
     Assert.Equal([DeliveryOutcome.Success(message.Id)], outcomes);
   }
 
   [Fact]
-  public async Task HandleBatchAsync_BundleIndexedForADeletedBundle_DeletesItsDocument()
+  public async Task HandleBatchAsync_BundleIndexedForAnEmptyBundle_WritesNothingAndSucceeds()
+  {
+    OutboxMessage message = BundleEvent(AddBundle().Id);
+
+    IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(message);
+
+    Assert.Empty(_updates);
+    Assert.Equal([DeliveryOutcome.Success(message.Id)], outcomes);
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_BundleIndexedForADeletedBundle_DeletesItsSheets()
   {
     Identity deleted = Identity.FromGuid(Guid.NewGuid());
 
     await HandleAsync(BundleEvent(deleted));
 
     SearchIndexBatch batch = Assert.Single(_updates);
-    Assert.Empty(batch.Bundles);
+    Assert.Empty(batch.Sheets);
     Assert.Equal([deleted], batch.BundleDeletes);
   }
 
   [Fact]
-  public async Task HandleBatchAsync_SheetAndBundleEvents_LoadEachKindOnceAndSendOneUpdate()
+  public async Task HandleBatchAsync_SheetInTheBatchAndInItsBundle_IsWrittenOnce()
   {
     Bundle bundle = AddBundle();
-    Bundle other = AddBundle();
-    Sheet sheet = AddSheet(bundle, AddOriginal("a.pdf"));
+    SourceFile file = AddOriginal("a.pdf");
+    Sheet own = AddSheet(bundle, file, position: 1024);
+    Sheet other = AddSheet(bundle, file, position: 2048);
 
-    await HandleAsync(Indexed(sheet), BundleEvent(bundle.Id), BundleEvent(other.Id));
+    await HandleAsync(Indexed(own), BundleEvent(bundle.Id));
 
     SearchIndexBatch batch = Assert.Single(_updates);
-    Assert.Single(batch.Sheets);
-    Assert.Equal([bundle.Id, other.Id], batch.Bundles.Select(b => b.Id));
+    Assert.Equal(2, batch.Sheets.Count);
+    Assert.Single(batch.Sheets, e => e.Sheet.Id == own.Id);
+    Assert.Single(batch.Sheets, e => e.Sheet.Id == other.Id);
     _sheets.Verify(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()), Times.Once);
     _bundles.Verify(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_BundleWithASheetMissingItsFile_FailsTheBundleMessage()
+  {
+    Bundle bundle = AddBundle();
+    AddSheet(bundle, AddOriginal("a.pdf"), position: 1024);
+    Sheet orphan = AddSheet(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 2048, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice"));
+    OutboxMessage message = BundleEvent(bundle.Id);
+
+    IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(message);
+
+    Assert.Equal([DeliveryOutcome.Failure(message.Id, $"Source file {orphan.SourceFileId.Value} of sheet {orphan.Id.Value} was not found.")], outcomes);
+    Assert.Empty(_updates);
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_BundleIndexed_LocksTheBundleAndItsSheets()
+  {
+    Bundle bundle = AddBundle();
+    Sheet sheet = AddSheet(bundle, AddOriginal("a.pdf"));
+
+    await HandleAsync(BundleEvent(bundle.Id));
+
+    Assert.Equal(new HashSet<Identity> { sheet.Id, bundle.Id }, Assert.Single(_lockedKeys).ToHashSet());
   }
 
   [Fact]
@@ -416,7 +464,7 @@ public class SearchIndexConsumerTests
   }
 
   [Fact]
-  public async Task HandleBatchAsync_SolrRejectsTheBatch_RetriesEachEntityAndFailsOnlyTheRejectedOnesMessages()
+  public async Task HandleBatchAsync_IndexRejectsTheBatch_RetriesEachEntityAndFailsOnlyTheRejectedOnesMessages()
   {
     Bundle bundle = AddBundle();
     SourceFile file = AddOriginal("a.pdf");
@@ -424,7 +472,7 @@ public class SearchIndexConsumerTests
     Sheet bad = AddSheet(bundle, file, position: 2048);
     Identity deletedBundle = Identity.FromGuid(Guid.NewGuid());
     _search.Setup(s => s.UpdateAsync(It.Is<SearchIndexBatch>(b => b.Sheets.Any(e => e.Sheet.Id == bad.Id)), It.IsAny<CancellationToken>()))
-      .ThrowsAsync(new HttpRequestException("Solr said no."));
+      .ThrowsAsync(new HttpRequestException("The index said no."));
     OutboxMessage goodMessage = Indexed(good);
     OutboxMessage badMessage = Indexed(bad);
     OutboxMessage badAgain = Indexed(bad);
@@ -435,8 +483,8 @@ public class SearchIndexConsumerTests
     Assert.Equal(
       [
         DeliveryOutcome.Success(goodMessage.Id),
-        DeliveryOutcome.Failure(badMessage.Id, "Solr said no."),
-        DeliveryOutcome.Failure(badAgain.Id, "Solr said no."),
+        DeliveryOutcome.Failure(badMessage.Id, "The index said no."),
+        DeliveryOutcome.Failure(badAgain.Id, "The index said no."),
         DeliveryOutcome.Success(bundleMessage.Id),
       ],
       outcomes);
@@ -446,16 +494,16 @@ public class SearchIndexConsumerTests
   }
 
   [Fact]
-  public async Task HandleBatchAsync_SolrRejectsASingleSheet_FailsItWithoutARetry()
+  public async Task HandleBatchAsync_IndexRejectsASingleSheet_FailsItWithoutARetry()
   {
     Sheet sheet = AddSheet(AddBundle(), AddOriginal("a.pdf"));
     _search.Setup(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<CancellationToken>()))
-      .ThrowsAsync(new HttpRequestException("Solr is down."));
+      .ThrowsAsync(new HttpRequestException("The index is down."));
     OutboxMessage message = Indexed(sheet);
 
     IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(message);
 
-    Assert.Equal([DeliveryOutcome.Failure(message.Id, "Solr is down.")], outcomes);
+    Assert.Equal([DeliveryOutcome.Failure(message.Id, "The index is down.")], outcomes);
     _search.Verify(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<CancellationToken>()), Times.Once);
   }
 

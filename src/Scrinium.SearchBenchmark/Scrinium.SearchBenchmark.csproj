@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Benchmarks the search ACL filter variants on one Solr core (SEARCH-7). Not a test project on
-       purpose: `dotnet test` must not need Solr or take an hour. Run it with docker/search-benchmark.ps1. -->
+  <!-- Benchmarks the search ACL filter on one OpenSearch node (SEARCH-7, SEARCH-12, SEARCH-14). Not a test project on
+       purpose: `dotnet test` must not need OpenSearch or take an hour. Run it with docker/search-benchmark.ps1. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
   </PropertyGroup>

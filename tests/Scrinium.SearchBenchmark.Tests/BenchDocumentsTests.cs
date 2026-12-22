@@ -1,6 +1,6 @@
-using Scrinium.Infrastructure.Search.Solr;
+using Scrinium.Infrastructure.Search.OpenSearch;
 using Scrinium.SearchBenchmark.Data;
-using Scrinium.SearchBenchmark.Solr;
+using Scrinium.SearchBenchmark.Indexing;
 
 namespace Scrinium.SearchBenchmark.Tests;
 
@@ -17,8 +17,8 @@ public sealed class BenchDocumentsTests
     List<Dictionary<string, object>> second = new BenchDocuments(WorldGenerator.Generate(TestWorlds.SmallShape)).SheetsOf(bundle).ToList();
 
     Assert.Equal(bundle.SheetCount, first.Count);
-    Assert.Equal(first.Select(d => d[SolrQuery.IdField]), second.Select(d => d[SolrQuery.IdField]));
-    Assert.Equal(first.Select(d => d[SolrQuery.PageTextField]), second.Select(d => d[SolrQuery.PageTextField]));
+    Assert.Equal(first.Select(d => d[OpenSearchFields.IdField]), second.Select(d => d[OpenSearchFields.IdField]));
+    Assert.Equal(first.Select(d => d[OpenSearchFields.PageTextField]), second.Select(d => d[OpenSearchFields.PageTextField]));
   }
 
   [Fact]
@@ -32,8 +32,8 @@ public sealed class BenchDocumentsTests
     Assert.Equal(["dept_a"], (string[])sheet[BenchFields.SheetTokens]);
     Assert.False(sheet.ContainsKey(BenchFields.Override));
     Assert.False(sheet.ContainsKey(BenchFields.OverrideTokens));
-    Assert.False(sheet.ContainsKey(SolrQuery.AccessTokensField));
-    Assert.Equal("sheet", sheet[SolrQuery.DocTypeField]);
+    Assert.False(sheet.ContainsKey(BenchFields.BundleAccessTokens));
+    Assert.Equal("sheet", sheet[BenchFields.DocType]);
   }
 
   [Fact]
@@ -55,9 +55,9 @@ public sealed class BenchDocumentsTests
 
     Dictionary<string, object> bundle = new BenchDocuments(world).BundleDocument(world.Bundles[1]);
 
-    Assert.Equal(["dept_b"], (string[])bundle[SolrQuery.AccessTokensField]);
-    Assert.Equal("bundle", bundle[SolrQuery.DocTypeField]);
-    Assert.EndsWith("!bundle", (string)bundle[SolrQuery.IdField], StringComparison.Ordinal);
+    Assert.Equal(["dept_b"], (string[])bundle[BenchFields.BundleAccessTokens]);
+    Assert.Equal("bundle", bundle[BenchFields.DocType]);
+    Assert.EndsWith("!bundle", (string)bundle[OpenSearchFields.IdField], StringComparison.Ordinal);
   }
 
   [Fact]
@@ -65,7 +65,7 @@ public sealed class BenchDocumentsTests
   {
     Dictionary<string, object> container = BenchDocuments.ContainerDocument(new BenchContainer(0, "cont_0000", ["dept_a"]));
 
-    Assert.Equal(BenchFields.ContainerDocType, container[SolrQuery.DocTypeField]);
+    Assert.Equal(BenchFields.ContainerDocType, container[BenchFields.DocType]);
     Assert.Equal(["dept_a"], (string[])container[BenchFields.ContainerTokens]);
   }
 

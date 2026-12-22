@@ -6,11 +6,10 @@ using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Search.OpenSearch;
-using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Containers.Tests;
 
-// OpenSearchIndexInitializer and OpenSearchSearchService's writes on a real node (SEARCH-12 spike): the
+// OpenSearchIndexInitializer and OpenSearchSearchService's writes on a real node: the
 // strict mapping, the file name analyzer, per-item bulk failures, and how far the cardinality bundle count is
 // off. Each test works on its own index (the class's name plus a suffix).
 public sealed class OpenSearchIndexTests
@@ -48,13 +47,13 @@ public sealed class OpenSearchIndexTests
     (HttpClient client, string index) = await NewIndexAsync(ct);
     using (client)
     {
-      await CreateIndexAsync(client, index, new JsonObject { [SolrQuery.BundleIdField] = new JsonObject { ["type"] = "keyword" } }, ct);
+      await CreateIndexAsync(client, index, new JsonObject { [OpenSearchFields.BundleIdField] = new JsonObject { ["type"] = "keyword" } }, ct);
 
       await new OpenSearchIndexInitializer(client, index).EnsureSchemaAsync(ct);
 
       JsonObject properties = Assert.IsType<JsonObject>((await GetMappingsAsync(client, index, ct))["properties"]);
-      Assert.Equal("keyword", properties[SolrQuery.SheetAccessTokensField]?["type"]?.GetValue<string>());
-      Assert.Equal("english", properties[SolrQuery.PageTextField]?["analyzer"]?.GetValue<string>());
+      Assert.Equal("keyword", properties[OpenSearchFields.AccessTokensField]?["type"]?.GetValue<string>());
+      Assert.Equal("english", properties[OpenSearchFields.PageTextField]?["analyzer"]?.GetValue<string>());
     }
   }
 
@@ -66,11 +65,11 @@ public sealed class OpenSearchIndexTests
     using (client)
     {
       // What schemaless guessing would do: bundle_id as text, which collapse can't use.
-      await CreateIndexAsync(client, index, new JsonObject { [SolrQuery.BundleIdField] = new JsonObject { ["type"] = "text" } }, ct);
+      await CreateIndexAsync(client, index, new JsonObject { [OpenSearchFields.BundleIdField] = new JsonObject { ["type"] = "text" } }, ct);
 
       InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() => new OpenSearchIndexInitializer(client, index).EnsureSchemaAsync(ct));
 
-      Assert.Contains(SolrQuery.BundleIdField, ex.Message, StringComparison.Ordinal);
+      Assert.Contains(OpenSearchFields.BundleIdField, ex.Message, StringComparison.Ordinal);
     }
   }
 
@@ -81,17 +80,17 @@ public sealed class OpenSearchIndexTests
     (HttpClient client, string index) = await NewIndexAsync(ct);
     using (client)
     {
-      await CreateIndexAsync(client, index, new JsonObject { [SolrQuery.BundleIdField] = new JsonObject { ["type"] = "text" } }, ct);
+      await CreateIndexAsync(client, index, new JsonObject { [OpenSearchFields.BundleIdField] = new JsonObject { ["type"] = "text" } }, ct);
 
       await new OpenSearchIndexInitializer(client, index).ResetAsync(ct);
 
       JsonObject properties = Assert.IsType<JsonObject>((await GetMappingsAsync(client, index, ct))["properties"]);
-      Assert.Equal("keyword", properties[SolrQuery.BundleIdField]?["type"]?.GetValue<string>());
+      Assert.Equal("keyword", properties[OpenSearchFields.BundleIdField]?["type"]?.GetValue<string>());
     }
   }
 
   [ContainerFact]
-  public async Task Analyze_FileNameAnalyzer_SplitsLikeSolrsTextFilename()
+  public async Task Analyze_FileNameAnalyzer_SplitsAtFileNameSeparatorsAndFoldsAccents()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     (HttpClient client, string index) = await NewIndexAsync(ct);
@@ -120,22 +119,24 @@ public sealed class OpenSearchIndexTests
     (HttpClient client, string index) = await NewIndexAsync(ct);
     using (client)
     {
-      // A strict index that maps the bundle document's fields but not the sheet's: the bundle is written,
-      // the sheet is refused with 400 inside a 200 response.
-      JsonObject bundleFields = new();
-      foreach (string field in new[] { SolrQuery.IdField, SolrQuery.DocTypeField, SolrQuery.BundleIdField, SolrQuery.DocNumberField, SolrQuery.CreatedAtField, SolrQuery.AccessTokensField })
+      // A strict index that maps every field but the page text: the sheet without text is written, the
+      // sheet with text is refused with 400 inside a 200 response.
+      JsonObject fields = new();
+      foreach (OpenSearchFieldMapping field in OpenSearchMapping.Fields.Where(f => f.Name is not OpenSearchFields.PageTextField and not OpenSearchFields.TextSourceField))
       {
-        bundleFields[field] = OpenSearchMapping.Fields.Single(f => f.Name == field).ToJson();
+        fields[field.Name] = field.ToJson();
       }
 
-      await CreateIndexAsync(client, index, bundleFields, ct);
-      (Bundle bundle, SheetIndexEntry sheet) = CreateBundle("user_x");
+      await CreateIndexAsync(client, index, fields, ct);
+      (Bundle bundle, SheetIndexEntry withText) = CreateBundle("user_x");
+      Sheet bare = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First * 2, withText.OriginalFile.Id, 1, UploadedAt, "test-uploader");
+      SheetIndexEntry withoutText = withText with { Sheet = bare };
       OpenSearchSearchService service = new(client, index);
 
-      HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() => service.UpdateAsync(new SearchIndexBatch([sheet], [bundle], [], []), ct));
+      HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() => service.UpdateAsync(new SearchIndexBatch([withoutText, withText], [], []), ct));
 
       Assert.Contains("1 of 2", ex.Message, StringComparison.Ordinal);
-      Assert.Contains(SolrDocumentIds.ForSheet(bundle.Id, sheet.Sheet.Id), ex.Message, StringComparison.Ordinal);
+      Assert.Contains(OpenSearchDocumentIds.ForSheet(bundle.Id, withText.Sheet.Id), ex.Message, StringComparison.Ordinal);
     }
   }
 
@@ -150,7 +151,7 @@ public sealed class OpenSearchIndexTests
       OpenSearchSearchService service = new(client, index);
       Identity bundleId = Identity.FromGuid(Guid.NewGuid());
 
-      await service.UpdateAsync(new SearchIndexBatch([], [], [new SheetDocumentKey(bundleId, Identity.FromGuid(Guid.NewGuid()))], [bundleId]), ct);
+      await service.UpdateAsync(new SearchIndexBatch([], [new SheetDocumentKey(bundleId, Identity.FromGuid(Guid.NewGuid()))], [bundleId]), ct);
     }
   }
 
@@ -211,12 +212,11 @@ public sealed class OpenSearchIndexTests
         body.Append(JsonSerializer.Serialize(new { index = new Dictionary<string, string> { ["_id"] = bundleId + "!" + sheetId, ["routing"] = bundleId } })).Append('\n');
         body.Append(JsonSerializer.Serialize(new Dictionary<string, object>
         {
-          [SolrQuery.IdField] = bundleId + "!" + sheetId,
-          [SolrQuery.DocTypeField] = SolrSheetDocument.SheetDocType,
-          [SolrQuery.SheetIdField] = sheetId,
-          [SolrQuery.BundleIdField] = bundleId,
-          [SolrQuery.PositionField] = SheetPositions.First,
-          [SolrQuery.SheetAccessTokensField] = new[] { token },
+          [OpenSearchFields.IdField] = bundleId + "!" + sheetId,
+          [OpenSearchFields.SheetIdField] = sheetId,
+          [OpenSearchFields.BundleIdField] = bundleId,
+          [OpenSearchFields.PositionField] = SheetPositions.First,
+          [OpenSearchFields.AccessTokensField] = new[] { token },
         })).Append('\n');
       }
 

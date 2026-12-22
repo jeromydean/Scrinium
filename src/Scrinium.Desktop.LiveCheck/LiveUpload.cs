@@ -22,14 +22,14 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
   private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
 
   /// <summary>
-  /// The file name for a run. The hyphen after the run id matters: Solr's tokenizer keeps
+  /// The file name for a run. The hyphen after the run id matters: the index's standard tokenizer keeps
   /// <c>&lt;id&gt;.pdf</c> as one word, so the id would not be found on its own.
   /// </summary>
   public static string FileNameFor(string runId) =>
     string.Format(CultureInfo.InvariantCulture, "scrinium-live-{0}-check.pdf", runId);
 
   /// <summary>
-  /// The file name for a run's DOCX (CONV-1c). The hyphen after the run id matters: Solr's tokenizer
+  /// The file name for a run's DOCX (CONV-1c). The hyphen after the run id matters: the index's standard tokenizer
   /// keeps <c>&lt;id&gt;.docx</c> as one word, so the id would not be found on its own.
   /// </summary>
   public static string FileNameForDocx(string runId) =>

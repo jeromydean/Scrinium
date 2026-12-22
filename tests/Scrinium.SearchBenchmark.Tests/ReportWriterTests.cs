@@ -1,8 +1,8 @@
 using Scrinium.SearchBenchmark.Data;
+using Scrinium.SearchBenchmark.Indexing;
 using Scrinium.SearchBenchmark.Queries;
 using Scrinium.SearchBenchmark.Reporting;
 using Scrinium.SearchBenchmark.Running;
-using Scrinium.SearchBenchmark.Solr;
 
 namespace Scrinium.SearchBenchmark.Tests;
 
@@ -15,7 +15,7 @@ public sealed class ReportWriterTests
   {
     string report = ReportWriter.Write(Results());
 
-    Assert.StartsWith("# SEARCH-7: search ACL filter benchmark\n", report, StringComparison.Ordinal);
+    Assert.StartsWith("# Search ACL filter benchmark on OpenSearch\n", report, StringComparison.Ordinal);
     Assert.Contains("\n## Setup\n", report, StringComparison.Ordinal);
     Assert.Contains("| Data | 1,000 sheets in 100 bundles", report, StringComparison.Ordinal);
     Assert.Contains("\n### Empty search (q=*:*)\n", report, StringComparison.Ordinal);
@@ -36,7 +36,7 @@ public sealed class ReportWriterTests
 
     string report = ReportWriter.Write(results);
 
-    Assert.StartsWith("# SEARCH-12: search ACL filter benchmark on OpenSearch\n", report, StringComparison.Ordinal);
+    Assert.StartsWith("# Search ACL filter benchmark on OpenSearch\n", report, StringComparison.Ordinal);
     Assert.Contains("| OpenSearch | ", report, StringComparison.Ordinal);
     Assert.Contains("search.concurrent_segment_search.mode=auto |", report, StringComparison.Ordinal);
     Assert.Contains("were within 1% of the generator's count of visible bundles; the furthest was 0.21% off", report, StringComparison.Ordinal);
@@ -48,9 +48,9 @@ public sealed class ReportWriterTests
   [Fact]
   public void Write_Title_ReplacesTheDefault()
   {
-    string report = ReportWriter.Write(Results() with { Title = "SEARCH-12: Solr at 1M sheets" });
+    string report = ReportWriter.Write(Results() with { Title = "SEARCH-14: OpenSearch at 10M sheets" });
 
-    Assert.StartsWith("# SEARCH-12: Solr at 1M sheets\n", report, StringComparison.Ordinal);
+    Assert.StartsWith("# SEARCH-14: OpenSearch at 10M sheets\n", report, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -89,7 +89,7 @@ public sealed class ReportWriterTests
     Generation = new BenchMeta(new DataShape { Sheets = 1000 }, 1101, 60, new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero)),
     Bundles = 100,
     OverriddenBundles = 5,
-    Index = new CoreStatus(1101, 1L << 30, 12),
+    Index = new IndexStatus(1101, 1L << 30, 12),
     Settings = new RunSettings { Variants = [AclVariant.BundleJoin, AclVariant.ContainerIds] },
     Profiles = [new ProfileInfo(UserProfile.Narrow, 10, 0.001, 0.002, 0.005)],
     Words = [("common", "bbbb", 0.2)],

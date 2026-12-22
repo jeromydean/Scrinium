@@ -1,4 +1,4 @@
-# Container tests (TEST-2): runs tests/Scrinium.Containers.Tests against real PostgreSQL, Solr and
+# Container tests (TEST-2): runs tests/Scrinium.Containers.Tests against real PostgreSQL, OpenSearch and
 # SeaweedFS containers that the tests start themselves (Testcontainers). Works with Podman or Docker;
 # the dev stack may be up or down (the containers use random ports and their own data).
 #
@@ -32,7 +32,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repoRoot 'tests\Scrinium.Containers.Tests'
 $sessionLabel = 'scrinium.tests.session'
-$services = @('postgres', 'solr', 'opensearch', 'seaweedfs', 'gotenberg')
+$services = @('postgres', 'opensearch', 'seaweedfs', 'gotenberg')
 
 if ($TimeoutMinutes -lt 1) {
   Write-Host '-TimeoutMinutes must be 1 or more.' -ForegroundColor Red

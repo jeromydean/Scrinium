@@ -59,7 +59,7 @@ public static class SyntheticScan
   }
 
   /// <summary>
-  /// The file name for a run's scan. The hyphen after the run id matters: Solr's tokenizer keeps <c>&lt;id&gt;.png</c> as
+  /// The file name for a run's scan. The hyphen after the run id matters: the index's standard tokenizer keeps <c>&lt;id&gt;.png</c> as
   /// one word, so the id would not be found on its own.
   /// </summary>
   public static string FileNameFor(string runId) =>

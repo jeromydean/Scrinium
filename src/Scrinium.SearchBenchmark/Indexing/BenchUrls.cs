@@ -1,4 +1,4 @@
-namespace Scrinium.SearchBenchmark.Solr;
+namespace Scrinium.SearchBenchmark.Indexing;
 
 /// <summary>Builds relative URLs with an escaped query string (no hand-built query text).</summary>
 public static class BenchUrls
@@ -17,13 +17,4 @@ public static class BenchUrls
 
   /// <summary>One query parameter.</summary>
   public static KeyValuePair<string, string> Param(string name, string value) => new(name, value);
-
-  /// <summary>Returns the core's path segment followed by <c>/</c> and <paramref name="relative"/>.</summary>
-  /// <exception cref="ArgumentException">An argument is blank.</exception>
-  public static string InCore(string core, string relative)
-  {
-    ArgumentException.ThrowIfNullOrWhiteSpace(core);
-    ArgumentException.ThrowIfNullOrWhiteSpace(relative);
-    return Uri.EscapeDataString(core) + "/" + relative;
-  }
 }

@@ -27,14 +27,13 @@ Podman is used when installed, otherwise Docker. On Windows/macOS, if Podman can
 |---|---|---|---|
 | pgAdmin | http://localhost:5050 | – | No login (desktop mode). Server **Scrinium (dev)** is preconfigured and connects without a password prompt. |
 | PostgreSQL | `localhost:5432` | `postgres:5432` | `scrinium` / `scrinium-dev-only`. Databases: `scrinium` (app), `keycloak`. |
-| Solr | http://localhost:8983/solr/ | `http://solr:8983/solr/` | none. Core `scrinium`. |
+| OpenSearch | http://localhost:9200/ | `http://opensearch:9200/` | none: the security plugin is off (dev only, see [OpenSearch](#opensearch)). Index `scrinium`, created by the Worker on start. |
 | SeaweedFS filer | http://localhost:8888/ | `http://seaweedfs:8888/` | none. Master UI: http://localhost:9333 |
 | Gotenberg | http://localhost:3000/ | `http://gotenberg:3000/` | none. Converts Office and text files to PDF (CONV-1); only the processing worker calls it. |
 | Tika | http://localhost:9998/ | `http://tika:9998/` | none. Reads file metadata and PDF page text (ING-5) and OCRs pages through its `ocr` preset (ING-3); only the processing worker calls it. |
 | Keycloak | http://localhost:8180/admin | `http://keycloak:8080` | `admin` / `scrinium-dev-only` |
-| OpenSearch (profile `opensearch`, not started by `up.ps1`) | http://localhost:9200/ | `http://opensearch:9200/` | none: the security plugin is off. SEARCH-12 spike only; see [OpenSearch](#opensearch-search-12-spike). |
 
-App settings already match: `Search:Solr:BaseUrl` = `http://localhost:8983/solr/scrinium/`, `Storage:SeaweedFS:BaseUrl` = `http://localhost:8888/`, `Conversion:Gotenberg:BaseUrl` = `http://localhost:3000/` and `Extraction:Tika:BaseUrl` = `http://localhost:9998/` (processing worker).
+App settings already match: `Search:OpenSearch:BaseUrl` = `http://localhost:9200/` (index `Search:OpenSearch:Index` = `scrinium`), `Storage:SeaweedFS:BaseUrl` = `http://localhost:8888/`, `Conversion:Gotenberg:BaseUrl` = `http://localhost:3000/` and `Extraction:Tika:BaseUrl` = `http://localhost:9998/` (processing worker).
 
 Connection string (set in user-secrets by `up.ps1`):
 
@@ -90,7 +89,7 @@ podman compose restart keycloak
 
 ## End-to-end smoke test
 
-Checks the whole path: upload through the API (202 Accepted), the processing worker, outbox, Worker, Solr index and its access filter.
+Checks the whole path: upload through the API (202 Accepted), the processing worker, outbox, Worker, OpenSearch index and its access filter.
 
 ```powershell
 .\docker\up.ps1                                                # also applies the migrations
@@ -101,11 +100,11 @@ dotnet run --project src\Scrinium.Processing                   # terminal 4
 .\docker\ui-live-check.ps1                                     # the desktop window against the API; -Only <check>, -Output <dir>
 ```
 
-It uploads a unique PDF as `devuser` (so de-duplication never reuses an earlier file), polls `GET /api/documents/uploads/{jobId}` until the processing worker reports `Ready`, waits for the Worker, then checks that Solr returns every sheet of the new bundle for the user's tokens and none for an unrelated token, and that the outbox has no unprocessed messages. Exit code 0 means every check passed.
+It uploads a unique PDF as `devuser` (so de-duplication never reuses an earlier file), polls `GET /api/documents/uploads/{jobId}` until the processing worker reports `Ready`, waits for the Worker, then checks that the OpenSearch index returns every sheet of the new bundle for the user's tokens and none for an unrelated token, that every sheet carries its bundle's tokens and no bundle document exists, and that the outbox has no unprocessed messages. Exit code 0 means every check passed.
 
 ## Rebuilding the search index
 
-Empties the Solr core, brings its schema to exactly what the code requires (adds missing fields and field types, replaces those whose definition changed, deletes retired fields such as `name` and the schemaless copy-field directives of the sheet fields), and queues a `SheetIndexed` outbox message for every sheet. Use it when the Worker stops with "fields with the wrong definition", after a change to `SolrSchema` that needs it, or whenever Solr and PostgreSQL disagree.
+Deletes the OpenSearch index, creates it empty from the current mapping (`OpenSearchMapping`), and queues a `SheetIndexed` outbox message for every sheet. Use it when the Worker stops with "Field '…' of index 'scrinium' is …, not …. Rebuild the index." (a mapping change OpenSearch can't apply to an existing field), after any change to a field's type or analyzer, or whenever the index and PostgreSQL disagree.
 
 ```powershell
 # Stop the normal Worker first: the command doesn't coordinate with it.
@@ -136,7 +135,7 @@ dotnet run --project src/Scrinium.Worker --no-build                            #
 dotnet run --project src/Scrinium.Worker --no-build -- --Outbox:BatchSize=10   # terminal 2
 ```
 
-Several Workers can run side by side: the indexer's advisory locks (ARCH-2c) keep one from writing a sheet's older state over a newer one in Solr. `rebuild-search-index` still repairs an index that drifted for any other reason.
+Several Workers can run side by side: the indexer's advisory locks (ARCH-2c) keep one from writing a sheet's older state over a newer one in the index. `rebuild-search-index` still repairs an index that drifted for any other reason.
 
 **Dead letters:** a delivery that failed 5 times is no longer retried. The Worker logs an error when that happens, and a warning with the count at every hourly retention run. List them with:
 
@@ -161,7 +160,7 @@ Settings (section `Processing`):
 | `Processing:PollInterval` | `00:00:05` | Longest wait between claims when no notification arrives. |
 | `Processing:MaxAttempts` | `5` | Attempts before a job is `Failed`. |
 
-Calls to SeaweedFS and Solr from the API, the Worker and the processing worker are retried 3 times with backoff on network errors, timeouts and 5xx (ARCH-3c), with a per-attempt and per-call timeout (Solr 10 s / 30 s, blobs 60 s / 120 s). Change them under `Http:Resilience:Search` and `Http:Resilience:Storage`, e.g. `Http__Resilience__Search__AttemptTimeout__Timeout=00:00:20`.
+Calls to SeaweedFS and OpenSearch from the API, the Worker and the processing worker are retried 3 times with backoff on network errors, timeouts and 5xx (ARCH-3c), with a per-attempt and per-call timeout (search 10 s / 30 s, blobs 60 s / 120 s). Change them under `Http:Resilience:Search` and `Http:Resilience:Storage`, e.g. `Http__Resilience__Search__AttemptTimeout__Timeout=00:00:20`.
 
 Several processing workers can run against the same database. See the queue with:
 
@@ -203,23 +202,19 @@ Settings are in `docker/tika/tika-config.json` (Tika 4.x reads only JSON), mount
 
 What Tika answers for each kind of file (measured, not guessed) is in `docs/benchmarks/ING-5.md` ("Re-run on Tika 4.3.0"): for a PDF that needs a password or an empty file, `tika/xml` answers 422 and `meta` answers 200 with a `tk:exception:container-exception` key; either way the file is stored without metadata or text. Tika 4.x picks its parser from the bytes, so bytes that aren't the declared type are parsed as what they are; `TikaExtractor` keeps page texts only when Tika read a PDF. (The client sends the type the API checked, so this doesn't happen in the pipeline.) A truncated PDF is a 200 with the pages Tika could recover. When a parse times out, Tika answers 503; the processing worker's stage retries it. The dev stack has outbound network access; a deployment should give Tika none (OPS item in `PLAN.md`).
 
-## OpenSearch (SEARCH-12 spike)
+## OpenSearch
 
-The `opensearch` service exists for the SEARCH-12 spike (`src/Scrinium.Infrastructure/Search/OpenSearch/`): the API and Worker still search with Solr, so nothing needs it. It sits behind a compose profile, so `up.ps1` and `down.ps1` leave it alone. Start and stop it by hand:
-
-```powershell
-podman compose --profile opensearch up -d opensearch    # http://localhost:9200/
-podman compose --profile opensearch stop opensearch
-```
+The search index (SEARCH-14; chosen over Solr in SEARCH-12, see `docs/OPENSEARCH_EVALUATION.md`). `up.ps1` starts it with the rest of the stack; the Worker creates the `scrinium` index (`OpenSearchIndexInitializer`) on start, and adds mapped fields it lacks.
 
 - **`vm.max_map_count`:** OpenSearch refuses to start below 262144. On Windows the setting belongs to the Podman machine, not to Windows. Check it with `podman machine ssh "sysctl vm.max_map_count"` (this machine had 1048576 on 2026-12-21). If it is lower, set it until the next restart with `podman machine ssh "sudo sysctl -w vm.max_map_count=262144"`. To keep it, add `vm.max_map_count=262144` to `/etc/sysctl.d/99-opensearch.conf` inside the machine.
-- **Security plugin off (dev only):** `DISABLE_SECURITY_PLUGIN=true` and `DISABLE_INSTALL_DEMO_CONFIG=true` run the single local node over plain HTTP without a login. Otherwise OpenSearch 2.12+ needs `OPENSEARCH_INITIAL_ADMIN_PASSWORD` and TLS. Never run a shared or reachable node like this. SEC-4 covers TLS.
+- **Security plugin off (dev only):** `DISABLE_SECURITY_PLUGIN=true` and `DISABLE_INSTALL_DEMO_CONFIG=true` run the single local node over plain HTTP without a login. Otherwise OpenSearch 2.12+ needs `OPENSEARCH_INITIAL_ADMIN_PASSWORD` and TLS. Never run a shared or reachable node like this. SEC-4 covers TLS; the client has no cluster login yet (PLAN.md).
 - **Heap:** 1 GiB in compose (`OPENSEARCH_JAVA_OPTS`), 512 MiB in the container tests.
-- **Data:** volume `scrinium_opensearch-data`. `down.ps1 -Volumes` only removes it when the profile is active (`podman compose --profile opensearch down -v`).
+- **Data:** volume `scrinium_opensearch-data`; `down.ps1 -Volumes` deletes it with the rest.
+- **Look inside:** `curl "http://localhost:9200/scrinium/_count"`, or `curl "http://localhost:9200/scrinium/_mapping?pretty"`. Every document is routed by its bundle id, so a get by id needs `?routing=<bundleId>`.
 
 ## Container tests
 
-`tests/Scrinium.Containers.Tests` (TEST-2) tests the code only real services can check: the outbox claim (`FOR UPDATE SKIP LOCKED`), the `NOTIFY` trigger and listener, the dead-letter view, retention, the document number sequence and the EF migrations on PostgreSQL; schema setup, indexing, ACL-filtered search, highlighting, deletes and the reset on Solr; blob round trips on SeaweedFS; conversions of Office and text files to PDF on Gotenberg; metadata and page text on Tika; the SEARCH-12 OpenSearch prototype (strict mapping, bulk failures, search cases, the `cardinality` count's error). The tests start their own containers with [Testcontainers](https://dotnet.testcontainers.org/), one per service per run, on random ports, so they run whether the dev stack is up or not and never touch its data.
+`tests/Scrinium.Containers.Tests` (TEST-2) tests the code only real services can check: the outbox claim (`FOR UPDATE SKIP LOCKED`), the `NOTIFY` trigger and listener, the dead-letter view, retention, the document number sequence and the EF migrations on PostgreSQL; schema setup, indexing, ACL-filtered search, highlighting, bundle deletes, the strict mapping, `_bulk` item failures, the reset and the `cardinality` count's error on OpenSearch; blob round trips on SeaweedFS; conversions of Office and text files to PDF on Gotenberg; metadata and page text on Tika. The tests start their own containers with [Testcontainers](https://dotnet.testcontainers.org/), one per service per run, on random ports, so they run whether the dev stack is up or not and never touch its data.
 
 ```powershell
 .\docker\container-tests.ps1                          # all of them (about a minute with a warm build)
@@ -230,42 +225,39 @@ podman compose --profile opensearch stop opensearch
 - **Off by default.** The tests run only when `SCRINIUM_CONTAINER_TESTS=1`. A plain `dotnet test` reports them as *skipped* and starts no container; that skipped count is expected. With the variable set, a missing or broken runtime **fails** the tests, never skips them.
 - **What the script does:** finds the Docker-compatible endpoint and sets `DOCKER_HOST` (on Windows `npipe://./pipe/podman-machine-default`, from `podman machine inspect`; an existing `DOCKER_HOST` wins), sets `TESTCONTAINERS_RYUK_DISABLED=true` with Podman (rootless Podman can't give the Ryuk cleanup container the socket mount it needs), sets the variable and a session id, pulls missing images, runs `dotnet test` on the project and kills it after the time limit (a hung xUnit v3 test isn't stopped by `--blame-hang-timeout`, ISSUE-10). Every container carries the label `scrinium.tests.session=<id>`; with Ryuk off the fixtures remove their containers, and the script then removes any still labelled with its session id, only those. Exit codes: 0 passed, 1 a test failed, the run timed out or the runtime is unreachable, 2 bad arguments.
 - **Images** are the dev stack's, held in `ContainerImages` and checked against `docker-compose.yml` by `ContainerImagesTests` (a plain test). Change both together.
-- **Isolation:** each PostgreSQL test class gets its own database with the real migrations applied; each Solr test class gets its own core (a copy of Solr's `_default` configset, so managed schemas don't mix; the container runs standalone with `solr-precreate`, like the dev stack); each OpenSearch test class gets its own index names on one single-node container (security off, like the compose service); SeaweedFS tests use their own keys.
+- **Isolation:** each PostgreSQL test class gets its own database with the real migrations applied; each OpenSearch test class gets its own index names on one single-node container (security off, like the compose service); SeaweedFS tests use their own keys.
 - **Running them by hand** (e.g. from an IDE): set `DOCKER_HOST`, `TESTCONTAINERS_RYUK_DISABLED=true` and `SCRINIUM_CONTAINER_TESTS=1`, then `dotnet test tests/Scrinium.Containers.Tests`. Containers of a run you kill are left behind: `podman ps -a --filter label=scrinium.tests.session` lists them.
 
 ## Search benchmark
 
-`search-benchmark.ps1` (SEARCH-7) measures the ways of filtering search results by ACL on one core with about 10M synthetic sheets, and writes `docs/benchmarks/SEARCH-7.md`. It runs `src/Scrinium.SearchBenchmark` against its own container, `scrinium-bench-solr`: the dev stack's Solr image, core `scrinium-bench`, host port **8984**, volume `scrinium-bench-solr`. It never touches `scrinium-solr` or its data, and works whether the dev stack is up or not.
+`search-benchmark.ps1` measures search with the ACL filter Scrinium uses (tokens copied onto every sheet, SEARCH-7 variant C) on one index with about 10M synthetic sheets, and writes `docs/benchmarks/search-benchmark.md`. It runs `src/Scrinium.SearchBenchmark` against its own container, `scrinium-bench-opensearch`: the compose OpenSearch image, single node, security off, index `scrinium-bench` with one primary shard and no replicas, host port **9201**, volume `scrinium-bench-opensearch`. It never touches `scrinium-opensearch` or its data, and works whether the dev stack is up or not. The reports of earlier runs (SEARCH-7 and SEARCH-9 on Solr, SEARCH-12 on both engines) stay in `docs/benchmarks/`.
 
 ```powershell
 .\docker\search-benchmark.ps1                          # generate 10M sheets, then measure (hours)
 .\docker\search-benchmark.ps1 -Phase generate          # load the data only (the index survives between runs)
-.\docker\search-benchmark.ps1 -Phase run               # measure the loaded core and rewrite the report
+.\docker\search-benchmark.ps1 -Phase run               # measure the loaded index and rewrite the report
 .\docker\search-benchmark.ps1 -Sheets 200000           # a smaller size; -Phase run needs the same -Sheets and -Seed
-.\docker\search-benchmark.ps1 -Heap 6g                 # Solr heap (default 4g); recreates the container, keeps the volume
-.\docker\search-benchmark.ps1 -Phase run -- --requests 10 --variants AE   # more tool options after --
+.\docker\search-benchmark.ps1 -Heap 6g                 # OpenSearch heap (default 4g); recreates the container, keeps the volume
+.\docker\search-benchmark.ps1 -Phase run -- --requests 10   # more tool options after --
 .\docker\search-benchmark.ps1 -Remove                  # delete the container and its volume, nothing else
-.\docker\search-benchmark.ps1 -Engine opensearch -Sheets 1000000 -Heap 2g   # SEARCH-12b: OpenSearch, variant C
 .\docker\search-benchmark.ps1 -Report docs\benchmarks\x.md -- --title "My run"  # another report file and title
 ```
 
-- **OpenSearch (SEARCH-12b):** `-Engine opensearch` uses its own container, `scrinium-bench-opensearch`: the compose OpenSearch image, single node, security off, index `scrinium-bench` with one primary shard and no replicas, host port **9201**, volume `scrinium-bench-opensearch`. It runs variant C only, with the production request (`OpenSearchSearchService.BuildSearchBody`) and the bundle count from `cardinality`, so a checked count may be off by up to 1% (the report gives the largest error). The default report is `docs/benchmarks/SEARCH-12-opensearch.md`. `-Heap` sets `-Xms`/`-Xmx`. **Each engine runs alone:** the script stops the other engine's benchmark container before it starts (the data stays). `-Remove` deletes only the chosen engine's container and volume.
-
-- **Variants**, all in one core (every document carries every variant's fields, so text, scoring and layout are the same): A join to the bundle document (today), B container ids plus override tokens, C tokens copied onto every sheet, D join to a container document, E C with each group token a separately cached `filter(...)` clause, F B with each container a separately cached clause.
-- **Correctness:** every empty search's hit count must equal the generator's count of bundles the user may see; a mismatch stops the run with exit code 1. `SearchBenchmarkTests` (container tests) checks the same on 5,000 sheets bundle by bundle.
-- **Comparing runs:** every run ends by measuring ACL changes, which re-index up to 1.6M sheets, so the next run on the same index sees deleted documents and other segments (back-to-back runs got 20–30% slower, SEARCH-9). To compare two versions of a query, run `-Phase generate` before each measured run (about 5 minutes for 10M sheets).
+- **The request** is the production one (`OpenSearchSearchService.BuildSearchBody`), and the bundle count comes from `cardinality`, so a checked count may be off by up to 1% (the report gives the largest error).
+- **Correctness:** every empty search's hit count is checked against the generator's count of bundles the user may see, within that error; a larger mismatch stops the run with exit code 1.
+- **Comparing runs:** every run ends by measuring ACL changes, which re-index up to 1.6M sheets, so the next run on the same index sees deleted documents and other segments (back-to-back Solr runs got 20–30% slower, SEARCH-9). To compare two versions of a query, run `-Phase generate` before each measured run (about 5 minutes for 10M sheets).
 - **Memory:** on Windows the Podman machine runs in WSL, which gets half the host's memory by default; `podman machine list` shows a `MEMORY` value that WSL ignores, and `podman machine set --memory` is refused for WSL machines. `podman machine ssh free -m` shows what the machine really has. To change it, set `memory=` under `[wsl2]` in `%UserProfile%\.wslconfig` and run `wsl --shutdown`.
 - **The report** keeps everything after its "End of the generated part" line, so the hand-written summary survives a new run.
-- **Other data shapes:** the tool takes `--mean-bundle-size`, `--containers`, `--users`, `--departments`, `--roles`, `--wide-roles`, `--override-share`, `--words-per-page` and `--vocabulary` (see `--help` output on a bad argument). `--requests`, `--repeats`, `--warmup`, `--load-seconds`, `--load-clients` and `--variants` change how much is measured.
-- Exit codes: 0 done, 1 failed (including a mismatch, or the core holding another shape), 2 bad arguments.
+- **Other data shapes:** the tool takes `--mean-bundle-size`, `--containers`, `--users`, `--departments`, `--roles`, `--wide-roles`, `--override-share`, `--words-per-page` and `--vocabulary` (see `--help` output on a bad argument). `--requests`, `--repeats`, `--warmup`, `--load-seconds`, `--load-clients` change how much is measured.
+- Exit codes: 0 done, 1 failed (including a mismatch, or the index holding another shape), 2 bad arguments.
 
 ## Data
 
-All data lives in named volumes (`scrinium_postgres-data`, `scrinium_pgadmin-data`, `scrinium_solr-data`, `scrinium_seaweedfs-data`). `.\docker\down.ps1 -Volumes` deletes all of it.
+All data lives in named volumes (`scrinium_postgres-data`, `scrinium_pgadmin-data`, `scrinium_opensearch-data`, `scrinium_seaweedfs-data`). `.\docker\down.ps1 -Volumes` deletes all of it.
 
 Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bind mount.
 
-**After a Postgres major-version bump** (e.g. 17 -> 19 in `docker-compose.yml`), the new server can't read the old data files. Wipe once with `.\docker\down.ps1 -Volumes`, then run `.\docker\up.ps1` (it applies the migrations again). Keycloak re-imports the dev realm; Solr and SeaweedFS are wiped too, which keeps them consistent with the empty database.
+**After a Postgres major-version bump** (e.g. 17 -> 19 in `docker-compose.yml`), the new server can't read the old data files. Wipe once with `.\docker\down.ps1 -Volumes`, then run `.\docker\up.ps1` (it applies the migrations again). Keycloak re-imports the dev realm; OpenSearch and SeaweedFS are wiped too, which keeps them consistent with the empty database.
 
 ## Troubleshooting
 
@@ -280,8 +272,8 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 
   Both steps matter: `podman compose` talks to the machine's Docker API socket, which follows `--rootful`, not the default connection. Images and volumes live in a separate store per mode, so the next `up.ps1` downloads the images again. User-mode networking (`--user-mode-networking`) alone does **not** fix this.
 
-- **Worker logs an error every poll and indexes nothing; the Solr field has the wrong definition.** The Solr core has fields that schemaless mode guessed (e.g. `bundle_id` as `text_general`) before the Worker could add the explicit ones, and Solr can't retype a field that holds documents. Stop the Worker, run `dotnet run --project src/Scrinium.Worker -- rebuild-search-index` (see "Rebuilding the search index"), then start the Worker again.
-- **Low memory.** Solr and Keycloak heaps are capped (384 MB / 512 MB) for a 2 GB Podman machine. If containers get killed, raise the machine's memory: `podman machine set --memory 4096` (while stopped).
+- **Worker stops on start with "Field '…' of index 'scrinium' is …, not …".** The index has a field whose type or analyzer the code no longer uses, and OpenSearch can't change a mapped field. Stop the Worker, run `dotnet run --project src/Scrinium.Worker -- rebuild-search-index` (see "Rebuilding the search index"), then start the Worker again.
+- **Low memory.** OpenSearch and Keycloak heaps are capped (1 GiB / 512 MB); give the Podman machine at least 4 GB. If containers get killed, raise the machine's memory: `podman machine set --memory 4096` (while stopped).
 - **pgAdmin server login fails after changing `POSTGRES_USER`.** Update `Username` in [`pgadmin/servers.json`](pgadmin/servers.json) to match, then `.\docker\down.ps1` and `.\docker\up.ps1`.
 
 ## Files
@@ -291,11 +283,11 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 | `../docker-compose.yml` | Service definitions |
 | `../.env.example` | Dev-only defaults, copied to `.env` |
 | `container-tests.ps1` | Runs the container tests (TEST-2) against Podman or Docker |
-| `search-benchmark.ps1` | Search ACL benchmark (SEARCH-7) on its own Solr container, or (SEARCH-12b, `-Engine opensearch`) on its own OpenSearch container; writes `docs/benchmarks/SEARCH-7.md` or `SEARCH-12-opensearch.md` |
+| `search-benchmark.ps1` | Search ACL benchmark on its own OpenSearch container; writes `docs/benchmarks/search-benchmark.md` |
 | `DevStack.ps1` | Shared helpers: Podman/Docker detection, `.env` handling |
 | `up.ps1` / `down.ps1` | Start (with migrations and user-secrets) / stop (`-Volumes` wipes data) |
 | `get-dev-token.ps1` | Dev access token from Keycloak |
-| `e2e-smoke.ps1` | End-to-end smoke test (upload -> Worker -> Solr access filter, outbox drained) |
+| `e2e-smoke.ps1` | End-to-end smoke test (upload -> Worker -> OpenSearch access filter, outbox drained) |
 | `ui-live-check.ps1` | UI live check (TEST-4): uploads a document, waits until it is processed, then drives the real desktop window headless against the API (clicks, keys, screenshots). Same prerequisites as `e2e-smoke.ps1` |
 | `postgres/init/` | First-start SQL (creates the `keycloak` database) |
 | `pgadmin/servers.json` | Preconfigured pgAdmin server |

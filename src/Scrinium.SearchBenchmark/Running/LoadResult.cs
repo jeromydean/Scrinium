@@ -9,7 +9,7 @@ namespace Scrinium.SearchBenchmark.Running;
 /// <param name="Seconds">How long the load ran.</param>
 /// <param name="Requests">Requests finished in that time.</param>
 /// <param name="RoundTrip">The round-trip times.</param>
-/// <param name="QTime">Solr's own times.</param>
+/// <param name="QTime">The engine's own times.</param>
 public sealed record LoadResult(AclVariant Variant, UserProfile Profile, int Clients, double Seconds, int Requests, LatencySummary RoundTrip, LatencySummary QTime)
 {
   /// <summary>Requests a second.</summary>

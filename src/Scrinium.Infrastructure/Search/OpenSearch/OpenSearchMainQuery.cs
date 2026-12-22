@@ -1,13 +1,11 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
-using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
 /// <summary>
-/// The main query for the text typed in the search box (SEARCH-12 spike), the OpenSearch counterpart of
-/// <see cref="SolrMainQuery"/>. The text goes to <c>simple_query_string</c>, which is lenient, has no
+/// The main query for the text typed in the search box. The text goes to <c>simple_query_string</c>, which is lenient, has no
 /// field syntax, and offers <c>|</c> (or), <c>+</c> (and), <c>-word</c>, <c>"phrase"</c>, <c>word*</c> and
 /// parentheses. SEARCH-9's words <c>AND</c>, <c>OR</c> and <c>NOT</c> are rewritten to those symbols
 /// first (<see cref="Rewrite"/>). Access, filters and the collapse stay in the request's filters, so
@@ -21,9 +19,21 @@ public static class OpenSearchMainQuery
   /// </summary>
   public const string Flags = "AND|OR|NOT|PREFIX|PHRASE|PRECEDENCE|WHITESPACE|ESCAPE";
 
+  /// <summary>The fields a word of the search box text may match.</summary>
+  public static IReadOnlyList<string> SearchFields { get; } =
+  [
+    OpenSearchFields.PageTextField,
+    OpenSearchFields.FileNameField,
+    OpenSearchFields.FileTitleField,
+    OpenSearchFields.FileAuthorField,
+    OpenSearchFields.FileSubjectField,
+    OpenSearchFields.FileKeywordsField,
+    OpenSearchFields.FileMetaTextField,
+  ];
+
   /// <summary>
   /// Builds the main query. A blank text matches every document (<c>match_all</c>). Otherwise the
-  /// rewritten text is searched over <see cref="SolrSearchService.SearchFields"/>, every word required
+  /// rewritten text is searched over <see cref="SearchFields"/>, every word required
   /// unless joined by <c>OR</c>; when the whole text is one whole number from 1 to
   /// <see cref="long.MaxValue"/>, <c>doc_number</c> is searched too.
   /// </summary>
@@ -36,14 +46,14 @@ public static class OpenSearchMainQuery
     }
 
     JsonArray fields = new();
-    foreach (string field in SolrSearchService.SearchFields)
+    foreach (string field in SearchFields)
     {
       fields.Add(field);
     }
 
     if (IsDocumentNumber(userQuery))
     {
-      fields.Add(SolrQuery.DocNumberField);
+      fields.Add(OpenSearchFields.DocNumberField);
     }
 
     return new JsonObject
@@ -133,7 +143,7 @@ public static class OpenSearchMainQuery
     return tokens;
   }
 
-  // Only digits: no sign, no spaces inside, no decimal point; long.MaxValue at most. As SolrMainQuery.
+  // Only digits: no sign, no spaces inside, no decimal point; long.MaxValue at most.
   private static bool IsDocumentNumber(string userQuery) =>
     long.TryParse(userQuery.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long number) && number >= 1;
 }

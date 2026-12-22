@@ -9,7 +9,7 @@ using Scrinium.Infrastructure.Outbox;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Search;
-using Scrinium.Infrastructure.Search.Solr;
+using Scrinium.Infrastructure.Search.OpenSearch;
 using Scrinium.Worker;
 using Scrinium.Worker.Handlers;
 
@@ -99,19 +99,7 @@ namespace Scrinium.Worker
       builder.Services.AddScoped<ISourceFileRepository, SourceFileRepository>();
 
       // 3. Search Service
-      builder.Services.AddHttpClient<ISearchService, SolrSearchService>(client =>
-      {
-        string baseUrl = builder.Configuration.GetValue<string>("Search:Solr:BaseUrl")
-          ?? throw new InvalidOperationException("Search:Solr:BaseUrl not configured.");
-        client.BaseAddress = BaseAddress.Create(baseUrl);
-      }).AddScriniumResilience(builder.Configuration, HttpResilience.SearchSection);
-
-      builder.Services.AddHttpClient<ISearchSchemaInitializer, SolrSchemaInitializer>(client =>
-      {
-        string baseUrl = builder.Configuration.GetValue<string>("Search:Solr:BaseUrl")
-          ?? throw new InvalidOperationException("Search:Solr:BaseUrl not configured.");
-        client.BaseAddress = BaseAddress.Create(baseUrl);
-      }).AddScriniumResilience(builder.Configuration, HttpResilience.SearchSection);
+      builder.Services.AddOpenSearch(builder.Configuration, withIndexInitializer: true);
 
       // 4. Outbox consumers
       builder.Services.AddSingleton(TimeProvider.System);

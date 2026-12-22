@@ -107,7 +107,7 @@ changes, add their files here.
 | dotnet-ef | MIT | local tool (`dotnet-tools.json`) |
 | PostgreSQL (`postgres:19-alpine`) | PostgreSQL | dev stack, pulled from Docker Hub |
 | pgAdmin (`dpage/pgadmin4`) | PostgreSQL | dev stack |
-| Apache Solr (`solr`) | Apache-2.0 | dev stack |
+| OpenSearch (`opensearchproject/opensearch:3.10.1`, SEARCH-14; used unmodified) | Apache-2.0 | dev stack, container tests |
 | SeaweedFS (`chrislusf/seaweedfs`) | Apache-2.0 | dev stack |
 | Gotenberg (`gotenberg/gotenberg:8.40.0`, CONV-1; used unmodified; text in `gotenberg.txt`) | MIT | dev stack, container tests |
 | LibreOffice, inside the Gotenberg image (version 26.8.2.2; notice in `libreoffice.txt`) | MPL-2.0, some Apache-2.0 | dev stack, container tests |

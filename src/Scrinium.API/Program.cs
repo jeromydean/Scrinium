@@ -7,7 +7,7 @@ using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
-using Scrinium.Infrastructure.Search.Solr;
+using Scrinium.Infrastructure.Search.OpenSearch;
 using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Storage.SeaweedFS;
 
@@ -51,13 +51,8 @@ namespace Scrinium.API
         client.BaseAddress = BaseAddress.Create(baseUrl);
       }).AddScriniumResilience(builder.Configuration, HttpResilience.StorageSection);
 
-      // 4. Search - Solr
-      builder.Services.AddHttpClient<ISearchService, SolrSearchService>(client =>
-      {
-        string baseUrl = builder.Configuration.GetValue<string>("Search:Solr:BaseUrl")
-          ?? throw new InvalidOperationException("Search:Solr:BaseUrl not configured.");
-        client.BaseAddress = BaseAddress.Create(baseUrl);
-      }).AddScriniumResilience(builder.Configuration, HttpResilience.SearchSection);
+      // 4. Search - OpenSearch
+      builder.Services.AddOpenSearch(builder.Configuration);
 
       // 5. Ingestion: the API only accepts uploads; the processing worker (src/Scrinium.Processing)
       // splits, renders and extracts them, so no rendering code runs in the API (ARCH-3).

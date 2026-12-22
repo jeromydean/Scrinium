@@ -7,8 +7,8 @@ namespace Scrinium.SearchBenchmark;
 
 /// <summary>The tool's options, read from the command line.</summary>
 /// <param name="Phase">What to do.</param>
-/// <param name="SolrUrl">Solr's root, ending in <c>/solr/</c>.</param>
-/// <param name="Core">The benchmark core.</param>
+/// <param name="OpenSearchUrl">The OpenSearch node's address, ending in <c>/</c>.</param>
+/// <param name="Index">The benchmark index.</param>
 /// <param name="ReportPath">Where the report goes.</param>
 /// <param name="Shape">The data shape.</param>
 /// <param name="Settings">How much the run measures.</param>
@@ -16,41 +16,32 @@ namespace Scrinium.SearchBenchmark;
 /// <param name="BatchSheets">Sheets per request while generating.</param>
 public sealed record BenchmarkOptions(
   BenchmarkPhase Phase,
-  Uri SolrUrl,
-  string Core,
+  Uri OpenSearchUrl,
+  string Index,
   string ReportPath,
   DataShape Shape,
   RunSettings Settings,
   int LoadParallelism,
   int BatchSheets)
 {
-  /// <summary>The Solr root when <c>--solr-url</c> isn't given (the script's container).</summary>
-  public static readonly Uri DefaultSolrUrl = new("http://localhost:8984/solr/");
-
-  /// <summary>The core when <c>--core</c> isn't given.</summary>
-  public const string DefaultCore = "scrinium-bench";
+  /// <summary>The index when <c>--index</c> isn't given.</summary>
+  public const string DefaultIndex = "scrinium-bench";
 
   /// <summary>The OpenSearch node when <c>--opensearch-url</c> isn't given (the script's container).</summary>
   public static readonly Uri DefaultOpenSearchUrl = new("http://localhost:9201/");
-
-  /// <summary>The engine to load and query (<c>--engine</c>); Solr unless given.</summary>
-  public BenchEngineKind Engine { get; init; } = BenchEngineKind.Solr;
-
-  /// <summary>The OpenSearch node's address, ending in <c>/</c> (<c>--opensearch-url</c>); the index is <see cref="Core"/>.</summary>
-  public Uri OpenSearchUrl { get; init; } = DefaultOpenSearchUrl;
 
   /// <summary>The report's title (<c>--title</c>), or <c>null</c> for the engine's default.</summary>
   public string? Title { get; init; }
 
   /// <summary>The usage text printed for bad arguments.</summary>
   public const string Usage =
-    "Usage: Scrinium.SearchBenchmark --phase generate|run|all [--engine solr|opensearch] [--solr-url <url>] [--opensearch-url <url>]\n"
-    + "         [--core <core or index name>] [--report <path>] [--title <text>]\n"
+    "Usage: Scrinium.SearchBenchmark --phase generate|run|all [--opensearch-url <url>]\n"
+    + "         [--index <index name>] [--report <path>] [--title <text>]\n"
     + "  data:  [--sheets N] [--seed N] [--mean-bundle-size X] [--max-bundle-size N] [--containers N] [--users N]\n"
     + "         [--departments N] [--roles N] [--wide-roles N] [--override-share X] [--words-per-page N] [--vocabulary N]\n"
-    + "  run:   [--requests N] [--repeats N] [--warmup N] [--load-seconds N] [--load-clients N] [--variants ABCDEF]\n"
+    + "  run:   [--requests N] [--repeats N] [--warmup N] [--load-seconds N] [--load-clients N] [--variants C]\n"
     + "  load:  [--parallelism N] [--batch-sheets N]\n"
-    + "OpenSearch runs variant C only (the default there). docker/search-benchmark.ps1 starts the engine's container and passes these.";
+    + "Only variant C (tokens on every sheet, what production does) runs. docker/search-benchmark.ps1 starts the container and passes these.";
 
   /// <summary>Reads the options.</summary>
   /// <param name="args">The command-line arguments.</param>
@@ -62,14 +53,12 @@ public sealed record BenchmarkOptions(
     ArgumentException.ThrowIfNullOrWhiteSpace(defaultReportPath);
 
     BenchmarkPhase? phase = null;
-    Uri solrUrl = DefaultSolrUrl;
-    string core = DefaultCore;
+    string index = DefaultIndex;
     string report = defaultReportPath;
     DataShape shape = new();
     RunSettings settings = new();
     int parallelism = 8;
     int batchSheets = 5000;
-    BenchEngineKind engine = BenchEngineKind.Solr;
     Uri openSearchUrl = DefaultOpenSearchUrl;
     string? title = null;
     bool variantsGiven = false;
@@ -99,25 +88,14 @@ public sealed record BenchmarkOptions(
             _ => throw new ArgumentException($"--phase must be generate, run or all, not '{value}'."),
           };
           break;
-        case "--solr-url":
-          solrUrl = ParseUrl(name, value);
-          break;
         case "--opensearch-url":
           openSearchUrl = ParseUrl(name, value);
-          break;
-        case "--engine":
-          engine = value.ToLowerInvariant() switch
-          {
-            "solr" => BenchEngineKind.Solr,
-            "opensearch" => BenchEngineKind.OpenSearch,
-            _ => throw new ArgumentException($"--engine must be solr or opensearch, not '{value}'."),
-          };
           break;
         case "--title":
           title = value;
           break;
-        case "--core":
-          core = value;
+        case "--index":
+          index = value;
           break;
         case "--report":
           report = value;
@@ -200,23 +178,19 @@ public sealed record BenchmarkOptions(
       throw new ArgumentException("--warmup and --load-seconds must not be negative.");
     }
 
-    if (engine == BenchEngineKind.OpenSearch)
+    // The other variants needed Solr's join (SEARCH-7); OpenSearch has none (SEARCH-14).
+    if (!variantsGiven)
     {
-      if (!variantsGiven)
-      {
-        settings = settings with { Variants = [AclVariant.SheetTokens] };
-      }
-      else if (settings.Variants.Any(v => v != AclVariant.SheetTokens))
-      {
-        throw new ArgumentException("--engine opensearch runs variant C only.");
-      }
+      settings = settings with { Variants = [AclVariant.SheetTokens] };
+    }
+    else if (settings.Variants.Any(v => v != AclVariant.SheetTokens))
+    {
+      throw new ArgumentException("--variants: only variant C runs on OpenSearch.");
     }
 
     shape.Validate();
-    return new BenchmarkOptions(chosen, solrUrl, core, report, shape, settings, parallelism, batchSheets)
+    return new BenchmarkOptions(chosen, openSearchUrl, index, report, shape, settings, parallelism, batchSheets)
     {
-      Engine = engine,
-      OpenSearchUrl = openSearchUrl,
       Title = title,
     };
   }

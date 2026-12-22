@@ -1,10 +1,10 @@
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
-using Scrinium.Infrastructure.Search.Solr;
+using Scrinium.Infrastructure.Search.OpenSearch;
 
 namespace Scrinium.Infrastructure.Tests;
 
-public class SolrSheetDocumentTests
+public class OpenSearchSheetDocumentTests
 {
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 10, 0, 0, TimeSpan.FromHours(1));
   private static readonly string Hash = new('a', 64);
@@ -16,10 +16,10 @@ public class SolrSheetDocumentTests
     Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundleId, 2048, Identity.FromGuid(Guid.NewGuid()), 1, UploadedAt, "alice");
     SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "Invoice_2024-03.pdf", "application/pdf", 1234, Hash, 3);
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(sheet, 10423, file, [], []));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 10423, file, [], []));
 
     Assert.Equal(bundleId.Value + "!" + sheet.Id.Value, doc["id"]);
-    Assert.Equal("sheet", doc["doc_type"]);
+    Assert.False(doc.ContainsKey("doc_type"));
     Assert.Equal(sheet.Id.Value.ToString(), doc["sheet_id"]);
     Assert.Equal(bundleId.Value.ToString(), doc["bundle_id"]);
     Assert.Equal(2048L, doc["position"]);
@@ -37,14 +37,15 @@ public class SolrSheetDocumentTests
 
   [Theory]
   [InlineData("allowed_access_tokens")]
+  [InlineData("doc_type")]
   [InlineData("root_id")]
   [InlineData("is_root")]
   [InlineData("sequence_number")]
   [InlineData("name")]
-  public void From_SheetWithTokens_HasNoBundleTokenFieldAndNoRetiredFields(string field)
+  public void From_SheetWithTokens_HasNoFieldOutsideTheMapping(string field)
   {
-    // allowed_access_tokens is the field Solr's join filter reads: a sheet token there would admit the whole bundle.
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), [], ["user:alice"]));
+    // The mapping is strict: a field it doesn't list would make OpenSearch reject the document.
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(CreateSheet(), [], ["user:alice"]));
 
     Assert.False(doc.ContainsKey(field));
   }
@@ -52,7 +53,7 @@ public class SolrSheetDocumentTests
   [Fact]
   public void From_SheetWithTokens_WritesTheBundlesTokensToAccessTokens()
   {
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), [], ["user:alice", "group:finance"]));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(CreateSheet(), [], ["user:alice", "group:finance"]));
 
     Assert.Equal(["user:alice", "group:finance"], Assert.IsType<string[]>(doc["access_tokens"]));
     Assert.False(doc.ContainsKey("allowed_access_tokens"));
@@ -61,7 +62,7 @@ public class SolrSheetDocumentTests
   [Fact]
   public void From_SheetWithoutTokens_WritesAnEmptyAccessTokensList()
   {
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), []));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(CreateSheet(), []));
 
     Assert.Empty(Assert.IsType<string[]>(doc["access_tokens"]));
   }
@@ -73,7 +74,7 @@ public class SolrSheetDocumentTests
     SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob2", 9000, new string('b', 64), 2);
     Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, conversion.Id, 0, UploadedAt, "alice");
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(sheet, 1, original, [new("author", "Doe")], []));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 1, original, [new("author", "Doe")], []));
 
     Assert.Equal(conversion.Id.Value.ToString(), doc["source_file_id"]);
     Assert.Equal("Report.docx", doc["file_name"]);
@@ -98,7 +99,7 @@ public class SolrSheetDocumentTests
       new("dept", "a=b"),
     ];
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), metadata));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(CreateSheet(), metadata));
 
     Assert.Equal("Q1 report", doc["file_title"]);
     Assert.Equal("Doe", doc["file_author"]);
@@ -122,7 +123,7 @@ public class SolrSheetDocumentTests
   [InlineData("2026-01-01T00:00:00+02:00")]
   public void From_BadCreatedDate_LeavesFileCreatedOutButKeepsThePairInFileMeta(string value)
   {
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), [new("created", value)]));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(CreateSheet(), [new("created", value)]));
 
     Assert.False(doc.ContainsKey("file_created"));
     Assert.Equal(["created=" + value], Assert.IsType<string[]>(doc["file_meta"]));
@@ -131,7 +132,7 @@ public class SolrSheetDocumentTests
   [Fact]
   public void From_SeveralKeywords_AreMultiValued()
   {
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), [new("keyword", "tax"), new("title", "t"), new("keyword", "2024")]));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(CreateSheet(), [new("keyword", "tax"), new("title", "t"), new("keyword", "2024")]));
 
     Assert.Equal(["tax", "2024"], Assert.IsType<string[]>(doc["file_keywords"]));
   }
@@ -142,7 +143,7 @@ public class SolrSheetDocumentTests
     Sheet sheet = CreateSheet();
     sheet.SetPageText("a\uE000b\uE001c", PageTextSource.TextLayer);
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(sheet, []));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(sheet, []));
 
     Assert.Equal("abc", doc["page_text"]);
   }
@@ -155,7 +156,7 @@ public class SolrSheetDocumentTests
     Sheet sheet = CreateSheet();
     sheet.SetPageText(text, PageTextSource.TextLayer);
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(sheet, []));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(sheet, []));
 
     Assert.Equal(text, doc["page_text"]);
   }
@@ -168,7 +169,7 @@ public class SolrSheetDocumentTests
     Sheet sheet = CreateSheet();
     sheet.SetPageText("Scanned words", source);
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(sheet, []));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(sheet, []));
 
     Assert.Equal(expected, doc["text_source"]);
   }
@@ -179,7 +180,7 @@ public class SolrSheetDocumentTests
     Sheet sheet = CreateSheet();
     sheet.SetPageText(string.Empty, PageTextSource.Ocr);
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(sheet, []));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(sheet, []));
 
     Assert.Equal((string.Empty, "ocr"), (doc["page_text"], doc["text_source"]));
   }
@@ -187,14 +188,14 @@ public class SolrSheetDocumentTests
   [Fact]
   public void TextSourceValue_NullOrUnknown_ThrowsArgumentOutOfRangeException()
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => SolrSheetDocument.TextSourceValue(null));
-    Assert.Throws<ArgumentOutOfRangeException>(() => SolrSheetDocument.TextSourceValue((PageTextSource)99));
+    Assert.Throws<ArgumentOutOfRangeException>(() => OpenSearchSheetDocument.TextSourceValue(null));
+    Assert.Throws<ArgumentOutOfRangeException>(() => OpenSearchSheetDocument.TextSourceValue((PageTextSource)99));
   }
 
   [Fact]
   public void From_SheetWithoutText_HasNoPageText()
   {
-    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), []));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(CreateSheet(), []));
 
     Assert.False(doc.ContainsKey("page_text"));
     Assert.False(doc.ContainsKey("text_source"));
@@ -210,7 +211,7 @@ public class SolrSheetDocumentTests
     Sheet sheet = CreateSheet();
     SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", fileName, "application/pdf", 1, Hash, 1);
 
-    Dictionary<string, object> doc = SolrSheetDocument.From(new SheetIndexEntry(sheet, 1, file, [], []));
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 1, file, [], []));
 
     Assert.Equal(expected, doc.TryGetValue("file_ext", out object? ext) ? ext : null);
   }
@@ -218,7 +219,7 @@ public class SolrSheetDocumentTests
   [Fact]
   public void From_Null_ThrowsArgumentNullException()
   {
-    Assert.Throws<ArgumentNullException>(() => SolrSheetDocument.From(null!)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => OpenSearchSheetDocument.From(null!)); // null! tests the guard.
   }
 
   private static Sheet CreateSheet() => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");

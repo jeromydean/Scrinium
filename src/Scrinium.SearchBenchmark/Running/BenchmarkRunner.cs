@@ -2,8 +2,8 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using Scrinium.SearchBenchmark.Data;
 using Scrinium.SearchBenchmark.Engines;
+using Scrinium.SearchBenchmark.Indexing;
 using Scrinium.SearchBenchmark.Queries;
-using Scrinium.SearchBenchmark.Solr;
 
 namespace Scrinium.SearchBenchmark.Running;
 
@@ -15,6 +15,9 @@ namespace Scrinium.SearchBenchmark.Running;
 /// </summary>
 public sealed class BenchmarkRunner
 {
+  /// <summary>Rows a page, as the API asks for.</summary>
+  public const int PageRows = 50;
+
   private readonly IBenchEngine _client;
   private readonly BenchWorld _world;
   private readonly IndexLoader _loader;
@@ -126,15 +129,15 @@ public sealed class BenchmarkRunner
 
     List<AclChangeResult> aclChanges = await MeasureAclChangesAsync(ct);
 
-    SolrSystemInfo system = await _client.SystemInfoAsync(ct);
-    CoreStatus index = await _client.StatusAsync(ct) ?? throw new InvalidOperationException($"Index {_client.IndexName} vanished.");
+    EngineSystemInfo system = await _client.SystemInfoAsync(ct);
+    IndexStatus index = await _client.StatusAsync(ct) ?? throw new InvalidOperationException($"Index {_client.IndexName} vanished.");
     return new RunResults
     {
       Engine = _client.Name,
       EngineSettings = await _client.SettingsNoteAsync(ct),
       CountTolerance = _client.CountTolerance,
       MaxCountError = _maxCountError,
-      Machine = new MachineInfo(RuntimeInformation.OSDescription, Environment.ProcessorCount, system.SolrVersion, system.Processors, system.PhysicalMemoryBytes, system.HeapMaxBytes),
+      Machine = new MachineInfo(RuntimeInformation.OSDescription, Environment.ProcessorCount, system.Version, system.Processors, system.PhysicalMemoryBytes, system.HeapMaxBytes),
       Generation = generation,
       Bundles = _world.Bundles.Count,
       OverriddenBundles = _world.OverriddenBundleCount,
@@ -198,7 +201,7 @@ public sealed class BenchmarkRunner
 
   private async Task<SelectResult> MeasureAsync(AclVariant variant, QueryKind kind, BenchUser user, int request, CancellationToken ct)
   {
-    SelectResult result = await _client.SearchAsync(variant, kind, _words.QueryFor(kind, request), user.Tokens.ToList(), BenchRequests.PageRows, false, ct);
+    SelectResult result = await _client.SearchAsync(variant, kind, _words.QueryFor(kind, request), user.Tokens.ToList(), PageRows, false, ct);
     if (kind.MatchesEverything())
     {
       double error = Verify(variant, kind, user, _world.VisibleBundleCount(user.Tokens), result.NumFound, _client.CountTolerance);

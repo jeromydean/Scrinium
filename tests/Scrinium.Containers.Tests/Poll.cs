@@ -1,6 +1,6 @@
 namespace Scrinium.Containers.Tests;
 
-/// <summary>Polls instead of sleeping, for effects that show up later (Solr's commitWithin, a reconnect).</summary>
+/// <summary>Polls instead of sleeping, for effects that show up later (the index's refresh interval, a reconnect).</summary>
 public static class Poll
 {
   private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(200);

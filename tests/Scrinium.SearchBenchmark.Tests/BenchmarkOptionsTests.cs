@@ -10,31 +10,29 @@ public sealed class BenchmarkOptionsTests
     BenchmarkOptions options = BenchmarkOptions.Parse(["--phase", "run"], "report.md");
 
     Assert.Equal(BenchmarkPhase.Run, options.Phase);
-    Assert.Equal(BenchmarkOptions.DefaultSolrUrl, options.SolrUrl);
-    Assert.Equal("scrinium-bench", options.Core);
+    Assert.Equal(BenchmarkOptions.DefaultOpenSearchUrl, options.OpenSearchUrl);
+    Assert.Equal("scrinium-bench", options.Index);
     Assert.Equal("report.md", options.ReportPath);
     Assert.Equal(10_000_000, options.Shape.Sheets);
     Assert.Equal(7, options.Shape.Seed);
-    Assert.Equal(AclVariants.All, options.Settings.Variants);
-    Assert.Equal(BenchEngineKind.Solr, options.Engine);
+    Assert.Equal([AclVariant.SheetTokens], options.Settings.Variants);
     Assert.Null(options.Title);
   }
 
   [Fact]
-  public void Parse_OpenSearchWithoutVariants_RunsVariantCAtTheGivenNode()
+  public void Parse_NodeIndexAndTitle_AreTaken()
   {
-    BenchmarkOptions options = BenchmarkOptions.Parse(["--phase", "run", "--engine", "OpenSearch", "--opensearch-url", "http://h:9/", "--title", "T"], "r.md");
+    BenchmarkOptions options = BenchmarkOptions.Parse(["--phase", "run", "--opensearch-url", "http://h:9/", "--index", "i", "--title", "T"], "r.md");
 
-    Assert.Equal(BenchEngineKind.OpenSearch, options.Engine);
-    Assert.Equal([AclVariant.SheetTokens], options.Settings.Variants);
     Assert.Equal("http://h:9/", options.OpenSearchUrl.ToString());
+    Assert.Equal("i", options.Index);
     Assert.Equal("T", options.Title);
   }
 
   [Fact]
-  public void Parse_OpenSearchWithVariantC_Accepts()
+  public void Parse_VariantC_Accepts()
   {
-    BenchmarkOptions options = BenchmarkOptions.Parse(["--phase", "run", "--engine", "opensearch", "--variants", "c"], "r.md");
+    BenchmarkOptions options = BenchmarkOptions.Parse(["--phase", "run", "--variants", "c"], "r.md");
 
     Assert.Equal([AclVariant.SheetTokens], options.Settings.Variants);
   }
@@ -43,7 +41,7 @@ public sealed class BenchmarkOptionsTests
   public void Parse_Values_SetShapeAndSettings()
   {
     BenchmarkOptions options = BenchmarkOptions.Parse(
-      ["--phase", "ALL", "--sheets", "5000", "--seed", "3", "--override-share", "0.1", "--requests", "5", "--variants", "ca", "--solr-url", "http://h:1/solr"],
+      ["--phase", "ALL", "--sheets", "5000", "--seed", "3", "--override-share", "0.1", "--requests", "5"],
       "r.md");
 
     Assert.Equal(BenchmarkPhase.All, options.Phase);
@@ -51,8 +49,6 @@ public sealed class BenchmarkOptionsTests
     Assert.Equal(3, options.Shape.Seed);
     Assert.Equal(0.1, options.Shape.OverrideShare);
     Assert.Equal(5, options.Settings.Requests);
-    Assert.Equal([AclVariant.SheetTokens, AclVariant.BundleJoin], options.Settings.Variants);
-    Assert.Equal("http://h:1/solr/", options.SolrUrl.ToString());
   }
 
   [Theory]
@@ -62,10 +58,9 @@ public sealed class BenchmarkOptionsTests
   [InlineData("--phase", "run", "--sheets", "0")]
   [InlineData("--phase", "run", "--variants", "AZ")]
   [InlineData("--phase", "run", "--requests", "0")]
-  [InlineData("--phase", "run", "--solr-url", "ftp://x")]
   [InlineData("--phase", "run", "--opensearch-url", "nope")]
-  [InlineData("--phase", "run", "--engine", "lucene")]
-  [InlineData("--phase", "run", "--engine", "opensearch", "--variants", "AC")]
+  [InlineData("--phase", "run", "--engine", "opensearch")]
+  [InlineData("--phase", "run", "--variants", "AC")]
   [InlineData("--phase", "run", "--what", "1")]
   [InlineData("--phase")]
   [InlineData("run")]

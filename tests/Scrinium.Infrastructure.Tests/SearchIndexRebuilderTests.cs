@@ -30,7 +30,7 @@ public class SearchIndexRebuilderTests
   [Fact]
   public async Task RebuildAsync_ResetFails_QueuesNothingAndRethrows()
   {
-    _schema.Setup(s => s.ResetAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("solr down"));
+    _schema.Setup(s => s.ResetAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("search index down"));
 
     await Assert.ThrowsAsync<HttpRequestException>(() => CreateRebuilder().RebuildAsync(TestContext.Current.CancellationToken));
 

@@ -49,7 +49,7 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
   /// <summary>Hands out document numbers to the API and to tests that seed bundles directly.</summary>
   public CountingDocumentNumberAllocator DocumentNumbers { get; } = new();
 
-  /// <summary>Replaces Solr. Call <c>Reset()</c> before each test that sets it up or verifies it.</summary>
+  /// <summary>Replaces the search index (OpenSearch). Call <c>Reset()</c> before each test that sets it up or verifies it.</summary>
   public Mock<ISearchService> Search { get; } = new();
 
   /// <summary>A context on the API's database, for assertions. Dispose it.</summary>

@@ -1,13 +1,13 @@
 using System.Text;
 using System.Text.Json;
 using Scrinium.Core.Models;
-using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
 /// <summary>
-/// Builds <c>_bulk</c> request bodies from a <see cref="SearchIndexBatch"/> and checks their responses
-/// (SEARCH-12 spike). Every action carries <c>routing=bundleId</c>.
+/// Builds <c>_bulk</c> request bodies from a <see cref="SearchIndexBatch"/> and checks their responses.
+/// Every action carries <c>routing=bundleId</c>. A batch's bundle deletes are not in the bulk body: they
+/// need a <c>_delete_by_query</c> (see <see cref="OpenSearchSearchService.UpdateAsync"/>).
 /// </summary>
 public static class OpenSearchBulk
 {
@@ -15,9 +15,9 @@ public static class OpenSearchBulk
   public const int MaxReportedFailures = 5;
 
   /// <summary>
-  /// Builds the NDJSON body: one <c>index</c> action per bundle and sheet document (bundles first), then
-  /// one <c>delete</c> per removed document, each line serialized by <see cref="JsonSerializer"/> and
-  /// ending in a newline. Returns <c>null</c> when the batch writes nothing.
+  /// Builds the NDJSON body: one <c>index</c> action per sheet document, then one <c>delete</c> per
+  /// removed sheet document, each line serialized by <see cref="JsonSerializer"/> and ending in a newline.
+  /// Returns <c>null</c> when the batch indexes and deletes no sheet document.
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="batch"/> is null.</exception>
   /// <exception cref="ArgumentException">A document is both indexed and deleted.</exception>
@@ -27,16 +27,14 @@ public static class OpenSearchBulk
 
     List<(string Id, string Routing, Dictionary<string, object> Document)> documents =
     [
-      .. batch.Bundles.Select(b => (SolrDocumentIds.ForBundle(b.Id), b.Id.Value.ToString(), SolrBundleDocument.From(b))),
-      .. batch.Sheets.Select(e => (SolrDocumentIds.ForSheet(e.Sheet.BundleId, e.Sheet.Id), e.Sheet.BundleId.Value.ToString(), SolrSheetDocument.From(e))),
+      .. batch.Sheets.Select(e => (OpenSearchDocumentIds.ForSheet(e.Sheet.BundleId, e.Sheet.Id), e.Sheet.BundleId.Value.ToString(), OpenSearchSheetDocument.From(e))),
     ];
     List<(string Id, string Routing)> deletes =
     [
-      .. batch.BundleDeletes.Select(b => (SolrDocumentIds.ForBundle(b), b.Value.ToString())),
-      .. batch.SheetDeletes.Select(k => (SolrDocumentIds.ForSheet(k), k.BundleId.Value.ToString())),
+      .. batch.SheetDeletes.Select(k => (OpenSearchDocumentIds.ForSheet(k), k.BundleId.Value.ToString())),
     ];
 
-    // Same rule as Solr's, so the two engines accept the same batches.
+    // Indexing and deleting one document in one bulk would depend on the order of the lines.
     HashSet<string> indexed = documents.Select(d => d.Id).ToHashSet(StringComparer.Ordinal);
     if (deletes.Any(d => indexed.Contains(d.Id)))
     {

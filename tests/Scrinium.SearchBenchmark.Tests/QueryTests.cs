@@ -6,33 +6,6 @@ namespace Scrinium.SearchBenchmark.Tests;
 public sealed class QueryTests
 {
   [Fact]
-  public void SelectUrl_HasTheProductionShape()
-  {
-    AclFilter filter = new("bench_sheet_tokens:(\"dept_b\")", []);
-
-    string url = Uri.UnescapeDataString(BenchRequests.SelectUrl(QueryKind.CommonWord, "word", filter));
-
-    Assert.Contains("fq=doc_type:sheet", url, StringComparison.Ordinal);
-    Assert.Contains("fq=bench_sheet_tokens:(\"dept_b\")", url, StringComparison.Ordinal);
-    Assert.Contains("fq={!collapse tag=bundle field=bundle_id sort='score desc,position asc'}", url, StringComparison.Ordinal);
-    Assert.Contains("rows=50", url, StringComparison.Ordinal);
-    Assert.Contains("q=word&", url, StringComparison.Ordinal);
-    Assert.Contains("&defType=edismax&qf=page_text file_name", url, StringComparison.Ordinal);
-    Assert.DoesNotContain("hl=", url, StringComparison.Ordinal);
-    Assert.DoesNotContain("json.facet", url, StringComparison.Ordinal);
-  }
-
-  [Fact]
-  public void SelectUrl_FacetKind_AddsTheFacetExcludingTheCollapse()
-  {
-    string url = Uri.UnescapeDataString(BenchRequests.SelectUrl(QueryKind.Facet, "", new AclFilter("x:1", [new("aclc", "y:2")])));
-
-    Assert.Contains("q=*:*", url, StringComparison.Ordinal);
-    Assert.Contains("aclc=y:2", url, StringComparison.Ordinal);
-    Assert.Contains("json.facet={\"ext\":{\"type\":\"terms\",\"field\":\"file_ext\",\"domain\":{\"excludeTags\":\"bundle\"},\"facet\":{\"bundles\":\"unique(bundle_id)\"}}}", url, StringComparison.Ordinal);
-  }
-
-  [Fact]
   public void QueryWords_PickCommonRareAndSecondWordsByExpectedShare()
   {
     BenchWorld world = WorldGenerator.Generate(new DataShape { Sheets = 100, Users = 10, Containers = 2 });

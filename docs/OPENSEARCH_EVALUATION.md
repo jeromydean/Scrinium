@@ -2,6 +2,8 @@
 
 Started 2026-12-21. This first look covers code, docs and a web check of the main facts (sources at the end). The SEARCH-12 spike that followed (prototype and benchmark) is reported further down, before the recommendation. It belongs with ARCH-4, the search part of the portability review. Points still marked *verify* weren't confirmed by a source. The first look itself measured nothing. Current versions: OpenSearch 3.10.1 and 2.19.8 (2026-11-24); 3.6 is the first long-term-support release.
 
+> **Decided: go (the user, 2026-12-21). Switched in SEARCH-14** ([spec](tasks/SEARCH-14.md)): Scrinium searches with OpenSearch 3.10.1 only, Solr is gone from the code, the dev stack, the tests and the benchmark, and SEC-2 was finished with the switch (sheets carry their bundle's tokens, no bundle document). This page is kept as the record of the evaluation; where it says "today" or "the code", it means the Solr code before SEARCH-14. How each condition below was handled is listed under "Outcome".
+
 ## Short answer
 
 A switch is feasible and smaller than it first looks. The Solr code sits behind two interfaces (`ISearchService`, `ISearchSchemaInitializer`) in one folder, and the indexer, outbox, API and clients don't know Solr exists. Two features matter for the decision. Both are about counting **bundles**, not sheets:
@@ -204,6 +206,18 @@ The benchmark shows no performance reason against OpenSearch at 1M sheets. The n
 7. **Watch repeated searches.** Paging and refreshing cost full price on OpenSearch. If that matters later, add a short-lived application cache keyed by user and query. The benchmark gives no reason to build it now.
 
 **No-go would be right if** exact bundle counts became a requirement again, or if managed hosting and sharding stopped being goals. Then Solr is the simpler choice: it is already built, it is faster for the common narrow user, and its counts are exact.
+
+## Outcome (SEARCH-14, 2026-12-21)
+
+1. Decided before SEARCH-4 and SEARCH-8; both are now OpenSearch items in `PLAN.md`.
+2. One engine: `Search/Solr/`, the Solr service, its container tests and the benchmark's Solr engine were removed.
+3. SEC-2 finished: every search filters on `access_tokens`; `BundleIndexed` re-indexes all the bundle's sheets; a bundle that no longer exists has its sheets removed by `_delete_by_query` on `bundle_id`. There is no bundle document: RET-1 must send `BundleIndexed` when it deletes a bundle, as deleting an emptied bundle already does.
+4. Stop-word rule accepted; the API description states the rules in Scrinium's own terms and names no engine.
+5. Only 3.10.1 is tested (the user's choice); a container run against the oldest version a deployment may use is a `PLAN.md` item.
+6. `max_result_window` 10,100, `"dynamic": "strict"` and the `_bulk` per-item check are in production.
+7. No application cache.
+
+The 10M run (check 2 below) was deferred to a `PLAN.md` item by the user.
 
 ## Hands-on checks still open
 

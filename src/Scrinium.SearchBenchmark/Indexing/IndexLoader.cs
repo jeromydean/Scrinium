@@ -2,7 +2,7 @@ using System.Globalization;
 using Scrinium.SearchBenchmark.Data;
 using Scrinium.SearchBenchmark.Engines;
 
-namespace Scrinium.SearchBenchmark.Solr;
+namespace Scrinium.SearchBenchmark.Indexing;
 
 /// <summary>
 /// Streams the world's documents to the engine's index: container documents first, then batches of consecutive

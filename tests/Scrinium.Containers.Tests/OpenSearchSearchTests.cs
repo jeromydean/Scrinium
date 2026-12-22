@@ -2,15 +2,15 @@ using System.Text.Json;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Search;
 using Scrinium.Infrastructure.Search.OpenSearch;
-using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Containers.Tests;
 
-// OpenSearchSearchService on a real node (SEARCH-12 spike): the same cases as SolrSearchTests. Access is
-// the sheets' own access_tokens (D8), one hit per bundle comes from collapse, and the search box text goes
-// through simple_query_string. Cases whose result differs from Solr's say so; docs/OPENSEARCH_EVALUATION.md
-// lists them. The tests share an index; each uses its own token and its own word.
+// OpenSearchSearchService on a real node. Access is the sheets' own access_tokens (D8), one hit per bundle
+// comes from collapse, and the search box text goes through simple_query_string. Cases whose result differs
+// from the Solr search used before SEARCH-14 say so; docs/OPENSEARCH_EVALUATION.md lists them. The tests
+// share an index; each uses its own token and its own word.
 public sealed class OpenSearchSearchTests
 {
   private static readonly TimeSpan CommitWait = TimeSpan.FromSeconds(10);
@@ -19,7 +19,7 @@ public sealed class OpenSearchSearchTests
   // Each is searched as text: no parser switch, no embedded query, no field syntax.
   private static readonly string[] Attempts = ["{!lucene}*:*", "_query_:\"{!lucene}*:*\"", "allowed_access_tokens:*"];
 
-  // Solr finds nothing for each; simple_query_string ignores the operator and finds the page.
+  // Solr found nothing for each (SEARCH-11); simple_query_string ignores the operator and finds the page.
   private static readonly string[] DanglingOperators = ["invoice OR", "AND acme"];
 
   // Each still finds the "acme invoice" page.
@@ -70,7 +70,7 @@ public sealed class OpenSearchSearchTests
       SheetSearchHit hit = Assert.Single(result.Hits);
       Assert.Equal(bundle.Second.Id, hit.SheetId);
       Assert.Contains(hit.Snippet ?? [], part => part.Match && part.Text.Contains(_word, StringComparison.OrdinalIgnoreCase));
-      using (JsonDocument doc = await GetSourceAsync(client, bundle.Bundle.Id, SolrDocumentIds.ForSheet(bundle.Bundle.Id, bundle.Second.Id), ct))
+      using (JsonDocument doc = await GetSourceAsync(client, bundle.Bundle.Id, OpenSearchDocumentIds.ForSheet(bundle.Bundle.Id, bundle.Second.Id), ct))
       {
         Assert.Equal("ocr", doc.RootElement.GetProperty("_source").GetProperty("text_source").GetString());
       }
@@ -100,31 +100,6 @@ public sealed class OpenSearchSearchTests
   }
 
   [ContainerFact]
-  public async Task UpdateAsync_AclChangedOnTheBundleDocumentOnly_SheetsKeepTheirOldTokens()
-  {
-    CancellationToken ct = TestContext.Current.CancellationToken;
-    using (HttpClient client = await ClientAsync(ct))
-    {
-      OpenSearchSearchService service = new(client, _index);
-      string newToken = _token + "-new";
-      TestBundle bundle = TestBundle.Create([_token], "Page about " + _word, "More");
-      await service.UpdateAsync(bundle.Batch, ct);
-      await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
-
-      // Differs from Solr, on purpose for now (the known gap of SEARCH-12 step 0): search reads the sheets'
-      // own tokens, and an ACL change rewrites only the bundle document until SEC-2 re-indexes the sheets.
-      bundle.Bundle.SetAllowedAccessTokens([newToken]);
-      await service.UpdateAsync(new SearchIndexBatch([], [bundle.Bundle], [], []), ct);
-      await SearchUntilAsync(service, _word, [_token, newToken], r => r.Total == 1, ct);
-
-      SheetSearchResult oldToken = await service.SearchSheetsAsync(Request(_word), [_token], ct);
-      SheetSearchResult newTokenResult = await service.SearchSheetsAsync(Request(_word), [newToken], ct);
-      Assert.Equal(1, oldToken.Total);
-      Assert.Equal(0, newTokenResult.Total);
-    }
-  }
-
-  [ContainerFact]
   public async Task UpdateAsync_AclChangedAndSheetsReindexed_TheBundlesSheetsFollowTheNewTokensTogether()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
@@ -136,14 +111,13 @@ public sealed class OpenSearchSearchTests
       await service.UpdateAsync(bundle.Batch, ct);
       await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
 
-      // What SEC-2's "re-index the bundle" message will send: the bundle and every sheet with the new tokens.
+      // What the indexer sends for a BundleIndexed message after an ACL change: every sheet with the new tokens (SEC-2).
       bundle.Bundle.SetAllowedAccessTokens([newToken]);
       SearchIndexBatch reindex = new(
         [
           new SheetIndexEntry(bundle.First, bundle.Bundle.DocumentNumber, bundle.File, [], bundle.Bundle.AllowedAccessTokens),
           new SheetIndexEntry(bundle.Second, bundle.Bundle.DocumentNumber, bundle.File, [], bundle.Bundle.AllowedAccessTokens),
         ],
-        [bundle.Bundle],
         [],
         []);
       await service.UpdateAsync(reindex, ct);
@@ -165,7 +139,7 @@ public sealed class OpenSearchSearchTests
       await service.UpdateAsync(bundle.Batch, ct);
       await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
 
-      using (JsonDocument doc = await GetSourceAsync(client, bundle.Bundle.Id, SolrDocumentIds.ForSheet(bundle.Bundle.Id, bundle.First.Id), ct))
+      using (JsonDocument doc = await GetSourceAsync(client, bundle.Bundle.Id, OpenSearchDocumentIds.ForSheet(bundle.Bundle.Id, bundle.First.Id), ct))
       {
         JsonElement sheet = doc.RootElement.GetProperty("_source");
         Assert.Equal(_token, Assert.Single(sheet.GetProperty("access_tokens").EnumerateArray()).GetString());
@@ -201,38 +175,50 @@ public sealed class OpenSearchSearchTests
       await service.UpdateAsync(bundle.Batch, ct);
       await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
 
-      await service.UpdateAsync(new SearchIndexBatch([], [], [new SheetDocumentKey(bundle.Bundle.Id, bundle.Second.Id)], []), ct);
+      await service.UpdateAsync(new SearchIndexBatch([], [new SheetDocumentKey(bundle.Bundle.Id, bundle.Second.Id)], []), ct);
 
       await SearchUntilAsync(service, _word, [_token], r => r.Total == 0, ct);
-      // The bundle document itself is never a hit: only the first sheet is left.
       SheetSearchResult firstStillThere = await service.SearchSheetsAsync(Request(string.Empty), [_token], ct);
       Assert.Equal(bundle.First.Id, Assert.Single(firstStillThere.Hits).SheetId);
     }
   }
 
   [ContainerFact]
-  public async Task UpdateAsync_BundleDeleteWithoutItsSheets_LeavesTheSheetsFoundUntilTheyAreDeleted()
+  public async Task UpdateAsync_BundleDelete_RemovesAllItsSheetsAndNoOtherBundles()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle deleted = Page("Page about " + _word);
+      TestBundle kept = Page("Other page about " + _word);
+      OpenSearchSearchService service = await IndexAsync(client, ct, deleted, kept);
+
+      // A bundle that no longer exists (RET-1's purge, a merge's emptied source): its sheets leave with it,
+      // right away, even without a delete per sheet. The update refreshes before deleting, so sheets written
+      // a moment ago go too.
+      await service.UpdateAsync(new SearchIndexBatch([], [], [deleted.Bundle.Id]), ct);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request(_word), [_token], ct);
+      Assert.Equal(kept.Bundle.Id, Assert.Single(result.Hits).BundleId);
+    }
+  }
+
+  [ContainerFact]
+  public async Task UpdateAsync_BundleDeleteRightAfterItsSheetsWereWritten_RemovesThem()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
       OpenSearchSearchService service = new(client, _index);
-      TestBundle bundle = TestBundle.Create([_token], "Page about " + _word, "More");
+      TestBundle bundle = Page("Page about " + _word);
+
+      // No wait between the two: the sheets are not searchable yet when the delete starts.
       await service.UpdateAsync(bundle.Batch, ct);
-      await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
+      await service.UpdateAsync(new SearchIndexBatch([], [], [bundle.Bundle.Id]), ct);
 
-      // Differs from Solr, where the join hides the sheets of a deleted bundle document. Here each sheet
-      // carries its own tokens, so it stays found until its own delete arrives (the indexer sends one for
-      // every sheet that leaves; RET-1 must delete a bundle's sheets with it).
-      await service.UpdateAsync(new SearchIndexBatch([], [], [], [bundle.Bundle.Id]), ct);
       await RefreshAsync(client, ct);
-      SheetSearchResult afterBundleDelete = await service.SearchSheetsAsync(Request(_word), [_token], ct);
-      Assert.Equal(1, afterBundleDelete.Total);
-
-      await service.UpdateAsync(
-        new SearchIndexBatch([], [], [new SheetDocumentKey(bundle.Bundle.Id, bundle.First.Id), new SheetDocumentKey(bundle.Bundle.Id, bundle.Second.Id)], []),
-        ct);
-      await SearchUntilAsync(service, _word, [_token], r => r.Total == 0, ct);
+      SheetSearchResult result = await service.SearchSheetsAsync(Request(_word), [_token], ct);
+      Assert.Equal(0, result.Total);
     }
   }
 
@@ -252,7 +238,7 @@ public sealed class OpenSearchSearchTests
       Identity oldBundleId = source.Second.BundleId;
       source.Second.MoveTo(target.Bundle.Id, target.Second.Position + SheetPositions.Step);
       SheetIndexEntry moved = new(source.Second, target.Bundle.DocumentNumber, source.File, [], target.Bundle.AllowedAccessTokens);
-      await service.UpdateAsync(new SearchIndexBatch([moved], [], [new SheetDocumentKey(oldBundleId, source.Second.Id)], []), ct);
+      await service.UpdateAsync(new SearchIndexBatch([moved], [new SheetDocumentKey(oldBundleId, source.Second.Id)], []), ct);
 
       SheetSearchResult result = await SearchUntilAsync(service, _word, [_token], r => r.Total == 1 && r.Hits[0].BundleId == target.Bundle.Id, ct);
       SheetSearchHit hit = Assert.Single(result.Hits);
@@ -417,7 +403,7 @@ public sealed class OpenSearchSearchTests
 
       SheetSearchResult result = await service.SearchSheetsAsync(Request("acme invoice OR receipt"), [_token], ct);
 
-      // Differs from Solr ({invoice, receipt, memo}): simple_query_string reads left to right, so this is
+      // Differs from the old Solr search ({invoice, receipt, memo}): simple_query_string reads left to right, so this is
       // (acme invoice) OR receipt. "acme memo" has neither side; "invoice elsewhere" lacks acme.
       AssertBundles(result, invoice, receipt);
     }
@@ -467,7 +453,7 @@ public sealed class OpenSearchSearchTests
 
       SheetSearchResult result = await service.SearchSheetsAsync(Request("black or white"), [_token], ct);
 
-      // Differs from Solr (only black-or-white.pdf): every English stop word, "or" included, is dropped from
+      // Differs from the old Solr search (only black-or-white.pdf): every English stop word, "or" included, is dropped from
       // query text in every field (OpenSearchMapping), so this is "black white". It is still no operator.
       AssertBundles(result, withOr, withAnd);
     }
@@ -528,7 +514,7 @@ public sealed class OpenSearchSearchTests
       await service.UpdateAsync(Merge(mine, theirs), ct);
       await SearchUntilAsync(service, string.Empty, [_token, otherToken], r => r.Total == 2, ct);
 
-      // Differs from Solr, where edismax matches everything for *:*: simple_query_string has no match-all
+      // Differs from the old Solr search, where edismax matches everything for *:*: simple_query_string has no match-all
       // syntax, so it searches for the text and finds nothing. The access filter applies either way.
       SheetSearchResult result = await service.SearchSheetsAsync(Request("*:*"), [_token], ct);
 
@@ -545,7 +531,7 @@ public sealed class OpenSearchSearchTests
       TestBundle page = Page("acme invoice");
       OpenSearchSearchService service = await IndexAsync(client, ct, page);
 
-      // Differs from Solr (nothing found): an operator with nothing on one side is ignored.
+      // Differs from the old Solr search (nothing found): an operator with nothing on one side is ignored.
       List<string> totals = [];
       foreach (string dangling in DanglingOperators)
       {
@@ -670,7 +656,7 @@ public sealed class OpenSearchSearchTests
   private async Task<OpenSearchSearchService> IndexAsync(HttpClient client, CancellationToken ct, params TestBundle[] bundles)
   {
     OpenSearchSearchService service = new(client, _index);
-    await service.UpdateAsync(new SearchIndexBatch([.. bundles.SelectMany(b => b.Batch.Sheets)], [.. bundles.Select(b => b.Bundle)], [], []), ct);
+    await service.UpdateAsync(new SearchIndexBatch([.. bundles.SelectMany(b => b.Batch.Sheets)], [], []), ct);
     await SearchUntilAsync(service, string.Empty, [_token], r => r.Total == bundles.Length, ct);
     return service;
   }
@@ -724,9 +710,9 @@ public sealed class OpenSearchSearchTests
   }
 
   private static SearchIndexBatch Merge(TestBundle first, TestBundle second) =>
-    new([.. first.Batch.Sheets, .. second.Batch.Sheets], [first.Bundle, second.Bundle], [], []);
+    new([.. first.Batch.Sheets, .. second.Batch.Sheets], [], []);
 
-  // A two-page bundle from one synthetic PDF: the bundle document holds the ACL, the sheets the text.
+  // A two-page bundle from one synthetic PDF; each sheet carries the bundle's tokens.
   private sealed record TestBundle(Bundle Bundle, Sheet First, Sheet Second, SourceFile File, SearchIndexBatch Batch)
   {
     public static TestBundle Create(
@@ -742,7 +728,7 @@ public sealed class OpenSearchSearchTests
       first.SetPageText(firstText, source);
       Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.After(SheetPositions.First), file.Id, 1, UploadedAt, "test-uploader");
       second.SetPageText(secondText, source);
-      SearchIndexBatch batch = new([new SheetIndexEntry(first, number, file, [], bundle.AllowedAccessTokens), new SheetIndexEntry(second, number, file, [], bundle.AllowedAccessTokens)], [bundle], [], []);
+      SearchIndexBatch batch = new([new SheetIndexEntry(first, number, file, [], bundle.AllowedAccessTokens), new SheetIndexEntry(second, number, file, [], bundle.AllowedAccessTokens)], [], []);
       return new TestBundle(bundle, first, second, file, batch);
     }
   }

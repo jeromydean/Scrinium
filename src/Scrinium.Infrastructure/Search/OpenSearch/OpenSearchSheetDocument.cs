@@ -2,24 +2,19 @@ using System.Globalization;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 
-namespace Scrinium.Infrastructure.Search.Solr;
+namespace Scrinium.Infrastructure.Search.OpenSearch;
 
 /// <summary>
-/// Maps one sheet's <see cref="SheetIndexEntry"/> to its Solr document, filed under its bundle
-/// (<see cref="SolrDocumentIds.ForSheet(Core.ValueObjects.Identity, Core.ValueObjects.Identity)"/>): the
-/// sheet's own fields, its page text and where it came from, its bundle's id and document number, its upload facts, and its original file's
-/// name, type, size and metadata. It carries a copy of its bundle's tokens in <c>access_tokens</c>
-/// (<see cref="SolrQuery.SheetAccessTokensField"/>), never in <c>allowed_access_tokens</c>, which the
-/// access filter joins from: search access still comes from the bundle document. Fields without a value
-/// are left out.
+/// Maps one sheet's <see cref="SheetIndexEntry"/> to its OpenSearch document, filed under its bundle
+/// (<see cref="OpenSearchDocumentIds.ForSheet(Core.ValueObjects.Identity, Core.ValueObjects.Identity)"/>): the
+/// sheet's own fields, its page text and where it came from, its bundle's id, document number and read
+/// tokens (<see cref="OpenSearchFields.AccessTokensField"/>, which the access filter matches), its upload
+/// facts, and its original file's name, type, size and metadata. Fields without a value are left out.
 /// </summary>
-public static class SolrSheetDocument
+public static class OpenSearchSheetDocument
 {
-  /// <summary><c>doc_type</c> value for sheets.</summary>
-  public const string SheetDocType = "sheet";
-
-  // What Solr's pdate fields accept and return: ISO 8601 in UTC.
-  private const string SolrDateFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
+  // What the date fields are written as: ISO 8601 in UTC, to the millisecond.
+  private const string DateFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
 
   private const string MetadataDateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
 
@@ -38,38 +33,37 @@ public static class SolrSheetDocument
     SourceFile file = entry.OriginalFile;
     Dictionary<string, object> document = new()
     {
-      { SolrQuery.IdField, SolrDocumentIds.ForSheet(sheet.BundleId, sheet.Id) },
-      { SolrQuery.DocTypeField, SheetDocType },
-      { SolrQuery.SheetIdField, sheet.Id.Value.ToString() },
-      { SolrQuery.BundleIdField, sheet.BundleId.Value.ToString() },
-      { SolrQuery.PositionField, sheet.Position },
+      { OpenSearchFields.IdField, OpenSearchDocumentIds.ForSheet(sheet.BundleId, sheet.Id) },
+      { OpenSearchFields.SheetIdField, sheet.Id.Value.ToString() },
+      { OpenSearchFields.BundleIdField, sheet.BundleId.Value.ToString() },
+      { OpenSearchFields.PositionField, sheet.Position },
 
       // Every sheet carries its bundle's number, so a search by number needs no join. A bundle keeps
       // its number for life, and a sheet that moves is re-indexed anyway.
-      { SolrQuery.DocNumberField, entry.DocumentNumber },
-      { SolrQuery.UploadedAtField, FormatDate(sheet.UploadedAt) },
-      { SolrQuery.UploadedByField, sheet.UploadedBy },
-      { SolrQuery.SourceFileIdField, sheet.SourceFileId.Value.ToString() },
-      { SolrQuery.SourceIndexField, sheet.SourceIndex },
-      { SolrQuery.FileNameField, file.FileName },
-      { SolrQuery.ContentTypeField, file.ContentType },
-      { SolrQuery.FileSizeField, file.SizeBytes },
+      { OpenSearchFields.DocNumberField, entry.DocumentNumber },
+      { OpenSearchFields.UploadedAtField, FormatDate(sheet.UploadedAt) },
+      { OpenSearchFields.UploadedByField, sheet.UploadedBy },
+      { OpenSearchFields.SourceFileIdField, sheet.SourceFileId.Value.ToString() },
+      { OpenSearchFields.SourceIndexField, sheet.SourceIndex },
+      { OpenSearchFields.FileNameField, file.FileName },
+      { OpenSearchFields.ContentTypeField, file.ContentType },
+      { OpenSearchFields.FileSizeField, file.SizeBytes },
 
-      // A copy for the sheet-level filter of D8; never allowed_access_tokens (see SheetAccessTokensField).
-      { SolrQuery.SheetAccessTokensField, entry.AccessTokens.ToArray() },
+      // The access filter matches these (D8); an ACL change re-indexes the bundle's sheets.
+      { OpenSearchFields.AccessTokensField, entry.AccessTokens.ToArray() },
     };
 
     if (sheet.PageText is not null)
     {
       // Null means "not extracted yet": leave the field out rather than index an empty page. The
-      // highlight markers are removed so a snippet's markers can only come from Solr.
-      document.Add(SolrQuery.PageTextField, SearchSnippet.StripMarkers(sheet.PageText));
-      document.Add(SolrQuery.TextSourceField, TextSourceValue(sheet.PageTextSource));
+      // highlight markers are removed so a snippet's markers can only come from the highlighter.
+      document.Add(OpenSearchFields.PageTextField, SearchSnippet.StripMarkers(sheet.PageText));
+      document.Add(OpenSearchFields.TextSourceField, TextSourceValue(sheet.PageTextSource));
     }
 
     if (FileExtension(file.FileName) is string extension)
     {
-      document.Add(SolrQuery.FileExtField, extension);
+      document.Add(OpenSearchFields.FileExtField, extension);
     }
 
     AddMetadata(document, entry.Metadata);
@@ -80,8 +74,8 @@ public static class SolrSheetDocument
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="source"/> is null or unknown.</exception>
   public static string TextSourceValue(PageTextSource? source) => source switch
   {
-    PageTextSource.TextLayer => SolrQuery.TextSourceTextLayer,
-    PageTextSource.Ocr => SolrQuery.TextSourceOcr,
+    PageTextSource.TextLayer => OpenSearchFields.TextSourceTextLayer,
+    PageTextSource.Ocr => OpenSearchFields.TextSourceOcr,
     _ => throw new ArgumentOutOfRangeException(nameof(source), source, "A page text needs a known source."),
   };
 
@@ -107,21 +101,21 @@ public static class SolrSheetDocument
       return;
     }
 
-    AddFirst(document, SolrQuery.FileTitleField, metadata, FileMetadataKeys.Title);
-    AddFirst(document, SolrQuery.FileAuthorField, metadata, FileMetadataKeys.Author);
-    AddFirst(document, SolrQuery.FileSubjectField, metadata, FileMetadataKeys.Subject);
-    AddFirst(document, SolrQuery.FileCreatorAppField, metadata, FileMetadataKeys.CreatorApp);
-    AddFirstDate(document, SolrQuery.FileCreatedField, metadata, FileMetadataKeys.Created);
-    AddFirstDate(document, SolrQuery.FileModifiedField, metadata, FileMetadataKeys.Modified);
+    AddFirst(document, OpenSearchFields.FileTitleField, metadata, FileMetadataKeys.Title);
+    AddFirst(document, OpenSearchFields.FileAuthorField, metadata, FileMetadataKeys.Author);
+    AddFirst(document, OpenSearchFields.FileSubjectField, metadata, FileMetadataKeys.Subject);
+    AddFirst(document, OpenSearchFields.FileCreatorAppField, metadata, FileMetadataKeys.CreatorApp);
+    AddFirstDate(document, OpenSearchFields.FileCreatedField, metadata, FileMetadataKeys.Created);
+    AddFirstDate(document, OpenSearchFields.FileModifiedField, metadata, FileMetadataKeys.Modified);
 
     string[] keywords = metadata.Where(m => m.Key == FileMetadataKeys.Keyword).Select(m => m.Value).ToArray();
     if (keywords.Length > 0)
     {
-      document.Add(SolrQuery.FileKeywordsField, keywords);
+      document.Add(OpenSearchFields.FileKeywordsField, keywords);
     }
 
-    document.Add(SolrQuery.FileMetaField, metadata.Select(m => MetadataPairs.Encode(m.Key, m.Value)).ToArray());
-    document.Add(SolrQuery.FileMetaTextField, metadata.Select(m => m.Value).ToArray());
+    document.Add(OpenSearchFields.FileMetaField, metadata.Select(m => MetadataPairs.Encode(m.Key, m.Value)).ToArray());
+    document.Add(OpenSearchFields.FileMetaTextField, metadata.Select(m => m.Value).ToArray());
   }
 
   private static void AddFirst(Dictionary<string, object> document, string field, IReadOnlyList<MetadataEntry> metadata, string key)
@@ -144,7 +138,7 @@ public static class SolrSheetDocument
     }
   }
 
-  /// <summary>Formats a time as Solr's <c>pdate</c> fields take it: ISO 8601 in UTC, to the millisecond.</summary>
+  /// <summary>Formats a time as the index's date fields take it: ISO 8601 in UTC, to the millisecond.</summary>
   public static string FormatDate(DateTimeOffset value) =>
-    value.ToUniversalTime().ToString(SolrDateFormat, CultureInfo.InvariantCulture);
+    value.ToUniversalTime().ToString(DateFormat, CultureInfo.InvariantCulture);
 }

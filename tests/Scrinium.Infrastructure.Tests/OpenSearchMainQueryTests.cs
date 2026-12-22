@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using Scrinium.Infrastructure.Search.OpenSearch;
-using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Infrastructure.Tests;
 
@@ -50,7 +49,7 @@ public class OpenSearchMainQueryTests
 
     Assert.NotNull(simple);
     Assert.Equal("acme | beta", simple["query"]?.GetValue<string>());
-    Assert.Equal(SolrSearchService.SearchFields, simple["fields"]!.AsArray().Select(f => f!.GetValue<string>())); // Set by Build.
+    Assert.Equal(OpenSearchMainQuery.SearchFields, simple["fields"]!.AsArray().Select(f => f!.GetValue<string>())); // Set by Build.
     Assert.Equal("and", simple["default_operator"]?.GetValue<string>());
     Assert.Equal(OpenSearchMainQuery.Flags, simple["flags"]?.GetValue<string>());
     Assert.True(simple["lenient"]?.GetValue<bool>());
@@ -68,7 +67,7 @@ public class OpenSearchMainQueryTests
   {
     JsonArray fields = OpenSearchMainQuery.Build(userQuery)["simple_query_string"]!["fields"]!.AsArray(); // Set by Build.
 
-    Assert.Equal(searchesNumber, fields.Any(f => f!.GetValue<string>() == SolrQuery.DocNumberField));
+    Assert.Equal(searchesNumber, fields.Any(f => f!.GetValue<string>() == OpenSearchFields.DocNumberField));
   }
 
   [Fact]

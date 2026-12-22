@@ -1,0 +1,93 @@
+namespace Scrinium.Infrastructure.Search.OpenSearch;
+
+/// <summary>
+/// The field names of the sheet documents in the OpenSearch index. Every document is a sheet: there is
+/// no bundle document (SEARCH-14), and each sheet carries what search needs from its bundle (its id,
+/// document number and access tokens).
+/// </summary>
+public static class OpenSearchFields
+{
+  /// <summary>The document id, <c>bundleId!sheetId</c> (see <see cref="OpenSearchDocumentIds"/>).</summary>
+  public const string IdField = "id";
+
+  /// <summary>The bundle's document number, copied onto every sheet of the bundle.</summary>
+  public const string DocNumberField = "doc_number";
+
+  /// <summary>The text of a sheet's page (every sheet whose text is known), analyzed as English.</summary>
+  public const string PageTextField = "page_text";
+
+  /// <summary>Where <see cref="PageTextField"/> came from: <see cref="TextSourceTextLayer"/> or <see cref="TextSourceOcr"/> (ING-3).</summary>
+  public const string TextSourceField = "text_source";
+
+  /// <summary><see cref="TextSourceField"/> value for text from a PDF page's text layer.</summary>
+  public const string TextSourceTextLayer = "text_layer";
+
+  /// <summary><see cref="TextSourceField"/> value for text read by OCR.</summary>
+  public const string TextSourceOcr = "ocr";
+
+  /// <summary>The sheet's source file id.</summary>
+  public const string SourceFileIdField = "source_file_id";
+
+  /// <summary>The sheet's page or frame index in its source file.</summary>
+  public const string SourceIndexField = "source_index";
+
+  /// <summary>When the sheet was uploaded.</summary>
+  public const string UploadedAtField = "uploaded_at";
+
+  /// <summary>The subject of the user who uploaded the sheet.</summary>
+  public const string UploadedByField = "uploaded_by";
+
+  /// <summary>The original file's name, analyzed by <see cref="OpenSearchMapping.FileNameAnalyzer"/>.</summary>
+  public const string FileNameField = "file_name";
+
+  /// <summary>The file name's lowercase extension without the dot.</summary>
+  public const string FileExtField = "file_ext";
+
+  /// <summary>The original file's content type.</summary>
+  public const string ContentTypeField = "content_type";
+
+  /// <summary>The original file's size in bytes.</summary>
+  public const string FileSizeField = "file_size";
+
+  /// <summary>The file's title metadata.</summary>
+  public const string FileTitleField = "file_title";
+
+  /// <summary>The file's author metadata.</summary>
+  public const string FileAuthorField = "file_author";
+
+  /// <summary>The file's subject metadata.</summary>
+  public const string FileSubjectField = "file_subject";
+
+  /// <summary>The file's keywords (several values).</summary>
+  public const string FileKeywordsField = "file_keywords";
+
+  /// <summary>When the file was created, from its metadata.</summary>
+  public const string FileCreatedField = "file_created";
+
+  /// <summary>When the file was last modified, from its metadata.</summary>
+  public const string FileModifiedField = "file_modified";
+
+  /// <summary>The application that created the file.</summary>
+  public const string FileCreatorAppField = "file_creator_app";
+
+  /// <summary>Every file metadata pair as <c>key=value</c> (several values, exact).</summary>
+  public const string FileMetaField = "file_meta";
+
+  /// <summary>Every file metadata value as words (several values).</summary>
+  public const string FileMetaTextField = "file_meta_text";
+
+  /// <summary>The sheet's sparse position in its bundle.</summary>
+  public const string PositionField = "position";
+
+  /// <summary>The sheet's id (the <c>id</c> field is <c>bundleId!sheetId</c>).</summary>
+  public const string SheetIdField = "sheet_id";
+
+  /// <summary>
+  /// The bundle's read tokens, copied onto each of its sheets (D8). The search's access filter matches
+  /// them, so a change to a bundle's ACL must re-index its sheets (a <c>BundleIndexed</c> message).
+  /// </summary>
+  public const string AccessTokensField = "access_tokens";
+
+  /// <summary>The sheet's bundle id; also the routing value and the collapse field.</summary>
+  public const string BundleIdField = "bundle_id";
+}

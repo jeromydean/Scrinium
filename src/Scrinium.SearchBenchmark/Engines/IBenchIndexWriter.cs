@@ -6,6 +6,6 @@ public interface IBenchIndexWriter
   /// <summary>Adds or replaces documents, without making them searchable yet.</summary>
   Task IndexAsync(IReadOnlyCollection<Dictionary<string, object>> documents, CancellationToken ct);
 
-  /// <summary>Makes every write so far searchable (Solr: hard commit; OpenSearch: refresh).</summary>
+  /// <summary>Makes every write so far searchable (OpenSearch: a refresh).</summary>
   Task CommitAsync(CancellationToken ct);
 }

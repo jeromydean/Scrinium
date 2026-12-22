@@ -6,13 +6,13 @@ config (e.g. `.clinerules/` for Cline).
 
 ## Project
 
-- Purpose: Scrinium is a document management system. The API ingests files, splits them into Sheets grouped in Bundles, stores blobs in SeaweedFS and metadata/ACLs in PostgreSQL, and a Worker syncs a Solr search index through a transactional outbox. Search is filtered by each user's access tokens. Ingestion rules are in `INGESTION.md`; the roadmap is in `PLAN.md`.
+- Purpose: Scrinium is a document management system. The API ingests files, splits them into Sheets grouped in Bundles, stores blobs in SeaweedFS and metadata/ACLs in PostgreSQL, and a Worker syncs an OpenSearch index through a transactional outbox. Search is filtered by each user's access tokens. Ingestion rules are in `INGESTION.md`; the roadmap is in `PLAN.md`.
 - Layout (create projects to match):
   - `Scrinium.slnx` — solution at the repo root. **Only projects listed in it are built and tested.** A new project must be added with `dotnet sln add`.
   - `src/<Project>/` — production code
   - `tests/<Project>.Tests/` — xUnit test project per production project
 - Shared build settings live in `Directory.Build.props`. SDK is pinned in `global.json`.
-- **Development phase: breaking changes are allowed** (set by the user 2026-12-20, until they change it near release). There is no data to keep. Change the database schema, the Solr schema, ids and stored formats freely. Don't write data migrations, backfills, compatibility shims or code paths for older schema versions, and don't let keeping existing rows or index documents shape a design. When a change needs fresh data, reset the dev stack with `.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`, and say so in the task's notes. EF schema migrations are still generated for every model change, so `up.ps1` and the migration tests keep working.
+- **Development phase: breaking changes are allowed** (set by the user 2026-12-20, until they change it near release). There is no data to keep. Change the database schema, the OpenSearch mapping, ids and stored formats freely. Don't write data migrations, backfills, compatibility shims or code paths for older schema versions, and don't let keeping existing rows or index documents shape a design. When a change needs fresh data, reset the dev stack with `.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`, and say so in the task's notes. EF schema migrations are still generated for every model change, so `up.ps1` and the migration tests keep working.
 
 ## Stack
 
@@ -49,7 +49,7 @@ Do not run `dotnet watch` or long-running `dotnet run` servers unless asked.
 
 **Verify desktop UI changes yourself with the UI live check** (`src/Scrinium.Desktop.LiveCheck`, run by `docker/ui-live-check.ps1`). It uploads a fresh document through the running API, drives the real `MainWindow` headless against it with real clicks and keys, prints `PASS`/`FAIL` per check, writes screenshots, and exits 0 (all pass), 1 (a check failed or the stack isn't ready) or 2 (bad arguments). To run it: `.\docker\up.ps1`; then start the API (`dotnet run --project src/Scrinium.API --launch-profile http --no-build`) the Worker (`dotnet run --project src/Scrinium.Worker --no-build`) and the processing worker (`dotnet run --project src/Scrinium.Processing --no-build`) as background tasks; run the script; look at the screenshots it lists; stop the three afterwards. For a UI change, add a check under `Checks/` and register it in `Program.Checks`. It is not a test project on purpose: `dotnet test` must not need the stack. It can't see the real Keycloak sign-in dialog or the page drawn by WebView2; those still need the user.
 
-**Container tests** (`tests/Scrinium.Containers.Tests`) check what only real PostgreSQL, Solr and SeaweedFS can: the outbox claim SQL, `NOTIFY`, the dead-letter view, migrations, Npgsql query translation, the Solr schema, search and highlighting, and blob storage. They start their own containers and run only when `SCRINIUM_CONTAINER_TESTS=1`, so a plain `dotnet test` shows them as **skipped**; that "Skipped" count is expected, not a failure. Run them with `.\docker\container-tests.ps1`, which sets everything up for Podman and stops the run after a time limit (details in `docker/README.md` "Container tests").
+**Container tests** (`tests/Scrinium.Containers.Tests`) check what only real PostgreSQL, OpenSearch and SeaweedFS can: the outbox claim SQL, `NOTIFY`, the dead-letter view, migrations, Npgsql query translation, the OpenSearch mapping, search and highlighting, and blob storage. They start their own containers and run only when `SCRINIUM_CONTAINER_TESTS=1`, so a plain `dotnet test` shows them as **skipped**; that "Skipped" count is expected, not a failure. Run them with `.\docker\container-tests.ps1`, which sets everything up for Podman and stops the run after a time limit (details in `docker/README.md` "Container tests").
 
 **If the build breaks for reasons outside your change:**
 - `NU1901`–`NU1904` means a NuGet package has a published vulnerability. Stop and report the package to the user. Don't suppress the warning or change versions yourself.
@@ -63,7 +63,7 @@ A task is complete only when all of these are true:
 2. `dotnet test` passes.
 3. `dotnet format --verify-no-changes` passes.
 4. Every behavior change has a new or updated test.
-5. When the task touches persistence (EF model, migrations, repositories, raw SQL), the outbox, Solr or blob storage: `.\docker\container-tests.ps1` passes.
+5. When the task touches persistence (EF model, migrations, repositories, raw SQL), the outbox, OpenSearch or blob storage: `.\docker\container-tests.ps1` passes.
 
 Finish every task with this sequence, in order:
 
@@ -127,13 +127,13 @@ When adding something that already has an example, read the example and its test
 |---|---|---|
 | Outbox consumer (Worker) | `src/Scrinium.Worker/Handlers/SearchIndexConsumer.cs` | `tests/Scrinium.Worker.Tests/SearchIndexConsumerTests.cs` |
 | Pure validation/mapping logic | `src/Scrinium.Core/Ingestion/UploadValidator.cs` | `tests/Scrinium.Core.Tests/UploadValidatorTests.cs` |
-| Service that calls an HTTP API | `src/Scrinium.Infrastructure/Search/Solr/SolrSearchService.cs` | `tests/Scrinium.Infrastructure.Tests/SolrSearchServiceTests.cs` (fake `RecordingHttpMessageHandler`, no network) |
+| Service that calls an HTTP API | `src/Scrinium.Infrastructure/Search/OpenSearch/OpenSearchSearchService.cs` | `tests/Scrinium.Infrastructure.Tests/OpenSearchSearchServiceTests.cs` (fake `RecordingHttpMessageHandler`, no network) |
 | Repository (EF Core) | `src/Scrinium.Infrastructure/Persistence/Repositories/OutboxRepository.cs` | `tests/Scrinium.Ingestion.Tests/OutboxRepositoryTests.cs` (SQLite in-memory) |
 | Service with mocked dependencies | `src/Scrinium.Infrastructure/Outbox/OutboxDispatcher.cs` | `tests/Scrinium.Infrastructure.Tests/OutboxDispatcherTests.cs` (Moq) |
 | Multi-step workflow over a real DB | `src/Scrinium.Infrastructure/Services/DocumentIngestionService.cs` | `tests/Scrinium.Ingestion.Tests/DocumentIngestionIntegrationTests.cs` |
 | Client view model | `src/Scrinium.Client/ViewModels/MainWindowViewModel.cs` | `tests/Scrinium.Client.Tests/MainWindowViewModelTests.cs` (Moq `IScriniumApiClient`) |
 | Avalonia view (headless) | `src/Scrinium.Desktop/Views/MainWindow.axaml` (`x:Name` on controls tests use) | `tests/Scrinium.Desktop.Tests/MainWindowTests.cs` (`[AvaloniaFact]`, real mouse clicks, `ViewCapture.SavePng` screenshots) |
-| Container test (real PostgreSQL, Solr or SeaweedFS) | `tests/Scrinium.Containers.Tests/OutboxClaimTests.cs` (PostgreSQL: `PostgresFixture.DatabaseForAsync(GetType(), ct)`, own rows per test), `SolrSearchTests.cs` (own core, own token per test, `Poll` for `commitWithin`), `SeaweedFsStorageTests.cs` (own keys) | Mark tests `[ContainerFact]`; run `.\docker\container-tests.ps1 -Filter <Class>` |
+| Container test (real PostgreSQL, OpenSearch or SeaweedFS) | `tests/Scrinium.Containers.Tests/OutboxClaimTests.cs` (PostgreSQL: `PostgresFixture.DatabaseForAsync(GetType(), ct)`, own rows per test), `OpenSearchSearchTests.cs` (own index per class, own token per test, `refresh=true` or `Poll` for the refresh interval), `SeaweedFsStorageTests.cs` (own keys) | Mark tests `[ContainerFact]`; run `.\docker\container-tests.ps1 -Filter <Class>` |
 | UI live check (real window against the running stack) | `src/Scrinium.Desktop.LiveCheck/Checks/ThumbnailStripCheck.cs` (`ILiveCheck`, `LiveSession` helpers), registered in `Program.Checks` | Run `.\docker\ui-live-check.ps1 -Only <name>`; pure helpers are tested in `tests/Scrinium.Desktop.LiveCheck.Tests/` |
 
 Unfamiliar term (Bundle, Sheet, principal token, outbox…)? See the glossary in `docs/ARCHITECTURE.md`. Before changing a design decision listed there, ask the user.
