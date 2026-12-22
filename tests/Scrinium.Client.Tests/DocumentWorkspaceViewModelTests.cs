@@ -335,6 +335,352 @@ public sealed class DocumentWorkspaceViewModelTests
     Assert.Throws<ArgumentNullException>(() => new DocumentWorkspaceViewModel(null!)); // null! tests the guard.
   }
 
+  // UI-19: where tabs go.
+  [Theory]
+  [InlineData(DocumentPlacement.Active)]
+  [InlineData(DocumentPlacement.Beside)]
+  [InlineData(DocumentPlacement.NewWindow)]
+  public async Task OpenAsync_NewBundle_AsksForThePlacementBeforeAddingIt(DocumentPlacement placement)
+  {
+    List<Guid> sheets = Bundle(10423, 2);
+    List<(DocumentPlacement Placement, bool AlreadyAdded)> requests = [];
+    _workspace.PlacementRequested += (_, e) => requests.Add((e.Placement, _workspace.Documents.Contains(e.Document)));
+
+    await _workspace.OpenAsync(sheets[0], sheets[0], null, placement);
+
+    Assert.Equal([(placement, false)], requests);
+    Assert.Same(Assert.Single(_workspace.Documents), _workspace.ActiveDocument);
+  }
+
+  [Fact]
+  public async Task OpenAsync_BundleAlreadyOpenBeside_MovesItsTabWithoutOpeningASecond()
+  {
+    List<Guid> sheets = Bundle(10423, 3);
+    await _workspace.OpenAsync(sheets[0], sheets[0]);
+    DocumentViewModel document = _workspace.Documents[0];
+    List<DocumentPlacementEventArgs> requests = [];
+    _workspace.PlacementRequested += (_, e) => requests.Add(e);
+
+    await _workspace.OpenAsync(sheets[0], sheets[2], null, DocumentPlacement.Beside);
+
+    DocumentPlacementEventArgs request = Assert.Single(requests);
+    Assert.Same(document, request.Document);
+    Assert.Equal(DocumentPlacement.Beside, request.Placement);
+    Assert.Same(document, Assert.Single(_workspace.Documents));
+    Assert.Equal(2, document.CurrentIndex);
+  }
+
+  [Fact]
+  public async Task OpenAsync_BundleAlreadyOpenPlainOpen_LeavesItsTabWhereItIs()
+  {
+    List<Guid> sheets = Bundle(10423, 2);
+    await _workspace.OpenAsync(sheets[0], sheets[0]);
+    int requests = 0;
+    _workspace.PlacementRequested += (_, _) => requests++;
+
+    await _workspace.OpenAsync(sheets[0], sheets[1]);
+
+    Assert.Equal(0, requests);
+  }
+
+  [Theory]
+  [InlineData(nameof(DocumentWorkspaceViewModel.MoveBesideCommand), DocumentPlacement.Beside)]
+  [InlineData(nameof(DocumentWorkspaceViewModel.MoveToMainCommand), DocumentPlacement.Main)]
+  [InlineData(nameof(DocumentWorkspaceViewModel.MoveToNewWindowCommand), DocumentPlacement.NewWindow)]
+  public async Task MoveCommands_OpenDocument_AskForThePlacementAndActivateIt(string command, DocumentPlacement expected)
+  {
+    await OpenThreeAsync();
+    DocumentViewModel first = _workspace.Documents[0];
+    List<DocumentPlacementEventArgs> requests = [];
+    _workspace.PlacementRequested += (_, e) => requests.Add(e);
+
+    CommunityToolkit.Mvvm.Input.IRelayCommand<DocumentViewModel?> move = command switch
+    {
+      nameof(DocumentWorkspaceViewModel.MoveBesideCommand) => _workspace.MoveBesideCommand,
+      nameof(DocumentWorkspaceViewModel.MoveToMainCommand) => _workspace.MoveToMainCommand,
+      _ => _workspace.MoveToNewWindowCommand,
+    };
+    move.Execute(first);
+
+    DocumentPlacementEventArgs request = Assert.Single(requests);
+    Assert.Same(first, request.Document);
+    Assert.Equal(expected, request.Placement);
+    Assert.Same(first, _workspace.ActiveDocument);
+  }
+
+  [Fact]
+  public async Task Place_ClosedOrNullDocument_ChangesNothing()
+  {
+    await OpenThreeAsync();
+    DocumentViewModel closed = _workspace.Documents[0];
+    _workspace.Close(closed);
+    int requests = 0;
+    _workspace.PlacementRequested += (_, _) => requests++;
+
+    _workspace.Place(closed, DocumentPlacement.Beside);
+    _workspace.Place(null, DocumentPlacement.Beside);
+
+    Assert.Equal(0, requests);
+  }
+
+  [Fact]
+  public async Task CloseOthers_ThreeOpen_KeepsOnlyTheGivenDocumentAndActivatesIt()
+  {
+    await OpenThreeAsync();
+    DocumentViewModel middle = _workspace.Documents[1];
+    DocumentViewModel first = _workspace.Documents[0];
+
+    _workspace.CloseOthersCommand.Execute(middle);
+
+    Assert.Same(middle, Assert.Single(_workspace.Documents));
+    Assert.Same(middle, _workspace.ActiveDocument);
+    first.NextCommand.Execute(null);
+    Assert.Equal(0, first.CurrentIndex);
+  }
+
+  [Fact]
+  public async Task CloseOthers_NotOpen_ChangesNothing()
+  {
+    await OpenThreeAsync();
+    DocumentViewModel closed = _workspace.Documents[0];
+    _workspace.Close(closed);
+
+    _workspace.CloseOthers(closed);
+    _workspace.CloseOthers(null);
+
+    Assert.Equal(2, _workspace.Documents.Count);
+  }
+
+  [Fact]
+  public async Task ShownDocumentCount_TwoShown_OffersTheLinkToggleOnEveryDocument()
+  {
+    await OpenThreeAsync();
+    DocumentViewModel first = _workspace.Documents[0];
+    DocumentViewModel second = _workspace.Documents[1];
+    Assert.Equal(0, _workspace.ShownDocumentCount);
+
+    first.IsShown = true;
+    Assert.Equal(1, _workspace.ShownDocumentCount);
+    Assert.All(_workspace.Documents, d => Assert.False(d.CanLinkPages));
+
+    second.IsShown = true;
+    Assert.Equal(2, _workspace.ShownDocumentCount);
+    Assert.All(_workspace.Documents, d => Assert.True(d.CanLinkPages));
+
+    _workspace.Close(second);
+    Assert.Equal(1, _workspace.ShownDocumentCount);
+    Assert.All(_workspace.Documents, d => Assert.False(d.CanLinkPages));
+  }
+
+  // UI-19: linked paging.
+  [Fact]
+  public async Task LinkedPaging_TwoLinkedShown_FlippingOneMovesTheOther()
+  {
+    (DocumentViewModel left, DocumentViewModel right) = await OpenLinkedPairAsync(5, 5);
+
+    await left.NextCommand.ExecuteAsync(null);
+    await left.NextCommand.ExecuteAsync(null);
+
+    Assert.Equal(2, left.CurrentIndex);
+    Assert.Equal(2, right.CurrentIndex);
+
+    await right.PreviousCommand.ExecuteAsync(null);
+
+    Assert.Equal(1, left.CurrentIndex);
+    Assert.Equal(1, right.CurrentIndex);
+  }
+
+  [Fact]
+  public async Task LinkedPaging_ThreeLinkedShown_EachOtherMovesOnceByTheSameNumberOfPages()
+  {
+    List<DocumentViewModel> documents = [];
+    foreach (long number in new long[] { 1, 2, 3 })
+    {
+      List<Guid> sheets = Bundle(number, 8);
+      await _workspace.OpenAsync(sheets[0], sheets[0]);
+      DocumentViewModel document = _workspace.Documents[^1];
+      document.IsShown = true;
+      document.IsPageLinked = true;
+      documents.Add(document);
+    }
+
+    documents[0].PageBoxText = "4";
+    await documents[0].GoToPageBoxAsync();
+
+    // A move made by the link isn't passed on again, so nobody moves by 3 twice.
+    Assert.All(documents, d => Assert.Equal(3, d.CurrentIndex));
+  }
+
+  [Fact]
+  public async Task LinkedPaging_OtherIsShorter_ItStopsAtItsLastPageAndComesBackByTheSameNumber()
+  {
+    (DocumentViewModel longer, DocumentViewModel shorter) = await OpenLinkedPairAsync(6, 2);
+
+    await longer.LastCommand.ExecuteAsync(null);
+    Assert.Equal(5, longer.CurrentIndex);
+    Assert.Equal(1, shorter.CurrentIndex);
+
+    await longer.PreviousCommand.ExecuteAsync(null);
+    Assert.Equal(0, shorter.CurrentIndex);
+  }
+
+  [Fact]
+  public async Task LinkedPaging_ToggledOffOnOne_NeitherMovesTheOther()
+  {
+    (DocumentViewModel left, DocumentViewModel right) = await OpenLinkedPairAsync(5, 5);
+    right.IsPageLinked = false;
+
+    await left.NextCommand.ExecuteAsync(null);
+    await right.NextCommand.ExecuteAsync(null);
+    await right.NextCommand.ExecuteAsync(null);
+
+    Assert.Equal(1, left.CurrentIndex);
+    Assert.Equal(2, right.CurrentIndex);
+  }
+
+  [Fact]
+  public async Task LinkedPaging_LinkedDocumentHidden_DoesNotMove()
+  {
+    (DocumentViewModel left, DocumentViewModel right) = await OpenLinkedPairAsync(5, 5);
+    right.IsShown = false;
+
+    await left.NextCommand.ExecuteAsync(null);
+
+    Assert.Equal(0, right.CurrentIndex);
+  }
+
+  [Fact]
+  public async Task LinkedPaging_LinkedDocumentClosed_OthersStillFlipAlone()
+  {
+    (DocumentViewModel left, DocumentViewModel right) = await OpenLinkedPairAsync(5, 5);
+    _workspace.Close(right);
+
+    await left.NextCommand.ExecuteAsync(null);
+
+    Assert.Equal(1, left.CurrentIndex);
+    Assert.Equal(0, right.CurrentIndex);
+    Assert.False(left.CanLinkPages);
+  }
+
+  [Fact]
+  public async Task LinkedPaging_ResultOpenedAgainAtAnotherPage_IsNotPassedOn()
+  {
+    (DocumentViewModel left, DocumentViewModel right) = await OpenLinkedPairAsync(5, 5);
+    BundleSheets sheets = await _apiClient.Object.GetBundleSheetsAsync(left.BundleId, TestContext.Current.CancellationToken);
+
+    await _workspace.OpenAsync(left.BundleId, sheets.Sheets[3].SheetId);
+
+    Assert.Equal(3, left.CurrentIndex);
+    Assert.Equal(0, right.CurrentIndex);
+  }
+
+  // UI-19: the narrow search's preview in the beside pane.
+  [Fact]
+  public async Task PreviewAsync_NoBesidePane_DoesNothing()
+  {
+    List<Guid> sheets = Bundle(10423, 1);
+
+    await _workspace.PreviewAsync(sheets[0], sheets[0]);
+
+    Assert.Empty(_workspace.Documents);
+  }
+
+  [Fact]
+  public async Task PreviewAsync_BesidePane_OpensItBesideWithoutActivatingIt()
+  {
+    List<Guid> sheets = Bundle(10423, 2);
+    _workspace.HasBesidePane = true;
+    List<DocumentPlacementEventArgs> requests = [];
+    _workspace.PlacementRequested += (_, e) => requests.Add(e);
+
+    await _workspace.PreviewAsync(sheets[0], sheets[1]);
+
+    DocumentViewModel document = Assert.Single(_workspace.Documents);
+    DocumentPlacementEventArgs request = Assert.Single(requests);
+    Assert.Equal(DocumentPlacement.Beside, request.Placement);
+    Assert.False(request.Activate);
+    Assert.True(_workspace.IsSearchActive);
+    Assert.Same(document, _workspace.PreviewDocument);
+    Assert.Equal(1, document.CurrentIndex);
+  }
+
+  [Fact]
+  public async Task PreviewAsync_AnotherResult_ReplacesTheUnusedPreview()
+  {
+    List<Guid> first = Bundle(10423, 1);
+    List<Guid> second = Bundle(10431, 1);
+    _workspace.HasBesidePane = true;
+    await _workspace.PreviewAsync(first[0], first[0]);
+    DocumentViewModel previewed = _workspace.Documents[0];
+
+    await _workspace.PreviewAsync(second[0], second[0]);
+
+    DocumentViewModel document = Assert.Single(_workspace.Documents);
+    Assert.Equal(second[0], document.BundleId);
+    Assert.Same(document, _workspace.PreviewDocument);
+    Assert.DoesNotContain(previewed, _workspace.Documents);
+  }
+
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public async Task PreviewAsync_PreviewUsedSince_KeepsItOpen(bool activated)
+  {
+    List<Guid> first = Bundle(10423, 1);
+    List<Guid> second = Bundle(10431, 1);
+    _workspace.HasBesidePane = true;
+    await _workspace.PreviewAsync(first[0], first[0]);
+    DocumentViewModel previewed = _workspace.Documents[0];
+    if (activated)
+    {
+      _workspace.Activate(previewed);
+      _workspace.ActivateSearch();
+    }
+    else
+    {
+      await _workspace.OpenAsync(first[0], first[0], null, DocumentPlacement.Beside);
+    }
+
+    await _workspace.PreviewAsync(second[0], second[0]);
+
+    Assert.Equal(2, _workspace.Documents.Count);
+    Assert.Contains(previewed, _workspace.Documents);
+  }
+
+  [Fact]
+  public async Task PreviewAsync_BundleAlreadyOpen_MovesItBesideWithoutActivatingOrClosingIt()
+  {
+    List<Guid> sheets = Bundle(10423, 3);
+    await _workspace.OpenAsync(sheets[0], sheets[0]);
+    _workspace.ActivateSearch();
+    _workspace.HasBesidePane = true;
+    List<DocumentPlacementEventArgs> requests = [];
+    _workspace.PlacementRequested += (_, e) => requests.Add(e);
+
+    await _workspace.PreviewAsync(sheets[0], sheets[2]);
+
+    DocumentPlacementEventArgs request = Assert.Single(requests);
+    Assert.False(request.Activate);
+    Assert.True(_workspace.IsSearchActive);
+    Assert.Null(_workspace.PreviewDocument);
+    Assert.Equal(2, Assert.Single(_workspace.Documents).CurrentIndex);
+  }
+
+  private async Task<(DocumentViewModel First, DocumentViewModel Second)> OpenLinkedPairAsync(int firstPages, int secondPages)
+  {
+    List<Guid> first = Bundle(10423, firstPages);
+    List<Guid> second = Bundle(10431, secondPages);
+    await _workspace.OpenAsync(first[0], first[0]);
+    await _workspace.OpenAsync(second[0], second[0]);
+    foreach (DocumentViewModel document in _workspace.Documents)
+    {
+      document.IsShown = true;
+      document.IsPageLinked = true;
+    }
+
+    return (_workspace.Documents[0], _workspace.Documents[1]);
+  }
+
   private static byte[] PdfOf(Guid sheetId) => sheetId.ToByteArray()[..4];
 
   private async Task OpenThreeAsync()

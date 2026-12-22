@@ -1,6 +1,9 @@
+using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Desktop.Views.Search;
@@ -9,8 +12,10 @@ namespace Scrinium.Desktop.Views.Search;
 /// The search area (UI-17): the filter panel, the results header and rows, the preview pane and the
 /// empty states. Its data context is a <see cref="MainWindowViewModel"/>. The code-behind only loads
 /// the next page near the end of the list, tells the view model which rows are on screen (their
-/// thumbnails load only then, UI-10), opens the selected result on a double-click or Enter, and
-/// closes the preview on Escape.
+/// thumbnails load only then, UI-10), opens the selected result on a double-click or Enter (beside
+/// the open documents on Ctrl+Enter or a middle click, UI-19), and closes the preview on Escape. In a
+/// narrow pane, or while a document is beside it, it hides the preview and moves the filter panel over
+/// the results (UI-19).
 /// </summary>
 public sealed partial class SearchView : UserControl
 {
@@ -19,6 +24,7 @@ public sealed partial class SearchView : UserControl
     InitializeComponent();
     ResultsList.AddHandler(ScrollViewer.ScrollChangedEvent, OnResultsScrolled);
     ResultsList.DoubleTapped += OnResultDoubleTapped;
+    ResultsList.AddHandler(PointerPressedEvent, OnResultPointerPressed, RoutingStrategies.Tunnel);
     ResultsList.ContainerPrepared += OnResultContainerPrepared;
     ResultsList.ContainerClearing += OnResultContainerClearing;
 
@@ -27,6 +33,103 @@ public sealed partial class SearchView : UserControl
   }
 
   private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
+
+  // Whether the filter panel was open when the search became narrow, to open it again when it widens.
+  private bool _filtersOpenBeforeNarrow;
+
+  // The open documents, watched for a beside pane.
+  private DocumentWorkspaceViewModel? _workspace;
+
+  // The search area is about 700 px wide in a window at its 1100 px minimum with the uploads pane open (wide).
+  /// <summary>Below this width the search is narrow (UI-19): no preview, and the filter panel opens over the results.</summary>
+  public const double NarrowWidth = 640;
+
+  /// <summary>Returns whether a search area of this width is narrow (UI-19).</summary>
+  /// <param name="width">The area's width; 0 before it is laid out.</param>
+  public static bool IsNarrowWidth(double width) => width > 0 && width < NarrowWidth;
+
+  /// <summary>
+  /// Returns whether the search takes its narrow layout (UI-19): while a document is beside it (that pane shows the
+  /// selected result, so the preview gives way), or when it is narrow.
+  /// </summary>
+  /// <param name="width">The area's width; 0 before it is laid out.</param>
+  /// <param name="hasBesidePane">Whether the main window has a beside pane.</param>
+  public static bool IsNarrowLayout(double width, bool hasBesidePane) => width > 0 && (hasBesidePane || IsNarrowWidth(width));
+
+  /// <summary><c>true</c> while the search is narrow (UI-19).</summary>
+  public bool IsNarrow => Classes.Contains("narrow");
+
+  protected override void OnSizeChanged(SizeChangedEventArgs e)
+  {
+    base.OnSizeChanged(e);
+    UpdateNarrow();
+  }
+
+  protected override void OnDataContextChanged(EventArgs e)
+  {
+    base.OnDataContextChanged(e);
+    if (_workspace is not null)
+    {
+      _workspace.PropertyChanged -= OnWorkspacePropertyChanged;
+    }
+
+    _workspace = ViewModel?.Documents;
+    if (_workspace is not null)
+    {
+      _workspace.PropertyChanged += OnWorkspacePropertyChanged;
+    }
+
+    UpdateNarrow();
+  }
+
+  private void OnWorkspacePropertyChanged(object? sender, PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName == nameof(DocumentWorkspaceViewModel.HasBesidePane))
+    {
+      UpdateNarrow();
+    }
+  }
+
+  private void UpdateNarrow() => SetNarrow(IsNarrowLayout(Bounds.Width, _workspace?.HasBesidePane == true));
+
+  // Narrow: the preview stays closed (a document beside the search shows the selected result), and
+  // the filter panel leaves the layout for an overlay that starts closed. Wide again, both come back.
+  private void SetNarrow(bool narrow)
+  {
+    if (narrow == IsNarrow)
+    {
+      return;
+    }
+
+    Classes.Set("narrow", narrow);
+    PreviewArea.IsVisible = !narrow;
+    if (narrow)
+    {
+      SearchLayout.Children.Remove(FilterPanelArea);
+      NarrowFilterHost.Child = FilterPanelArea;
+      NarrowFilterHost.IsVisible = true;
+    }
+    else
+    {
+      NarrowFilterHost.Child = null;
+      NarrowFilterHost.IsVisible = false;
+      SearchLayout.Children.Insert(0, FilterPanelArea);
+    }
+
+    if (ViewModel is { } viewModel)
+    {
+      viewModel.IsSearchNarrow = narrow;
+      if (narrow)
+      {
+        _filtersOpenBeforeNarrow = viewModel.Search.Filters.IsOpen;
+        viewModel.Search.Filters.IsOpen = false;
+      }
+      else if (_filtersOpenBeforeNarrow)
+      {
+        viewModel.Search.Filters.IsOpen = true;
+      }
+    }
+  }
 
   /// <summary>Creates the preview's web view (see <see cref="Viewer.PdfPageView.WebViewFactory"/>).</summary>
   public Func<NativeWebView?> PreviewWebViewFactory
@@ -79,9 +182,30 @@ public sealed partial class SearchView : UserControl
     OpenSelectedResult();
   }
 
+  // A middle click on a row opens it beside (UI-19), like Ctrl+Enter.
+  private void OnResultPointerPressed(object? sender, PointerPressedEventArgs e)
+  {
+    if (!e.GetCurrentPoint(ResultsList).Properties.IsMiddleButtonPressed
+      || e.Source is not Visual source
+      || source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext is not SearchResultItem item
+      || ViewModel is not { } viewModel)
+    {
+      return;
+    }
+
+    viewModel.OpenResultBesideCommand.Execute(item);
+    e.Handled = true;
+  }
+
   private void OnResultsKeyDown(object? sender, KeyEventArgs e)
   {
-    if (e.Key == Key.Enter && OpenSelectedResult())
+    if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Control
+      && ResultsList.SelectedItem is SearchResultItem selected && ViewModel is { } besideViewModel)
+    {
+      besideViewModel.OpenResultBesideCommand.Execute(selected);
+      e.Handled = true;
+    }
+    else if (e.Key == Key.Enter && OpenSelectedResult())
     {
       e.Handled = true;
     }

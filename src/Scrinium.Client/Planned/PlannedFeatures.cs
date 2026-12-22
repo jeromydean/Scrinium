@@ -76,12 +76,6 @@ public static class PlannedFeatures
   public static PlannedFeature SelectResult { get; } = new("Select this result", "Select results for bulk actions", ["UI-26"]);
 
   // Preview
-  /// <summary>Opening the previewed document beside the open ones.</summary>
-  public static PlannedFeature OpenBeside { get; } = new("Open beside", "Open next to the documents already open", ["UI-19"]);
-
-  /// <summary>Opening the previewed document in its own window.</summary>
-  public static PlannedFeature NewWindow { get; } = new("New window", "Open in a window of its own", ["UI-19"]);
-
   /// <summary>The preview's Details tab.</summary>
   public static PlannedFeature DetailsTab { get; } = new("Details", "Document facts, file metadata, page text and access", ["UI-14"]);
 
@@ -103,7 +97,7 @@ public static class PlannedFeatures
     IndexStatus, SessionTimer,
     SavedSearches, DocumentType, UploadedBy, TagsFilter,
     TableView, GridView, SaveSearch, ExportResults, SelectResult,
-    OpenBeside, NewWindow, DetailsTab, SimilarTab,
+    DetailsTab, SimilarTab,
     Download, DetailsPanel,
   ];
 }

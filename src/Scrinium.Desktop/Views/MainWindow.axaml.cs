@@ -1,12 +1,16 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Dock.Avalonia.Controls;
 using Dock.Model.Controls;
+using Dock.Model.Core.Events;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Docking;
@@ -24,7 +28,9 @@ namespace Scrinium.Desktop.Views;
 /// (<see cref="DockWorkspaceSync"/>), turns drops into uploads, shows the drop overlay while files
 /// are dragged over the window, handles the window's keys (Ctrl+K search box, Ctrl+W close,
 /// Ctrl+Tab and Ctrl+Shift+Tab between tabs), moves the keyboard focus to the active tab, and
-/// maximizes the window on screens smaller than its size.
+/// maximizes the window on screens smaller than its size. Floating document windows (UI-19) get the
+/// app's icon, theme and keys, and a title ending in "· Scrinium"; Escape there (back to the search)
+/// brings this window forward.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -36,6 +42,11 @@ public sealed partial class MainWindow : Window
   private DockWorkspaceSync? _sync;
   private DocumentWorkspaceViewModel? _observedWorkspace;
 
+  // A mouse button is held in this window or a floating one, and the focus move that waits for its
+  // release (see FocusWhenShown).
+  private bool _pointerPressed;
+  private Action? _focusAfterRelease;
+
   public MainWindow()
   {
     InitializeComponent();
@@ -46,6 +57,7 @@ public sealed partial class MainWindow : Window
 
     // Tunnel: the window's keys work wherever the focus is, before a focused control can take them.
     AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+    TrackPointer(this);
   }
 
   /// <summary>
@@ -85,6 +97,18 @@ public sealed partial class MainWindow : Window
   /// </summary>
   public static bool ShouldMaximize(Size windowSize, Size workArea) =>
     windowSize.Width > workArea.Width || windowSize.Height > workArea.Height;
+
+  /// <summary>The suffix of a floating window's title (UI-19).</summary>
+  public const string FloatingTitleSuffix = " · Scrinium";
+
+  /// <summary>Returns a floating window's title from its active tab's title (UI-19): "Document 10423 · Scrinium".</summary>
+  /// <param name="tabTitle">The active tab's title, or <c>null</c>/blank for none.</param>
+  public static string FloatingWindowTitle(string? tabTitle) =>
+    string.IsNullOrWhiteSpace(tabTitle) ? FloatingTitleSuffix[3..]
+      : tabTitle.EndsWith(FloatingTitleSuffix, StringComparison.Ordinal) ? tabTitle
+      : tabTitle + FloatingTitleSuffix;
+
+  private static readonly FuncValueConverter<string?, string> FloatingTitleConverter = new(FloatingWindowTitle);
 
   /// <summary><c>true</c> for the key press that moves the focus to the search box: Ctrl+K.</summary>
   public static bool IsFocusSearchGesture(Key key, KeyModifiers modifiers) =>
@@ -140,6 +164,7 @@ public sealed partial class MainWindow : Window
     DocumentDock.Factory = factory;
     DocumentDock.Layout = layout;
     _factory = factory;
+    factory.WindowOpened += OnFloatingWindowOpened;
     _sync = new DockWorkspaceSync(factory, viewModel.Documents, document => new DocumentTabView(document, viewModel.Documents, PageWebViewFactory));
     _observedWorkspace = viewModel.Documents;
     _observedWorkspace.PropertyChanged += OnWorkspacePropertyChanged;
@@ -155,11 +180,29 @@ public sealed partial class MainWindow : Window
 
     _sync?.Detach();
     _sync = null;
+    if (_factory is not null)
+    {
+      _factory.WindowOpened -= OnFloatingWindowOpened;
+    }
+
     _factory?.Search.Detach();
     _factory = null;
   }
 
-  private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+  private void OnWindowKeyDown(object? sender, KeyEventArgs e) => HandleShellKey(e);
+
+  // A floating window's keys: the same as this window's; Ctrl+K brings this window forward first.
+  private void OnFloatingWindowKeyDown(object? sender, KeyEventArgs e)
+  {
+    if (IsFocusSearchGesture(e.Key, e.KeyModifiers))
+    {
+      Activate();
+    }
+
+    HandleShellKey(e);
+  }
+
+  private void HandleShellKey(KeyEventArgs e)
   {
     if (IsFocusSearchGesture(e.Key, e.KeyModifiers) && TopBarArea.FocusSearchBox())
     {
@@ -242,22 +285,117 @@ public sealed partial class MainWindow : Window
     }
     else
     {
+      // Escape in a floating window goes back to the search, which lives in this window.
+      if (!IsActive && IsVisible)
+      {
+        Activate();
+      }
+
       FocusWhenShown(_searchView, _searchView.FocusResults);
     }
   }
 
-  private static void FocusWhenShown(Control view, Action focus)
+  // Dock opened a floating window (UI-19): the app's icon, theme and keys, and the app's name in its
+  // title. The window's data context is its root dock; Dock's own title binding (the focused tab's
+  // title) is replaced by one that adds the app's name.
+  private void OnFloatingWindowOpened(object? sender, WindowOpenedEventArgs e)
   {
+    if (e.Window?.Host is not HostWindow host)
+    {
+      return;
+    }
+
+    host.Icon = Icon;
+    host.RequestedThemeVariant = RequestedThemeVariant;
+    host.Bind(TitleProperty, new Binding("FocusedDockable.Title") { Converter = FloatingTitleConverter, TargetNullValue = FloatingWindowTitle(null) });
+    host.AddHandler(KeyDownEvent, OnFloatingWindowKeyDown, RoutingStrategies.Tunnel);
+    TrackPointer(host);
+    host.Closed += OnFloatingWindowClosed;
+  }
+
+  private void OnFloatingWindowClosed(object? sender, EventArgs e)
+  {
+    if (sender is HostWindow host)
+    {
+      host.RemoveHandler(KeyDownEvent, OnFloatingWindowKeyDown);
+      host.RemoveHandler(PointerPressedEvent, OnAnyPointerPressed);
+      host.RemoveHandler(PointerReleasedEvent, OnAnyPointerReleased);
+      host.Closed -= OnFloatingWindowClosed;
+    }
+  }
+
+  // Handled events too: a button takes its own press and release.
+  private void TrackPointer(Window window)
+  {
+    window.AddHandler(PointerPressedEvent, OnAnyPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+    window.AddHandler(PointerReleasedEvent, OnAnyPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+  }
+
+  private void OnAnyPointerPressed(object? sender, PointerPressedEventArgs e)
+  {
+    _pointerPressed = true;
+  }
+
+  // After the release has reached the clicked control (bubble), the waiting focus move runs.
+  private void OnAnyPointerReleased(object? sender, PointerReleasedEventArgs e)
+  {
+    _pointerPressed = false;
+    if (_focusAfterRelease is { } focus)
+    {
+      _focusAfterRelease = null;
+      Dispatcher.UIThread.Post(focus, DispatcherPriority.Input);
+    }
+  }
+
+  // Floating windows follow this window's theme.
+  protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+  {
+    base.OnPropertyChanged(change);
+    if (change.Property == RequestedThemeVariantProperty && _factory is not null)
+    {
+      foreach (HostWindow host in _factory.HostWindows.OfType<HostWindow>())
+      {
+        host.RequestedThemeVariant = RequestedThemeVariant;
+      }
+    }
+  }
+
+  // A click on a button in another pane (or on an inactive tab's ×) activates that tab while the
+  // button is pressed; taking the focus away from the button then would cancel its click (UI-19). So
+  // while a mouse button is held the focus waits for its release, and a view that has the focus by
+  // then keeps it where it is.
+  private void FocusWhenShown(Control view, Action focus)
+  {
+    void FocusUnlessWithin()
+    {
+      if (!view.IsKeyboardFocusWithin)
+      {
+        focus();
+      }
+    }
+
+    void FocusNowOrAfterRelease()
+    {
+      if (_pointerPressed)
+      {
+        _focusAfterRelease = FocusUnlessWithin;
+      }
+      else
+      {
+        FocusUnlessWithin();
+      }
+    }
+
     if (TopLevel.GetTopLevel(view) is not null)
     {
-      Dispatcher.UIThread.Post(focus, DispatcherPriority.Input);
+      Dispatcher.UIThread.Post(FocusNowOrAfterRelease, DispatcherPriority.Input);
       return;
     }
 
     void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
     {
       view.AttachedToVisualTree -= OnAttached;
-      Dispatcher.UIThread.Post(focus, DispatcherPriority.Input);
+      Dispatcher.UIThread.Post(FocusNowOrAfterRelease, DispatcherPriority.Input);
     }
 
     view.AttachedToVisualTree += OnAttached;

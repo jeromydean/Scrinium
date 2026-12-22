@@ -106,12 +106,14 @@
                   Classes="outline withIcon"
                   views:ButtonIcon.Kind="DockRight"
                   Content="Open beside"
-                  views:Planned.Feature="{x:Static planned:PlannedFeatures.OpenBeside}" />
+                  ToolTip.Tip="Open beside the search, in the pane on the right (Ctrl+Enter or a middle click on a result)"
+                  Command="{Binding OpenPreviewBesideCommand}" />
           <Button x:Name="PreviewNewWindowButton"
                   Classes="outline withIcon"
                   views:ButtonIcon.Kind="OpenInNew"
                   Content="New window"
-                  views:Planned.Feature="{x:Static planned:PlannedFeatures.NewWindow}" />
+                  ToolTip.Tip="Open in a window of its own"
+                  Command="{Binding OpenPreviewInNewWindowCommand}" />
         </StackPanel>
         <StackPanel x:Name="PreviewTabs" Orientation="Horizontal" Spacing="18" Margin="0,10,0,-12">
           <Button x:Name="PreviewTabPreview"

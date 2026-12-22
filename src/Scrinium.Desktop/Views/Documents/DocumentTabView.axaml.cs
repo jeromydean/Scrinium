@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Scrinium.Client.Viewing;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Viewer;
 
@@ -19,12 +20,16 @@ namespace Scrinium.Desktop.Views.Documents;
 /// panel and in the web page, see <see cref="ViewerKeys"/>) and Ctrl+wheel into the document's
 /// commands, sends Escape back to the search tab, handles Enter in the page box (shaking it when the
 /// page doesn't exist) and the find box's keys, tells the document which strip entries are on screen
-/// and what the page viewer reported, and keeps the current thumbnail in view.
+/// and what the page viewer reported, and keeps the current thumbnail in view. In a narrow pane (side
+/// by side, UI-19) it switches the toolbar to its compact form and opens and closes its find row.
 /// </summary>
 public sealed partial class DocumentTabView : UserControl
 {
   private readonly DocumentViewModel? _document;
   private readonly DocumentWorkspaceViewModel? _workspace;
+
+  // The compact toolbar's find row was opened (its button or Ctrl+F) and not closed since.
+  private bool _findRowOpen;
 
   /// <summary>Creates an empty view (XAML previewer only).</summary>
   public DocumentTabView()
@@ -41,7 +46,29 @@ public sealed partial class DocumentTabView : UserControl
     PageBox.AddHandler(KeyDownEvent, OnPageBoxKeyDown, RoutingStrategies.Tunnel);
     PageBox.LostFocus += OnPageBoxLostFocus;
     FindInDocumentBox.AddHandler(KeyDownEvent, OnFindBoxKeyDown, RoutingStrategies.Tunnel);
+    FindRowButton.IsCheckedChanged += OnFindRowButtonChanged;
+    AddZoomChoices();
   }
+
+  /// <summary>Below this width the toolbar is compact (UI-19): two documents side by side rarely have more.</summary>
+  public const double CompactToolbarWidth = 900;
+
+  /// <summary>Returns whether a document view of this width gets the compact toolbar (UI-19).</summary>
+  /// <param name="width">The view's width; 0 before it is laid out.</param>
+  public static bool IsCompactWidth(double width) => width > 0 && width < CompactToolbarWidth;
+
+  /// <summary><c>true</c> while the toolbar is compact (UI-19).</summary>
+  public bool IsCompact => ViewerToolbar.Classes.Contains("compact");
+
+  /// <summary>Below this width the compact toolbar is tight too: the zoom box moves into the More menu (UI-19).</summary>
+  public const double TightToolbarWidth = 440;
+
+  /// <summary>Returns whether a document view of this width gets the tight toolbar (UI-19).</summary>
+  /// <param name="width">The view's width; 0 before it is laid out.</param>
+  public static bool IsTightWidth(double width) => width > 0 && width < TightToolbarWidth;
+
+  /// <summary><c>true</c> while the toolbar is tight (UI-19).</summary>
+  public bool IsTight => ViewerToolbar.Classes.Contains("tight");
 
   /// <param name="document">The open document.</param>
   /// <param name="workspace">The open documents, for Escape (back to the search tab).</param>
@@ -72,11 +99,94 @@ public sealed partial class DocumentTabView : UserControl
     ViewerPanel.Focus();
   }
 
-  /// <summary>Puts the keyboard focus in the find box with its text selected (Ctrl+F).</summary>
+  /// <summary>Puts the keyboard focus in the find box with its text selected (Ctrl+F); a compact toolbar opens its find row first.</summary>
   public void FocusFind()
+  {
+    if (IsCompact && !_findRowOpen)
+    {
+      _findRowOpen = true;
+      UpdateFindRow();
+
+      // The row is laid out before its box can take the focus.
+      Dispatcher.UIThread.Post(FocusFindBox, DispatcherPriority.Input);
+      return;
+    }
+
+    FocusFindBox();
+  }
+
+  private void FocusFindBox()
   {
     FindInDocumentBox.Focus();
     FindInDocumentBox.SelectAll();
+  }
+
+  protected override void OnSizeChanged(SizeChangedEventArgs e)
+  {
+    base.OnSizeChanged(e);
+    ViewerToolbar.Classes.Set("compact", IsCompactWidth(e.NewSize.Width));
+    bool tight = IsTightWidth(e.NewSize.Width);
+    ViewerToolbar.Classes.Set("tight", tight);
+    MoreZoomItem.IsVisible = tight;
+    UpdateFindRow();
+  }
+
+  // The More menu's Zoom entries, one per zoom choice; the shown one is checked when the menu opens.
+  private void AddZoomChoices()
+  {
+    foreach (ZoomOption option in ZoomOption.All)
+    {
+      MenuItem item = new() { Header = option.Label, ToggleType = MenuItemToggleType.Radio, GroupName = "Zoom", Tag = option };
+      item.Click += (_, _) =>
+      {
+        if (_document is not null)
+        {
+          _document.Zoom = option;
+        }
+      };
+      MoreZoomItem.Items.Add(item);
+    }
+
+    MoreZoomItem.SubmenuOpened += (_, _) =>
+    {
+      foreach (MenuItem item in MoreZoomItem.Items.OfType<MenuItem>())
+      {
+        item.IsChecked = Equals(item.Tag, _document?.Zoom);
+      }
+    };
+  }
+
+  // The compact toolbar's find row shows while it was opened, or while there is something to find.
+  private void UpdateFindRow()
+  {
+    bool open = IsCompact && (_findRowOpen || !string.IsNullOrWhiteSpace(_document?.FindText));
+    ViewerToolbar.Classes.Set("findOpen", open);
+    FindRowButton.IsChecked = open;
+  }
+
+  private void OnFindRowButtonChanged(object? sender, RoutedEventArgs e)
+  {
+    bool open = FindRowButton.IsChecked == true;
+    if (open == ViewerToolbar.Classes.Contains("findOpen"))
+    {
+      return;
+    }
+
+    if (open)
+    {
+      FocusFind();
+      return;
+    }
+
+    // Closing the row leaves what was found; the text stays for the next time.
+    _findRowOpen = false;
+    if (_document is not null)
+    {
+      _document.FindText = string.Empty;
+    }
+
+    UpdateFindRow();
+    FocusViewer();
   }
 
   /// <summary>The tab was closed: stops following the document and frees the page's web view.</summary>
@@ -104,6 +214,13 @@ public sealed partial class DocumentTabView : UserControl
 
     if (e.Source is TextBox && action == ViewerKeyAction.BackToSearch)
     {
+      // Escape in an empty find box also closes the compact toolbar's find row.
+      if (ReferenceEquals(e.Source, FindInDocumentBox) && string.IsNullOrWhiteSpace(_document?.FindText))
+      {
+        _findRowOpen = false;
+        UpdateFindRow();
+      }
+
       FocusViewer();
       e.Handled = true;
       return;
@@ -263,9 +380,16 @@ public sealed partial class DocumentTabView : UserControl
     return true;
   }
 
-  // Keeps the current page's thumbnail visible when the page changes by buttons or keys.
+  // Keeps the current page's thumbnail visible when the page changes by buttons or keys, and the
+  // compact find row open while there is something to find.
   private void OnDocumentPropertyChanged(object? sender, PropertyChangedEventArgs e)
   {
+    if (e.PropertyName == nameof(DocumentViewModel.FindText))
+    {
+      UpdateFindRow();
+      return;
+    }
+
     if (e.PropertyName != nameof(DocumentViewModel.CurrentIndex)
       || _document is null
       || _document.CurrentIndex >= _document.Thumbnails.Count)

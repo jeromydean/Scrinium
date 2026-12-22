@@ -34,12 +34,14 @@ public sealed partial class App : Application
   /// <summary>
   /// Dock's settings for the app (DOCK-1): a dragged tab's preview shows its title, never its content,
   /// because building the content there would take the page's live web view; Ctrl+Tab belongs to the
-  /// app's own tab order, not Dock's document selector.
+  /// app's own tab order, not Dock's document selector. Floating document windows close with the main
+  /// window (UI-19).
   /// </summary>
   public static void ConfigureDock()
   {
     DockSettings.ShowDockablePreviewOnDrag = false;
     DockSettings.SelectorEnabled = false;
+    DockSettings.CloseFloatingWindowsOnMainWindowClose = true;
   }
 
   public override void OnFrameworkInitializationCompleted()

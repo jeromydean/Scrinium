@@ -1,6 +1,6 @@
 # POC-1: Viewer (Dock.Avalonia, document tabs, side by side, inspector)
 
-**PLAN item:** Roadmap §0, milestone POC-1: DOCK-1, SEARCH-17, SEARCH-22, UI-18, VIEW-2, UI-19, UI-14 (one spec for the milestone). **Status:** reviewed 2026-12-22: the user accepted every recommendation in **Open for review**. Changed since: 10 open documents may take up to 2.5 GB (measured 2.2 GB in slice 1, about 180 MB a page); on Linux the `docking-webview` check runs its steps through Dock's factory instead of printing SKIP, because drags don't dock under WSLg. **VIEW-2 folded into slice 3** by the user, 2026-12-22, after its spike (**Spike results (VIEW-2)**, `docs/benchmarks/VIEW-2.md`); its part of slice 3 (point 7) was reviewed the same day: the user accepted the recommendations in questions 9 to 12.
+**PLAN item:** Roadmap §0, milestone POC-1: DOCK-1, SEARCH-17, SEARCH-22, UI-18, VIEW-2, UI-19, UI-14 (one spec for the milestone). **Status:** reviewed 2026-12-22: the user accepted every recommendation in **Open for review**. Changed since: 10 open documents may take up to 2.5 GB (measured 2.2 GB in slice 1, about 180 MB a page); on Linux the `docking-webview` check runs its steps through Dock's factory instead of printing SKIP, because drags don't dock under WSLg. **VIEW-2 folded into slice 3** by the user, 2026-12-22, after its spike (**Spike results (VIEW-2)**, `docs/benchmarks/VIEW-2.md`); its part of slice 3 (point 7) was reviewed the same day: the user accepted the recommendations in questions 9 to 12. **Slice 4 revised before code** (2026-12-22) against slices 1 to 3; reviewed the same day: the user accepted the recommendations in questions 13 to 16, and in question 17 (the narrow search) during the build.
 
 **Goal:** Several documents open at once as tabs beside the search tab, in Dock.Avalonia panes that can be split side by side or moved into their own window. Each document tab has a full viewer toolbar (page box, zoom, fit, rotate, find), a page strip that marks the search's matching pages, and an inspector with the document's facts, file metadata, page text and an access summary. Search results say which pages match, and the results header shows the number of matching pages and the search time.
 
@@ -247,27 +247,68 @@ Details and tables in `docs/benchmarks/VIEW-2.md`. In short:
 
 ## Slice 4: Side by side (UI-19)
 
+**Revised 2026-12-22 before code** against what slices 1 to 3 built; review questions 13 to 16. The layout differs from the concept in one way that drives the rest: the concept has one tab row above the panes, but in Dock **each pane has its own tab strip**, and the search tab lives in the main pane (the one with id `Documents`, which never collapses). So "side by side" means the main pane on the left (search and documents) and a **beside pane** on the right, and the search screen can stay visible next to a document.
+
 **Changes:**
 
-1. **Open beside** (preview button, and Ctrl+Enter or a middle click on a result): opens the document in a pane to the right of the active document (`SplitToDock(..., Right)`), or as a tab in that right pane when one exists. **New window** (preview button): opens it floating (`FloatDockable`). Both are also on each tab's context menu, with Close, Close others and Move to new window.
-2. **Dragging:** tabs drag between panes, onto a pane's edges (split), out of the window (float) and back. These are Dock's own guides, restyled to the concept (`05-docking-drag-light.png`). The search tab stays put.
-3. **Linked paging:** while two or more document panes are visible, a "Link pages" toggle shows in each visible document's toolbar. When it's on in two or more panes, flipping pages in one moves the other linked ones by the same number of pages (each stops at its own first or last page). The viewer shows one page at a time, so linked paging takes the concept's "linked scrolling" role. Off by default, kept per document.
-4. Closing the main window closes floating windows with it (`DockSettings.CloseFloatingWindowsOnMainWindowClose`). A floating window gets the app's title bar, icon and theme.
-5. Remove `OpenBeside` and `NewWindow` from `PlannedFeatures` and enable the buttons.
+1. **Which documents are shown (client).** `DockWorkspaceSync` tells each `DocumentViewModel` whether it is the selected tab of some pane, in the main window or a floating one: `IsShown`. The workspace counts them (`ShownDocumentCount`). The client still holds no Dock types. Linked paging (point 5) works from `IsShown` alone.
+
+2. **Open beside** (preview button; Ctrl+Enter or a middle click on a result row):
+   - The document opens as a tab in the **beside pane**, the main window's document dock right of the main pane. The first Open beside creates that pane (`SplitToDock(Documents, …, Right)`, half the width); later ones add tabs to it. When the user has closed or merged it, the next Open beside creates it again.
+   - The main pane is not changed (question 13): opened from the search screen, the results stay on the left and the document shows on the right.
+   - **A document that is already open** keeps its tab and its web view: its tab moves to the beside pane (`MoveDockable`; no reload, the slice 1 rules), unless it is already there, in which case it is only activated.
+   - The workspace gets `OpenAsync(bundleId, sheetId, findQuery, placement)` with `DocumentPlacement` `Active` (today's behaviour: the active tab's pane in the main window, else the main pane), `Beside` or `NewWindow`. The sync turns the placement into Dock calls.
+
+3. **New window** (preview button): the document opens floating (`FloatDockable`), in a window of about 900 × 700 on top of the main window. An already open document's tab floats (same web view).
+   - A floating window gets the app's icon, the title "<tab title> · Scrinium", the app theme, and the same keys as the main window (question 15): Ctrl+W, Ctrl+F4, Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+F, F3 and the page keys. Ctrl+K brings the main window forward with the search box focused.
+   - Opening another document with plain Open while a floating document is active puts it in the main window, as today.
+   - Closing the main window closes the floating ones (`DockSettings.CloseFloatingWindowsOnMainWindowClose`) and frees their web views.
+
+4. **Tab menu.** Each document tab's context menu (`DocumentTabStripItem.DocumentContextMenu`, replacing Dock's) has:
+   - **Move beside**, or **Move to the main pane** when the tab is already in the beside pane;
+   - **Move to new window**, or **Move to main window** in a floating window;
+   - **Close** and **Close others** (Close others closes every other document; the search tab stays).
+
+   The search tab has no menu. Each entry goes through the workspace, like the buttons.
+
+5. **Linked paging** (question 14):
+   - A **Link pages** toggle (chain icon) shows in a document's toolbar while two or more documents are shown. It is off by default and kept per document while the document is open.
+   - When the page of a shown, linked document changes by *n* pages, every other shown, linked document moves by *n* pages too, stopping at its own first or last page. This counts every change the user makes: keys, the arrow buttons, the page box, a strip click, a find jump. Linked documents keep their page offset.
+   - A move caused by the link doesn't move others in turn. A linked document hidden behind another tab doesn't move; its link takes effect again when it is shown.
+   - A move made by `OpenAsync` (a result clicked for a document already open) is not passed on.
+   - The pure part (who moves, to which page) lives in the client: a `LinkedPaging` class with its own tests, used by the workspace.
+
+6. **Dragging:** tabs drag between panes, onto a pane's edges (split), out of the window (float) and back, with Dock's own guides. The guides are restyled to the concept (`05-docking-drag-light.png`): accent-bordered 36 px targets, the hot one filled, and the target area tinted with `CnDockHintBrush`. A pane emptied by a drag or a close collapses, except the main pane. The search tab stays put (slice 1).
+
+7. Remove `OpenBeside` and `NewWindow` from `PlannedFeatures` and enable the buttons. The concept's compare bar (the shared "Side by side" toggles, "Same search hits in both", Layout buttons) is not built (question 16; layouts are out of scope).
 
 **Done when:**
-- `Scrinium.Client.Tests`: linked paging (two and three linked documents, one at its end, toggled off, closing a linked document).
-- `MainWindowTests`:
-  - Open beside makes a second pane; a second Open beside adds a tab to it;
-  - New window floats it;
+- `Scrinium.Client.Tests`:
+  - `LinkedPagingTests`: two and three linked documents; one at its end; a jump by several pages; toggled off; a hidden linked document doesn't move; no chain reaction.
+  - `DocumentWorkspaceViewModelTests`: placement passed through; an already open document isn't opened twice; Close others keeps the given document; closing a linked document; `ShownDocumentCount` and the Link toggle's visibility.
+- `MainWindowTests` (real clicks and keys):
+  - Open beside creates the beside pane and leaves the search shown in the main pane; a second Open beside adds a tab to it; Open beside of an already open document moves its tab, and its view is the same instance;
+  - Ctrl+Enter and a middle click on a result open beside;
+  - New window floats the tab, and Ctrl+W works in the floating window;
   - a headless drag of a tab between panes;
-  - the context menu entries;
-  - linked paging with real key presses;
-  - screenshots, light and dark, of two documents side by side.
-- `docking-webview` covers Open beside and New window and checks no reload.
-- Live check `-Only side-by-side`: opens two documents beside each other, links them, flips, and saves `side-by-side-light`; compared with `04-side-by-side-light.png`.
-- The user checks floating windows and drag guides on Linux by hand.
-- Definition of done passes.
+  - each tab menu entry; the search tab has no menu;
+  - linked paging with real key presses in one pane;
+  - screenshots, light and dark, of two documents side by side with the link on.
+- `docking-webview` (real window) adds Open beside, Move to new window and Move to main window steps, each checked for no reload.
+- A new headless live check, `-Only side-by-side`, opens two uploaded documents side by side, links them, flips pages with real keys, and checks both page boxes. It saves `side-by-side-light` and `side-by-side-dark`, which the agent compares with `04-side-by-side-light.png`.
+- The user checks floating windows and drag guides on Linux by hand (DOCK-2 is deferred; the agent's own Linux run is not part of this slice).
+- Definition of done passes (no container tests: nothing in persistence, the outbox, OpenSearch or storage changes).
+
+**Deviations (as built, 2026-12-22):**
+- **Narrow search** (question 17, the user's choice during the build): while the main window has a beside pane, or when the search is under 640 px, the search hides the preview and its filter panel leaves the layout. The Filters button opens the panel over the results, and widening restores it as it was. A click on a result (or the arrow keys) shows it in the beside pane without taking the focus from the results (`DocumentWorkspaceViewModel.PreviewAsync`). The next result replaces that tab unless the user has used it (activated it, opened it on purpose). `HasBesidePane` is set by the sync; `MainWindowViewModel.IsSearchNarrow` suppresses the search's own preview. The 640 px threshold, not 900: the search is about 700 px wide at the window's 1100 px minimum with the uploads pane open, and must stay wide there.
+- **Compact toolbar:** under 900 px a document's toolbar drops Rotate, the OCR toggle, Download, Details and the zoom buttons into a **More** menu (⋮), and the find box into a second row opened by a find button or Ctrl+F (closed by Escape in an empty box; it stays open while it holds a word). Under 440 px (a split window at its minimum width, about 350 px a pane) the zoom box and dividers go too, and More gets a Zoom submenu.
+- Placements are `Active`, `Main`, `Beside` and `NewWindow` (`Main` for Move to the main pane and Move to main window). A tab changes pane by `RemoveDockable` + `AddDockable` rather than `MoveDockable`, and floats with `SplitToWindow` (900 × 700) rather than `FloatDockable`. Both keep the same view and web view (`docking-webview` steps 7 to 9).
+- `SplitToDock` with a bare tab makes a pane with no tab strip, so the beside pane is a `DocumentDock` made first (`ScriniumDockFactory.CreateBesideDock`) and split in. Docks are compared by reference: a floating window's dock copies the id `Documents`.
+- The tab menu is `DocumentTabMenu`, given to Dock through its resource key `DocumentTabStripItemContextMenu` in `App.axaml`. Dock gives the menu no data context, so it finds its tab through the control it is attached to. Entries come from `TabMenuEntries.For(location, documentCount)`; the sync runs them (`ITabMenu`).
+- A floating window's title binds to Dock's focused tab title through a converter ("Document 50 · Scrinium"), because a set title breaks Dock's own binding.
+- **Focus fix:** the main window's "focus the shown document" waits until the mouse button is released and is skipped when the focus is already inside that view. Before, it moved the focus during the press, and a button in an inactive pane (the Link toggle, an inactive tab's ×) lost the click.
+- `side-by-side` reaches the search again with Escape in the document (a search from the top bar doesn't bring the search tab forward), then opens the second document with Ctrl+Enter.
+- **Not built:** the drag guide restyle of point 6; Dock's own guides are used. Follow-up in `PLAN.md`.
 
 ## Slice 5: Inspector (UI-14)
 
@@ -364,3 +405,8 @@ Well over 5 files per slice: a milestone, as PLAN.md section 0 sets out.
 10. **Word boxes as a blob** (VIEW-2) next to the renditions (3–6 KB per dense page), or as a compressed column on `PageTexts` (one transaction with the text, but gigabytes in PostgreSQL at a million scanned pages). Recommended: the blob.
 11. **The toolbar toggle** (VIEW-2). The concept has "Selectable OCR text". Proposed: selection is always on, and the toggle becomes **Show OCR text**, which tints the recognized words. Alternatives: drop the toggle; or make it switch selection on and off. OK?
 12. **Pages where OCR replaced a sparse text layer** (a scan with a "Page 1" stamp in a text layer; ING-3's 20-character rule). The OCR layer goes on top of the existing one, so the stamp's words appear twice when selecting or finding. Proposed: accept it (rare, harmless). The alternative is to leave such pages without the OCR layer, which loses selection of the scanned text.
+13. **Open beside from the search screen** (slice 4). The search tab lives in the main pane. Proposed: the document goes to the beside pane and the main pane stays as it is, so the results stay on the left and documents open on the right. Alternative: the main pane also switches to the last active document, so two documents face each other (concept screen 04) and the search is hidden.
+14. **What moves linked documents** (slice 4). Proposed: every page change in a linked document moves the others by the same number of pages, so they keep their offset: keys, buttons, the page box, the strip, find. Alternative: only one-page flips (arrows, PageUp/PageDown) are passed on, and jumps move one document only.
+15. **Escape in a floating window** (slice 4). The other keys work there as in the main window. Proposed: Escape brings the main window forward with the search tab active, as Escape does in the main window. Alternative: Escape does nothing in a floating window.
+16. **Link toggle** (slice 4). Proposed: a Link pages toggle in each document's toolbar, shown while two or more documents are shown (it works in floating windows too, and costs no extra row). Alternative: the concept's shared compare bar above the panes with one toggle that links every shown document.
+17. **Search beside a document** (slice 4, asked during the build, 2026-12-22). Next to a document the search is too narrow for the filter panel, the results and the preview. The user chose: the beside pane acts as the preview. Below about 900 px (built as: while there is a beside pane, or under 640 px; see the deviations), the filter panel and the preview are hidden, the Filters button opens the panel over the results, and a click on a result shows it in the beside pane. Alternative: keep the layout and let the panes scroll.

@@ -45,7 +45,9 @@ public sealed class PlannedCheck : ILiveCheck
     await session.WaitForAsync(() => session.ViewModel.Search.Preview.IsOpen && !session.ViewModel.Search.Preview.IsLoading, "the preview to open", ct);
     LiveSession.Expect(selectBox.IsChecked != true, "The planned check box stays unticked.");
     ExpectPlanned(session.Find<Control>("PreviewTabDetails"), PlannedFeatures.DetailsTab);
-    ExpectPlanned(session.Find<Control>("PreviewOpenBesideButton"), PlannedFeatures.OpenBeside);
+    // UI-19 shipped Open beside and New window: no longer planned.
+    LiveSession.Expect(session.Find<Button>("PreviewOpenBesideButton").IsEffectivelyEnabled, "Open beside is enabled.");
+    LiveSession.Expect(session.Find<Button>("PreviewNewWindowButton").IsEffectivelyEnabled, "New window is enabled.");
 
     // A real hover opens a disabled part's tooltip (ToolTip.ShowOnDisabled).
     Button saveSearch = session.Find<Button>("SaveSearchButton");

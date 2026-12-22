@@ -231,9 +231,19 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     NotifyResultState();
   }
 
+  /// <summary>
+  /// <c>true</c> while the search is too narrow for its preview (UI-19): selecting a result doesn't
+  /// open the preview (a document beside the search shows it instead). Turned off again, the selected
+  /// result's preview opens.
+  /// </summary>
+  [ObservableProperty]
+  public partial bool IsPreviewSuppressed { get; set; }
+
+  partial void OnIsPreviewSuppressedChanged(bool value) => OnSelectedResultChanged(SelectedResult);
+
   partial void OnSelectedResultChanged(SearchResultItem? value)
   {
-    if (value is null)
+    if (value is null || IsPreviewSuppressed)
     {
       Preview.Close();
       return;

@@ -33,8 +33,6 @@ public sealed partial class MainWindowTests
   [InlineData("GridViewButton", nameof(PlannedFeatures.GridView))]
   [InlineData("SaveSearchButton", nameof(PlannedFeatures.SaveSearch))]
   [InlineData("ExportResultsButton", nameof(PlannedFeatures.ExportResults))]
-  [InlineData("PreviewOpenBesideButton", nameof(PlannedFeatures.OpenBeside))]
-  [InlineData("PreviewNewWindowButton", nameof(PlannedFeatures.NewWindow))]
   [InlineData("PreviewTabDetails", nameof(PlannedFeatures.DetailsTab))]
   [InlineData("PreviewTabSimilar", nameof(PlannedFeatures.SimilarTab))]
   public async Task PlannedPart_SignedIn_IsDisabledWithItsToolTipAndName(string name, string feature)

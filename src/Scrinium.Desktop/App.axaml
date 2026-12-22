@@ -10,6 +10,8 @@
       <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="avares://Scrinium.Desktop/Styles/Theme.axaml" />
       </ResourceDictionary.MergedDictionaries>
+      <!-- UI-19: each tab's menu, in place of Dock's (same key); one per tab, built when it opens. -->
+      <docking:DocumentTabMenu x:Key="DocumentTabStripItemContextMenu" x:Shared="False" />
     </ResourceDictionary>
   </Application.Resources>
   <!-- DOCK-1: at application level, so floating windows find it too. -->

@@ -262,6 +262,87 @@ public class MainWindowViewModelTests
     Assert.Equal("Page 2 of 2", document.PageLabel);
   }
 
+  // UI-19: Open beside and New window ask the dock for their placement.
+  [Fact]
+  public async Task OpenResultBesideCommand_SignedIn_OpensTheResultBeside()
+  {
+    Guid bundleId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetBundleSheetsAsync(bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(bundleId, 10423, [new BundleSheet(bundleId, 1)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    List<DocumentPlacement> placements = [];
+    viewModel.Documents.PlacementRequested += (_, e) => placements.Add(e.Placement);
+
+    await viewModel.OpenResultBesideCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
+    await viewModel.OpenResultBesideCommand.ExecuteAsync(null);
+
+    Assert.Equal([DocumentPlacement.Beside], placements);
+    Assert.Same(Assert.Single(viewModel.Documents.Documents), viewModel.Documents.ActiveDocument);
+  }
+
+  [Fact]
+  public async Task OpenResultBesideCommand_SignedOut_DoesNothing()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, new Mock<ISignInFlow>());
+
+    await viewModel.OpenResultBesideCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", Guid.NewGuid(), Guid.NewGuid()));
+
+    Assert.Empty(viewModel.Documents.Documents);
+  }
+
+  [Fact]
+  public async Task OpenPreviewBesideAndInNewWindow_Previewed_OpenWithTheirPlacementsAtThePreviewsPage()
+  {
+    Guid bundleId = Guid.NewGuid();
+    Guid childId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetBundleSheetsAsync(bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(bundleId, 10423, [new BundleSheet(bundleId, 1), new BundleSheet(childId, 2)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await viewModel.Search.Preview.ShowAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
+    await viewModel.Search.Preview.NextCommand.ExecuteAsync(null);
+    List<DocumentPlacement> placements = [];
+    viewModel.Documents.PlacementRequested += (_, e) => placements.Add(e.Placement);
+
+    await viewModel.OpenPreviewBesideCommand.ExecuteAsync(null);
+    await viewModel.OpenPreviewInNewWindowCommand.ExecuteAsync(null);
+
+    Assert.Equal([DocumentPlacement.Beside, DocumentPlacement.NewWindow], placements);
+    DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
+    Assert.Equal("Page 2 of 2", document.PageLabel);
+  }
+
+  // UI-19: a narrow search shows the selected result in the beside pane.
+  [Theory]
+  [InlineData(true, true, true)]
+  [InlineData(true, false, false)]
+  [InlineData(false, true, false)]
+  public async Task SelectedResult_NarrowSearch_ShowsItBesideOnlyWhileThereIsABesidePane(bool narrow, bool besidePane, bool expectShownBeside)
+  {
+    Guid bundleId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetBundleSheetsAsync(bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(bundleId, 10423, [new BundleSheet(bundleId, 1)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.IsSearchNarrow = narrow;
+    viewModel.Documents.HasBesidePane = besidePane;
+
+    viewModel.Search.SelectedResult = new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId);
+
+    Assert.Equal(expectShownBeside, viewModel.Documents.Documents.Count == 1);
+    Assert.True(viewModel.Documents.IsSearchActive);
+    Assert.Equal(!narrow, viewModel.Search.Preview.IsOpen);
+    Assert.Equal(narrow, viewModel.Search.IsPreviewSuppressed);
+  }
+
   [Fact]
   public async Task OpenPreviewCommand_NothingPreviewed_DoesNothing()
   {

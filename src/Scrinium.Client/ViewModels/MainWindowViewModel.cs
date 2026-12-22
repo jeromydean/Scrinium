@@ -47,7 +47,30 @@ public sealed partial class MainWindowViewModel : ObservableObject
     HidePlanned = options.Value.HidePlanned;
     _uiContext = SynchronizationContext.Current;
     _authentication.SessionEnded += OnSessionEnded;
+    Search.PropertyChanged += OnSearchPropertyChanged;
     RefreshSignedIn();
+  }
+
+  /// <summary>
+  /// <c>true</c> while the search screen is too narrow for its filter panel and preview, e.g. beside a
+  /// document (UI-19; set by the view). The preview then stays closed, and while the main window has
+  /// a beside pane, a selected result is shown there instead (<see cref="DocumentWorkspaceViewModel.PreviewAsync"/>).
+  /// </summary>
+  [ObservableProperty]
+  public partial bool IsSearchNarrow { get; set; }
+
+  partial void OnIsSearchNarrowChanged(bool value) => Search.IsPreviewSuppressed = value;
+
+  private void OnSearchPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName == nameof(SearchViewModel.SelectedResult)
+      && IsSearchNarrow
+      && IsSignedIn
+      && Search.SelectedResult is { } item)
+    {
+      // The page loads in the background; the document shows its own errors.
+      _ = Documents.PreviewAsync(item.BundleId, item.SheetId, Search.AnsweredQuery);
+    }
   }
 
   /// <summary>The API's base address.</summary>
@@ -228,11 +251,29 @@ public sealed partial class MainWindowViewModel : ObservableObject
   private Task OpenMatchingPageAsync(MatchingPageLink? link) =>
     link is null || !IsSignedIn ? Task.CompletedTask : Documents.OpenAsync(link.BundleId, link.SheetId, Search.AnsweredQuery);
 
+  /// <summary>
+  /// Opens a search result's bundle in the beside pane, right of the main pane, so the results stay
+  /// in view (Ctrl+Enter or a middle click on a row; UI-19).
+  /// </summary>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task OpenResultBesideAsync(SearchResultItem? item) =>
+    item is null || !IsSignedIn ? Task.CompletedTask : Documents.OpenAsync(item.BundleId, item.SheetId, Search.AnsweredQuery, DocumentPlacement.Beside);
+
   /// <summary>Opens the previewed bundle in a document tab at the page the preview shows, and activates it.</summary>
   [RelayCommand(AllowConcurrentExecutions = true)]
-  private Task OpenPreviewAsync() =>
+  private Task OpenPreviewAsync() => OpenPreviewAtAsync(DocumentPlacement.Active);
+
+  /// <summary>Opens the previewed bundle in the beside pane (the preview's Open beside, UI-19).</summary>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task OpenPreviewBesideAsync() => OpenPreviewAtAsync(DocumentPlacement.Beside);
+
+  /// <summary>Opens the previewed bundle in a window of its own (the preview's New window, UI-19).</summary>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task OpenPreviewInNewWindowAsync() => OpenPreviewAtAsync(DocumentPlacement.NewWindow);
+
+  private Task OpenPreviewAtAsync(DocumentPlacement placement) =>
     IsSignedIn && Search.Preview.BundleId is Guid bundleId && Search.Preview.CurrentSheetId is Guid sheetId
-      ? Documents.OpenAsync(bundleId, sheetId, Search.AnsweredQuery)
+      ? Documents.OpenAsync(bundleId, sheetId, Search.AnsweredQuery, placement)
       : Task.CompletedTask;
 
   // The upload list stays: it is a record of this session's uploads. Files still being processed

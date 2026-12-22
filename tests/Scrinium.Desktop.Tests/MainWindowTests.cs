@@ -1593,6 +1593,17 @@ public sealed partial class MainWindowTests
     Assert.Equal(expected, MainWindow.ShouldMaximize(new Size(width, height), new Size(workWidth, workHeight)));
   }
 
+  // UI-19: a floating window's title.
+  [Theory]
+  [InlineData("Document 10423", "Document 10423 · Scrinium")]
+  [InlineData("Document 10423 · Scrinium", "Document 10423 · Scrinium")]
+  [InlineData(null, "Scrinium")]
+  [InlineData("  ", "Scrinium")]
+  public void FloatingWindowTitle_TabTitle_EndsWithTheAppsNameOnce(string? tabTitle, string expected)
+  {
+    Assert.Equal(expected, MainWindow.FloatingWindowTitle(tabTitle));
+  }
+
   [AvaloniaTheory]
   [InlineData(ApiStatus.Reachable, "Connected to api.test")]
   [InlineData(ApiStatus.SignInRequired, "Connected to api.test")]

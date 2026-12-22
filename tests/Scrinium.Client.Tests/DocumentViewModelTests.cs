@@ -591,6 +591,61 @@ public sealed class DocumentViewModelTests : IDisposable
     Assert.Equal(expected, DocumentViewModel.DescribePage(index, count));
   }
 
+  // UI-19: page moves the user makes are reported for linked paging; others aren't.
+  [Fact]
+  public async Task PageFlipped_UserMoves_ReportsHowManyPagesEachMoved()
+  {
+    List<Guid> sheets = SetupBundle(10423, 6);
+    await _viewer.OpenAsync(sheets[0]);
+    List<int> deltas = [];
+    _viewer.PageFlipped += (_, e) => deltas.Add(e.Delta);
+
+    await _viewer.NextCommand.ExecuteAsync(null);
+    await _viewer.LastCommand.ExecuteAsync(null);
+    _viewer.PageBoxText = "3";
+    await _viewer.GoToPageBoxAsync();
+    await _viewer.GoToPageCommand.ExecuteAsync(_viewer.Thumbnails[2]);
+    await _viewer.FirstCommand.ExecuteAsync(null);
+
+    Assert.Equal([1, 4, -3, -2], deltas);
+  }
+
+  [Fact]
+  public async Task PageFlipped_OpenAtAnotherSheetOrMoveTo_IsNotRaised()
+  {
+    List<Guid> sheets = SetupBundle(10423, 6);
+    int raised = 0;
+    _viewer.PageFlipped += (_, _) => raised++;
+
+    await _viewer.OpenAsync(sheets[2]);
+    await _viewer.OpenAsync(sheets[4]);
+    await _viewer.MoveToAsync(1);
+
+    Assert.Equal(0, raised);
+    Assert.Equal(1, _viewer.CurrentIndex);
+    Assert.Equal("2", _viewer.PageBoxText);
+  }
+
+  [Theory]
+  [InlineData(-1)]
+  [InlineData(6)]
+  public async Task MoveToAsync_NotAPage_ThrowsArgumentOutOfRangeException(int index)
+  {
+    List<Guid> sheets = SetupBundle(10423, 6);
+    await _viewer.OpenAsync(sheets[0]);
+
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _viewer.MoveToAsync(index));
+  }
+
+  [Fact]
+  public async Task MoveToAsync_BeforeTheSheetListArrives_DoesNothing()
+  {
+    await _viewer.MoveToAsync(3);
+
+    Assert.Equal(0, _viewer.CurrentIndex);
+    _apiClient.Verify(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
   // Each sheet's PDF is the first 4 bytes of its id, so tests can tell pages apart.
   private static byte[] PdfOf(Guid sheetId) => sheetId.ToByteArray()[..4];
 

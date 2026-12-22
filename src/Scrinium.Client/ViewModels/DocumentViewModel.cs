@@ -209,6 +209,28 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
   /// <summary><c>true</c> when find has matching pages to move between.</summary>
   public bool HasMatches => _matches.Count > 0;
 
+  /// <summary>
+  /// <c>true</c> while the document is the selected tab of a pane, in the main window or a floating
+  /// one (UI-19). Set by the desktop app's dock; linked paging only moves shown documents.
+  /// </summary>
+  [ObservableProperty]
+  public partial bool IsShown { get; set; }
+
+  /// <summary><c>true</c> while two or more documents are shown, so the Link pages toggle is offered (UI-19).</summary>
+  [ObservableProperty]
+  public partial bool CanLinkPages { get; set; }
+
+  /// <summary>The Link pages toggle (UI-19): off by default, kept while the document is open.</summary>
+  [ObservableProperty]
+  public partial bool IsPageLinked { get; set; }
+
+  /// <summary>
+  /// Raised when the user moves to another page (keys, buttons, the page box, the strip, find), with
+  /// the number of pages moved. Not raised for <see cref="OpenAsync"/> or <see cref="MoveToAsync"/>,
+  /// so linked paging (UI-19) never passes a move on twice.
+  /// </summary>
+  public event EventHandler<PageFlippedEventArgs>? PageFlipped;
+
   /// <summary>Returns find's status: "2 of 6", "– of 6" when the shown page isn't one of them, or <see cref="NoMatchesText"/>.</summary>
   /// <param name="position">The shown page's 0-based place among the matching pages, or -1.</param>
   /// <param name="count">How many pages match.</param>
@@ -252,7 +274,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     if (_sheets.Count > 0)
     {
       int index = FindIndex(_sheets, sheetId);
-      Task show = index >= 0 && index != _index ? ShowAsync(index) : Task.CompletedTask;
+      Task show = index >= 0 && index != _index ? ShowAsync(index, passOn: false) : Task.CompletedTask;
       await Task.WhenAll(show, RunPendingFindAsync());
       return;
     }
@@ -326,7 +348,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     PageCountText = string.Format(CultureInfo.InvariantCulture, "/ {0}", _sheets.Count);
     int start = FindIndex(_sheets, _requestedSheet);
     // The current page's fetch starts first; find follows.
-    Task show = ShowAsync(start < 0 ? 0 : start);
+    Task show = ShowAsync(start < 0 ? 0 : start, passOn: false);
     await Task.WhenAll(show, RunPendingFindAsync());
   }
 
@@ -370,6 +392,26 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
 
     ResetPageBox();
     return false;
+  }
+
+  /// <summary>
+  /// Goes to a page for linked paging (UI-19): the page box, strip and find follow as for any page
+  /// change, but <see cref="PageFlipped"/> isn't raised, so the move isn't passed on again. Nothing
+  /// happens before the sheet list arrives or after the document is closed.
+  /// </summary>
+  /// <param name="index">The 0-based page; it must be a page of the document.</param>
+  /// <returns>A task that completes when the page is shown.</returns>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> isn't a page of a loaded document.</exception>
+  public Task MoveToAsync(int index)
+  {
+    if (_disposed || _sheets.Count == 0)
+    {
+      return Task.CompletedTask;
+    }
+
+    ArgumentOutOfRangeException.ThrowIfNegative(index);
+    ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, _sheets.Count);
+    return index == _index ? Task.CompletedTask : ShowAsync(index, passOn: false);
   }
 
   /// <summary>Puts the current page's number back in the page box (it lost the focus).</summary>
@@ -699,7 +741,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     return -1;
   }
 
-  private async Task ShowAsync(int index)
+  // passOn: false for moves the user didn't make here (opening, linked paging), which don't raise PageFlipped.
+  private async Task ShowAsync(int index, bool passOn = true)
   {
     if (_disposed)
     {
@@ -709,6 +752,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     int generation = _generation;
     int position = ++_position;
     CancellationToken ct = _bundleCancellation.Token;
+    int from = _index;
     _index = index;
     MarkCurrentThumbnail(index);
     PageLabel = DescribePage(index, _sheets.Count);
@@ -718,6 +762,10 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     IsOcrPage = false;
     RaiseNavigationChanged();
     RefreshFindStatus();
+    if (passOn && index != from)
+    {
+      PageFlipped?.Invoke(this, new PageFlippedEventArgs(index - from));
+    }
 
     Guid sheetId = _sheets[index].SheetId;
     if (_cache.TryGet(sheetId, out byte[] cached))

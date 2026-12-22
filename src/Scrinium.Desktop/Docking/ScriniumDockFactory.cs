@@ -41,6 +41,12 @@ public sealed class ScriniumDockFactory : Factory
   /// <summary>Raised after a document tab was closed (by its ×, a command or <see cref="DockWorkspaceSync"/>).</summary>
   public event EventHandler<DocumentTab>? TabClosed;
 
+  /// <summary>The main window's root dock; set by <see cref="CreateLayout"/>.</summary>
+  /// <exception cref="InvalidOperationException">Read before <see cref="CreateLayout"/>.</exception>
+  public IRootDock Root => _root ?? throw new InvalidOperationException("The layout hasn't been created yet.");
+
+  private IRootDock? _root;
+
   /// <inheritdoc />
   public override IRootDock CreateLayout()
   {
@@ -58,8 +64,20 @@ public sealed class ScriniumDockFactory : Factory
     root.VisibleDockables = CreateList<IDockable>(main);
     root.ActiveDockable = main;
     root.DefaultDockable = main;
+    _root = root;
     return root;
   }
+
+  /// <summary>Creates an empty document dock for the beside pane (UI-19), which collapses when its last tab leaves.</summary>
+  public static IDocumentDock CreateBesideDock() => new DocumentDock
+  {
+    Id = BesideDockId,
+    Title = BesideDockId,
+    CanCreateDocument = false,
+  };
+
+  /// <summary>The beside pane's dock id (UI-19).</summary>
+  public const string BesideDockId = "Beside";
 
   /// <summary>
   /// The document tab being closed, from the moment Dock starts closing it until <see cref="TabClosed"/>

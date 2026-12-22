@@ -711,6 +711,29 @@ public class SearchViewModelTests
     Assert.True(viewModel.Preview.IsOpen);
   }
 
+  // UI-19: a narrow search has no preview.
+  [Fact]
+  public async Task SelectedResult_PreviewSuppressed_KeepsThePreviewClosedUntilTheSuppressionEnds()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerAnySearch(apiClient, Page(total: 2, offset: 0, count: 2));
+    apiClient.Setup(c => c.GetBundleSheetsAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new BundleSheets(BundleId, 1, []));
+    SearchViewModel viewModel = new(apiClient.Object, Time);
+    await viewModel.SearchCommand.ExecuteAsync(null);
+    viewModel.SelectedResult = viewModel.Results[0];
+    Assert.True(viewModel.Preview.IsOpen);
+
+    viewModel.IsPreviewSuppressed = true;
+    Assert.False(viewModel.Preview.IsOpen);
+    viewModel.SelectedResult = viewModel.Results[1];
+    Assert.False(viewModel.Preview.IsOpen);
+
+    viewModel.IsPreviewSuppressed = false;
+
+    Assert.True(viewModel.Preview.IsOpen);
+    Assert.Same(viewModel.Results[1], viewModel.Preview.Item);
+  }
+
   [Fact]
   public async Task SearchCommand_WhilePreviewOpen_ClosesThePreview()
   {

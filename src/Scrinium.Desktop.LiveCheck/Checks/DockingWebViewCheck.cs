@@ -21,7 +21,9 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// other; after each step every shown page keeps the load id it got when it first loaded, no page
 /// loaded twice, and (Windows) the screen shows text where each page is. On Windows the steps are real
 /// mouse drags on the tabs, as a user does them; elsewhere they go through Dock's factory, because the
-/// spike found drags don't dock under WSLg. Then logs the app's working set (web view processes
+/// spike found drags don't dock under WSLg. UI-19 adds three steps from the tab's menu (a real right
+/// click on Windows, the workspace's commands elsewhere): Move beside, Move to new window and Move to
+/// main window, each checked the same way. Then logs the app's working set (web view processes
 /// included) with 1 and with 10 documents open. Runs with <c>--real-window</c> only.
 /// </summary>
 public sealed class DockingWebViewCheck : ILiveCheck
@@ -136,6 +138,27 @@ public sealed class DockingWebViewCheck : ILiveCheck
     loadIds.Remove(first);
     await ExpectSurvivedAsync(session, "docking-6-closed", sync, loadIds, ct);
 
+    // UI-19, from the tab's menu: Move beside (the search stays in the main pane).
+    await ChooseFromTabMenuAsync(secondTab, TabMenuAction.MoveBeside, () => workspace.MoveBeside(second));
+    await session.WaitForAsync(
+      () => TopLevelOf(secondTab) == window && secondTab.Owner is IDock owner && !ReferenceEquals(owner, factory.Documents) && IsShown(secondTab),
+      "the second document to move to a beside pane",
+      ct);
+    await ExpectSurvivedAsync(session, "docking-7-beside", sync, loadIds, ct);
+
+    // Move to new window.
+    await ChooseFromTabMenuAsync(secondTab, TabMenuAction.MoveToNewWindow, () => workspace.MoveToNewWindow(second));
+    await session.WaitForAsync(() => TopLevelOf(secondTab) is Window floating && floating != window && IsShown(secondTab), "the second document to move to a new window", ct);
+    await ExpectSurvivedAsync(session, "docking-8-new-window", sync, loadIds, ct);
+
+    // Move to main window: back into the main pane.
+    await ChooseFromTabMenuAsync(secondTab, TabMenuAction.MoveToMainWindow, () => workspace.MoveToMain(second));
+    await session.WaitForAsync(
+      () => TopLevelOf(secondTab) == window && ReferenceEquals(secondTab.Owner, factory.Documents) && IsShown(secondTab),
+      "the second document to move back to the main window",
+      ct);
+    await ExpectSurvivedAsync(session, "docking-9-main-window", sync, loadIds, ct);
+
     // Memory with ten documents open, each page loaded.
     LiveUpload[] more = await Task.WhenAll(Enumerable.Range(0, DocumentCount - 1).Select(_ => LiveUpload.CreateAsync(session.ApiClient, NewRunId(), TimeProvider.System, ct)));
     foreach (LiveUpload upload in more)
@@ -147,7 +170,7 @@ public sealed class DockingWebViewCheck : ILiveCheck
     LiveSession.Expect(workspace.Documents.Count == DocumentCount, $"{DocumentCount} documents are open (got {workspace.Documents.Count}).");
     long tenDocuments = NativeDesktop.AppWorkingSet();
     session.Note("Working set with 10 documents: " + Megabytes(tenDocuments));
-    SaveCaptures(session, "docking-7-ten-documents");
+    SaveCaptures(session, "docking-10-ten-documents");
     LiveSession.Expect(
       tenDocuments <= TenDocumentsLimit,
       $"Ten documents take {Megabytes(tenDocuments)}, over the {Megabytes(TenDocumentsLimit)} limit: ask the user about a limit on open documents (POC-1).");
@@ -265,6 +288,31 @@ public sealed class DockingWebViewCheck : ILiveCheck
     await Task.Delay(100);
     NativeDesktop.LeftButton(false);
     await Task.Delay(500);
+  }
+
+  // A real right click on the tab, then a click on the menu entry (Windows); elsewhere the same command
+  // through the workspace, as the entry runs it.
+  private static async Task ChooseFromTabMenuAsync(DocumentTab tab, TabMenuAction action, Action command)
+  {
+    if (!OperatingSystem.IsWindows())
+    {
+      command();
+      return;
+    }
+
+    DocumentTabStripItem item = TabItem(tab);
+    NativeDesktop.MoveMouse(Center(item));
+    await Task.Delay(300);
+    NativeDesktop.RightButton(true);
+    await Task.Delay(100);
+    NativeDesktop.RightButton(false);
+    await Task.Delay(500);
+    DocumentTabMenu menu = item.GetVisualDescendants().OfType<Control>().Select(c => c.ContextMenu).OfType<DocumentTabMenu>().FirstOrDefault(m => m.IsOpen)
+      ?? throw new LiveCheckFailedException($"{tab.Title}'s tab menu didn't open.");
+    string name = new TabMenuEntry(action, string.Empty).Name;
+    MenuItem entry = menu.Items.OfType<MenuItem>().FirstOrDefault(i => i.Name == name)
+      ?? throw new LiveCheckFailedException($"{tab.Title}'s tab menu has no {name}.");
+    await ClickAsync(Center(entry));
   }
 
   private static DocumentTab TabOf(DockWorkspaceSync sync, DocumentViewModel document) =>

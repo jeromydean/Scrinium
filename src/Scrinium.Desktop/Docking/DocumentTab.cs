@@ -32,6 +32,9 @@ public sealed class DocumentTab : Document, IDockableView
     Document.PropertyChanged += OnDocumentPropertyChanged;
   }
 
+  /// <summary>What the tab's context menu shows and does (UI-19); <c>null</c> for no menu.</summary>
+  public ITabMenu? Menu { get; init; }
+
   /// <summary>The open document this tab shows.</summary>
   public DocumentViewModel Document { get; }
 
