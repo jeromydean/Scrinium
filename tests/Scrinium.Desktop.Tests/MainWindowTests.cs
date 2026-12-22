@@ -653,7 +653,11 @@ public sealed partial class MainWindowTests
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
       Click(window, FileTypeCheckBox(window, "PDF"));
-      Click(window, Find<TextBox>(window, "FilterFileNameBox"));
+      // Below the dock's tab strip the box can sit under the fold of the filter column: scroll to it
+      // as a user would.
+      TextBox fileNameBox = Find<TextBox>(window, "FilterFileNameBox");
+      fileNameBox.BringIntoView();
+      Click(window, fileNameBox);
       window.KeyTextInput("march");
 
       window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
@@ -765,7 +769,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task ResultsList_DoubleClick_OpensTheViewerAtThatSheet()
+  public async Task ResultsList_DoubleClick_OpensAndActivatesADocumentTabAtThatSheet()
   {
     Mock<IScriniumApiClient> apiClient = new();
     (Guid bundleId, Guid childId) = AnswerViewer(apiClient, 10423);
@@ -777,11 +781,12 @@ public sealed partial class MainWindowTests
       Control secondRow = ResultRow(window, 1);
 
       DoubleClick(window, secondRow);
-      await WaitForAsync(() => viewModel.Viewer.IsOpen && !viewModel.Viewer.IsLoading);
+      await WaitForAsync(() => IsDocumentShown(viewModel));
 
-      Assert.True(Find<DockPanel>(window, "ViewerPanel").IsVisible);
-      Assert.False(Find<DockPanel>(window, "ResultsPanel").IsVisible);
-      Assert.Equal("Document 10423", Find<TextBlock>(window, "ViewerTitleText").Text);
+      Assert.True(Find<DockPanel>(window, "ViewerPanel").IsEffectivelyVisible);
+      Assert.False(IsShown(window, "ResultsPanel"));
+      Assert.Contains("Document 10423", TextsIn(TabItem(window, Active(viewModel))));
+      Assert.True(TabItem(window, Active(viewModel)).IsActive);
       Assert.Equal("Page 2 of 2", Find<TextBlock>(window, "PageLabelText").Text);
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.Contains(PdfPageView.PlaceholderText, TextsIn(Find<PdfPageView>(window, "PageView")));
@@ -793,7 +798,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task ResultsList_EnterOnSelectedRow_OpensTheViewer()
+  public async Task ResultsList_EnterOnSelectedRow_OpensADocumentTab()
   {
     Mock<IScriniumApiClient> apiClient = new();
     (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
@@ -807,7 +812,7 @@ public sealed partial class MainWindowTests
       Dispatcher.UIThread.RunJobs();
 
       window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-      await WaitForAsync(() => viewModel.Viewer.IsOpen && !viewModel.Viewer.IsLoading);
+      await WaitForAsync(() => IsDocumentShown(viewModel));
 
       Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PageLabelText").Text);
     }
@@ -825,17 +830,17 @@ public sealed partial class MainWindowTests
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, bundleId);
+      await OpenDocumentAsync(window, viewModel, bundleId);
       Assert.False(Find<Button>(window, "PreviousPageButton").IsEffectivelyEnabled);
 
       Click(window, Find<Button>(window, "NextPageButton"));
-      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 1 && !viewModel.Viewer.IsLoading);
+      await WaitForAsync(() => Active(viewModel).CurrentIndex == 1 && !Active(viewModel).IsLoading);
       Assert.Equal("Page 2 of 2", Find<TextBlock>(window, "PageLabelText").Text);
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.False(Find<Button>(window, "NextPageButton").IsEffectivelyEnabled);
 
       Click(window, Find<Button>(window, "PreviousPageButton"));
-      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 0);
+      await WaitForAsync(() => Active(viewModel).CurrentIndex == 0);
       Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PageLabelText").Text);
     }
     finally
@@ -852,15 +857,15 @@ public sealed partial class MainWindowTests
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, bundleId);
+      await OpenDocumentAsync(window, viewModel, bundleId);
       Assert.True(Find<DockPanel>(window, "ViewerPanel").IsFocused);
 
       window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
-      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 1);
+      await WaitForAsync(() => Active(viewModel).CurrentIndex == 1);
       Assert.Equal("Page 2 of 2", Find<TextBlock>(window, "PageLabelText").Text);
 
       window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
-      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 0);
+      await WaitForAsync(() => Active(viewModel).CurrentIndex == 0);
       Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PageLabelText").Text);
     }
     finally
@@ -870,7 +875,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task ViewerPanel_Escape_ClosesTheViewerAndKeepsTheResults()
+  public async Task ViewerPanel_Escape_ActivatesSearchAndKeepsTheDocumentOpen()
   {
     Mock<IScriniumApiClient> apiClient = new();
     (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
@@ -879,41 +884,20 @@ public sealed partial class MainWindowTests
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      await OpenViewerAsync(viewModel, bundleId);
+      await OpenDocumentAsync(window, viewModel, bundleId);
+
+      DocumentViewModel document = Active(viewModel);
 
       window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
       Dispatcher.UIThread.RunJobs();
 
-      Assert.False(viewModel.Viewer.IsOpen);
-      Assert.False(Find<DockPanel>(window, "ViewerPanel").IsVisible);
-      Assert.True(Find<DockPanel>(window, "ResultsPanel").IsVisible);
+      Assert.True(viewModel.Documents.IsSearchActive);
+      Assert.Same(document, Assert.Single(viewModel.Documents.Documents));
+      Assert.False(IsShown(window, "ViewerPanel"));
+      Assert.True(Find<DockPanel>(window, "ResultsPanel").IsEffectivelyVisible);
       Assert.Equal(1, Find<ListBox>(window, "ResultsList").ItemCount);
       Assert.True(Find<ListBox>(window, "ResultsList").IsKeyboardFocusWithin);
-    }
-    finally
-    {
-      window.Close();
-    }
-  }
-
-  [AvaloniaFact]
-  public async Task BackToResultsButton_Clicked_ClosesTheViewerAndKeepsTheResults()
-  {
-    Mock<IScriniumApiClient> apiClient = new();
-    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
-    AnswerSearchWith(apiClient, new SearchHit(bundleId, bundleId, 1, 10423));
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
-    try
-    {
-      await viewModel.SignInCommand.ExecuteAsync(null);
-      await OpenViewerAsync(viewModel, bundleId);
-
-      Click(window, Find<Button>(window, "BackToResultsButton"));
-
-      Assert.False(viewModel.Viewer.IsOpen);
-      Assert.True(Find<DockPanel>(window, "ResultsPanel").IsVisible);
-      Assert.Equal(1, Find<ListBox>(window, "ResultsList").ItemCount);
-      Assert.Null(Find<PdfPageView>(window, "PageView").Pdf);
+      Assert.Contains("Document 10423", TextsIn(TabItem(window, document)));
     }
     finally
     {
@@ -931,7 +915,7 @@ public sealed partial class MainWindowTests
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, bundleId);
+      await OpenDocumentAsync(window, viewModel, bundleId);
 
       TextBlock error = Find<TextBlock>(window, "ViewerErrorText");
       Assert.True(error.IsVisible);
@@ -955,7 +939,7 @@ public sealed partial class MainWindowTests
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      await OpenViewerAsync(viewModel, bundleId);
+      await OpenDocumentAsync(window, viewModel, bundleId);
 
       // The page itself is drawn by the native web view; here its placeholder stands in.
       string path = ViewCapture.SavePng(window, "main-window-viewer");
@@ -976,7 +960,7 @@ public sealed partial class MainWindowTests
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, sheets[0]);
+      await OpenDocumentAsync(window, viewModel, sheets[0]);
 
       ItemsControl list = Find<ItemsControl>(window, "ThumbnailList");
       Assert.Equal(4, list.ItemCount);
@@ -1001,21 +985,21 @@ public sealed partial class MainWindowTests
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, sheets[0]);
+      await OpenDocumentAsync(window, viewModel, sheets[0]);
       Find<ItemsControl>(window, "ThumbnailList").ScrollIntoView(2);
 
       Click(window, ThumbnailButton(window, 2));
-      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 2 && !viewModel.Viewer.IsLoading);
+      await WaitForAsync(() => Active(viewModel).CurrentIndex == 2 && !Active(viewModel).IsLoading);
 
       Assert.Equal("Page 3 of 4", Find<TextBlock>(window, "PageLabelText").Text);
       Assert.Equal(PdfOf(sheets[2]), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.Contains("current", ThumbnailFrame(window, 2).Classes);
       Assert.DoesNotContain("current", ThumbnailFrame(window, 1).Classes);
-      Assert.False(viewModel.Viewer.Thumbnails[0].IsCurrent); // Scrolled out: the strip has no container for it.
+      Assert.False(Active(viewModel).Thumbnails[0].IsCurrent); // Scrolled out: the strip has no container for it.
       Assert.True(Find<DockPanel>(window, "ViewerPanel").IsFocused);
 
       window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
-      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 3);
+      await WaitForAsync(() => Active(viewModel).CurrentIndex == 3);
       Assert.Equal("Page 4 of 4", Find<TextBlock>(window, "PageLabelText").Text);
     }
     finally
@@ -1032,12 +1016,12 @@ public sealed partial class MainWindowTests
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, sheets[0]);
+      await OpenDocumentAsync(window, viewModel, sheets[0]);
       ScrollViewer scroller = Find<ScrollViewer>(window, "ThumbnailScroller");
       Assert.Equal(0, scroller.Offset.Y);
 
       window.KeyPress(Key.End, RawInputModifiers.None, PhysicalKey.End, null);
-      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 7 && !viewModel.Viewer.IsLoading);
+      await WaitForAsync(() => Active(viewModel).CurrentIndex == 7 && !Active(viewModel).IsLoading);
       Dispatcher.UIThread.RunJobs();
 
       Assert.True(scroller.Offset.Y > 0);
@@ -1060,10 +1044,10 @@ public sealed partial class MainWindowTests
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, sheets[0]);
+      await OpenDocumentAsync(window, viewModel, sheets[0]);
       Find<ItemsControl>(window, "ThumbnailList").ScrollIntoView(1);
       Click(window, ThumbnailButton(window, 1));
-      await WaitForAsync(() => viewModel.Viewer.CurrentIndex == 1 && !viewModel.Viewer.IsLoading);
+      await WaitForAsync(() => Active(viewModel).CurrentIndex == 1 && !Active(viewModel).IsLoading);
 
       // The page itself is drawn by the native web view; here its placeholder stands in.
       string path = ViewCapture.SavePng(window, "main-window-viewer-thumbnails");
@@ -1278,6 +1262,27 @@ public sealed partial class MainWindowTests
   [InlineData("PreviousPageButton", "Previous page")]
   [InlineData("NextPageButton", "Next page")]
   [InlineData("LastPageButton", "Last page")]
+  public async Task DocumentTabIconButtons_DocumentOpen_HaveAnAccessibleNameAndTooltip(string name, string accessibleName)
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await OpenDocumentAsync(window, viewModel, bundleId);
+
+      Control button = Find<Control>(window, name);
+
+      Assert.Equal(accessibleName, AutomationProperties.GetName(button));
+      Assert.NotNull(ToolTip.GetTip(button));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaTheory]
   [InlineData("SignOutButton", "Sign out")]
   [InlineData("UploadsPaneButton", "Uploads pane")]
   [InlineData("SearchButton", "Search")]
@@ -1414,8 +1419,8 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => viewModel.Search.Results.Count == 2 && viewModel.Search.Results.All(r => r.Image is not null));
       string results = ViewCapture.SavePng(window, "main-window-dark-search-results");
 
-      await OpenViewerAsync(viewModel, bundleId);
-      await WaitForAsync(() => viewModel.Viewer.Thumbnails.All(t => t.Image is not null));
+      await OpenDocumentAsync(window, viewModel, bundleId);
+      await WaitForAsync(() => Active(viewModel).Thumbnails.All(t => t.Image is not null));
       string viewer = ViewCapture.SavePng(window, "main-window-dark-viewer");
 
       Assert.All([signedOut, results, viewer], path => Assert.True(new FileInfo(path).Length > 0));
@@ -1489,7 +1494,7 @@ public sealed partial class MainWindowTests
 
       Assert.True(Find<DockPanel>(window, "ResultsPanel").IsEffectivelyVisible);
       Assert.Equal(3, Find<ListBox>(window, "ResultsList").ItemCount);
-      Assert.False(viewModel.Viewer.IsOpen);
+      Assert.Empty(viewModel.Documents.Documents);
     }
     finally
     {
@@ -1528,13 +1533,13 @@ public sealed partial class MainWindowTests
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, bundleId);
+      await OpenDocumentAsync(window, viewModel, bundleId);
       Assert.True(Find<DockPanel>(window, "ViewerPanel").IsFocused);
 
       PressCtrlK(window);
 
       Assert.True(Find<TextBox>(window, "SearchBox").IsFocused);
-      Assert.True(viewModel.Viewer.IsOpen);
+      Assert.False(viewModel.Documents.IsSearchActive);
     }
     finally
     {
@@ -1699,7 +1704,8 @@ public sealed partial class MainWindowTests
       .ReturnsAsync(new SearchPage(hits.Length, 0, 50, hits));
   }
 
-  private static async Task OpenViewerAsync(MainWindowViewModel viewModel, Guid bundleId)
+  // Opens the bundle as the result row would and waits until its tab shows the first page.
+  private static async Task OpenDocumentAsync(MainWindow window, MainWindowViewModel viewModel, Guid bundleId)
   {
     if (!viewModel.IsSignedIn)
     {
@@ -1707,7 +1713,7 @@ public sealed partial class MainWindowTests
     }
 
     await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
-    await WaitForAsync(() => !viewModel.Viewer.IsLoading);
+    await WaitForAsync(() => IsDocumentShown(viewModel) && IsShown(window, "ViewerPanel"));
   }
 
   // A fake clock in the computer's time zone: upload days read as with the real clock, and the
@@ -1831,12 +1837,11 @@ public sealed partial class MainWindowTests
       options ?? ClientOptions,
       new SearchViewModel(apiClient, searchClock ?? LocalClock()),
       new UploadViewModel(apiClient, filePicker ?? new Mock<IFilePicker>().Object, uploadClock ?? new FakeTimeProvider()),
-      new ViewerViewModel(apiClient));
+      new DocumentWorkspaceViewModel(apiClient));
     MainWindow window = new() { DataContext = viewModel };
 
-    // WebView2 can't start on the headless platform's thread; the page area shows a placeholder.
-    Find<PdfPageView>(window, "PageView").WebViewFactory = () => null;
-    Find<PdfPageView>(window, "PreviewPageView").WebViewFactory = () => null;
+    // WebView2 can't start on the headless platform's thread; the page areas show a placeholder.
+    window.PageWebViewFactory = () => null;
     window.Show();
     Dispatcher.UIThread.RunJobs();
     return (window, viewModel);

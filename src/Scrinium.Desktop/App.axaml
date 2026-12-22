@@ -1,6 +1,8 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:dockTheme="using:Dock.Avalonia.Themes.Fluent"
+             xmlns:docking="using:Scrinium.Desktop.Docking"
              x:Class="Scrinium.Desktop.App"
              RequestedThemeVariant="Default">
   <Application.Resources>
@@ -10,6 +12,10 @@
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Application.Resources>
+  <!-- DOCK-1: at application level, so floating windows find it too. -->
+  <Application.DataTemplates>
+    <docking:DockableViewTemplate />
+  </Application.DataTemplates>
   <Application.Styles>
     <!-- UI-16: the concept's indigo accent colors every Fluent control; compact density. -->
     <FluentTheme DensityStyle="Compact">
@@ -18,6 +24,8 @@
         <ColorPaletteResources x:Key="Dark" Accent="#7D96F2" RegionColor="#12161C" />
       </FluentTheme.Palettes>
     </FluentTheme>
+    <!-- DOCK-1: the dock's controls (tabs, splitters, floating windows), recolored in Styles/Theme.axaml. -->
+    <dockTheme:DockFluentTheme />
     <!-- Required: without it a MaterialIcon has no template and draws nothing. -->
     <mi:MaterialIconStyles />
     <StyleInclude Source="avares://Scrinium.Desktop/Styles/Controls.axaml" />

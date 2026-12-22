@@ -57,7 +57,7 @@ public sealed class LookCheck : ILiveCheck
     session.SaveScreenshot("look-results-dark");
 
     await session.OpenUploadAsync(ct);
-    await session.WaitForAsync(() => session.ViewModel.Viewer.Thumbnails.All(t => t.Image is not null || t.HasFailed), "the viewer's thumbnails", ct);
+    await session.WaitForAsync(() => session.ActiveDocument.Thumbnails.All(t => t.Image is not null || t.HasFailed), "the viewer's thumbnails", ct);
     session.SaveScreenshot("look-viewer-dark");
     session.Window.RequestedThemeVariant = ThemeVariant.Light;
     session.SaveScreenshot("look-viewer-light");

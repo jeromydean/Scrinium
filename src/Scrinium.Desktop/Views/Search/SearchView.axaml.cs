@@ -28,6 +28,13 @@ public sealed partial class SearchView : UserControl
 
   private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
 
+  /// <summary>Creates the preview's web view (see <see cref="Viewer.PdfPageView.WebViewFactory"/>).</summary>
+  public Func<NativeWebView?> PreviewWebViewFactory
+  {
+    get => PreviewArea.PreviewPageView.WebViewFactory;
+    set => PreviewArea.PreviewPageView.WebViewFactory = value;
+  }
+
   /// <summary>Gives the keyboard focus to the selected result row (the first when none is selected).</summary>
   public void FocusResults()
   {

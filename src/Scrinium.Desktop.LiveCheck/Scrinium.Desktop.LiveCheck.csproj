@@ -4,6 +4,10 @@
        project on purpose: `dotnet test` must not need the stack. Run it with docker/ui-live-check.ps1. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- DOCK-1: the real-window check's system mouse and screen captures (NativeDesktop, LibraryImport). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The app's manifest (Windows 10/11 support): without it the real window can't host WebView2. -->
+    <ApplicationManifest>..\Scrinium.Desktop\app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>

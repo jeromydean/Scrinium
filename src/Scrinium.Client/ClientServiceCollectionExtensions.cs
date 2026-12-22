@@ -53,7 +53,7 @@ public static class ClientServiceCollectionExtensions
       .AddHttpMessageHandler<BearerTokenHandler>();
     services.AddTransient<SearchViewModel>();
     services.AddTransient<UploadViewModel>();
-    services.AddTransient<ViewerViewModel>();
+    services.AddTransient<DocumentWorkspaceViewModel>();
     services.AddTransient<MainWindowViewModel>();
     return services;
   }

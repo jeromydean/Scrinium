@@ -12,7 +12,7 @@ public class ViewerKeysTests
   [InlineData(Key.PageDown, ViewerKeyAction.Next)]
   [InlineData(Key.Home, ViewerKeyAction.First)]
   [InlineData(Key.End, ViewerKeyAction.Last)]
-  [InlineData(Key.Escape, ViewerKeyAction.Close)]
+  [InlineData(Key.Escape, ViewerKeyAction.BackToSearch)]
   [InlineData(Key.A, ViewerKeyAction.None)]
   [InlineData(Key.Enter, ViewerKeyAction.None)]
   public void FromKey_Key_MapsToAction(Key key, ViewerKeyAction expected)
@@ -27,7 +27,7 @@ public class ViewerKeysTests
   [InlineData("PageDown", ViewerKeyAction.Next)]
   [InlineData("Home", ViewerKeyAction.First)]
   [InlineData("End", ViewerKeyAction.Last)]
-  [InlineData("Escape", ViewerKeyAction.Close)]
+  [InlineData("Escape", ViewerKeyAction.BackToSearch)]
   [InlineData("arrowleft", ViewerKeyAction.None)]
   [InlineData("", ViewerKeyAction.None)]
   [InlineData(null, ViewerKeyAction.None)]

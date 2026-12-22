@@ -59,13 +59,13 @@ public sealed class PageTextSearchCheck : ILiveCheck
     Control row = results.ContainerFromIndex(0)
       ?? throw new LiveCheckFailedException("The result row is not shown.");
     session.DoubleClick(row);
-    ViewerViewModel viewer = session.ViewModel.Viewer;
     await session.WaitForAsync(
-      () => viewer.IsOpen && !viewer.IsLoading && viewer.PageCount == upload.SheetCount,
-      "the viewer to open the upload",
+      () => session.ViewModel.Documents.ActiveDocument is { IsLoading: false } shown && shown.PageCount == upload.SheetCount,
+      "the upload's tab to open",
       ct);
+    DocumentViewModel viewer = session.ActiveDocument;
     LiveSession.Expect(viewer.CurrentIndex == 1, $"The viewer opens on page 2 (got page {viewer.CurrentIndex + 1}).");
-    string expectedLabel = ViewerViewModel.DescribePage(1, upload.SheetCount);
+    string expectedLabel = DocumentViewModel.DescribePage(1, upload.SheetCount);
     LiveSession.Expect(session.Find<TextBlock>("PageLabelText").Text == expectedLabel, $"The page label reads '{expectedLabel}'.");
     session.SaveScreenshot("page-text-search-viewer");
   }

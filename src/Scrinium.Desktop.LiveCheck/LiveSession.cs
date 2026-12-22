@@ -191,14 +191,15 @@ public sealed class LiveSession
     }
   }
 
-  /// <summary>Closes the viewer, empties the results and the filters, and opens the filter panel as at start, so the next check starts the same way.</summary>
+  /// <summary>The document in the active tab (DOCK-1).</summary>
+  /// <exception cref="LiveCheckFailedException">The search tab is active.</exception>
+  public DocumentViewModel ActiveDocument =>
+    ViewModel.Documents.ActiveDocument ?? throw new LiveCheckFailedException("No document tab is active.");
+
+  /// <summary>Closes the document tabs, empties the results and the filters, and opens the filter panel as at start, so the next check starts the same way.</summary>
   public void Reset()
   {
-    if (ViewModel.Viewer.IsOpen)
-    {
-      ViewModel.Viewer.CloseCommand.Execute(null);
-    }
-
+    ViewModel.Documents.CloseAll();
     ViewModel.Search.Clear();
     ViewModel.Search.Filters.Clear();
     ViewModel.Search.Filters.IsOpen = true;
@@ -229,14 +230,14 @@ public sealed class LiveSession
   }
 
   /// <summary>Searches for the upload, double-clicks its bundle's row and waits for the first page.</summary>
-  /// <exception cref="LiveCheckFailedException">The viewer doesn't open or the page doesn't load.</exception>
+  /// <exception cref="LiveCheckFailedException">The document tab doesn't open or the page doesn't load.</exception>
   public Task OpenUploadAsync(CancellationToken ct) => OpenAsync(Upload, ct);
 
   /// <summary>
   /// Searches for <paramref name="upload"/>, double-clicks its bundle's row and waits for the first page.
   /// Use this for a document other than <see cref="Upload"/> (CONV-1c).
   /// </summary>
-  /// <exception cref="LiveCheckFailedException">The viewer doesn't open or the page doesn't load.</exception>
+  /// <exception cref="LiveCheckFailedException">The document tab doesn't open or the page doesn't load.</exception>
   public async Task OpenAsync(LiveUpload upload, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(upload);
@@ -250,8 +251,10 @@ public sealed class LiveSession
       ?? throw new LiveCheckFailedException($"Result row {row} is not shown.");
     DoubleClick(rowControl);
     await WaitForAsync(
-      () => ViewModel.Viewer.IsOpen && !ViewModel.Viewer.IsLoading && ViewModel.Viewer.PageCount == upload.SheetCount,
-      "the viewer to show the upload's first page",
+      () => ViewModel.Documents.ActiveDocument is { IsLoading: false } document
+        && document.BundleId == upload.BundleId
+        && document.PageCount == upload.SheetCount,
+      "the upload's tab to show its first page",
       ct);
   }
 

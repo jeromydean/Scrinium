@@ -30,6 +30,7 @@ build output folders, the vendored pdf.js release and `docker-compose.yml`.
 | Tmds.DBus.Protocol | 0.94.1 | MIT | `tmds-dbus-protocol.txt` |
 | Microsoft.Extensions.* | 10.0.x | MIT | `dotnet.txt`, `dotnet-runtime-10.0-third-party-notices.txt` |
 | Material.Icons.Avalonia, Material.Icons (UI-12) | 3.0.2 | MIT | `material-icons.txt` |
+| Dock (`Dock.Avalonia`, `Dock.Avalonia.Themes.Fluent`, `Dock.Model.Mvvm` and their `Dock.*` dependencies; DOCK-1) | 12.2.0 | MIT | `dock.txt` |
 | Material Design Icons by Pictogrammers (path data inside `Material.Icons.dll`) | from Material.Icons 3.0.2 | Apache-2.0 (Pictogrammers Free License) | `material-design-icons.txt` |
 | pdf.js (`pdf.mjs`, `pdf.worker.mjs`) | 6.5.438 | Apache-2.0 | `pdfjs.txt` |
 | Adobe CMaps (`pdfjs/cmaps`) | from pdf.js 6.5.438 | BSD-3-Clause | `pdfjs-cmaps-adobe.txt` |

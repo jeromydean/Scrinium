@@ -8,10 +8,12 @@ using Scrinium.Client.Viewing;
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>
-/// The page viewer: flips through one bundle's sheets in order, showing each sheet's page PDF. The
-/// next pages and the previous one are fetched in the background and kept in a small cache.
+/// One open document (DOCK-1): flips through one bundle's sheets in order, showing each sheet's page
+/// PDF. The next pages and the previous one are fetched in the background and kept in the document's
+/// own small cache, so every open document keeps its own page, cache and thumbnails. Closing the
+/// document (<see cref="Dispose"/>) cancels everything it still loads.
 /// </summary>
-public sealed partial class ViewerViewModel : ObservableObject, IDisposable
+public sealed partial class DocumentViewModel : ObservableObject, IDisposable
 {
   /// <summary>How many pages after the current one are fetched ahead.</summary>
   public const int PrefetchAhead = 3;
@@ -28,6 +30,9 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
   /// <summary>The sentence shown for a bundle without sheets.</summary>
   public const string NoPagesMessage = "This bundle has no pages.";
 
+  /// <summary>The title shown until the bundle's sheet list arrives.</summary>
+  public const string PendingTitle = "Document";
+
   private readonly IScriniumApiClient _apiClient;
   private readonly PageCache _cache = new(CacheCapacity);
 
@@ -37,30 +42,40 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
   // Pages whose prefetch failed: prefetching skips them; showing one fetches it again.
   private readonly HashSet<Guid> _failed = new();
 
-  // Bumped by every OpenAsync and Close; an answer for an older generation is dropped.
+  // Bumped by Dispose; an answer for an older generation is dropped.
   private int _generation;
 
   // Bumped by every page change; a prefetch run for an older position stops.
   private int _position;
 
-  private CancellationTokenSource _bundleCancellation = new();
+  private readonly CancellationTokenSource _bundleCancellation = new();
   private IReadOnlyList<BundleSheet> _sheets = [];
   private int _index;
   private ThumbnailItem? _currentThumbnail;
 
-  public ViewerViewModel(IScriniumApiClient apiClient)
+  // The sheet list's fetch while it runs (or after it failed); null before the first OpenAsync.
+  private Task? _loading;
+
+  // The sheet to show when the sheet list arrives: the last one OpenAsync asked for.
+  private Guid _requestedSheet;
+  private bool _disposed;
+
+  /// <param name="apiClient">The API client.</param>
+  /// <param name="bundleId">The bundle this document shows.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="apiClient"/> is null.</exception>
+  public DocumentViewModel(IScriniumApiClient apiClient, Guid bundleId)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     _apiClient = apiClient;
+    BundleId = bundleId;
   }
 
-  /// <summary><c>true</c> while a bundle is open in the viewer.</summary>
-  [ObservableProperty]
-  public partial bool IsOpen { get; private set; }
+  /// <summary>The bundle this document shows.</summary>
+  public Guid BundleId { get; }
 
-  /// <summary>The open bundle's name.</summary>
+  /// <summary>The bundle's name ("Document 10423"); <see cref="PendingTitle"/> until the sheet list arrives.</summary>
   [ObservableProperty]
-  public partial string Title { get; private set; } = string.Empty;
+  public partial string Title { get; private set; } = PendingTitle;
 
   /// <summary>"Page 2 of 5", or empty while no sheet list is loaded.</summary>
   [ObservableProperty]
@@ -104,22 +119,53 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     string.Format(CultureInfo.InvariantCulture, "Page {0} of {1}", index + 1, count);
 
   /// <summary>
-  /// Opens a bundle at one of its sheets. A sheet that is no longer in the bundle opens the root.
-  /// Anything still loading for the previous bundle is cancelled.
+  /// Shows one of the bundle's sheets. The first call fetches the sheet list (and again after that
+  /// fetch failed); a call while it is on its way changes which sheet is shown when it arrives; a
+  /// later call goes to the sheet. A sheet that is not in the bundle opens the first page, or stays
+  /// on the current one once the bundle is shown.
   /// </summary>
-  /// <param name="bundleId">The bundle (its root sheet's id).</param>
-  /// <param name="sheetId">The sheet to show first.</param>
-  /// <returns>A task that completes when the page is shown and the prefetch and thumbnails have finished.</returns>
-  public async Task OpenAsync(Guid bundleId, Guid sheetId)
+  /// <param name="sheetId">The sheet to show.</param>
+  /// <returns>A task that completes when the page is shown (and, the first time, the prefetch and thumbnails have finished).</returns>
+  public async Task OpenAsync(Guid sheetId)
   {
-    CancellationToken ct = Reset(isOpen: true);
+    if (_disposed)
+    {
+      return;
+    }
+
+    if (_sheets.Count > 0)
+    {
+      int index = FindIndex(_sheets, sheetId);
+      if (index >= 0 && index != _index)
+      {
+        await ShowAsync(index);
+      }
+
+      return;
+    }
+
+    _requestedSheet = sheetId;
+    if (_loading is { IsCompleted: false } running)
+    {
+      await running;
+      return;
+    }
+
+    _loading = LoadAsync();
+    await _loading;
+  }
+
+  private async Task LoadAsync()
+  {
     int generation = _generation;
+    CancellationToken ct = _bundleCancellation.Token;
+    PageError = null;
     IsLoading = true;
 
     BundleSheets bundle;
     try
     {
-      bundle = await _apiClient.GetBundleSheetsAsync(bundleId, ct);
+      bundle = await _apiClient.GetBundleSheetsAsync(BundleId, ct);
     }
     catch (ScriniumApiException ex) when (generation == _generation)
     {
@@ -129,12 +175,12 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     }
     catch (ScriniumApiException)
     {
-      // Replaced by another bundle or closed; its error doesn't matter.
+      // Closed; its error doesn't matter.
       return;
     }
     catch (OperationCanceledException) when (generation != _generation)
     {
-      // Replaced by another bundle or closed.
+      // Closed.
       return;
     }
 
@@ -158,27 +204,26 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
       Thumbnails.Add(new ThumbnailItem(_sheets[i].SheetId, i));
     }
 
-    int start = FindIndex(_sheets, sheetId);
+    int start = FindIndex(_sheets, _requestedSheet);
     // The current page's fetch starts first; the thumbnails follow.
     Task show = ShowAsync(start < 0 ? 0 : start);
     Task thumbnails = LoadThumbnailsAsync(generation, ct);
     await Task.WhenAll(show, thumbnails);
   }
 
-  /// <summary>Cancels everything still loading.</summary>
+  /// <summary>Closes the document: cancels everything still loading and drops late answers.</summary>
   public void Dispose()
   {
+    if (_disposed)
+    {
+      return;
+    }
+
+    _disposed = true;
     _generation++;
     _position++;
     _bundleCancellation.Cancel();
     _bundleCancellation.Dispose();
-  }
-
-  /// <summary>Closes the viewer and cancels everything still loading.</summary>
-  [RelayCommand]
-  public void Close()
-  {
-    Reset(isOpen: false);
   }
 
   [RelayCommand(CanExecute = nameof(CanGoPrevious), AllowConcurrentExecutions = true)]
@@ -217,33 +262,13 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     return -1;
   }
 
-  // Cancels the open bundle's fetches and empties the viewer; returns the token for the next bundle.
-  private CancellationToken Reset(bool isOpen)
-  {
-    _generation++;
-    _position++;
-    _bundleCancellation.Cancel();
-    _bundleCancellation.Dispose();
-    _bundleCancellation = new CancellationTokenSource();
-    _cache.Clear();
-    _inFlight.Clear();
-    _failed.Clear();
-    _sheets = [];
-    _index = 0;
-    _currentThumbnail = null;
-    Thumbnails.Clear();
-    IsOpen = isOpen;
-    Title = string.Empty;
-    PageLabel = string.Empty;
-    CurrentPdf = null;
-    PageError = null;
-    IsLoading = false;
-    RaiseNavigationChanged();
-    return _bundleCancellation.Token;
-  }
-
   private async Task ShowAsync(int index)
   {
+    if (_disposed)
+    {
+      return;
+    }
+
     int generation = _generation;
     int position = ++_position;
     CancellationToken ct = _bundleCancellation.Token;
@@ -280,12 +305,12 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
       }
       catch (ScriniumApiException)
       {
-        // The user flipped on, opened another bundle or closed the viewer; the error doesn't matter.
+        // The user flipped on or closed the document; the error doesn't matter.
         return;
       }
       catch (OperationCanceledException) when (position != _position)
       {
-        // Another bundle was opened or the viewer was closed.
+        // The document was closed.
         return;
       }
       finally
@@ -431,7 +456,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         }
         catch (ScriniumApiException)
         {
-          // Not retried while the bundle stays open; the strip shows a placeholder.
+          // Not retried while the document stays open; the strip shows a placeholder.
           if (generation == _generation)
           {
             item.HasFailed = true;
@@ -439,7 +464,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-          // Another bundle was opened or the viewer was closed.
+          // The document was closed.
           return;
         }
       }

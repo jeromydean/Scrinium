@@ -39,6 +39,24 @@ public sealed partial class MainWindowTests
   [InlineData("PreviewTabHits", nameof(PlannedFeatures.HitsTab))]
   [InlineData("PreviewTabDetails", nameof(PlannedFeatures.DetailsTab))]
   [InlineData("PreviewTabSimilar", nameof(PlannedFeatures.SimilarTab))]
+  public async Task PlannedPart_SignedIn_IsDisabledWithItsToolTipAndName(string name, string feature)
+  {
+    (MainWindow window, MainWindowViewModel viewModel) = Show(NoResults(), SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      Dispatcher.UIThread.RunJobs();
+
+      AssertPlanned(Find<Control>(window, name), Feature(feature));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  // The viewer's parts are in a document tab, so they exist only once a document is open.
+  [AvaloniaTheory]
   [InlineData("ZoomOutButton", nameof(PlannedFeatures.ZoomOut))]
   [InlineData("ZoomInButton", nameof(PlannedFeatures.ZoomIn))]
   [InlineData("FitWidthButton", nameof(PlannedFeatures.FitWidth))]
@@ -47,28 +65,31 @@ public sealed partial class MainWindowTests
   [InlineData("OcrTextLayerButton", nameof(PlannedFeatures.OcrTextLayer))]
   [InlineData("DownloadButton", nameof(PlannedFeatures.Download))]
   [InlineData("DetailsPanelButton", nameof(PlannedFeatures.DetailsPanel))]
-  public async Task PlannedPart_SignedIn_IsDisabledWithItsToolTipAndName(string name, string feature)
+  public async Task PlannedDocumentTabPart_DocumentOpen_IsDisabledWithItsToolTipAndName(string name, string feature)
   {
-    PlannedFeature expected = Feature(feature);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(NoResults(), SignedInFlow());
+    Mock<IScriniumApiClient> apiClient = new();
+    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await viewModel.SignInCommand.ExecuteAsync(null);
-      Dispatcher.UIThread.RunJobs();
+      await OpenDocumentAsync(window, viewModel, bundleId);
 
-      Control part = Find<Control>(window, name);
-
-      Assert.False(part.IsEffectivelyEnabled);
-      Assert.Contains("planned", part.Classes);
-      Assert.True(part.IsVisible);
-      Assert.Equal(expected.ToolTip, ToolTip.GetTip(part));
-      Assert.True(ToolTip.GetShowOnDisabled(part));
-      Assert.Equal(expected.AccessibleName, AutomationProperties.GetName(part));
+      AssertPlanned(Find<Control>(window, name), Feature(feature));
     }
     finally
     {
       window.Close();
     }
+  }
+
+  private static void AssertPlanned(Control part, PlannedFeature expected)
+  {
+    Assert.False(part.IsEffectivelyEnabled);
+    Assert.Contains("planned", part.Classes);
+    Assert.True(part.IsVisible);
+    Assert.Equal(expected.ToolTip, ToolTip.GetTip(part));
+    Assert.True(ToolTip.GetShowOnDisabled(part));
+    Assert.Equal(expected.AccessibleName, AutomationProperties.GetName(part));
   }
 
   [AvaloniaTheory]
@@ -117,12 +138,15 @@ public sealed partial class MainWindowTests
   {
     IOptions<ScriniumClientOptions> options = Options.Create(new ScriniumClientOptions { ApiBaseUrl = new Uri("http://api.test/"), HidePlanned = hidePlanned });
     Mock<IScriniumApiClient> apiClient = new();
+    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
     AnswerSearches(apiClient, total: 1, count: 1);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), options: options);
     try
     {
-      await viewModel.SignInCommand.ExecuteAsync(null);
-      await WaitForAsync(() => viewModel.Search.Results.Count == 1);
+      await OpenDocumentAsync(window, viewModel, bundleId);
+      Assert.Equal(!hidePlanned, Find<Control>(window, "ZoomInButton").IsVisible);
+      viewModel.Documents.ActivateSearch();
+      await WaitForAsync(() => viewModel.Search.Results.Count == 1 && IsShown(window, "ResultsPanel"));
 
       Control[] planned =
       [
@@ -132,7 +156,6 @@ public sealed partial class MainWindowTests
         Find<Control>(window, "PlannedSavedSearches"),
         Find<Control>(window, "SaveSearchButton"),
         Find<Control>(window, "PreviewTabHits"),
-        Find<Control>(window, "ZoomInButton"),
         RowSelectBox(window, 0),
       ];
 
@@ -173,7 +196,7 @@ public sealed partial class MainWindowTests
 
       window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
       window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-      await WaitForAsync(() => viewModel.Viewer.IsOpen && !viewModel.Viewer.IsLoading);
+      await WaitForAsync(() => IsDocumentShown(viewModel));
 
       Assert.Equal(PdfOf(bundleId), Find<PdfPageView>(window, "PageView").Pdf);
     }
@@ -191,12 +214,12 @@ public sealed partial class MainWindowTests
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, bundleId);
+      await OpenDocumentAsync(window, viewModel, bundleId);
 
       Click(window, Find<Button>(window, "NextPageButton"));
-      await WaitForAsync(() => !viewModel.Viewer.IsLoading);
+      await WaitForAsync(() => IsDocumentShown(viewModel));
 
-      Assert.Equal("Page 2 of 2", viewModel.Viewer.PageLabel);
+      Assert.Equal("Page 2 of 2", Active(viewModel).PageLabel);
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.False(Find<Button>(window, "ZoomInButton").IsEffectivelyEnabled);
     }
@@ -248,7 +271,7 @@ public sealed partial class MainWindowTests
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await OpenViewerAsync(viewModel, bundleId);
+      await OpenDocumentAsync(window, viewModel, bundleId);
 
       string path = ViewCapture.SavePng(window, "planned-viewer-light");
 

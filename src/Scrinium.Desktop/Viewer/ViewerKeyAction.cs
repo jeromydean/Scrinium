@@ -1,6 +1,6 @@
 namespace Scrinium.Desktop.Viewer;
 
-/// <summary>What a key does while the page viewer is open.</summary>
+/// <summary>What a key does in an open document.</summary>
 public enum ViewerKeyAction
 {
   /// <summary>The key does nothing in the viewer.</summary>
@@ -18,6 +18,6 @@ public enum ViewerKeyAction
   /// <summary>Show the last page.</summary>
   Last,
 
-  /// <summary>Close the viewer.</summary>
-  Close,
+  /// <summary>Go back to the search tab; the document stays open (DOCK-1).</summary>
+  BackToSearch,
 }

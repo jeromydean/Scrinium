@@ -324,6 +324,37 @@ public class SearchViewModelTests
     Assert.Equal(expected, SearchViewModel.Summarize(shown, total));
   }
 
+  [Theory]
+  [InlineData(null, 0, "Search")]
+  [InlineData("", 1284, "Search")]
+  [InlineData("   ", 3, "Search")]
+  [InlineData("harbor street", 1284, "\"harbor street\" · 1,284")]
+  [InlineData("  invoice ", 0, "\"invoice\" · 0")]
+  public void DescribeTab_QueryAndTotal_ReturnsTheTabTitle(string? query, long total, string expected)
+  {
+    Assert.Equal(expected, SearchViewModel.DescribeTab(query, total));
+  }
+
+  [Fact]
+  public async Task TabTitle_SearchAnsweredThenCleared_FollowsTheAnswer()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.SearchAsync("lease", It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, 50, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(Page(total: 1284, offset: 0, count: 50));
+    SearchViewModel viewModel = new(apiClient.Object, Time);
+    List<string?> changed = [];
+    viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+    Assert.Equal("Search", viewModel.TabTitle);
+
+    viewModel.Query = "lease";
+    await viewModel.SearchCommand.ExecuteAsync(null);
+    Assert.Equal("\"lease\" · 1,284", viewModel.TabTitle);
+    Assert.Contains(nameof(SearchViewModel.TabTitle), changed);
+
+    viewModel.Clear();
+    Assert.Equal("Search", viewModel.TabTitle);
+  }
+
   [Fact]
   public async Task SearchCommand_NoMatches_SummarySaysNoDocumentsFound()
   {

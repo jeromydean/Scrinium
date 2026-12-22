@@ -42,7 +42,7 @@ public sealed class ShellCheck : ILiveCheck
 
     session.Click(session.Find<Button>("RailHome"));
     LiveSession.Expect(row.IsFocused && results.SelectedIndex == 0, "Clicking a disabled rail entry leaves the focus and the selection alone.");
-    LiveSession.Expect(!session.ViewModel.Viewer.IsOpen && session.ViewModel.Search.Results.Count == 1, "Clicking a disabled rail entry changes nothing.");
+    LiveSession.Expect(session.ViewModel.Documents.Documents.Count == 0 && session.ViewModel.Search.Results.Count == 1, "Clicking a disabled rail entry changes nothing.");
 
     PressCtrlK(session);
     TextBox searchBox = session.Find<TextBox>("SearchBox");
@@ -60,7 +60,7 @@ public sealed class ShellCheck : ILiveCheck
     await session.OpenUploadAsync(ct);
     await session.WaitForAsync(() => session.Find<DockPanel>("ViewerPanel").IsFocused, "the viewer to take the focus", ct);
     PressCtrlK(session);
-    LiveSession.Expect(searchBox.IsFocused && session.ViewModel.Viewer.IsOpen, "Ctrl+K in the viewer focuses the search box and leaves the viewer open.");
+    LiveSession.Expect(searchBox.IsFocused && session.ViewModel.Documents.Documents.Count == 1, "Ctrl+K in the document focuses the search box and leaves its tab open.");
   }
 
   private static void PressCtrlK(LiveSession session) =>

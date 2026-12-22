@@ -6,7 +6,11 @@ namespace Scrinium.Desktop.LiveCheck;
 /// <param name="OutputDirectory">Where screenshots are written.</param>
 /// <param name="Only">The one check to run, or <c>null</c> for all.</param>
 /// <param name="RefreshToken">The refresh token issued with <paramref name="Token"/>, or <c>null</c> when none was given.</param>
-public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDirectory, string? Only, string? RefreshToken = null)
+/// <param name="RealWindow">
+/// <c>true</c> to run the real-window checks (DOCK-1) on the desktop platform, with real web views,
+/// instead of the headless checks.
+/// </param>
+public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDirectory, string? Only, string? RefreshToken = null, bool RealWindow = false)
 {
   /// <summary>The environment variable holding the access token.</summary>
   public const string TokenVariable = "SCRINIUM_LIVE_TOKEN";
@@ -19,7 +23,8 @@ public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDir
 
   /// <summary>The usage text printed for bad arguments.</summary>
   public const string Usage =
-    "Usage: Scrinium.Desktop.LiveCheck [--api-url <url>] [--output <directory>] [--only <check>]\n"
+    "Usage: Scrinium.Desktop.LiveCheck [--api-url <url>] [--output <directory>] [--only <check>] [--real-window]\n"
+    + "--real-window runs the checks that need a real window and real web views (docking-webview) instead of the headless ones.\n"
     + "The access token is read from the " + TokenVariable + " environment variable and its refresh token from "
     + RefreshTokenVariable + " (docker/ui-live-check.ps1 sets both).";
 
@@ -37,9 +42,16 @@ public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDir
     Uri apiUrl = DefaultApiUrl;
     string outputDirectory = defaultOutputDirectory;
     string? only = null;
+    bool realWindow = false;
     for (int i = 0; i < args.Count; i++)
     {
       string name = args[i];
+      if (name == "--real-window")
+      {
+        realWindow = true;
+        continue;
+      }
+
       if (name is not ("--api-url" or "--output" or "--only"))
       {
         throw new ArgumentException($"Unknown argument '{name}'.");
@@ -70,7 +82,7 @@ public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDir
       throw new ArgumentException($"No access token: set {TokenVariable}.");
     }
 
-    return new LiveCheckOptions(apiUrl, token.Trim(), outputDirectory, only, string.IsNullOrWhiteSpace(refreshToken) ? null : refreshToken.Trim());
+    return new LiveCheckOptions(apiUrl, token.Trim(), outputDirectory, only, string.IsNullOrWhiteSpace(refreshToken) ? null : refreshToken.Trim(), realWindow);
   }
 
   private static Uri ParseApiUrl(string value)

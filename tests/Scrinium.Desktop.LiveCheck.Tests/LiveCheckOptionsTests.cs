@@ -14,6 +14,26 @@ public sealed class LiveCheckOptionsTests
     Assert.Equal(Output, options.OutputDirectory);
     Assert.Null(options.Only);
     Assert.Null(options.RefreshToken);
+    Assert.False(options.RealWindow);
+  }
+
+  [Fact]
+  public void Parse_RealWindowAmongOtherArguments_SetsItAndReadsTheRest()
+  {
+    LiveCheckOptions options = LiveCheckOptions.Parse(["--only", "docking-webview", "--real-window", "--output", "D:/shots"], "t", Output);
+
+    Assert.True(options.RealWindow);
+    Assert.Equal("docking-webview", options.Only);
+    Assert.Equal("D:/shots", options.OutputDirectory);
+  }
+
+  [Fact]
+  public void Parse_RealWindowTakenAsAValue_IsTheValueNotTheFlag()
+  {
+    LiveCheckOptions options = LiveCheckOptions.Parse(["--only", "--real-window"], "t", Output);
+
+    Assert.Equal("--real-window", options.Only);
+    Assert.False(options.RealWindow);
   }
 
   [Fact]

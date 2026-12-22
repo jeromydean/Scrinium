@@ -4,7 +4,7 @@ namespace Scrinium.Desktop.Viewer;
 
 /// <summary>
 /// Maps keys to viewer actions: Left/PageUp previous, Right/PageDown next, Home first, End last,
-/// Escape close. The same keys work whether Avalonia or the web page has the focus.
+/// Escape back to the search tab. The same keys work whether Avalonia or the web page has the focus.
 /// </summary>
 public static class ViewerKeys
 {
@@ -15,7 +15,7 @@ public static class ViewerKeys
     Key.Right or Key.PageDown => ViewerKeyAction.Next,
     Key.Home => ViewerKeyAction.First,
     Key.End => ViewerKeyAction.Last,
-    Key.Escape => ViewerKeyAction.Close,
+    Key.Escape => ViewerKeyAction.BackToSearch,
     _ => ViewerKeyAction.None,
   };
 
@@ -26,7 +26,7 @@ public static class ViewerKeys
     "ArrowRight" or "PageDown" => ViewerKeyAction.Next,
     "Home" => ViewerKeyAction.First,
     "End" => ViewerKeyAction.Last,
-    "Escape" => ViewerKeyAction.Close,
+    "Escape" => ViewerKeyAction.BackToSearch,
     _ => ViewerKeyAction.None,
   };
 }

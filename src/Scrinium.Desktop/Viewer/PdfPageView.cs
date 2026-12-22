@@ -9,6 +9,8 @@ namespace Scrinium.Desktop.Viewer;
 /// gets pdf.js's source and the page bytes through scripts (<see cref="PdfPageScript"/>), so the
 /// web content never makes a request or sees the access token. pdf.js's optional files (decoders,
 /// fonts, CMaps) are sent the same way when the page asks for them (<see cref="PdfAssetRequest"/>).
+/// With <see cref="KeepAlive"/> the loaded page survives being moved to another parent or window
+/// (DOCK-1): the docked tabs move it on every tab switch, split and float.
 /// </summary>
 public sealed class PdfPageView : Decorator
 {
@@ -33,6 +35,11 @@ public sealed class PdfPageView : Decorator
   private bool _pdfJsRequested;
   private bool _ready;
 
+  // KeepAlive: the open reparenting scope, so a detached web view keeps its native control until it
+  // is attached again (or released); null before the first page load and after ReleaseAsync.
+  private IAsyncDisposable? _reparenting;
+  private bool _released;
+
   /// <summary>The PDF whose first page is shown; <c>null</c> empties the area.</summary>
   public byte[]? Pdf
   {
@@ -47,9 +54,51 @@ public sealed class PdfPageView : Decorator
   /// </summary>
   public Func<NativeWebView?> WebViewFactory { get; set; } = () => new NativeWebView();
 
+  /// <summary>
+  /// <c>true</c> when the loaded page must survive moves between parents (DOCK-1). After the viewer
+  /// page has loaded, a reparenting scope (<see cref="NativeWebView.BeginReparentingAsync"/>) is
+  /// always open: each time the web view is attached again the old scope is disposed, which moves
+  /// the native control to its new parent, and a new one opens. Without it, a web view that is
+  /// detached and attached again destroys its native control and loads the page again.
+  /// <see cref="ReleaseAsync"/> ends the scope, which frees the native control. Set it before the
+  /// first page arrives.
+  /// </summary>
+  public bool KeepAlive { get; set; }
+
+  /// <summary>How many times the viewer page has finished loading in the web view (diagnostics: 1 while it survives moves).</summary>
+  public int LoadCount { get; private set; }
+
   /// <summary>Raised when a navigation key is pressed while the web page has the keyboard focus.</summary>
   public event EventHandler<PageKeyEventArgs>? PageKeyPressed;
 
+  /// <summary>
+  /// Reads the id <c>viewer.js</c> chose when the page loaded (<c>window.scriniumLoadId</c>), so a
+  /// check can tell whether the page was loaded again. <c>null</c> without a web view or before the
+  /// page has loaded.
+  /// </summary>
+  public async Task<string?> GetLoadIdAsync()
+  {
+    if (_webView is null || LoadCount == 0)
+    {
+      return null;
+    }
+
+    return await _webView.InvokeScript(PdfPageScript.ReadLoadId());
+  }
+
+  /// <summary>
+  /// Ends <see cref="KeepAlive"/>'s reparenting scope: call it when the page's document is closed,
+  /// while the view is detached, so the native web view is freed. Nothing happens without a scope.
+  /// </summary>
+  public async Task ReleaseAsync()
+  {
+    _released = true;
+    if (_reparenting is { } scope)
+    {
+      _reparenting = null;
+      await scope.DisposeAsync();
+    }
+  }
   /// <summary><c>true</c> when the web view may navigate to <paramref name="uri"/>: only the viewer page.</summary>
   public static bool IsAllowedNavigation(Uri? uri) =>
     uri is not null
@@ -96,6 +145,7 @@ public sealed class PdfPageView : Decorator
     webView.NavigationCompleted += OnNavigationCompleted;
     webView.NewWindowRequested += OnNewWindowRequested;
     webView.WebMessageReceived += OnWebMessageReceived;
+    webView.AttachedToVisualTree += OnWebViewAttached;
     _webView = webView;
     Child = webView;
     webView.Navigate(ViewerUri);
@@ -124,10 +174,39 @@ public sealed class PdfPageView : Decorator
     e.Handled = true;
   }
 
+  // async void: an event handler. Renews the reparenting scope: disposing the old one moves the
+  // native control to the web view's new parent.
+  private async void OnWebViewAttached(object? sender, VisualTreeAttachmentEventArgs e)
+  {
+    if (!KeepAlive || _released || _webView is null || _reparenting is not { } previous)
+    {
+      return;
+    }
+
+    _reparenting = null;
+    await previous.DisposeAsync();
+    if (!_released && _reparenting is null)
+    {
+      _reparenting = _webView.BeginReparentingAsync();
+    }
+  }
+
   // async void: an event handler.
   private async void OnNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs e)
   {
-    if (_pdfJsRequested || _webView is null || !e.IsSuccess || e.Request is not { IsFile: true } request || !IsAllowedNavigation(request))
+    if (_webView is null || !e.IsSuccess || e.Request is not { IsFile: true } request || !IsAllowedNavigation(request))
+    {
+      return;
+    }
+
+    // Counted before the check below, so a page loaded again (which must not happen) shows up.
+    LoadCount++;
+    if (KeepAlive && !_released && _reparenting is null)
+    {
+      _reparenting = _webView.BeginReparentingAsync();
+    }
+
+    if (_pdfJsRequested)
     {
       return;
     }

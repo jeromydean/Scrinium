@@ -67,9 +67,43 @@ public sealed class NamedControlFinderTests
   }
 
   [AvaloniaFact]
+  public void Find_ControlOnlyInTheVisualTree_ReturnsIt()
+  {
+    TextBlock inside = new() { Name = "Inside" };
+    StackPanel root = new() { Children = { new VisualOnlyHost(inside) } };
+
+    Assert.Same(inside, NamedControlFinder.Find<TextBlock>(root, "Inside"));
+  }
+
+  [AvaloniaFact]
+  public void Find_ControlInBothTrees_IsCountedOnce()
+  {
+    TextBlock title = new() { Name = "Title" };
+    Window window = new() { Content = new Border { Child = title } };
+    window.Show();
+    try
+    {
+      Assert.Same(title, NamedControlFinder.Find<TextBlock>(window, "Title"));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
   public void Find_NullRootOrBlankName_Throws()
   {
     Assert.Throws<ArgumentNullException>(() => NamedControlFinder.Find<Control>(null!, "Title")); // null! tests the guard.
     Assert.Throws<ArgumentException>(() => NamedControlFinder.Find<Control>(new StackPanel(), " "));
+  }
+
+  // A control whose child is only a visual child, like content built inside a template.
+  private sealed class VisualOnlyHost : Control
+  {
+    public VisualOnlyHost(Control child)
+    {
+      VisualChildren.Add(child);
+    }
   }
 }

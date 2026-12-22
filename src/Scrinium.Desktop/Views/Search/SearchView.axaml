@@ -154,7 +154,7 @@
 
       <!-- Results, with an empty state in front of the list when there is nothing to show. -->
       <Panel>
-        <DockPanel x:Name="ResultsPanel" IsVisible="{Binding !Viewer.IsOpen}">
+        <DockPanel x:Name="ResultsPanel">
           <ListBox x:Name="ResultsList"
                    ItemsSource="{Binding Search.Results}"
                    SelectedItem="{Binding Search.SelectedResult}"

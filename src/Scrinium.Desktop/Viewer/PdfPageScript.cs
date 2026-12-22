@@ -43,6 +43,12 @@ public static class PdfPageScript
   /// <summary>Empties the page area.</summary>
   public static string Clear() => Call("clear");
 
+  /// <summary>
+  /// Reads the id the page chose when it loaded (<c>window.scriniumLoadId</c>); unlike the other
+  /// calls it evaluates to that string. Used to tell whether the page was loaded again (DOCK-1).
+  /// </summary>
+  public static string ReadLoadId() => "String(window.scriniumLoadId)";
+
   /// <summary>Answers a <see cref="PdfAssetRequest"/> with the file's bytes.</summary>
   /// <param name="id">The request's id.</param>
   /// <param name="data">The file's bytes; sent as base64.</param>

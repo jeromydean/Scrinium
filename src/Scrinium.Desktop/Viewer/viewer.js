@@ -7,6 +7,10 @@
 "use strict";
 
 (() => {
+  // Chosen once per page load (DOCK-1): the docking check reads it to tell whether moving a tab
+  // loaded the page again.
+  window.scriniumLoadId = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+
   const navigationKeys = new Set(["ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", "Escape"]);
   const resizeDelayMs = 100;
 

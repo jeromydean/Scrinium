@@ -141,7 +141,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
 
     if (index >= 0 && count > 0)
     {
-      parts.Add(ViewerViewModel.DescribePage(index, count));
+      parts.Add(DocumentViewModel.DescribePage(index, count));
     }
 
     return string.Join(" · ", parts);
@@ -259,7 +259,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
 
   private void RefreshPosition()
   {
-    PageLabel = _sheets.Count == 0 ? string.Empty : ViewerViewModel.DescribePage(_index, _sheets.Count);
+    PageLabel = _sheets.Count == 0 ? string.Empty : DocumentViewModel.DescribePage(_index, _sheets.Count);
     if (Item is not null)
     {
       Facts = DescribeFacts(Item, _sheets.Count == 0 ? -1 : _index, _sheets.Count);

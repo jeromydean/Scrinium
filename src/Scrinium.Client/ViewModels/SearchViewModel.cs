@@ -117,6 +117,21 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   /// <summary><c>true</c> once a search has answered and the list shows its results.</summary>
   public bool HasAnswered => _hasResults;
 
+  /// <summary>The search tab's title (DOCK-1): see <see cref="DescribeTab"/>.</summary>
+  public string TabTitle => DescribeTab(_hasResults ? _currentQuery : null, Total);
+
+  /// <summary>
+  /// Returns the search tab's title: the answered query in quotes with the number of documents, e.g.
+  /// <c>"harbor street" · 1,284</c>, or "Search" while no query has answered (a blank query lists
+  /// every document, so it reads "Search" too).
+  /// </summary>
+  /// <param name="answeredQuery">The query of the shown answer, or <c>null</c> while none has answered.</param>
+  /// <param name="total">How many documents match.</param>
+  public static string DescribeTab(string? answeredQuery, long total) =>
+    string.IsNullOrWhiteSpace(answeredQuery)
+      ? "Search"
+      : string.Format(CultureInfo.InvariantCulture, "{0}{1}{0} · {2:N0}", '"', answeredQuery.Trim(), total);
+
   /// <summary><c>true</c> when a search has answered with no results.</summary>
   public bool IsEmptyResult => _hasResults && Results.Count == 0;
 
@@ -273,6 +288,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     OnPropertyChanged(nameof(ResultSummary));
     OnPropertyChanged(nameof(HasAnswered));
     OnPropertyChanged(nameof(IsEmptyResult));
+    OnPropertyChanged(nameof(TabTitle));
   }
 
   // More pages exist, but the next offset is beyond what the API serves.

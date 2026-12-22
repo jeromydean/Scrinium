@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Dock.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Views;
@@ -26,7 +27,19 @@ public sealed partial class App : Application
 
   public override void Initialize()
   {
+    ConfigureDock();
     AvaloniaXamlLoader.Load(this);
+  }
+
+  /// <summary>
+  /// Dock's settings for the app (DOCK-1): a dragged tab's preview shows its title, never its content,
+  /// because building the content there would take the page's live web view; Ctrl+Tab belongs to the
+  /// app's own tab order, not Dock's document selector.
+  /// </summary>
+  public static void ConfigureDock()
+  {
+    DockSettings.ShowDockablePreviewOnDrag = false;
+    DockSettings.SelectorEnabled = false;
   }
 
   public override void OnFrameworkInitializationCompleted()

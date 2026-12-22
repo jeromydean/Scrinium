@@ -23,8 +23,8 @@ public sealed class ConvertedUploadCheck : ILiveCheck
     LiveUpload upload = await LiveUpload.CreateAsync(session.ApiClient, runId, fileName, LiveUpload.SyntheticDocx(runId), ContentTypes.Docx, TimeProvider.System, ct);
     LiveSession.Expect(upload.SheetCount == LiveUpload.DocxPageCount, $"The {LiveUpload.DocxPageCount}-page DOCX became {LiveUpload.DocxPageCount} sheets (got {upload.SheetCount}).");
 
-    ViewerViewModel viewer = session.ViewModel.Viewer;
     await session.OpenAsync(upload, ct);
+    DocumentViewModel viewer = session.ActiveDocument;
     await session.WaitForAsync(
       () => viewer.Thumbnails.Count == upload.SheetCount && viewer.Thumbnails.All(t => t.Image is not null || t.HasFailed),
       "every thumbnail to load",

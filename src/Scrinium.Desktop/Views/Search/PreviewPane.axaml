@@ -120,6 +120,7 @@
                  IsVisible="{Binding Search.Preview.Pdf, Converter={x:Static ObjectConverters.IsNull}}" />
           <viewer:PdfPageView x:Name="PreviewPageView"
                               Pdf="{Binding Search.Preview.Pdf}"
+                              KeepAlive="True"
                               IsVisible="{Binding Search.Preview.Pdf, Converter={x:Static ObjectConverters.IsNotNull}}" />
           <ProgressBar x:Name="PreviewLoadingIndicator"
                        IsIndeterminate="True"

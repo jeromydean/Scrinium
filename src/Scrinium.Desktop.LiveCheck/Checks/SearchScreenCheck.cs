@@ -59,22 +59,25 @@ public sealed class SearchScreenCheck : ILiveCheck
     LiveSession.Expect(preview.Error is null, $"The preview loaded without an error (got '{preview.Error}').");
     LiveSession.Expect(session.Find<Border>("PreviewPanel").IsVisible, "The preview pane is shown.");
     LiveSession.Expect(IsPdf(preview.Pdf), "The preview holds the page's PDF.");
-    LiveSession.Expect(preview.PageLabel == ViewerViewModel.DescribePage(0, count), $"The preview reads '{ViewerViewModel.DescribePage(0, count)}' (got '{preview.PageLabel}').");
+    LiveSession.Expect(preview.PageLabel == DocumentViewModel.DescribePage(0, count), $"The preview reads '{DocumentViewModel.DescribePage(0, count)}' (got '{preview.PageLabel}').");
     session.Note("Preview facts: " + preview.Facts);
     session.SaveScreenshot("search-screen");
 
     // Flipping shows the next page, and Open opens the viewer at it.
     session.Click(session.Find<Button>("PreviewNextButton"));
     await session.WaitForAsync(() => !preview.IsLoading && preview.CurrentSheetId != item.SheetId && preview.Pdf is not null, "the preview's next page", ct);
-    LiveSession.Expect(preview.PageLabel == ViewerViewModel.DescribePage(1, count), $"Next shows page 2 (got '{preview.PageLabel}').");
+    LiveSession.Expect(preview.PageLabel == DocumentViewModel.DescribePage(1, count), $"Next shows page 2 (got '{preview.PageLabel}').");
     Guid shown = preview.CurrentSheetId ?? Guid.Empty;
 
     session.Click(session.Find<Button>("PreviewOpenButton"));
-    ViewerViewModel viewer = session.ViewModel.Viewer;
-    await session.WaitForAsync(() => viewer.IsOpen && !viewer.IsLoading && viewer.PageCount == count, "the viewer to open from the preview", ct);
+    await session.WaitForAsync(
+      () => session.ViewModel.Documents.ActiveDocument is { IsLoading: false } opened && opened.PageCount == count,
+      "a tab to open from the preview",
+      ct);
+    DocumentViewModel viewer = session.ActiveDocument;
     LiveSession.Expect(viewer.CurrentIndex == 1, $"The viewer opens at the page the preview showed (index {viewer.CurrentIndex}).");
     LiveSession.Expect(viewer.Thumbnails[viewer.CurrentIndex].SheetId == shown, "The viewer shows the preview's sheet.");
-    viewer.CloseCommand.Execute(null);
+    session.ViewModel.Documents.Close(viewer);
     Dispatcher.UIThread.RunJobs();
 
     // The search help (UI-15).

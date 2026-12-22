@@ -14,7 +14,7 @@ namespace Scrinium.Client.ViewModels;
 public sealed class ResultThumbnailLoader : IDisposable
 {
   /// <summary>How many thumbnails are fetched at the same time.</summary>
-  public const int Concurrency = ViewerViewModel.ThumbnailConcurrency;
+  public const int Concurrency = DocumentViewModel.ThumbnailConcurrency;
 
   /// <summary>How many thumbnails the cache keeps.</summary>
   public const int CacheCapacity = 200;

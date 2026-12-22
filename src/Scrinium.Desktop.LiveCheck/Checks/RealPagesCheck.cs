@@ -26,9 +26,9 @@ public sealed class RealPagesCheck : ILiveCheck
   {
     ArgumentNullException.ThrowIfNull(session);
     LiveSession.Expect(session.Upload.SheetCount == LiveUpload.PageCount, $"The {LiveUpload.PageCount}-page PDF became {LiveUpload.PageCount} sheets (got {session.Upload.SheetCount}).");
-    ViewerViewModel viewer = session.ViewModel.Viewer;
 
     await session.OpenUploadAsync(ct);
+    DocumentViewModel viewer = session.ActiveDocument;
     await session.WaitForAsync(() => viewer.Thumbnails.Count == LiveUpload.PageCount && viewer.Thumbnails.All(t => t.Image is not null || t.HasFailed), "every thumbnail to load", ct);
     LiveSession.Expect(viewer.Thumbnails.All(t => !t.HasFailed), "No thumbnail failed to load.");
 

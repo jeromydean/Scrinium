@@ -22,9 +22,9 @@ public sealed class ThumbnailStripCheck : ILiveCheck
   {
     ArgumentNullException.ThrowIfNull(session);
     int count = session.Upload.SheetCount;
-    ViewerViewModel viewer = session.ViewModel.Viewer;
 
     await session.OpenUploadAsync(ct);
+    DocumentViewModel viewer = session.ActiveDocument;
     await session.WaitForAsync(() => viewer.Thumbnails.Count == count && viewer.Thumbnails.All(t => t.Image is not null || t.HasFailed), "every thumbnail to load", ct);
     LiveSession.Expect(viewer.Thumbnails.All(t => !t.HasFailed), "No thumbnail failed to load.");
 
@@ -46,7 +46,7 @@ public sealed class ThumbnailStripCheck : ILiveCheck
     list.ScrollIntoView(last);
     session.Click(Button(list, last));
     await session.WaitForAsync(() => viewer.CurrentIndex == last && !viewer.IsLoading, "the last page after clicking its thumbnail", ct);
-    LiveSession.Expect(session.Find<TextBlock>("PageLabelText").Text == ViewerViewModel.DescribePage(last, count), "Clicking the last thumbnail shows the last page.");
+    LiveSession.Expect(session.Find<TextBlock>("PageLabelText").Text == DocumentViewModel.DescribePage(last, count), "Clicking the last thumbnail shows the last page.");
     LiveSession.Expect(IsHighlighted(list, last), "The clicked thumbnail is highlighted.");
     LiveSession.Expect(session.Find<DockPanel>("ViewerPanel").IsFocused, "The viewer keeps the keyboard focus after the click.");
     session.SaveScreenshot("thumbnails");

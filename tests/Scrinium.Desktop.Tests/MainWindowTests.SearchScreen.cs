@@ -131,7 +131,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task ResultRow_Clicked_PreviewsItAndPagesFlipAndOpenOpensTheViewerThere()
+  public async Task ResultRow_Clicked_PreviewsItAndPagesFlipAndOpenOpensATabThere()
   {
     Mock<IScriniumApiClient> apiClient = new();
     (Guid bundleId, Guid childId) = AnswerViewer(apiClient, 10423);
@@ -158,9 +158,9 @@ public sealed partial class MainWindowTests
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PreviewPageView").Pdf);
 
       Click(window, Find<Button>(window, "PreviewOpenButton"));
-      await WaitForAsync(() => viewModel.Viewer.IsOpen && !viewModel.Viewer.IsLoading);
+      await WaitForAsync(() => IsDocumentShown(viewModel));
 
-      Assert.Equal("Page 2 of 2", viewModel.Viewer.PageLabel);
+      Assert.Equal("Page 2 of 2", Active(viewModel).PageLabel);
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
     }
     finally
@@ -196,7 +196,7 @@ public sealed partial class MainWindowTests
       Assert.True(Find<Border>(window, "PreviewPanel").IsVisible);
       Click(window, Find<Button>(window, "PreviewCloseButton"));
       Assert.False(Find<Border>(window, "PreviewPanel").IsVisible);
-      Assert.False(viewModel.Viewer.IsOpen);
+      Assert.Empty(viewModel.Documents.Documents);
     }
     finally
     {

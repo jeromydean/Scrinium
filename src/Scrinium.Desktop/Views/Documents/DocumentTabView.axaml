@@ -1,6 +1,8 @@
-<!-- UI-16: the viewer area: the page toolbar, the thumbnail strip and the page. Its data context is the
-     main window's view model. UI-28: zoom, fit, rotate, find (UI-18), selectable OCR text (VIEW-2),
-     download (ASM-2) and the details panel (UI-14) are planned parts in the toolbar. -->
+<!-- DOCK-1: one open document's tab (was the viewer area, UI-16): the page toolbar, the thumbnail strip
+     and the page. Its data context is the document's view model. Created once per open document and
+     kept while the tab moves (tab switches, splits, floating windows), so the page isn't loaded again.
+     UI-28: zoom, fit, rotate, find (UI-18), selectable OCR text (VIEW-2), download (ASM-2) and the
+     details panel (UI-14) are planned parts in the toolbar. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
@@ -8,8 +10,8 @@
              xmlns:viewer="using:Scrinium.Desktop.Viewer"
              xmlns:views="using:Scrinium.Desktop.Views"
              xmlns:planned="using:Scrinium.Client.Planned"
-             x:Class="Scrinium.Desktop.Views.Viewer.ViewerView"
-             x:DataType="vm:MainWindowViewModel">
+             x:Class="Scrinium.Desktop.Views.Documents.DocumentTabView"
+             x:DataType="vm:DocumentViewModel">
   <UserControl.Styles>
     <Style Selector="Button.thumbnail">
       <Setter Property="Background" Value="Transparent" />
@@ -32,37 +34,25 @@
       <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
     </Style>
   </UserControl.Styles>
-  <DockPanel x:Name="ViewerPanel" IsVisible="{Binding Viewer.IsOpen}" Focusable="True">
+  <DockPanel x:Name="ViewerPanel" Focusable="True" Margin="16">
     <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,12">
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <Button x:Name="BackToResultsButton"
-                Classes="outline withIcon"
-                views:ButtonIcon.Kind="ArrowLeft"
-                Content="Back to results"
-                Command="{Binding Viewer.CloseCommand}" />
-        <TextBlock x:Name="ViewerTitleText"
-                   Grid.Column="1"
-                   Classes="title"
-                   Text="{Binding Viewer.Title}"
-                   TextTrimming="CharacterEllipsis"
-                   VerticalAlignment="Center"
-                   Margin="16,0,0,0" />
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
-          <ProgressBar x:Name="PageLoadingIndicator" IsIndeterminate="True" IsVisible="{Binding Viewer.IsLoading}" Width="60" MinWidth="60" VerticalAlignment="Center" Margin="0,0,8,0" />
-          <Button x:Name="FirstPageButton" Classes="iconOnly" Command="{Binding Viewer.FirstCommand}"
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+          <ProgressBar x:Name="PageLoadingIndicator" IsIndeterminate="True" IsVisible="{Binding IsLoading}" Width="60" MinWidth="60" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <Button x:Name="FirstPageButton" Classes="iconOnly" Command="{Binding FirstCommand}"
                   ToolTip.Tip="First page (Home)" AutomationProperties.Name="First page">
             <mi:MaterialIcon Kind="PageFirst" />
           </Button>
-          <Button x:Name="PreviousPageButton" Classes="iconOnly" Command="{Binding Viewer.PreviousCommand}"
+          <Button x:Name="PreviousPageButton" Classes="iconOnly" Command="{Binding PreviousCommand}"
                   ToolTip.Tip="Previous page (Left)" AutomationProperties.Name="Previous page">
             <mi:MaterialIcon Kind="ChevronLeft" />
           </Button>
-          <TextBlock x:Name="PageLabelText" Text="{Binding Viewer.PageLabel}" VerticalAlignment="Center" MinWidth="90" TextAlignment="Center" />
-          <Button x:Name="NextPageButton" Classes="iconOnly" Command="{Binding Viewer.NextCommand}"
+          <TextBlock x:Name="PageLabelText" Text="{Binding PageLabel}" VerticalAlignment="Center" MinWidth="90" TextAlignment="Center" />
+          <Button x:Name="NextPageButton" Classes="iconOnly" Command="{Binding NextCommand}"
                   ToolTip.Tip="Next page (Right)" AutomationProperties.Name="Next page">
             <mi:MaterialIcon Kind="ChevronRight" />
           </Button>
-          <Button x:Name="LastPageButton" Classes="iconOnly" Command="{Binding Viewer.LastCommand}"
+          <Button x:Name="LastPageButton" Classes="iconOnly" Command="{Binding LastCommand}"
                   ToolTip.Tip="Last page (End)" AutomationProperties.Name="Last page">
             <mi:MaterialIcon Kind="PageLast" />
           </Button>
@@ -101,12 +91,12 @@
           </ToggleButton>
         </StackPanel>
       </Grid>
-      <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Viewer.HasPageError}">
+      <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasPageError}">
         <mi:MaterialIcon Kind="AlertCircleOutline" Width="18" Height="18" Foreground="{DynamicResource ScErrorBrush}" />
         <TextBlock x:Name="ViewerErrorText"
                    Classes="error"
-                   Text="{Binding Viewer.PageError}"
-                   IsVisible="{Binding Viewer.HasPageError}"
+                   Text="{Binding PageError}"
+                   IsVisible="{Binding HasPageError}"
                    TextWrapping="Wrap" />
       </StackPanel>
     </StackPanel>
@@ -114,7 +104,7 @@
       <ScrollViewer x:Name="ThumbnailScroller"
                     HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Auto">
-        <ItemsControl x:Name="ThumbnailList" ItemsSource="{Binding Viewer.Thumbnails}">
+        <ItemsControl x:Name="ThumbnailList" ItemsSource="{Binding Thumbnails}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <VirtualizingStackPanel />
@@ -126,7 +116,7 @@
               <Button Classes="thumbnail"
                       Focusable="False"
                       Margin="0,0,0,4"
-                      Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Viewer.GoToPageCommand}"
+                      Command="{Binding $parent[ItemsControl].((vm:DocumentViewModel)DataContext).GoToPageCommand}"
                       CommandParameter="{Binding}">
                 <Border Classes="thumbnailFrame" Classes.current="{Binding IsCurrent}">
                   <StackPanel Spacing="4">
@@ -145,7 +135,7 @@
       </ScrollViewer>
     </Border>
     <Border Classes="card" ClipToBounds="True">
-      <viewer:PdfPageView x:Name="PageView" Pdf="{Binding Viewer.CurrentPdf}" />
+      <viewer:PdfPageView x:Name="PageView" Pdf="{Binding CurrentPdf}" KeepAlive="True" />
     </Border>
   </DockPanel>
 </UserControl>

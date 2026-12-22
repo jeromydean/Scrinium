@@ -12,6 +12,8 @@
 #   .\docker\ui-live-check.ps1                       # every check, as devuser
 #   .\docker\ui-live-check.ps1 -Only thumbnails      # one check
 #   .\docker\ui-live-check.ps1 -Output C:\temp\shots # where screenshots go (default: the tool's screenshots\ folder)
+#   .\docker\ui-live-check.ps1 -RealWindow           # the real-window checks (docking-webview, DOCK-1): a real window
+#                                                    # with real web views and the system mouse; don't touch the mouse
 #
 # Before the checks, every PLAN item named by a planned part (UI-28, PlannedFeatures.cs) must still be
 # open in PLAN.md: when an item ships, its planned parts are enabled and their catalog entries removed.
@@ -24,7 +26,8 @@ param(
   [string] $User,
   [string] $Only,
   [string] $Output,
-  [switch] $NoBuild
+  [switch] $NoBuild,
+  [switch] $RealWindow
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,6 +51,7 @@ $response = if ($User) { & "$PSScriptRoot\get-dev-token.ps1" -User $User -Raw } 
 $toolArgs = @('--api-url', $ApiUrl)
 if ($Only) { $toolArgs += @('--only', $Only) }
 if ($Output) { $toolArgs += @('--output', $Output) }
+if ($RealWindow) { $toolArgs += '--real-window' }
 
 $runArgs = @('run', '--project', $project)
 if ($NoBuild) { $runArgs += '--no-build' }

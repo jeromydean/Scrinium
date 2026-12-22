@@ -1,27 +1,26 @@
 using System.Globalization;
 using System.Text;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Scrinium.Client;
 using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
-/// UI-2, UI-3 and SEARCH-2: the upload is found as one row (one hit per bundle, "Page 1 · file name · Uploaded day") by typing in the search box, opens in the viewer by
-/// double-click at page 1 with real page PDFs, flips with Next, and "Back to results" keeps the results.
+/// UI-2, UI-3 and SEARCH-2: the upload is found as one row (one hit per bundle, "Page 1 · file name · Uploaded day") by typing in the search box, opens in a document tab by
+/// double-click at page 1 with real page PDFs, flips with Next, and Escape goes back to the results with the tab still open (DOCK-1).
 /// </summary>
 public sealed class SearchAndOpenCheck : ILiveCheck
 {
   public string Name => "search-and-open";
 
-  public string Description => "search finds the upload, double-click opens it, Next flips, Back to results keeps the list";
+  public string Description => "search finds the upload, double-click opens it, Next flips, Escape goes back to the list and keeps the tab";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(session);
     LiveUpload upload = session.Upload;
-    ViewerViewModel viewer = session.ViewModel.Viewer;
-
     await session.SearchForUploadAsync(ct);
     LiveSession.Expect(session.Find<ListBox>("ResultsList").ItemCount == 1, "The results list shows one row for the bundle.");
     // UI-17: without a title in the file's metadata, the row's title names the document and the file.
@@ -32,9 +31,10 @@ public sealed class SearchAndOpenCheck : ILiveCheck
     session.SaveScreenshot("search-results");
 
     await session.OpenUploadAsync(ct);
+    DocumentViewModel viewer = session.ActiveDocument;
     string expectedTitle = DocumentTitle.For(upload.DocumentNumber);
-    LiveSession.Expect(session.Find<TextBlock>("ViewerTitleText").Text == expectedTitle, $"The viewer's title is '{expectedTitle}'.");
-    string expectedLabel = ViewerViewModel.DescribePage(0, upload.SheetCount);
+    LiveSession.Expect(viewer.Title == expectedTitle, $"The document tab's title is '{expectedTitle}' (got '{viewer.Title}').");
+    string expectedLabel = DocumentViewModel.DescribePage(0, upload.SheetCount);
     LiveSession.Expect(session.Find<TextBlock>("PageLabelText").Text == expectedLabel, $"The page label reads '{expectedLabel}'.");
     LiveSession.Expect(!session.Find<TextBlock>("ViewerErrorText").IsVisible, "No page error is shown (got: " + viewer.PageError + ").");
     byte[] firstPage = ExpectPdf(viewer.CurrentPdf, "page 1");
@@ -44,14 +44,22 @@ public sealed class SearchAndOpenCheck : ILiveCheck
     {
       session.Click(session.Find<Button>("NextPageButton"));
       await session.WaitForAsync(() => viewer.CurrentIndex == 1 && !viewer.IsLoading, "page 2 after Next", ct);
-      LiveSession.Expect(session.Find<TextBlock>("PageLabelText").Text == ViewerViewModel.DescribePage(1, upload.SheetCount), "Next shows page 2.");
+      LiveSession.Expect(session.Find<TextBlock>("PageLabelText").Text == DocumentViewModel.DescribePage(1, upload.SheetCount), "Next shows page 2.");
       byte[] secondPage = ExpectPdf(viewer.CurrentPdf, "page 2");
       LiveSession.Expect(!firstPage.AsSpan().SequenceEqual(secondPage), "Pages 1 and 2 are different PDFs.");
     }
 
-    session.Click(session.Find<Button>("BackToResultsButton"));
-    LiveSession.Expect(!viewer.IsOpen && session.Find<DockPanel>("ResultsPanel").IsVisible, "Back to results closes the viewer.");
-    LiveSession.Expect(session.Find<ListBox>("ResultsList").ItemCount == 1, "The result is still there after closing the viewer.");
+    // DOCK-1: Escape goes back to the search tab and keeps the document's tab open.
+    session.PressKey(Avalonia.Input.Key.Escape, Avalonia.Input.PhysicalKey.Escape);
+    await session.WaitForAsync(() => session.ViewModel.Documents.IsSearchActive && IsShown(session, "ResultsPanel"), "Escape to show the search tab", ct);
+    LiveSession.Expect(session.ViewModel.Documents.Documents.Contains(viewer), "The document's tab stays open after Escape.");
+    LiveSession.Expect(session.Find<ListBox>("ResultsList").ItemCount == 1, "The result is still there after going back to the search.");
+  }
+
+  private static bool IsShown(LiveSession session, string name)
+  {
+    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    return session.Window.GetVisualDescendants().OfType<Control>().Any(c => c.Name == name && c.IsEffectivelyVisible);
   }
 
   private static byte[] ExpectPdf(byte[]? pdf, string what)

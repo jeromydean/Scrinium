@@ -83,7 +83,7 @@ public class MainWindowViewModelTests
       options,
       new SearchViewModel(apiClient.Object, TimeProvider.System),
       new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System),
-      new ViewerViewModel(apiClient.Object));
+      new DocumentWorkspaceViewModel(apiClient.Object));
 
     Assert.Equal(expected, viewModel.ApiHost);
   }
@@ -101,7 +101,7 @@ public class MainWindowViewModelTests
       options,
       new SearchViewModel(apiClient.Object, TimeProvider.System),
       new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System),
-      new ViewerViewModel(apiClient.Object));
+      new DocumentWorkspaceViewModel(apiClient.Object));
 
     Assert.Equal(hidePlanned, viewModel.HidePlanned);
   }
@@ -154,19 +154,17 @@ public class MainWindowViewModelTests
     AuthenticationService auth = CreateAuthentication(new Mock<ISignInFlow>());
     SearchViewModel search = new(api, TimeProvider.System);
     UploadViewModel upload = new(api, new Mock<IFilePicker>().Object, TimeProvider.System);
-    using (ViewerViewModel viewer = new(api))
-    {
-      Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, viewer)); // null! tests the guard.
-      Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, viewer)); // null! tests the guard.
-      Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, viewer)); // null! tests the guard.
-      Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, viewer)); // null! tests the guard.
-      Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, viewer)); // null! tests the guard.
-      Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!)); // null! tests the guard.
-    }
+    DocumentWorkspaceViewModel documents = new(api);
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!)); // null! tests the guard.
   }
 
   [Fact]
-  public async Task OpenResultCommand_SignedIn_OpensTheResultsBundleAtItsSheet()
+  public async Task OpenResultCommand_SignedIn_OpensAndActivatesATabAtTheResultsSheet()
   {
     Guid bundleId = Guid.NewGuid();
     Guid childId = Guid.NewGuid();
@@ -179,9 +177,11 @@ public class MainWindowViewModelTests
 
     await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 2", childId, bundleId));
 
-    Assert.True(viewModel.Viewer.IsOpen);
-    Assert.Equal("Document 10423", viewModel.Viewer.Title);
-    Assert.Equal("Page 2 of 2", viewModel.Viewer.PageLabel);
+    DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
+    Assert.Same(document, viewModel.Documents.ActiveDocument);
+    Assert.Equal(bundleId, document.BundleId);
+    Assert.Equal("Document 10423", document.Title);
+    Assert.Equal("Page 2 of 2", document.PageLabel);
   }
 
   [Fact]
@@ -193,12 +193,13 @@ public class MainWindowViewModelTests
     await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", Guid.NewGuid(), Guid.NewGuid()));
     await viewModel.OpenResultCommand.ExecuteAsync(null);
 
-    Assert.False(viewModel.Viewer.IsOpen);
+    Assert.Empty(viewModel.Documents.Documents);
+    Assert.True(viewModel.Documents.IsSearchActive);
     apiClient.Verify(c => c.GetBundleSheetsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]
-  public async Task OpenPreviewCommand_PreviewFlippedToAnotherPage_OpensTheViewerAtThatPage()
+  public async Task OpenPreviewCommand_PreviewFlippedToAnotherPage_OpensATabAtThatPage()
   {
     Guid bundleId = Guid.NewGuid();
     Guid childId = Guid.NewGuid();
@@ -213,8 +214,9 @@ public class MainWindowViewModelTests
 
     await viewModel.OpenPreviewCommand.ExecuteAsync(null);
 
-    Assert.True(viewModel.Viewer.IsOpen);
-    Assert.Equal("Page 2 of 2", viewModel.Viewer.PageLabel);
+    DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
+    Assert.Same(document, viewModel.Documents.ActiveDocument);
+    Assert.Equal("Page 2 of 2", document.PageLabel);
   }
 
   [Fact]
@@ -226,12 +228,12 @@ public class MainWindowViewModelTests
 
     await viewModel.OpenPreviewCommand.ExecuteAsync(null);
 
-    Assert.False(viewModel.Viewer.IsOpen);
+    Assert.Empty(viewModel.Documents.Documents);
     apiClient.Verify(c => c.GetBundleSheetsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]
-  public async Task SignOutCommand_ViewerOpen_ClosesTheViewer()
+  public async Task SignOutCommand_DocumentsOpen_ClosesThemAll()
   {
     Guid bundleId = Guid.NewGuid();
     Mock<IScriniumApiClient> apiClient = new();
@@ -241,11 +243,12 @@ public class MainWindowViewModelTests
     MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
     await viewModel.SignInCommand.ExecuteAsync(null);
     await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
+    Assert.Single(viewModel.Documents.Documents);
 
     await viewModel.SignOutCommand.ExecuteAsync(null);
 
-    Assert.False(viewModel.Viewer.IsOpen);
-    Assert.Null(viewModel.Viewer.CurrentPdf);
+    Assert.Empty(viewModel.Documents.Documents);
+    Assert.True(viewModel.Documents.IsSearchActive);
   }
 
   [Fact]
@@ -467,7 +470,7 @@ public class MainWindowViewModelTests
   }
 
   [Fact]
-  public async Task SessionEnded_SignedIn_ShowsTheMessageSignsOutAndChecksTheApiAgain()
+  public async Task SessionEnded_SignedIn_ShowsTheMessageSignsOutClosesTheDocumentsAndChecksTheApiAgain()
   {
     // No UI context: the view model then handles the event on the raising thread.
     SynchronizationContext.SetSynchronizationContext(null);
@@ -482,14 +485,20 @@ public class MainWindowViewModelTests
     apiClient.SetupSequence(c => c.ProbeAsync(It.IsAny<CancellationToken>()))
       .ReturnsAsync(ApiStatus.Reachable)
       .ReturnsAsync(ApiStatus.SignInRequired);
+    Guid bundleId = Guid.NewGuid();
+    apiClient.Setup(c => c.GetBundleSheetsAsync(bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(bundleId, 10423, [new BundleSheet(bundleId, 1)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
     MainWindowViewModel viewModel = CreateViewModel(apiClient, auth);
     await viewModel.SignInCommand.ExecuteAsync(null);
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
     time.Advance(TimeSpan.FromMinutes(10));
 
     // An API call needs the token; Keycloak refuses to renew it.
     await auth.GetAccessTokenAsync(TestContext.Current.CancellationToken);
 
     Assert.False(viewModel.IsSignedIn);
+    Assert.Empty(viewModel.Documents.Documents);
     Assert.Null(viewModel.SignedInAs);
     Assert.Equal(MainWindowViewModel.SessionEndedMessage, viewModel.SignInError);
     Assert.True(viewModel.HasSignInError);
@@ -618,6 +627,6 @@ public class MainWindowViewModelTests
       Options,
       new SearchViewModel(apiClient.Object, TimeProvider.System),
       new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System),
-      new ViewerViewModel(apiClient.Object));
+      new DocumentWorkspaceViewModel(apiClient.Object));
   }
 }

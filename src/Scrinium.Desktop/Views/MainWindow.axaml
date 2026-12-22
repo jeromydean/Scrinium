@@ -1,12 +1,12 @@
-<!-- The main window: the shell (rail, top bar, status bar; UI-16) around the area views. -->
+<!-- The main window: the shell (rail, top bar, status bar; UI-16) around the dock (DOCK-1), whose
+     first tab is the search screen and whose other tabs are the open documents. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
         xmlns:vm="using:Scrinium.Client.ViewModels"
         xmlns:views="using:Scrinium.Desktop.Views"
         xmlns:shell="using:Scrinium.Desktop.Views.Shell"
-        xmlns:search="using:Scrinium.Desktop.Views.Search"
-        xmlns:viewerArea="using:Scrinium.Desktop.Views.Viewer"
+        xmlns:dock="using:Dock.Avalonia.Controls"
         xmlns:uploads="using:Scrinium.Desktop.Views.Uploads"
         x:Class="Scrinium.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
@@ -44,10 +44,8 @@
 
       <uploads:UploadsPaneView x:Name="UploadsArea" DockPanel.Dock="Right" />
 
-      <Panel>
-        <search:SearchView x:Name="SearchArea" IsVisible="{Binding !Viewer.IsOpen}" />
-        <viewerArea:ViewerView x:Name="ViewerArea" Margin="16" IsVisible="{Binding Viewer.IsOpen}" />
-      </Panel>
+      <!-- The search tab and the document tabs; the code-behind gives it its factory and layout. -->
+      <dock:DockControl x:Name="DocumentDock" InitializeLayout="False" InitializeFactory="True" />
     </DockPanel>
 
     <!-- Shown while files are dragged over the window. Never hit-tested, so drops reach the window. -->

@@ -7,8 +7,8 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// The main window: shows the API's address, whether it can be reached and who is signed in, and
-/// holds the search (<see cref="Search"/>), the uploads (<see cref="Upload"/>) and the page viewer
-/// (<see cref="Viewer"/>).
+/// holds the search (<see cref="Search"/>), the uploads (<see cref="Upload"/>) and the open
+/// documents (<see cref="Documents"/>, DOCK-1).
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject
 {
@@ -29,19 +29,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
     IOptions<ScriniumClientOptions> options,
     SearchViewModel search,
     UploadViewModel upload,
-    ViewerViewModel viewer)
+    DocumentWorkspaceViewModel documents)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(authentication);
     ArgumentNullException.ThrowIfNull(options);
     ArgumentNullException.ThrowIfNull(search);
     ArgumentNullException.ThrowIfNull(upload);
-    ArgumentNullException.ThrowIfNull(viewer);
+    ArgumentNullException.ThrowIfNull(documents);
     _apiClient = apiClient;
     _authentication = authentication;
     Search = search;
     Upload = upload;
-    Viewer = viewer;
+    Documents = documents;
     ApiBaseUrl = options.Value.ApiBaseUrl.ToString();
     ApiHost = options.Value.ApiBaseUrl.Authority;
     HidePlanned = options.Value.HidePlanned;
@@ -67,8 +67,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary>The upload list.</summary>
   public UploadViewModel Upload { get; }
 
-  /// <summary>The page viewer, which replaces the result list while it is open.</summary>
-  public ViewerViewModel Viewer { get; }
+  /// <summary>The open documents, shown as tabs beside the search tab (DOCK-1).</summary>
+  public DocumentWorkspaceViewModel Documents { get; }
 
   /// <summary>The result of the last check, or <c>null</c> while none has finished.</summary>
   [ObservableProperty]
@@ -215,16 +215,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
     await Search.SearchCommand.ExecuteAsync(null);
   }
 
-  /// <summary>Opens a search result's bundle in the viewer, at the result's sheet.</summary>
+  /// <summary>Opens a search result's bundle in a document tab at the result's sheet, and activates it.</summary>
   [RelayCommand(AllowConcurrentExecutions = true)]
   private Task OpenResultAsync(SearchResultItem? item) =>
-    item is null || !IsSignedIn ? Task.CompletedTask : Viewer.OpenAsync(item.BundleId, item.SheetId);
+    item is null || !IsSignedIn ? Task.CompletedTask : Documents.OpenAsync(item.BundleId, item.SheetId);
 
-  /// <summary>Opens the previewed bundle in the viewer, at the page the preview shows.</summary>
+  /// <summary>Opens the previewed bundle in a document tab at the page the preview shows, and activates it.</summary>
   [RelayCommand(AllowConcurrentExecutions = true)]
   private Task OpenPreviewAsync() =>
     IsSignedIn && Search.Preview.BundleId is Guid bundleId && Search.Preview.CurrentSheetId is Guid sheetId
-      ? Viewer.OpenAsync(bundleId, sheetId)
+      ? Documents.OpenAsync(bundleId, sheetId)
       : Task.CompletedTask;
 
   // The upload list stays: it is a record of this session's uploads. Files still being processed
@@ -237,7 +237,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Task signingOut = _authentication.SignOutAsync(ct);
     Upload.StopPolling();
     RefreshSignedIn();
-    Viewer.Close();
+    Documents.CloseAll();
     Search.Clear();
     await CheckApiAsync(ct);
     await signingOut;
@@ -255,10 +255,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
   }
 
+  // The open documents close: their pages can no longer be fetched.
   private void ShowSessionEnded()
   {
     Upload.StopPolling();
     RefreshSignedIn();
+    Documents.CloseAll();
     SignInError = SessionEndedMessage;
     CheckApiCommand.Execute(null);
   }

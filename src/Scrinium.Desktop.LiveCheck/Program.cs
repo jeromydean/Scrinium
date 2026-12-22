@@ -1,5 +1,8 @@
 using System.Globalization;
+using System.Runtime.ExceptionServices;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,7 +12,6 @@ using Scrinium.Client.Authentication;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.LiveCheck.Checks;
-using Scrinium.Desktop.Viewer;
 using Scrinium.Desktop.Views;
 
 namespace Scrinium.Desktop.LiveCheck;
@@ -24,6 +26,9 @@ internal static class Program
   // Add a new check here (one per UI behavior; see Checks/).
   private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new ShellCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck(), new SearchScreenCheck(), new PlannedCheck()];
 
+  // Checks that need the real desktop platform and real web views; run with --real-window (DOCK-1).
+  private static readonly ILiveCheck[] RealWindowChecks = [new DockingWebViewCheck()];
+
   // The Keycloak client get-dev-token.ps1 gets tokens from; a refresh must use the client that issued the token.
   private const string DevClientId = "scrinium-dev";
 
@@ -37,9 +42,11 @@ internal static class Program
         Environment.GetEnvironmentVariable(LiveCheckOptions.TokenVariable),
         Path.Combine(AppContext.BaseDirectory, "screenshots"),
         Environment.GetEnvironmentVariable(LiveCheckOptions.RefreshTokenVariable));
-      if (options.Only is { } only && !Checks.Any(c => string.Equals(c.Name, only, StringComparison.OrdinalIgnoreCase)))
+      ILiveCheck[] checks = options.RealWindow ? RealWindowChecks : Checks;
+      if (options.Only is { } only && !checks.Any(c => string.Equals(c.Name, only, StringComparison.OrdinalIgnoreCase)))
       {
-        throw new ArgumentException($"No check named '{only}'. Checks: {string.Join(", ", Checks.Select(c => c.Name))}.");
+        string kind = options.RealWindow ? "Real-window checks" : "Checks (add --real-window for the real-window ones)";
+        throw new ArgumentException($"No check named '{only}'. {kind}: {string.Join(", ", checks.Select(c => c.Name))}.");
       }
     }
     catch (ArgumentException ex)
@@ -49,14 +56,69 @@ internal static class Program
       return LiveCheckReport.UsageError;
     }
 
+    if (options.RealWindow)
+    {
+      return await RunRealWindowAsync(options);
+    }
+
     // Not disposed: HeadlessUnitTestSession.Dispose() never returned when called here (the run had
     // finished and the window was closed), so the process hung. The process ends right after anyway.
     HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(LiveCheckApp));
     return await session.Dispatch(() => RunAsync(options, Console.Out, CancellationToken.None), CancellationToken.None);
   }
 
+  // The real desktop platform on its own UI thread (STA on Windows, as the app's [STAThread] Main):
+  // the main window with real web views, and the system mouse for the docking drags.
+  private static Task<int> RunRealWindowAsync(LiveCheckOptions options)
+  {
+    TaskCompletionSource<int> finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    Thread uiThread = new(() =>
+    {
+      ExceptionDispatchInfo? failure = null;
+      int exitCode = LiveCheckReport.Failed;
+      AppBuilder.Configure<App>()
+        .UsePlatformDetect()
+        .LogToTrace()
+        .AfterSetup(builder => Dispatcher.UIThread.Post(() => _ = RunThenShutDownAsync()))
+        .StartWithClassicDesktopLifetime([], ShutdownMode.OnExplicitShutdown);
+      if (failure is null)
+      {
+        finished.SetResult(exitCode);
+      }
+      else
+      {
+        finished.SetException(failure.SourceException);
+      }
+
+      async Task RunThenShutDownAsync()
+      {
+        try
+        {
+          exitCode = await RunAsync(options, Console.Out, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+          // Rethrown from Main once the platform has shut down.
+          failure = ExceptionDispatchInfo.Capture(ex);
+        }
+        finally
+        {
+          (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown(exitCode);
+        }
+      }
+    });
+    if (OperatingSystem.IsWindows())
+    {
+      uiThread.SetApartmentState(ApartmentState.STA);
+    }
+
+    uiThread.Start();
+    return finished.Task;
+  }
+
   private static async Task<int> RunAsync(LiveCheckOptions options, TextWriter output, CancellationToken ct)
   {
+    ILiveCheck[] checks = options.RealWindow ? RealWindowChecks : Checks;
     ServiceCollection services = new();
     // The real dev realm: renewing the token goes to Keycloak like in the app.
     services.AddScriniumClient(new ClientSettings(options.ApiUrl, ScriniumClientOptions.DefaultAuthority));
@@ -69,11 +131,13 @@ internal static class Program
       MainWindowViewModel viewModel = provider.GetRequiredService<MainWindowViewModel>();
       await output.WriteLineAsync($"UI live check against {options.ApiUrl}");
 
-      MainWindow window = new() { DataContext = viewModel, Width = 1440, Height = 900 };
+      MainWindow window = options.RealWindow ? RealWindow(viewModel) : new() { DataContext = viewModel, Width = 1440, Height = 900 };
+      if (!options.RealWindow)
+      {
+        // WebView2 can't run headless; checks read the page PDFs from the view model instead.
+        window.PageWebViewFactory = () => null;
+      }
 
-      // WebView2 can't run headless; checks read the page PDFs from the view model instead.
-      NamedControlFinder.Find<PdfPageView>(window, "PageView").WebViewFactory = () => null;
-      NamedControlFinder.Find<PdfPageView>(window, "PreviewPageView").WebViewFactory = () => null;
       window.Show();
       try
       {
@@ -108,7 +172,7 @@ internal static class Program
         {
           Tokens = new LiveTokens(options.Token, options.RefreshToken is not null, provider.GetRequiredService<ITokenStore>()),
         };
-        IReadOnlyList<CheckResult> results = await LiveCheckRunner.RunAsync(Checks, options.Only, async check =>
+        IReadOnlyList<CheckResult> results = await LiveCheckRunner.RunAsync(checks, options.Only, async check =>
         {
           await output.WriteLineAsync($"  ....  {check.Name}");
           session.Reset();
@@ -128,4 +192,14 @@ internal static class Program
       }
     }
   }
+
+  // Smaller than the screen and at its left, so a tab can be dragged out of it to float.
+  private static MainWindow RealWindow(MainWindowViewModel viewModel) => new()
+  {
+    DataContext = viewModel,
+    Width = 1200,
+    Height = 800,
+    WindowStartupLocation = WindowStartupLocation.Manual,
+    Position = new PixelPoint(40, 40),
+  };
 }
