@@ -29,6 +29,7 @@ public sealed partial class IngestionPipeline
   private readonly ConvertStage _convert;
   private readonly SplitStage _split;
   private readonly ExtractStage _extract;
+  private readonly OcrStage _ocr;
   private readonly AttachStage _attach;
   private readonly IIdGenerator _idGenerator;
   private readonly TimeProvider _timeProvider;
@@ -47,6 +48,7 @@ public sealed partial class IngestionPipeline
     ConvertStage convert,
     SplitStage split,
     ExtractStage extract,
+    OcrStage ocr,
     AttachStage attach,
     IIdGenerator idGenerator,
     TimeProvider timeProvider,
@@ -62,6 +64,7 @@ public sealed partial class IngestionPipeline
     ArgumentNullException.ThrowIfNull(convert);
     ArgumentNullException.ThrowIfNull(split);
     ArgumentNullException.ThrowIfNull(extract);
+    ArgumentNullException.ThrowIfNull(ocr);
     ArgumentNullException.ThrowIfNull(attach);
     ArgumentNullException.ThrowIfNull(idGenerator);
     ArgumentNullException.ThrowIfNull(timeProvider);
@@ -76,6 +79,7 @@ public sealed partial class IngestionPipeline
     _convert = convert;
     _split = split;
     _extract = extract;
+    _ocr = ocr;
     _attach = attach;
     _idGenerator = idGenerator;
     _timeProvider = timeProvider;
@@ -155,6 +159,7 @@ public sealed partial class IngestionPipeline
     IngestionStage.Convert => _convert.RunAsync(job, worker, ct),
     IngestionStage.Split => _split.RunAsync(job, worker, ct),
     IngestionStage.Extract => _extract.RunAsync(job, worker, ct),
+    IngestionStage.Ocr => _ocr.RunAsync(job, worker, ct),
     IngestionStage.Attach => _attach.RunAsync(job, worker, ct),
     _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "No stage runs a finished job."),
   };

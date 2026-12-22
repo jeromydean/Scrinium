@@ -114,10 +114,31 @@ public class SheetTests
   public void SetPageText_Null_MeansNotExtracted()
   {
     Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), BundleId, 1, SourceFileId, 0, UploadedAt, Uploader);
-    sheet.SetPageText("text");
+    sheet.SetPageText("text", PageTextSource.Ocr);
 
-    sheet.SetPageText(null);
+    sheet.SetPageText(null, null);
 
     Assert.Null(sheet.PageText);
+    Assert.Null(sheet.PageTextSource);
+  }
+
+  [Fact]
+  public void SetPageText_TextAndSource_SetsBoth()
+  {
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), BundleId, 1, SourceFileId, 0, UploadedAt, Uploader);
+
+    sheet.SetPageText("scanned words", PageTextSource.Ocr);
+
+    Assert.Equal(("scanned words", (PageTextSource?)PageTextSource.Ocr), (sheet.PageText, sheet.PageTextSource));
+  }
+
+  [Theory]
+  [InlineData("text", false)]
+  [InlineData(null, true)]
+  public void SetPageText_OnlyOneOfTextAndSource_ThrowsArgumentException(string? text, bool hasSource)
+  {
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), BundleId, 1, SourceFileId, 0, UploadedAt, Uploader);
+
+    Assert.Throws<ArgumentException>(() => sheet.SetPageText(text, hasSource ? PageTextSource.TextLayer : null));
   }
 }

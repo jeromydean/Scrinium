@@ -204,6 +204,11 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<int>("SourceIndex")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("Text")
                         .IsRequired()
                         .HasColumnType("text");

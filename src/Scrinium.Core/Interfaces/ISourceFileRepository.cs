@@ -39,6 +39,21 @@ public interface ISourceFileRepository
   Task ReplacePageTextsAsync(Identity sourceFileId, IReadOnlyCollection<PageText> pageTexts, CancellationToken ct = default);
 
   /// <summary>
+  /// Returns the page texts stored for a source file, ordered by <see cref="PageText.SourceIndex"/>. Empty for
+  /// a file without page texts or an unknown file. The texts are not tracked for changes.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="sourceFileId"/> is null.</exception>
+  Task<IReadOnlyList<PageText>> GetPageTextsAsync(Identity sourceFileId, CancellationToken ct = default);
+
+  /// <summary>
+  /// Inserts the given page texts of a source file, replacing a stored text of the same page; the file's other
+  /// pages keep theirs (unlike <see cref="ReplacePageTextsAsync"/>). Saves immediately.
+  /// </summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  /// <exception cref="ArgumentException">A page text belongs to another file, or a page is given twice.</exception>
+  Task UpsertPageTextsAsync(Identity sourceFileId, IReadOnlyCollection<PageText> pageTexts, CancellationToken ct = default);
+
+  /// <summary>
   /// Replaces every metadata pair of a source file with <paramref name="metadata"/>, so a retried
   /// extraction leaves one set. Saves immediately.
   /// </summary>

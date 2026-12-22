@@ -7,7 +7,7 @@ namespace Scrinium.Infrastructure.Search.Solr;
 /// <summary>
 /// Maps one sheet's <see cref="SheetIndexEntry"/> to its Solr document, filed under its bundle
 /// (<see cref="SolrDocumentIds.ForSheet(Core.ValueObjects.Identity, Core.ValueObjects.Identity)"/>): the
-/// sheet's own fields, its bundle's id and document number, its upload facts, and its original file's
+/// sheet's own fields, its page text and where it came from, its bundle's id and document number, its upload facts, and its original file's
 /// name, type, size and metadata. It carries no tokens: access comes from the bundle document. Fields
 /// without a value are left out.
 /// </summary>
@@ -58,6 +58,7 @@ public static class SolrSheetDocument
       // Null means "not extracted yet": leave the field out rather than index an empty page. The
       // highlight markers are removed so a snippet's markers can only come from Solr.
       document.Add(SolrQuery.PageTextField, SearchSnippet.StripMarkers(sheet.PageText));
+      document.Add(SolrQuery.TextSourceField, TextSourceValue(sheet.PageTextSource));
     }
 
     if (FileExtension(file.FileName) is string extension)
@@ -68,6 +69,15 @@ public static class SolrSheetDocument
     AddMetadata(document, entry.Metadata);
     return document;
   }
+
+  /// <summary>Returns the <c>text_source</c> value of a page text's source.</summary>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="source"/> is null or unknown.</exception>
+  public static string TextSourceValue(PageTextSource? source) => source switch
+  {
+    PageTextSource.TextLayer => SolrQuery.TextSourceTextLayer,
+    PageTextSource.Ocr => SolrQuery.TextSourceOcr,
+    _ => throw new ArgumentOutOfRangeException(nameof(source), source, "A page text needs a known source."),
+  };
 
   /// <summary>
   /// Returns the lowercase extension of <paramref name="fileName"/> without the dot (the part after the

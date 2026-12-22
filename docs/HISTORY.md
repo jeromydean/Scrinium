@@ -2,6 +2,14 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-21: ING-3 OCR in the ingestion pipeline, and `text_source`
+
+- [x] **ING-3** ([spec](tasks/ING-3.md), approved 2026-12-21; spike [docs/benchmarks/ING-3.md](benchmarks/ING-3.md)) OCR of pages without a usable text layer, Tesseract through Tika's `ocr` preset.
+  - ING-3a: the preset in `docker/tika/tika-config.json` (OCR only, 300 DPI, `eng+deu`), `TikaOcr` behind `IPageOcr` (`PUT tika/preset/ocr/xml`, `Http:Resilience:Ocr`), container tests against the real Tika.
+  - ING-3b: `IngestionStage.Ocr` between Extract and Attach (`OcrStage`; `OcrPagePlanner`: no row or fewer than `Processing:Ocr:MinTextLayerChars` = 20 letters and digits, the text with more wins; batches of `Processing:Ocr:BatchDuration`, default a third of the lease; a refused page stores `""` from OCR; conversions are not OCR'd). `Ready` moved from Extract to Ocr, so a job reusing the file waits for its OCR text. `PageTexts.Source` (`TextLayer`/`Ocr`, migration `PageTextSource`), `Sheet.PageTextSource`, `ISourceFileRepository.GetPageTextsAsync`/`UpsertPageTextsAsync`, Solr `text_source` (`text_layer`/`ocr`). UI live check `ocr-search` (`OcrSearchCheck`, a 200 DPI PNG scan from `SyntheticScan`). Dev stack reset.
+  - Pre-existing bug fixed: `PdfImagePage` saved `/Contents []` (image page PDFs were blank to PDFBox, so OCR read nothing); now the content stream is its own object.
+  - Verified: build 0 warnings, all tests, `container-tests.ps1` 101/101, live checks `ocr-search`, `page-text-search`, `result-row`, `real-pages`, `upload-processing` PASS (screenshots looked at). Follow-ups: ING-6 (garbled text layers), ING-7 (limits on OCR work).
+
 ## 2026-12-21: OPS-6 Tika 4.x, and ISSUE-14 rendition claim deadlock
 
 - [x] **OPS-6** ([spec](tasks/OPS-6.md); decided by the user 2026-12-21) Tika moved from `apache/tika:3.4.0.0-full` to `apache/tika:4.3.0-full` (newest stable 4.x; `4.3.0-1-full` is the same digest). Re-run of the ING-5 spike in `docs/benchmarks/ING-5.md` ("Re-run on Tika 4.3.0"). What 4.x changed and what was done:

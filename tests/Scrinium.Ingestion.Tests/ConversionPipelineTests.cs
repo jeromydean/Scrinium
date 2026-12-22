@@ -105,6 +105,21 @@ public sealed class ConversionPipelineTests : IDisposable
   }
 
   [Fact]
+  public async Task ProcessNextAsync_DocxConversionWithoutPageTexts_IsNotReadByOcrAndBothFilesBecomeReady()
+  {
+    // OCR of Office originals is out of scope (ING-3): a conversion's pages keep what the text layer gave.
+    _harness.PageTexts.PageCount = 0;
+    await UploadDocxAsync();
+
+    await _harness.ProcessAllAsync();
+
+    Assert.Empty(_harness.Ocr.Calls);
+    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.All(await Db.SourceFiles.ToListAsync(TestContext.Current.CancellationToken), f => Assert.Equal(SourceFileStatus.Ready, f.Status));
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
+  }
+
+  [Fact]
   public async Task ProcessNextAsync_SameDocxTwice_ConvertsOnceAndAttachesBothUploadsToTheSameConversion()
   {
     IngestionAccepted first = await UploadDocxAsync();

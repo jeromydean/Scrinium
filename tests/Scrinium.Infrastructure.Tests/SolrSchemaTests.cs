@@ -64,6 +64,13 @@ public class SolrSchemaTests
     Assert.Contains(new SolrFieldDefinition("page_text", "text_en"), SolrSchema.RequiredFields);
   }
 
+  [Fact]
+  public void RequiredFields_TextSource_IsASingleValuedString()
+  {
+    // ING-3: where page_text came from, "text_layer" or "ocr", filtered and faceted exactly.
+    Assert.Contains(new SolrFieldDefinition("text_source", "string"), SolrSchema.RequiredFields);
+  }
+
   [Theory]
   [InlineData("uploaded_at", "pdate", false)]
   [InlineData("uploaded_by", "string", false)]

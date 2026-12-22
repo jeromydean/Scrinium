@@ -80,9 +80,12 @@ public sealed class IngestionHarness : IDisposable
   /// <summary>The fake page-text extractor the pipeline uses unless another is given.</summary>
   public FakePageTextExtractor PageTexts { get; } = new();
 
+  /// <summary>The fake OCR the pipeline uses unless another is given.</summary>
+  public FakePageOcr Ocr { get; } = new();
+
   /// <summary>
-  /// Makes a pipeline with <see cref="Splitter"/>, <see cref="Converter"/>, <see cref="PageTexts"/>, a pass-through
-  /// preparer and the mock metadata extractor unless others are given.
+  /// Makes a pipeline with <see cref="Splitter"/>, <see cref="Converter"/>, <see cref="PageTexts"/>, <see cref="Ocr"/>,
+  /// a pass-through preparer and the mock metadata extractor unless others are given.
   /// </summary>
   public IngestionPipeline CreatePipeline(
     IDocumentSplitter? splitter = null,
@@ -91,9 +94,12 @@ public sealed class IngestionHarness : IDisposable
     int maxAttempts = IngestionRetry.MaxAttempts,
     IDocumentConverter? converter = null,
     IConversionInputPreparer? preparer = null,
-    IPageTextExtractor? pageTextExtractor = null)
+    IPageTextExtractor? pageTextExtractor = null,
+    IPageOcr? ocr = null,
+    OcrOptions? ocrOptions = null)
   {
-    IOptions<ProcessingOptions> options = Options.Create(new ProcessingOptions { MaxAttempts = maxAttempts });
+    IOptions<ProcessingOptions> options = Options.Create(new ProcessingOptions { MaxAttempts = maxAttempts, Ocr = ocrOptions ?? new OcrOptions() });
+    IDocumentSplitter pageSplitter = splitter ?? Splitter;
     IStorageService blobs = storage ?? Storage;
     SourceFileRepository sourceFiles = new(Db);
     BundleRepository bundles = new(Db);
@@ -108,8 +114,9 @@ public sealed class IngestionHarness : IDisposable
       sheets,
       outbox,
       new ConvertStage(Db, blobs, sourceFiles, jobs, preparer ?? new PassThroughConversionInputPreparer(), converter ?? Converter, Ids, options, NullLogger<ConvertStage>.Instance),
-      new SplitStage(Db, blobs, sourceFiles, jobs, splitter ?? Splitter, options),
+      new SplitStage(Db, blobs, sourceFiles, jobs, pageSplitter, options),
       new ExtractStage(Db, blobs, sourceFiles, jobs, extractor ?? new MockFileMetadataExtractor(), pageTextExtractor ?? PageTexts, options, NullLogger<ExtractStage>.Instance),
+      new OcrStage(Db, blobs, sourceFiles, jobs, ocr ?? Ocr, pageSplitter, Time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(Db, sourceFiles, bundles, sheets, outbox, jobs, Ids, Time, options),
       Ids,
       Time,

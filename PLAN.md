@@ -9,13 +9,13 @@ Read **Current focus** at the start of every task, then only the item your task 
 _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-21
-- **Goal:** ING-3 (OCR) ahead of SEC-1/SEC-2 (roadmap section 0); normal priority order resumes once it ships.
-- **Last done:** ING-3a. Spike in `docs/benchmarks/ING-3.md`: Tika 4.x preset `ocr` in `docker/tika/tika-config.json` (OCR only, 300 DPI, `eng+deu`; `allowPerRequestConfig` stays off), 0.4–2 s per page, accuracy 1.000 synthetic / 0.955–0.998 real forms, rotation handled by default. `TikaOcr` (`IPageOcr`, `PUT tika/preset/ocr/xml`, one page per request, `Http:Resilience:Ocr`) is registered in the processing worker; nothing calls it yet.
-- **Next:** ING-3b per `docs/tasks/ING-3.md`: `IngestionStage.Ocr` between Extract and Attach (batches of a third of the lease; `Ready` moves from Extract to Ocr), `OcrPagePlanner` (`MinTextLayerChars` 20), `PageText.Source` + EF migration, `text_source` in Solr, `OcrSearchCheck` live check, docs, dev stack reset.
+- **Goal:** roadmap section 0 is done (ING-5, ING-3); normal priority order resumes with section 2 (SEC-1/SEC-2, each needs a spec reviewed first).
+- **Last done:** ING-3b. `OcrStage` between Extract and Attach (pages without a row or with under 20 letters/digits in the text layer, batches of a third of the lease, marks files `Ready`), `PageTexts.Source` (migration `PageTextSource`), `text_source` in Solr, `OcrSearchCheck` live check (PASS; `page-text-search`, `result-row`, `real-pages`, `upload-processing` PASS). Fixed a pre-existing bug: image page PDFs (`PdfImagePage`) had `/Contents []`, so Tika saw blank pages. As-built notes at the end of `docs/tasks/ING-3.md`.
+- **Next:** spec SEC-1 (or the user's pick) from `docs/TASK_TEMPLATE.md`, then stop for review.
 - **Benchmark:** `.\docker\search-benchmark.ps1` (container `scrinium-bench-solr`, port 8984, stopped; volume keeps the 10M index, ~17 GiB). Ask the user before `-Remove`.
 - **Blockers:** `Microsoft.Bcl.Cryptography` (API) and `System.Security.Cryptography.Pkcs` (Ingestion) pinned to 10.0.16 (NU1903).
-- **Dev stack:** Podman, not Docker. Up; Tika restarted 2026-12-21 so it serves the `ocr` preset. A Tika config change needs `podman restart scrinium-tika` (the file is mounted, not rebuilt).
-- **Watch out:** in Git Bash, pass `MSYS_NO_PATHCONV=1` to `podman run`/`exec` with container paths. A missing preset is a 404, which `TikaOcr` treats as retryable (not "page unreadable"). The OCR answer's text sits in `div class="ocr"` inside the page div. Tika 4.x: a parse timeout is a 503, ~4 children of 1 GB. The container test project has 99 tests (90 need containers, incl. the 6 `TikaOcrTests`). ISSUE-12, ISSUE-10.
+- **Dev stack:** Podman, not Docker. Reset 2026-12-21 for ING-3b (`down.ps1 -Volumes`, `up.ps1`); up. A Tika config change needs `podman restart scrinium-tika`.
+- **Watch out:** in Git Bash, pass `MSYS_NO_PATHCONV=1` to `podman run`/`exec` with container paths. `get-dev-token.ps1 -Quiet` prints only the token; the upload route is `POST /api/documents/upload`. A scan stays `Processing` until every page is OCR'd (ING-7). Container tests: 101 (92 need containers). ISSUE-12, ISSUE-10.
 
 ## Non-goals (don't build these)
 
@@ -25,8 +25,7 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 ## Roadmap (open items, highest priority first)
 
 ### 0. Ingestion intelligence (reprioritized 2026-12-21, ahead of everything below)
-The user moved ING-5 and ING-3 ahead of section 2 (Security & compliance), to resume normal priority order once both ship. ING-5 is done (2026-12-21, `docs/HISTORY.md`); ING-3 needs a spec in `docs/tasks/` reviewed before code.
-- [ ] **ING-3** OCR in the ingestion pipeline (only pages without a text layer once ING-5 extracts existing text). Also record where each page's text came from (text layer vs OCR) and index it as `text_source` (reserved by SEARCH-2). Runs as a stage of the ARCH-3 pipeline, after ARCH-3 and ING-5 (both done). **OCR decided 2026-12-20:** Tesseract through the Tika image variant that includes it (with language packs); confirm speed and quality in a spike. Spec: [docs/tasks/ING-3.md](docs/tasks/ING-3.md) (approved 2026-12-21). **ING-3a done 2026-12-21** (spike `docs/benchmarks/ING-3.md`, Tika's `ocr` preset, `TikaOcr` behind `IPageOcr`, registered but not called yet); **ING-3b next** (the Ocr stage, `PageTexts.Source`, `text_source`).
+The user moved ING-5 and ING-3 ahead of section 2 (Security & compliance), to resume normal priority order once both ship. Both are done (2026-12-21, `docs/HISTORY.md`).
 
 ### 1. Architecture foundations
 Added 2026-12-20 from the architecture review (`docs/ARCHITECTURE_REVIEW.md`, decisions in `docs/ARCHITECTURE.md` "Decided changes"); ahead of the desktop client items, agreed with the user. Each needs a spec in `docs/tasks/` reviewed before code.

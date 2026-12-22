@@ -270,5 +270,108 @@ public sealed class SourceFileRepositoryTests : IDisposable
     Assert.Empty(await _repository.GetMetadataForFilesAsync([Identity.FromGuid(Guid.NewGuid())], TestContext.Current.CancellationToken));
   }
 
+  [Fact]
+  public async Task GetPageTextsAsync_StoredTexts_ReturnsTheFilesTextsByPageWithTheirSources()
+  {
+    SourceFile file = await AddPdfAsync(HashA);
+    SourceFile other = await AddPdfAsync(HashB);
+    await _repository.AddPageTextsAsync(
+      [
+        PageText.Create(file.Id, 1, "Scanned", PageTextSource.Ocr),
+        PageText.Create(file.Id, 0, "Text layer", PageTextSource.TextLayer),
+        PageText.Create(other.Id, 0, "Other file", PageTextSource.TextLayer),
+      ],
+      TestContext.Current.CancellationToken);
+    _database.Context.ChangeTracker.Clear();
+
+    IReadOnlyList<PageText> texts = await _repository.GetPageTextsAsync(file.Id, TestContext.Current.CancellationToken);
+
+    Assert.Equal([(0, "Text layer", PageTextSource.TextLayer), (1, "Scanned", PageTextSource.Ocr)], texts.Select(t => (t.SourceIndex, t.Text, t.Source)));
+    Assert.Empty(_database.Context.ChangeTracker.Entries<PageText>());
+  }
+
+  [Fact]
+  public async Task GetPageTextsAsync_NoTexts_ReturnsEmpty()
+  {
+    SourceFile file = await AddPdfAsync(HashA);
+
+    Assert.Empty(await _repository.GetPageTextsAsync(file.Id, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task UpsertPageTextsAsync_SomePages_ReplacesThoseAndKeepsTheOthers()
+  {
+    SourceFile file = await AddPdfAsync(HashA);
+    await _repository.AddPageTextsAsync(
+      [
+        PageText.Create(file.Id, 0, "Keep me", PageTextSource.TextLayer),
+        PageText.Create(file.Id, 1, "Page 2", PageTextSource.TextLayer),
+      ],
+      TestContext.Current.CancellationToken);
+    IReadOnlyList<PageText> loaded = await _repository.GetPageTextsAsync(file.Id, TestContext.Current.CancellationToken);
+
+    await _repository.UpsertPageTextsAsync(
+      file.Id,
+      [PageText.Create(file.Id, 1, "Page 2 read by OCR", PageTextSource.Ocr), PageText.Create(file.Id, 2, "New page", PageTextSource.Ocr)],
+      TestContext.Current.CancellationToken);
+
+    _database.Context.ChangeTracker.Clear();
+    List<PageText> texts = await _database.Context.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(
+      [(0, "Keep me", PageTextSource.TextLayer), (1, "Page 2 read by OCR", PageTextSource.Ocr), (2, "New page", PageTextSource.Ocr)],
+      texts.Select(t => (t.SourceIndex, t.Text, t.Source)));
+    Assert.Equal(2, loaded.Count);
+  }
+
+  [Fact]
+  public async Task UpsertPageTextsAsync_SamePageTwiceInOneContext_KeepsTheLastText()
+  {
+    SourceFile file = await AddPdfAsync(HashA);
+    await _repository.UpsertPageTextsAsync(file.Id, [PageText.Create(file.Id, 0, "first", PageTextSource.Ocr)], TestContext.Current.CancellationToken);
+
+    await _repository.UpsertPageTextsAsync(file.Id, [PageText.Create(file.Id, 0, "second", PageTextSource.Ocr)], TestContext.Current.CancellationToken);
+
+    _database.Context.ChangeTracker.Clear();
+    PageText text = await _database.Context.PageTexts.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal("second", text.Text);
+  }
+
+  [Fact]
+  public async Task UpsertPageTextsAsync_Empty_ChangesNothing()
+  {
+    SourceFile file = await AddPdfAsync(HashA);
+    await _repository.AddPageTextsAsync([PageText.Create(file.Id, 0, "stays", PageTextSource.TextLayer)], TestContext.Current.CancellationToken);
+
+    await _repository.UpsertPageTextsAsync(file.Id, [], TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, await _database.Context.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task UpsertPageTextsAsync_TextOfAnotherFile_ThrowsArgumentException()
+  {
+    SourceFile file = await AddPdfAsync(HashA);
+    SourceFile other = await AddPdfAsync(HashB);
+
+    await Assert.ThrowsAsync<ArgumentException>(() => _repository.UpsertPageTextsAsync(
+      file.Id, [PageText.Create(other.Id, 0, "x", PageTextSource.Ocr)], TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task UpsertPageTextsAsync_PageGivenTwice_ThrowsArgumentException()
+  {
+    SourceFile file = await AddPdfAsync(HashA);
+
+    await Assert.ThrowsAsync<ArgumentException>(() => _repository.UpsertPageTextsAsync(
+      file.Id, [PageText.Create(file.Id, 0, "a", PageTextSource.Ocr), PageText.Create(file.Id, 0, "b", PageTextSource.Ocr)], TestContext.Current.CancellationToken));
+  }
+
+  private async Task<SourceFile> AddPdfAsync(string hash)
+  {
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-" + hash[0], "a.pdf", ContentTypes.Pdf, 10, hash, 3);
+    await _repository.AddAsync(file, TestContext.Current.CancellationToken);
+    return file;
+  }
+
   public void Dispose() => _database.Dispose();
 }

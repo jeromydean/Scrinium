@@ -6,7 +6,7 @@ namespace Scrinium.Ingestion.Tests;
 
 /// <summary>
 /// Blob storage in memory, so a test can upload a file and let the pipeline read it back. Uploaded keys
-/// are <c>blob-1</c>, <c>blob-2</c>, …. Every PUT and delete is recorded in order; safe for concurrent use.
+/// are <c>blob-1</c>, <c>blob-2</c>, …. Every PUT, open and delete is recorded in order; safe for concurrent use.
 /// </summary>
 public sealed class InMemoryStorage : IStorageService
 {
@@ -19,6 +19,9 @@ public sealed class InMemoryStorage : IStorageService
 
   /// <summary>Every <see cref="PutBlobAsync"/> call: key and content type.</summary>
   public List<(string Key, string ContentType)> Puts { get; } = [];
+
+  /// <summary>Every <see cref="OpenBlobAsync"/> call: the key.</summary>
+  public List<string> Opens { get; } = [];
 
   /// <summary>Every <see cref="DeleteBlobAsync"/> call.</summary>
   public List<string> Deletes { get; } = [];
@@ -55,6 +58,11 @@ public sealed class InMemoryStorage : IStorageService
 
   public Task<StoredBlob?> OpenBlobAsync(string blobKey, CancellationToken ct = default)
   {
+    lock (_gate)
+    {
+      Opens.Add(blobKey);
+    }
+
     StoredBlob? blob = _blobs.TryGetValue(blobKey, out (byte[] Content, string ContentType) stored)
       ? new StoredBlob(new MemoryStream(stored.Content, writable: false), stored.ContentType, stored.Content.Length)
       : null;

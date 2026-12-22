@@ -104,6 +104,7 @@ public static class Program
     builder.Services.AddScoped<ConvertStage>();
     builder.Services.AddScoped<SplitStage>();
     builder.Services.AddScoped<ExtractStage>();
+    builder.Services.AddScoped<OcrStage>();
     builder.Services.AddScoped<AttachStage>();
     builder.Services.AddScoped<IngestionPipeline>();
     builder.Services.AddScoped<RenditionRequestProcessor>();

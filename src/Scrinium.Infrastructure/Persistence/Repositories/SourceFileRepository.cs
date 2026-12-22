@@ -77,6 +77,49 @@ public sealed class SourceFileRepository : ISourceFileRepository
     await _context.SaveChangesAsync(ct);
   }
 
+  public async Task<IReadOnlyList<PageText>> GetPageTextsAsync(Identity sourceFileId, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sourceFileId);
+    return await _context.PageTexts
+      .AsNoTracking()
+      .Where(t => t.SourceFileId == sourceFileId)
+      .OrderBy(t => t.SourceIndex)
+      .ToListAsync(ct);
+  }
+
+  public async Task UpsertPageTextsAsync(Identity sourceFileId, IReadOnlyCollection<PageText> pageTexts, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sourceFileId);
+    ArgumentNullException.ThrowIfNull(pageTexts);
+    if (pageTexts.Any(t => t.SourceFileId != sourceFileId))
+    {
+      throw new ArgumentException($"Every page text must belong to source file {sourceFileId}.", nameof(pageTexts));
+    }
+
+    List<int> pages = pageTexts.Select(t => t.SourceIndex).ToList();
+    if (pages.Distinct().Count() != pages.Count)
+    {
+      throw new ArgumentException("A page can be given only once.", nameof(pageTexts));
+    }
+
+    if (pages.Count == 0)
+    {
+      return;
+    }
+
+    await _context.PageTexts.Where(t => t.SourceFileId == sourceFileId && pages.Contains(t.SourceIndex)).ExecuteDeleteAsync(ct);
+
+    // A text read through GetPageTextsAsync is not tracked, and one added here before is tracked under the
+    // same key: detach any tracked copy of these pages so the new rows can be added.
+    foreach (PageText tracked in _context.PageTexts.Local.Where(t => t.SourceFileId == sourceFileId && pages.Contains(t.SourceIndex)).ToList())
+    {
+      _context.Entry(tracked).State = EntityState.Detached;
+    }
+
+    await _context.PageTexts.AddRangeAsync(pageTexts, ct);
+    await _context.SaveChangesAsync(ct);
+  }
+
   public async Task ReplaceMetadataAsync(Identity sourceFileId, IReadOnlyCollection<SourceFileMetadata> metadata, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sourceFileId);

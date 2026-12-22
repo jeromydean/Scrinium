@@ -68,6 +68,22 @@ public sealed class SheetRepositoryTests : IDisposable
 
     Assert.NotNull(loaded);
     Assert.Null(loaded.PageText);
+    Assert.Null(loaded.PageTextSource);
+  }
+
+  [Theory]
+  [InlineData(PageTextSource.TextLayer)]
+  [InlineData(PageTextSource.Ocr)]
+  public async Task GetByIdAsync_PageHasText_SetsItsSource(PageTextSource source)
+  {
+    Sheet sheet = await AddSheetAsync(await AddBundleAsync(), 1024, sourceIndex: 0);
+    await AddPageTextAsync(0, "Scanned words", source);
+    _database.Context.ChangeTracker.Clear();
+
+    Sheet? loaded = await _repository.GetByIdAsync(sheet.Id, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(loaded);
+    Assert.Equal(source, loaded.PageTextSource);
   }
 
   [Fact]
@@ -102,6 +118,22 @@ public sealed class SheetRepositoryTests : IDisposable
     IReadOnlyList<Sheet> sheets = await _repository.GetByBundleAsync(bundle.Id, TestContext.Current.CancellationToken);
 
     Assert.Equal(["Page one", null], sheets.Select(s => s.PageText));
+  }
+
+  [Fact]
+  public async Task GetByBundleAsync_TextsFromBothSources_SetsEachSheetsSource()
+  {
+    Bundle bundle = await AddBundleAsync();
+    await AddSheetAsync(bundle, 1024, sourceIndex: 0);
+    await AddSheetAsync(bundle, 2048, sourceIndex: 1);
+    await AddSheetAsync(bundle, 3072, sourceIndex: 2);
+    await AddPageTextAsync(0, "Text layer", PageTextSource.TextLayer);
+    await AddPageTextAsync(1, "Scanned", PageTextSource.Ocr);
+    _database.Context.ChangeTracker.Clear();
+
+    IReadOnlyList<Sheet> sheets = await _repository.GetByBundleAsync(bundle.Id, TestContext.Current.CancellationToken);
+
+    Assert.Equal([PageTextSource.TextLayer, PageTextSource.Ocr, (PageTextSource?)null], sheets.Select(s => s.PageTextSource));
   }
 
   [Fact]
@@ -255,9 +287,9 @@ public sealed class SheetRepositoryTests : IDisposable
     return sheet;
   }
 
-  private async Task AddPageTextAsync(int sourceIndex, string text)
+  private async Task AddPageTextAsync(int sourceIndex, string text, PageTextSource source = PageTextSource.TextLayer)
   {
-    _database.Context.PageTexts.Add(PageText.Create(_sourceFile.Id, sourceIndex, text));
+    _database.Context.PageTexts.Add(PageText.Create(_sourceFile.Id, sourceIndex, text, source));
     await _database.Context.SaveChangesAsync();
   }
 }

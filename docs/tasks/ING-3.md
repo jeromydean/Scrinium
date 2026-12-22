@@ -1,6 +1,6 @@
 # ING-3: OCR in the ingestion pipeline, and `text_source`
 
-**PLAN item:** Roadmap §0 "Ingestion intelligence", ING-3 (reprioritized with the user 2026-12-21, ahead of SEC-1/SEC-2); decision row "OCR: Tesseract through Tika" in `docs/ARCHITECTURE.md`. Needs ARCH-3, ING-5 and OPS-6 (all done). **Status:** approved 2026-12-21 (the user accepted every recommendation in "Review questions"). **ING-3a done 2026-12-21**; the spike is done (`docs/benchmarks/ING-3.md`) and its corrections are written into this spec (marked *spike:*).
+**PLAN item:** Roadmap §0 "Ingestion intelligence", ING-3 (reprioritized with the user 2026-12-21, ahead of SEC-1/SEC-2); decision row "OCR: Tesseract through Tika" in `docs/ARCHITECTURE.md`. Needs ARCH-3, ING-5 and OPS-6 (all done). **Status:** approved 2026-12-21 (the user accepted every recommendation in "Review questions"). **ING-3a done 2026-12-21**; the spike is done (`docs/benchmarks/ING-3.md`) and its corrections are written into this spec (marked *spike:*). **ING-3b done 2026-12-21**; where the build differs from the design below, see "As built (ING-3b)" at the end.
 
 **Goal:** Every page that has no usable text layer (an image page, a scanned PDF page, a PDF whose text couldn't be read or didn't line up with its pages) gets its text from Tesseract through Tika before its sheets are attached, so search finds scanned documents. Every page text records where it came from (`text_layer` or `ocr`), and Solr indexes it as `text_source`.
 
@@ -187,3 +187,15 @@ Recommendations first; the user's answer replaces them.
 4. **OCR language.** Recommended: `eng` only for now, set in the Tika config, unless the spike shows `eng+deu` costs little (then `eng+deu`). Per-document language waits for SEARCH-5. Alternative: all the packs in the image (`eng+deu+fra+ita+spa`), likely several times slower per page.
 5. **Rotation.** Recommended: turn on Tesseract's orientation detection (`osd`) if the spike shows it fixes 90°/180° pages for under about 20% more time per page; otherwise leave it off and note sideways scans as a known gap.
 6. **A page OCR can't read** (422 or a malformed answer for that one page). Recommended: store `""` with source `ocr` and a warning, so the upload succeeds and the page is not tried again. Alternative: fail the upload.
+
+## As built (ING-3b)
+
+Differences from the design above, and why:
+
+- **Batches inside one stage run.** `OcrStage` commits a batch (`UpsertPageTextsAsync` + `AdvanceAsync(job, worker, Ocr, lease)`, renewing the lease) and carries on in the same run, instead of returning to the pipeline with the job still at `Ocr`. Returning would have needed a new `StageOutcome`, and re-planning after each batch would OCR again every sparse text-layer page whose text layer won `Choose` (it keeps source `TextLayer`), possibly forever when one such page alone outlasts a batch. A retried stage still skips every page already stored with source `Ocr`; only kept text-layer pages are read again, once per retry.
+- **`OcrPagePlanner.Choose(sourceFileId, sourceIndex, textLayer, ocrText)`** returns the `PageText` to store; it takes the page's ids because a page without a text layer has no row to take them from. A tie keeps the text layer.
+- **`PageTexts.Source`** is stored as the enum's name (`TextLayer`, `Ocr`, `varchar(20)`), like every other enum in `ScriniumDbContext`; Solr gets `text_layer` / `ocr` (`SolrSheetDocument.TextSourceValue`). `Sheet` gained `PageTextSource` (ignored by EF, loaded with `PageText`; `SetPageText(text, source)` sets or clears both).
+- **A conversion's pages are not OCR'd** (out of scope: OCR of Office originals); the stage only marks the files `Ready`.
+- **A page OCR refuses** is caught as `ExtractionFailedException` only (plus `null`); anything else either retries the stage (`HttpRequestException`, `TimeoutRejectedException`) or fails it as a bug.
+- **Pre-existing bug fixed:** `PdfImagePage` (the page PDF Split stores for a JPEG, PNG or TIFF page) saved `/Contents []`: PDFsharp's `page.Contents.CreateSingleContent()` didn't keep the stream, so the image was declared but never drawn. PDFium thumbnails come from the image itself, so it went unnoticed; Tika's PDFBox rendered a blank page and OCR read nothing. The content stream is now written as its own object. Found by the live check; covered by `ImagePageRendererTests.CreatePagePdf_Image_IsDrawnOnThePageWhenThePdfIsRendered` and `TiffPageRendererTests.CreatePagePdf_Frame_IsDrawnOnThePageWhenThePdfIsRendered`.
+- **Live check scan:** `SyntheticScan` (a 200 DPI PNG with a `pHYs` chunk, word `scanword` + letters from the run id). A PNG without a recorded resolution (wrapped at 96 DPI) was also read correctly once the page PDF was fixed.

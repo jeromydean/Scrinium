@@ -51,6 +51,33 @@ public sealed class RepositoryTests
   }
 
   [ContainerFact]
+  public async Task SourceFileRepositoryUpsertPageTextsAsync_OcrText_ReplacesThePageAndSheetsLoadItsSource()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+    Seeded seeded = await AddBundleAsync(database, pages: 2, ["user_test-a"], ct);
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      await new SourceFileRepository(context).UpsertPageTextsAsync(
+        seeded.File.Id, [PageText.Create(seeded.File.Id, 1, "Scanned words", PageTextSource.Ocr)], ct);
+    }
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      IReadOnlyList<PageText> texts = await new SourceFileRepository(context).GetPageTextsAsync(seeded.File.Id, ct);
+      Assert.Equal(
+        [(0, "Synthetic page 0", PageTextSource.TextLayer), (1, "Scanned words", PageTextSource.Ocr)],
+        texts.Select(t => (t.SourceIndex, t.Text, t.Source)));
+
+      IReadOnlyList<Sheet> sheets = await new SheetRepository(context).GetByBundleAsync(seeded.Bundle.Id, ct);
+      Assert.Equal([PageTextSource.TextLayer, PageTextSource.Ocr], sheets.Select(s => s.PageTextSource));
+      Sheet? second = await new SheetRepository(context).GetByIdAsync(seeded.Sheets[1].Id, ct);
+      Assert.Equal(("Scanned words", (PageTextSource?)PageTextSource.Ocr), (second?.PageText, second?.PageTextSource));
+    }
+  }
+
+  [ContainerFact]
   public async Task SheetRepositoryGetPageNumbersAsync_SparsePositions_CountsPagesWithinEachBundle()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
@@ -287,7 +314,7 @@ public sealed class RepositoryTests
         .Select(i => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First + (i * SheetPositions.Step), file.Id, i, Now, "test-uploader"))
         .ToList();
       context.Sheets.AddRange(sheets);
-      context.PageTexts.AddRange(Enumerable.Range(0, pages).Select(i => PageText.Create(file.Id, i, "Synthetic page " + i)));
+      context.PageTexts.AddRange(Enumerable.Range(0, pages).Select(i => PageText.Create(file.Id, i, "Synthetic page " + i, PageTextSource.TextLayer)));
       await context.SaveChangesAsync(ct);
       await new AclRepository(context, new UuidV7IdGenerator(_time)).AddAsync(bundle.Id, tokens, ct);
       return new Seeded(bundle, file, sheets);

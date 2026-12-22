@@ -83,6 +83,7 @@ public class ScriniumDbContext : DbContext
       entity.HasKey(e => new { e.SourceFileId, e.SourceIndex });
       entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.Text).IsRequired();
+      entity.Property(e => e.Source).HasConversion<string>().HasMaxLength(StateNameLength);
       entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.SourceFileId).OnDelete(DeleteBehavior.Cascade);
     });
 
@@ -117,8 +118,9 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.UploadedBy).IsRequired().HasMaxLength(Sheet.MaxUploadedByLength);
 
-      // The page's text is loaded from the PageTexts table by the repository.
+      // The page's text and its source are loaded from the PageTexts table by the repository.
       entity.Ignore(e => e.PageText);
+      entity.Ignore(e => e.PageTextSource);
 
       // A bundle cannot be deleted while it has sheets.
       entity.HasOne<Bundle>().WithMany().HasForeignKey(e => e.BundleId).OnDelete(DeleteBehavior.Restrict);

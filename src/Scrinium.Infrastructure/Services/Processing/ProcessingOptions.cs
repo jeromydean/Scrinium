@@ -19,4 +19,7 @@ public sealed class ProcessingOptions
 
   /// <summary>Attempts at one stage before the job fails.</summary>
   public int MaxAttempts { get; set; } = IngestionRetry.MaxAttempts;
+
+  /// <summary>Settings of the Ocr stage (ING-3).</summary>
+  public OcrOptions Ocr { get; set; } = new();
 }

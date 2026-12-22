@@ -44,6 +44,29 @@ public sealed class SolrSearchTests
   }
 
   [ContainerFact]
+  public async Task UpdateAsync_OcrText_SearchFindsTheSheetByAWordAndStoresTextSourceOcr()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      SolrSearchService service = new(client);
+      TestBundle bundle = TestBundle.Create([_token], "Scanned letter", "Scanned page reads " + _word, PageTextSource.Ocr);
+
+      await service.UpdateAsync(bundle.Batch, ct);
+
+      SheetSearchResult result = await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
+      SheetSearchHit hit = Assert.Single(result.Hits);
+      Assert.Equal(bundle.Second.Id, hit.SheetId);
+      Assert.Contains(hit.Snippet ?? [], part => part.Match && part.Text.Contains(_word, StringComparison.OrdinalIgnoreCase));
+      string id = Uri.EscapeDataString(SolrDocumentIds.ForSheet(bundle.Bundle.Id, bundle.Second.Id));
+      using (JsonDocument doc = JsonDocument.Parse(await client.GetStringAsync("get?id=" + id + "&fl=text_source&wt=json", ct)))
+      {
+        Assert.Equal("ocr", doc.RootElement.GetProperty("doc").GetProperty("text_source").GetString());
+      }
+    }
+  }
+
+  [ContainerFact]
   public async Task SearchSheetsAsync_Tokens_ReturnsOnlyBundlesWhoseAclHasOne()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
@@ -246,7 +269,7 @@ public sealed class SolrSearchTests
   // A two-page bundle from one synthetic PDF: the bundle document holds the ACL, the sheets the text.
   private sealed record TestBundle(Bundle Bundle, Sheet First, Sheet Second, SourceFile File, SearchIndexBatch Batch)
   {
-    public static TestBundle Create(string[] tokens, string firstText, string secondText)
+    public static TestBundle Create(string[] tokens, string firstText, string secondText, PageTextSource source = PageTextSource.TextLayer)
     {
       // Solr doesn't require unique numbers; random ones keep bundles apart in failure output.
       long number = Random.Shared.NextInt64(1, 10_000_000);
@@ -255,9 +278,9 @@ public sealed class SolrSearchTests
       Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, UploadedAt, "test-uploader");
       bundle.SetAllowedAccessTokens(tokens);
       Sheet first = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First, file.Id, 0, UploadedAt, "test-uploader");
-      first.SetPageText(firstText);
+      first.SetPageText(firstText, source);
       Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.After(SheetPositions.First), file.Id, 1, UploadedAt, "test-uploader");
-      second.SetPageText(secondText);
+      second.SetPageText(secondText, source);
       SearchIndexBatch batch = new([new SheetIndexEntry(first, number, file, []), new SheetIndexEntry(second, number, file, [])], [bundle], [], []);
       return new TestBundle(bundle, first, second, file, batch);
     }

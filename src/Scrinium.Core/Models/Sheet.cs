@@ -43,6 +43,9 @@ public sealed class Sheet
   /// </summary>
   public string? PageText { get; private set; }
 
+  /// <summary>Where <see cref="PageText"/> came from; <c>null</c> exactly when <see cref="PageText"/> is. Loaded by the repository.</summary>
+  public PageTextSource? PageTextSource { get; private set; }
+
   /// <summary>Creates a sheet at <paramref name="position"/> in <paramref name="bundleId"/>.</summary>
   /// <exception cref="ArgumentNullException">An id is null.</exception>
   /// <exception cref="ArgumentException"><paramref name="uploadedBy"/> is blank or too long.</exception>
@@ -80,10 +83,17 @@ public sealed class Sheet
     Position = position;
   }
 
-  /// <summary>Sets the text loaded for this sheet's page; <c>null</c> means not extracted yet.</summary>
-  public void SetPageText(string? text)
+  /// <summary>Sets the text loaded for this sheet's page and where it came from; both <c>null</c> means not extracted yet.</summary>
+  /// <exception cref="ArgumentException">Only one of <paramref name="text"/> and <paramref name="source"/> is null.</exception>
+  public void SetPageText(string? text, PageTextSource? source)
   {
+    if ((text is null) != (source is null))
+    {
+      throw new ArgumentException("A page text and its source are set or cleared together.", nameof(source));
+    }
+
     PageText = text;
+    PageTextSource = source;
   }
 
   private static void ValidateUploadedBy(string uploadedBy)

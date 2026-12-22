@@ -26,6 +26,9 @@ public sealed class IngestionPipelineTests : IDisposable
   private const string Uploader = IngestionHarness.Uploader;
   private static readonly DateTimeOffset Now = IngestionHarness.Start;
 
+  // More letters and digits than OcrOptions.DefaultMinTextLayerChars, so the page is not read by OCR.
+  private const string LongText = "A text layer with enough letters and digits 2026";
+
   private readonly IngestionHarness _harness = new();
 
   private ScriniumDbContext Db => _harness.Db;
@@ -164,49 +167,250 @@ public sealed class IngestionPipelineTests : IDisposable
   }
 
   [Fact]
-  public async Task ProcessNextAsync_PageWithoutATextLayer_StoresAnEmptyText()
+  public async Task ProcessNextAsync_OneScannedPage_OcrReadsOnlyThatPageAndTheOtherKeepsItsTextLayer()
   {
-    Mock<IPageTextExtractor> pageTexts = PageTextExtractorReturning([string.Empty, "Page two"]);
+    Mock<IPageTextExtractor> pageTexts = PageTextExtractorReturning([string.Empty, LongText]);
     await _harness.UploadAsync("scan.pdf");
 
     await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object));
 
+    Assert.Equal([[2, 0]], _harness.Ocr.Calls);
     List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
-    Assert.Equal([(0, string.Empty), (1, "Page two")], texts.Select(t => (t.SourceIndex, t.Text)));
+    Assert.Equal(
+      [(0, FakePageOcr.TextOfPage(0), PageTextSource.Ocr), (1, LongText, PageTextSource.TextLayer)],
+      texts.Select(t => (t.SourceIndex, t.Text, t.Source)));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_TextPdf_CallsOcrForNoPageAndStoresTheTextLayer()
+  {
+    Mock<IPageTextExtractor> pageTexts = PageTextExtractorReturning([LongText, LongText + " too"]);
+    await _harness.UploadAsync("text.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object));
+
+    Assert.Empty(_harness.Ocr.Calls);
+    Assert.DoesNotContain(_harness.Storage.Opens, key => key.EndsWith("-page", StringComparison.Ordinal));
+    List<PageText> texts = await Db.PageTexts.ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(2, texts.Count);
+    Assert.All(texts, t => Assert.Equal(PageTextSource.TextLayer, t.Source));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_SparseTextLayer_OcrTextWinsWhenItHasMore()
+  {
+    // A scan with only a page number in its text layer.
+    Mock<IPageTextExtractor> pageTexts = PageTextExtractorReturning(["Page 1", LongText]);
+    await _harness.UploadAsync("stamped.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object));
+
+    PageText first = await Db.PageTexts.SingleAsync(t => t.SourceIndex == 0, TestContext.Current.CancellationToken);
+    Assert.Equal((FakePageOcr.TextOfPage(0), PageTextSource.Ocr), (first.Text, first.Source));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_SparseTextLayerAndWorseOcr_KeepsTheTextLayer()
+  {
+    Mock<IPageTextExtractor> pageTexts = PageTextExtractorReturning(["Total 42 EUR", LongText]);
+    Mock<IPageOcr> ocr = new();
+    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ReturnsAsync("T0ta1");
+    await _harness.UploadAsync("sparse.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object, ocr: ocr.Object));
+
+    PageText first = await Db.PageTexts.SingleAsync(t => t.SourceIndex == 0, TestContext.Current.CancellationToken);
+    Assert.Equal(("Total 42 EUR", PageTextSource.TextLayer), (first.Text, first.Source));
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_OcrCannotReadAPage_StoresAnEmptyOcrTextAndTheUploadSucceeds()
+  {
+    Mock<IPageOcr> ocr = new();
+    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
+    await _harness.UploadAsync("damaged.png", contentType: ContentTypes.Png);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(ocr: ocr.Object));
+
+    IngestionJob job = await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Done, 0), (job.Stage, job.Attempts));
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([(0, string.Empty, PageTextSource.Ocr), (1, string.Empty, PageTextSource.Ocr)], texts.Select(t => (t.SourceIndex, t.Text, t.Source)));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_OcrRefusesAPage_StoresAnEmptyOcrTextForThatPageOnly()
+  {
+    Mock<IPageOcr> ocr = new();
+    ocr
+      .SetupSequence(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new ExtractionFailedException("Tika answered 415."))
+      .ReturnsAsync("Second page words");
+    await _harness.UploadAsync("odd.png", contentType: ContentTypes.Png);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(ocr: ocr.Object));
+
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([string.Empty, "Second page words"], texts.Select(t => t.Text));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_OcrDown_RetriesTheStageWithTheFileStillPending()
+  {
+    Mock<IPageOcr> ocr = new();
+    ocr
+      .SetupSequence(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new HttpRequestException("Tika answered 503."))
+      .ReturnsAsync("page one")
+      .ReturnsAsync("page two");
+    IngestionPipeline pipeline = _harness.CreatePipeline(ocr: ocr.Object);
+    await _harness.UploadAsync("scan.jpg", contentType: ContentTypes.Jpeg);
+
+    await _harness.ProcessAllAsync(pipeline);
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Ocr, 1), (job.Stage, job.Attempts));
+    Assert.Contains("Tika answered 503.", job.LastError, StringComparison.Ordinal);
+    Assert.Equal(SourceFileStatus.Pending, (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Status);
+    Assert.Equal(0, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+
+    _harness.Time.Advance(IngestionRetry.FirstDelay);
+    Assert.Equal(1, await _harness.ProcessAllAsync(pipeline));
+
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken)).Stage);
+    Assert.Equal(SourceFileStatus.Ready, (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Status);
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(["page one", "page two"], texts.Select(t => t.Text));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_OcrTimesOut_RetriesTheStage()
+  {
+    Mock<IPageOcr> ocr = new();
+    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutRejectedException("Tika took too long."));
+    await _harness.UploadAsync("slow.jpg", contentType: ContentTypes.Jpeg);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(ocr: ocr.Object));
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Ocr, 1), (job.Stage, job.Attempts));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_LongScan_CommitsABatchAndARestartReadsOnlyTheRemainingPages()
+  {
+    // Each page takes 2 minutes; a batch lasts 3: the first page is committed on its own.
+    _harness.Ocr.BeforeEach = call =>
+    {
+      if (call == 1)
+      {
+        throw new HttpRequestException("Tika answered 503.");
+      }
+
+      _harness.Time.Advance(TimeSpan.FromMinutes(2));
+    };
+    IngestionPipeline pipeline = _harness.CreatePipeline(ocrOptions: new OcrOptions { BatchDuration = TimeSpan.FromMinutes(1) });
+    await _harness.UploadAsync("long-scan.tif", contentType: ContentTypes.Tiff);
+
+    await _harness.ProcessAllAsync(pipeline);
+
+    IngestionJob failed = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Ocr, 1), (failed.Stage, failed.Attempts));
+    PageText committed = await Db.PageTexts.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((0, FakePageOcr.TextOfPage(0), PageTextSource.Ocr), (committed.SourceIndex, committed.Text, committed.Source));
+
+    _harness.Time.Advance(IngestionRetry.FirstDelay);
+    await _harness.ProcessAllAsync(pipeline);
+
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken)).Stage);
+    // Page 0 once, page 1 twice (the failed call and the retry).
+    Assert.Equal([[2, 0], [2, 1], [2, 1]], _harness.Ocr.Calls);
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([FakePageOcr.TextOfPage(0), FakePageOcr.TextOfPage(1)], texts.Select(t => t.Text));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_LongScan_ABatchRenewsTheLease()
+  {
+    DateTime? lockedUntilDuringSecondPage = null;
+    _harness.Ocr.BeforeEach = call =>
+    {
+      if (call == 1)
+      {
+        lockedUntilDuringSecondPage = Db.IngestionJobs.AsNoTracking().Single().LockedUntil;
+      }
+
+      _harness.Time.Advance(TimeSpan.FromMinutes(4));
+    };
+    await _harness.UploadAsync("long-scan.tif", contentType: ContentTypes.Tiff);
+
+    await _harness.ProcessAllAsync();
+
+    // The lease is 10 minutes and the default batch a third of it: page 1 (4 min) is committed, renewing the lease.
+    Assert.Equal(IngestionHarness.Start.UtcDateTime + TimeSpan.FromMinutes(4) + new ProcessingOptions().LeaseDuration, lockedUntilDuringSecondPage);
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken)).Stage);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_PagePdfMissingFromStorage_RendersItAgainAndReadsIt()
+  {
+    Mock<IPageTextExtractor> pageTexts = new();
+    pageTexts
+      .Setup(e => e.ExtractPageTextsAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .Callback(() => _harness.Storage.Lose(RenditionKeys.For(Db.SourceFiles.AsNoTracking().Single().Id, 0, RenditionKind.Page)))
+      .ReturnsAsync([string.Empty, LongText]);
+    await _harness.UploadAsync("scan.pdf");
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object));
+
+    Assert.Equal(new RenderRequest([0], [RenditionKind.Page]), _harness.Splitter.Requests[^1]);
+    Assert.Equal([[2, 0]], _harness.Ocr.Calls);
+    Identity fileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    Assert.Contains(RenditionKeys.For(fileId, 0, RenditionKind.Page), _harness.Storage.Keys);
+    Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
   }
 
   [Theory]
   [InlineData(ContentTypes.Jpeg)]
   [InlineData(ContentTypes.Png)]
   [InlineData(ContentTypes.Tiff)]
-  public async Task ProcessNextAsync_ImageUpload_StoresNoPageTextsAndDoesNotAskTheExtractor(string contentType)
+  public async Task ProcessNextAsync_ImageUpload_DoesNotAskTheExtractorAndStoresEachPagesOcrText(string contentType)
   {
     await _harness.UploadAsync("photo", contentType: contentType);
 
     await _harness.ProcessAllAsync();
 
     Assert.Empty(_harness.PageTexts.Calls);
-    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(0, await Db.PageTexts.CountAsync(t => t.Source == PageTextSource.TextLayer, TestContext.Current.CancellationToken));
+    Assert.Equal([[2, 0], [2, 1]], _harness.Ocr.Calls);
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(
+      [(0, FakePageOcr.TextOfPage(0), PageTextSource.Ocr), (1, FakePageOcr.TextOfPage(1), PageTextSource.Ocr)],
+      texts.Select(t => (t.SourceIndex, t.Text, t.Source)));
     Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
   }
 
   [Theory]
   [InlineData(FakeDocumentSplitter.PageCount - 1)]
   [InlineData(FakeDocumentSplitter.PageCount + 1)]
-  public async Task ProcessNextAsync_PageTextCountDiffersFromThePageCount_StoresNoPageTexts(int textCount)
+  public async Task ProcessNextAsync_PageTextCountDiffersFromThePageCount_StoresNoTextLayerAndOcrReadsEveryPage(int textCount)
   {
     _harness.PageTexts.PageCount = textCount;
     await _harness.UploadAsync("mismatch.pdf");
 
     await _harness.ProcessAllAsync();
 
-    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(0, await Db.PageTexts.CountAsync(t => t.Source == PageTextSource.TextLayer, TestContext.Current.CancellationToken));
+    Assert.Equal(FakeDocumentSplitter.PageCount, _harness.Ocr.Calls.Count);
+    Assert.Equal(FakeDocumentSplitter.PageCount, await Db.PageTexts.CountAsync(t => t.Source == PageTextSource.Ocr, TestContext.Current.CancellationToken));
     Assert.Equal(FakeDocumentSplitter.PageCount, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
   }
 
   [Fact]
-  public async Task ProcessNextAsync_PageTextExtractorCannotReadTheFile_StoresTheMetadataButNoPageTexts()
+  public async Task ProcessNextAsync_PageTextExtractorCannotReadTheFile_StoresTheMetadataButNoTextLayer()
   {
     Mock<IPageTextExtractor> pageTexts = PageTextExtractorReturning(null);
     await _harness.UploadAsync("locked.pdf");
@@ -214,12 +418,12 @@ public sealed class IngestionPipelineTests : IDisposable
     await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object));
 
     Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
-    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(0, await Db.PageTexts.CountAsync(t => t.Source == PageTextSource.TextLayer, TestContext.Current.CancellationToken));
     Assert.NotEqual(0, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
   }
 
   [Fact]
-  public async Task ProcessNextAsync_PageTextExtractorRefusesTheFile_JobCompletesWithoutPageTexts()
+  public async Task ProcessNextAsync_PageTextExtractorRefusesTheFile_JobCompletesWithoutATextLayer()
   {
     Mock<IPageTextExtractor> pageTexts = new();
     pageTexts
@@ -231,7 +435,7 @@ public sealed class IngestionPipelineTests : IDisposable
 
     IngestionJob job = await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken);
     Assert.Equal((IngestionStage.Done, 0), (job.Stage, job.Attempts));
-    Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(0, await Db.PageTexts.CountAsync(t => t.Source == PageTextSource.TextLayer, TestContext.Current.CancellationToken));
     Assert.NotEqual(0, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
   }
 
@@ -243,7 +447,8 @@ public sealed class IngestionPipelineTests : IDisposable
       .SetupSequence(e => e.ExtractPageTextsAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new HttpRequestException("Tika answered 503."))
       .ReturnsAsync(["one", "two"]);
-    IngestionPipeline pipeline = _harness.CreatePipeline(pageTextExtractor: pageTexts.Object);
+    // Threshold 0: OCR reads no page, so only the Extract stage's texts are stored.
+    IngestionPipeline pipeline = _harness.CreatePipeline(pageTextExtractor: pageTexts.Object, ocrOptions: new OcrOptions { MinTextLayerChars = 0 });
     await _harness.UploadAsync("flaky.pdf");
 
     await _harness.ProcessAllAsync(pipeline);
@@ -641,6 +846,42 @@ public sealed class IngestionPipelineTests : IDisposable
 
     Assert.All(await Db.IngestionJobs.ToListAsync(TestContext.Current.CancellationToken), j => Assert.Equal(IngestionStage.Done, j.Stage));
     Assert.Equal(1, await Db.Sheets.CountAsync(s => s.BundleId == second.BundleId, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_FileStillAtOcrForAnotherJob_WaitsAtAttachUntilOcrMarksTheFileReady()
+  {
+    byte[] content = Encoding.UTF8.GetBytes("%PDF-1.4 shared scan");
+    Mock<IPageOcr> ocr = new();
+    ocr
+      .SetupSequence(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new HttpRequestException("Tika answered 503."))
+      .ReturnsAsync("page one")
+      .ReturnsAsync("page two");
+    _harness.PageTexts.PageCount = 0;
+    IngestionPipeline pipeline = _harness.CreatePipeline(ocr: ocr.Object);
+    IngestionAccepted first = await _harness.UploadAsync("a.pdf", content: content);
+    _harness.Time.Advance(TimeSpan.FromSeconds(1));
+    IngestionAccepted second = await _harness.UploadAsync("b.pdf", content: content);
+
+    await _harness.ProcessAllAsync(pipeline);
+
+    IngestionJob owner = await Db.IngestionJobs.AsNoTracking().SingleAsync(j => j.Id == first.JobId, TestContext.Current.CancellationToken);
+    IngestionJob waiting = await Db.IngestionJobs.AsNoTracking().SingleAsync(j => j.Id == second.JobId, TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Ocr, 1), (owner.Stage, owner.Attempts));
+    Assert.Equal((IngestionStage.Attach, 0), (waiting.Stage, waiting.Attempts));
+    Assert.Equal(SourceFileStatus.Pending, (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Status);
+    Assert.Equal(0, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
+
+    _harness.Time.Advance(IngestionRetry.FirstDelay);
+    await _harness.ProcessAllAsync(pipeline);
+    _harness.Time.Advance(IngestionRetry.WaitForSourceFile);
+    await _harness.ProcessAllAsync(pipeline);
+
+    Assert.All(await Db.IngestionJobs.ToListAsync(TestContext.Current.CancellationToken), j => Assert.Equal(IngestionStage.Done, j.Stage));
+    Assert.Equal(FakeDocumentSplitter.PageCount, await Db.Sheets.CountAsync(s => s.BundleId == second.BundleId, TestContext.Current.CancellationToken));
+    List<PageText> texts = await Db.PageTexts.OrderBy(t => t.SourceIndex).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(["page one", "page two"], texts.Select(t => t.Text));
   }
 
   [Fact]

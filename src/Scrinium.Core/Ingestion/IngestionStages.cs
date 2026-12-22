@@ -2,7 +2,7 @@ using Scrinium.Core.Models;
 
 namespace Scrinium.Core.Ingestion;
 
-/// <summary>The order of the ingestion stages. New stages (e.g. Ocr) are added here only.</summary>
+/// <summary>The order of the ingestion stages. New stages are added here only.</summary>
 public static class IngestionStages
 {
   /// <summary>
@@ -30,7 +30,8 @@ public static class IngestionStages
   {
     IngestionStage.Convert => IngestionStage.Split,
     IngestionStage.Split => IngestionStage.Extract,
-    IngestionStage.Extract => IngestionStage.Attach,
+    IngestionStage.Extract => IngestionStage.Ocr,
+    IngestionStage.Ocr => IngestionStage.Attach,
     IngestionStage.Attach => IngestionStage.Done,
     _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "A finished stage has no next stage."),
   };

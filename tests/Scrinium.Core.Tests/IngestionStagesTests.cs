@@ -8,7 +8,8 @@ public class IngestionStagesTests
   [Theory]
   [InlineData(IngestionStage.Convert, IngestionStage.Split)]
   [InlineData(IngestionStage.Split, IngestionStage.Extract)]
-  [InlineData(IngestionStage.Extract, IngestionStage.Attach)]
+  [InlineData(IngestionStage.Extract, IngestionStage.Ocr)]
+  [InlineData(IngestionStage.Ocr, IngestionStage.Attach)]
   [InlineData(IngestionStage.Attach, IngestionStage.Done)]
   public void Next_UnfinishedStage_ReturnsTheFollowingStage(IngestionStage stage, IngestionStage expected)
   {
@@ -45,6 +46,7 @@ public class IngestionStagesTests
   [Theory]
   [InlineData(IngestionStage.Convert, false)]
   [InlineData(IngestionStage.Split, false)]
+  [InlineData(IngestionStage.Ocr, false)]
   [InlineData(IngestionStage.Attach, false)]
   [InlineData(IngestionStage.Done, true)]
   [InlineData(IngestionStage.Failed, true)]

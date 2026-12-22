@@ -11,10 +11,11 @@ namespace Scrinium.Infrastructure.Services.Processing;
 
 /// <summary>
 /// The <see cref="IngestionStage.Extract"/> stage (ING-5): extracts the file's metadata (always filtered by
-/// <see cref="FileMetadataPolicy"/>) and the text layer of each page, then marks the file ready, together
-/// with its PDF conversion if it has one. Metadata is read from, and stored on, the original. Page texts are
+/// <see cref="FileMetadataPolicy"/>) and the text layer of each page (stored as
+/// <see cref="PageTextSource.TextLayer"/>). Metadata is read from, and stored on, the original. Page texts are
 /// read from the file whose pages became sheets (<see cref="PagesFile"/>), and only when it is a PDF; an image
-/// gets no page texts, so OCR (ING-3) can tell "not tried" from "no text layer" (<c>""</c>).
+/// gets no page texts, so <see cref="OcrStage"/> (ING-3), which runs next and marks the file ready, reads
+/// every page that has no text or too little.
 /// </summary>
 /// <remarks>
 /// When the extractor can't read the file (it returns nothing, or fails in a way a retry won't fix), the file is
@@ -108,14 +109,6 @@ public sealed partial class ExtractStage
       await _sourceFiles.ReplaceMetadataAsync(file.Id, rows, ct);
       // Replaced even when empty, so a retried stage never keeps the texts of an earlier attempt.
       await _sourceFiles.ReplacePageTextsAsync(pagesFile.Id, pageTexts, ct);
-      file.MarkReady();
-      await _sourceFiles.UpdateAsync(file, ct);
-      if (!ReferenceEquals(pagesFile, file))
-      {
-        pagesFile.MarkReady();
-        await _sourceFiles.UpdateAsync(pagesFile, ct);
-      }
-
       if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStages.Next(IngestionStage.Extract), _options.LeaseDuration, ct))
       {
         await transaction.RollbackAsync(CancellationToken.None);
@@ -176,7 +169,7 @@ public sealed partial class ExtractStage
       return [];
     }
 
-    return texts.Select((text, sourceIndex) => PageText.Create(pagesFile.Id, sourceIndex, text)).ToList();
+    return texts.Select((text, sourceIndex) => PageText.Create(pagesFile.Id, sourceIndex, text, PageTextSource.TextLayer)).ToList();
   }
 
   // The extractor is down, failed (5xx) or timed out: trying again later may work, so the stage fails and is retried.

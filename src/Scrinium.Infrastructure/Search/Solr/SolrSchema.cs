@@ -45,6 +45,7 @@ public static class SolrSchema
     new(SolrQuery.SourceIndexField, "pint"),
     new(SolrQuery.DocNumberField, "plong"),
     new(SolrQuery.PageTextField, "text_en"),
+    new(SolrQuery.TextSourceField, "string"),
     new(SolrQuery.AccessTokensField, "string", MultiValued: true),
     new(SolrQuery.UploadedAtField, "pdate"),
     new(SolrQuery.UploadedByField, "string"),

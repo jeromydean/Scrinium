@@ -122,7 +122,7 @@ public class SolrSheetDocumentTests
   public void From_PageTextWithHighlightMarkers_StripsThem()
   {
     Sheet sheet = CreateSheet();
-    sheet.SetPageText("a\uE000b\uE001c");
+    sheet.SetPageText("a\uE000b\uE001c", PageTextSource.TextLayer);
 
     Dictionary<string, object> doc = SolrSheetDocument.From(Entry(sheet, []));
 
@@ -135,11 +135,42 @@ public class SolrSheetDocumentTests
   public void From_KnownPageText_IsIndexed(string text)
   {
     Sheet sheet = CreateSheet();
-    sheet.SetPageText(text);
+    sheet.SetPageText(text, PageTextSource.TextLayer);
 
     Dictionary<string, object> doc = SolrSheetDocument.From(Entry(sheet, []));
 
     Assert.Equal(text, doc["page_text"]);
+  }
+
+  [Theory]
+  [InlineData(PageTextSource.TextLayer, "text_layer")]
+  [InlineData(PageTextSource.Ocr, "ocr")]
+  public void From_PageText_SetsTextSource(PageTextSource source, string expected)
+  {
+    Sheet sheet = CreateSheet();
+    sheet.SetPageText("Scanned words", source);
+
+    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(sheet, []));
+
+    Assert.Equal(expected, doc["text_source"]);
+  }
+
+  [Fact]
+  public void From_EmptyOcrText_StillSetsTextSource()
+  {
+    Sheet sheet = CreateSheet();
+    sheet.SetPageText(string.Empty, PageTextSource.Ocr);
+
+    Dictionary<string, object> doc = SolrSheetDocument.From(Entry(sheet, []));
+
+    Assert.Equal((string.Empty, "ocr"), (doc["page_text"], doc["text_source"]));
+  }
+
+  [Fact]
+  public void TextSourceValue_NullOrUnknown_ThrowsArgumentOutOfRangeException()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => SolrSheetDocument.TextSourceValue(null));
+    Assert.Throws<ArgumentOutOfRangeException>(() => SolrSheetDocument.TextSourceValue((PageTextSource)99));
   }
 
   [Fact]
@@ -148,6 +179,7 @@ public class SolrSheetDocumentTests
     Dictionary<string, object> doc = SolrSheetDocument.From(Entry(CreateSheet(), []));
 
     Assert.False(doc.ContainsKey("page_text"));
+    Assert.False(doc.ContainsKey("text_source"));
   }
 
   [Theory]

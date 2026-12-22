@@ -17,6 +17,15 @@ public static class SolrQuery
   /// <summary>The Solr field holding the text of a sheet's page (every sheet whose text is known), as <c>text_en</c>.</summary>
   public const string PageTextField = "page_text";
 
+  /// <summary>Where <see cref="PageTextField"/> came from: <see cref="TextSourceTextLayer"/> or <see cref="TextSourceOcr"/> (ING-3).</summary>
+  public const string TextSourceField = "text_source";
+
+  /// <summary><see cref="TextSourceField"/> value for text from a PDF page's text layer.</summary>
+  public const string TextSourceTextLayer = "text_layer";
+
+  /// <summary><see cref="TextSourceField"/> value for text read by OCR.</summary>
+  public const string TextSourceOcr = "ocr";
+
   /// <summary>The Solr field holding a sheet's source file id.</summary>
   public const string SourceFileIdField = "source_file_id";
 

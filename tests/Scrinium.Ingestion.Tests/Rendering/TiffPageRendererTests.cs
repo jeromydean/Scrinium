@@ -23,6 +23,23 @@ public class TiffPageRendererTests
   }
 
   [Fact]
+  public void CreatePagePdf_Frame_IsDrawnOnThePageWhenThePdfIsRendered()
+  {
+    // The page PDF is what OCR reads (ING-3): a reader that draws only the page content must see the frame.
+    byte[] tiff = TestFiles.Tiff(new TestFiles.TiffFrame(60, 40, Bilevel: false, Color: SKColors.Orange));
+
+    using (TiffPageRenderer renderer = TiffPageRenderer.Open(tiff))
+    using (PdfPageRenderer pdf = PdfPageRenderer.Open(renderer.CreatePagePdf(0)))
+    {
+      (int _, byte[] jpeg) = Assert.Single(pdf.RenderImages([0], 60, 90));
+      using (SKBitmap rendered = TestFiles.Decode(jpeg))
+      {
+        Assert.True(TestFiles.IsNear(rendered.GetPixel(rendered.Width / 2, rendered.Height / 2), SKColors.Orange), "The rendered page shows the frame, not a blank page.");
+      }
+    }
+  }
+
+  [Fact]
   public void CreatePagePdf_BlackAndWhiteFrame_StaysOneBitGray()
   {
     byte[] tiff = TestFiles.Tiff(new TestFiles.TiffFrame(64, 8, Bilevel: true));

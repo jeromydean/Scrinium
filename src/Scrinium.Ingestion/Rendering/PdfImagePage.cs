@@ -42,8 +42,12 @@ public static class PdfImagePage
       page.Resources.Elements["/XObject"] = xObjects;
 
       string matrix = string.Join(' ', Placement(pageWidth, pageHeight, origin).Select(Number));
-      // The single content already has an (empty) stream; replace its bytes.
-      page.Contents.CreateSingleContent().Stream.Value = Encoding.ASCII.GetBytes("q " + matrix + " cm " + ImageName + " Do Q");
+      // The content stream is an object of its own, like the image. (PDFsharp's page.Contents.CreateSingleContent() saved
+      // "/Contents []" here, a blank page for every reader that draws only the page content, e.g. Tika's OCR.)
+      PdfDictionary content = new(document);
+      content.CreateStream(Encoding.ASCII.GetBytes("q " + matrix + " cm " + ImageName + " Do Q"));
+      document.Internals.AddObject(content);
+      page.Elements["/Contents"] = content.Reference;
 
       using (MemoryStream pdf = new())
       {

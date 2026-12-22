@@ -32,10 +32,10 @@ public sealed class SheetRepository : ISheetRepository
     // The text belongs to the page the sheet shows, not to the sheet.
     Identity sourceFileId = sheet.SourceFileId;
     int sourceIndex = sheet.SourceIndex;
-    sheet.SetPageText(await _context.PageTexts
-      .Where(t => t.SourceFileId == sourceFileId && t.SourceIndex == sourceIndex)
-      .Select(t => t.Text)
-      .SingleOrDefaultAsync(ct));
+    PageText? text = await _context.PageTexts
+      .AsNoTracking()
+      .SingleOrDefaultAsync(t => t.SourceFileId == sourceFileId && t.SourceIndex == sourceIndex, ct);
+    sheet.SetPageText(text?.Text, text?.Source);
     return sheet;
   }
 
@@ -119,18 +119,22 @@ public sealed class SheetRepository : ISheetRepository
         _context.PageTexts
           .Where(t => t.SourceFileId == s.SourceFileId && t.SourceIndex == s.SourceIndex)
           .Select(t => t.Text)
+          .FirstOrDefault(),
+        _context.PageTexts
+          .Where(t => t.SourceFileId == s.SourceFileId && t.SourceIndex == s.SourceIndex)
+          .Select(t => (PageTextSource?)t.Source)
           .FirstOrDefault()))
       .ToListAsync(ct);
 
     foreach (SheetWithText row in rows)
     {
-      row.Sheet.SetPageText(row.Text);
+      row.Sheet.SetPageText(row.Text, row.Text is null ? null : row.Source);
     }
 
     return rows.Select(r => r.Sheet).ToList();
   }
 
-  private sealed record SheetWithText(Sheet Sheet, string? Text);
+  private sealed record SheetWithText(Sheet Sheet, string? Text, PageTextSource? Source);
 
   private sealed record PageNumber(Identity SheetId, int Number);
 }
