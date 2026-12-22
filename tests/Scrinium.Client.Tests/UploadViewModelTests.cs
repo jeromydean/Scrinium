@@ -410,6 +410,51 @@ public class UploadViewModelTests
     apiClient.Verify(c => c.GetUploadStatusAsync(jobId, It.IsAny<CancellationToken>()), Times.Never);
   }
 
+  [Fact]
+  public void ActiveCount_NewViewModel_IsZeroAndHidden()
+  {
+    UploadViewModel viewModel = new(ApiClient().Object, Picker().Object, _time);
+
+    Assert.Equal(0, viewModel.ActiveCount);
+    Assert.False(viewModel.HasActiveUploads);
+  }
+
+  [Fact]
+  public async Task ActiveCount_FilesWaitingUploadingAndProcessing_CountsThemUntilDone()
+  {
+    TaskCompletionSource<UploadAccepted> first = new();
+    Mock<IScriniumApiClient> apiClient = ApiClient();
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), "one.pdf", It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(first.Task);
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
+    List<string?> changed = [];
+    viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+    Task running = viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("one.pdf"), Source("two.pdf") });
+
+    Assert.Equal(2, viewModel.ActiveCount);
+    Assert.True(viewModel.HasActiveUploads);
+    Assert.Equal("2 uploading", viewModel.ActiveText);
+    first.SetResult(Accepted());
+    await running;
+    Assert.Equal(2, viewModel.ActiveCount);
+    PollOnce();
+    Assert.Equal(0, viewModel.ActiveCount);
+    Assert.False(viewModel.HasActiveUploads);
+    Assert.Contains(nameof(UploadViewModel.ActiveText), changed);
+  }
+
+  [Fact]
+  public async Task ActiveCount_FileFailsTheCheck_IsNotCounted()
+  {
+    UploadViewModel viewModel = new(ApiClient().Object, Picker().Object, _time);
+
+    await viewModel.UploadFilesCommand.ExecuteAsync(new IUploadSource[] { new InMemoryUploadSource("empty.pdf", [1], 0) });
+
+    Assert.Equal(UploadState.Failed, Assert.Single(viewModel.Uploads).State);
+    Assert.Equal(0, viewModel.ActiveCount);
+    Assert.False(viewModel.HasActiveUploads);
+  }
+
   // Fires the first poll (or any 1-second poll in the first 10 seconds).
   private void PollOnce() => _time.Advance(UploadViewModel.FastPollInterval);
 

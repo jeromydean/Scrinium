@@ -5,28 +5,36 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Material.Icons.Avalonia;
+using Scrinium.Desktop.Views.Shell;
 
 namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
-/// UI-12: the header shows the signed-in user and a green connection dot, the real upload's row has
-/// its file-type icon, the icon buttons draw their icons, and the window is captured in the light and
-/// the dark theme with results, filters and the viewer for a person to look at.
+/// UI-12, moved to UI-16's shell: the top bar shows the signed-in user, the status bar a green
+/// connection dot and the API host, the real upload's row has its file-type icon, the icon buttons
+/// draw their icons, and the window is captured in the light and the dark theme with results,
+/// filters and the viewer for a person to look at.
 /// </summary>
 public sealed class LookCheck : ILiveCheck
 {
   public string Name => "look";
 
-  public string Description => "header, connection dot, icons and empty state; light and dark screenshots of results and viewer";
+  public string Description => "top bar user, status bar connection dot, icons and empty state; light and dark screenshots of results and viewer";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(session);
 
     Ellipse dot = session.Find<Ellipse>("ConnectionDot");
-    LiveSession.Expect(dot.Classes.Contains("reachable"), "The connection dot is green against the running API.");
+    LiveSession.Expect(dot.FindAncestorOfType<StatusBar>() is not null, "The connection dot is in the status bar.");
+    LiveSession.Expect(dot.Classes.Contains("reachable") && dot.IsEffectivelyVisible, "The connection dot is green against the running API.");
+    string? connection = session.Find<TextBlock>("ConnectionText").Text;
+    LiveSession.Expect(connection == "Connected to " + session.ViewModel.ApiHost, $"The status bar names the API host (it shows '{connection}').");
+    session.Note("Status bar: " + connection);
     LiveSession.Expect(!session.Find<Border>("InfoBar").IsVisible, "No info bar while the API is reachable.");
-    LiveSession.Expect(session.Find<Border>("UserAvatar").IsVisible && session.ViewModel.UserInitials is { Length: > 0 }, "The header shows the user's avatar.");
+    Border avatar = session.Find<Border>("UserAvatar");
+    LiveSession.Expect(avatar.FindAncestorOfType<TopBar>() is not null, "The avatar is in the top bar.");
+    LiveSession.Expect(avatar.IsEffectivelyVisible && session.ViewModel.UserInitials is { Length: > 0 }, "The top bar shows the user's avatar.");
     session.Note("Avatar initials: " + session.ViewModel.UserInitials);
 
     session.ViewModel.Search.Clear();

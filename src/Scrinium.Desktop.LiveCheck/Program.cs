@@ -22,7 +22,7 @@ namespace Scrinium.Desktop.LiveCheck;
 internal static class Program
 {
   // Add a new check here (one per UI behavior; see Checks/).
-  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck()];
+  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new ShellCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck()];
 
   // The Keycloak client get-dev-token.ps1 gets tokens from; a refresh must use the client that issued the token.
   private const string DevClientId = "scrinium-dev";
@@ -69,12 +69,10 @@ internal static class Program
       MainWindowViewModel viewModel = provider.GetRequiredService<MainWindowViewModel>();
       await output.WriteLineAsync($"UI live check against {options.ApiUrl}");
 
-      MainWindow window = new() { DataContext = viewModel, Width = 1100, Height = 800 };
+      MainWindow window = new() { DataContext = viewModel, Width = 1440, Height = 900 };
 
       // WebView2 can't run headless; checks read the page PDFs from the view model instead.
-      PdfPageView pageView = window.FindControl<PdfPageView>("PageView")
-        ?? throw new InvalidOperationException("The main window has no PageView.");
-      pageView.WebViewFactory = () => null;
+      NamedControlFinder.Find<PdfPageView>(window, "PageView").WebViewFactory = () => null;
       window.Show();
       try
       {

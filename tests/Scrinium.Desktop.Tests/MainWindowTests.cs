@@ -1082,8 +1082,8 @@ public sealed class MainWindowTests
     try
     {
       Assert.NotNull(window.Icon);
-      Assert.Equal(800, window.MinWidth);
-      Assert.Equal(560, window.MinHeight);
+      Assert.Equal(1100, window.MinWidth);
+      Assert.Equal(680, window.MinHeight);
     }
     finally
     {
@@ -1279,6 +1279,7 @@ public sealed class MainWindowTests
   [InlineData("LastPageButton", "Last page")]
   [InlineData("SignOutButton", "Sign out")]
   [InlineData("UploadsPaneButton", "Uploads pane")]
+  [InlineData("SearchButton", "Search")]
   public void IconButtons_Always_HaveAnAccessibleNameAndTooltip(string name, string accessibleName)
   {
     (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
@@ -1422,6 +1423,228 @@ public sealed class MainWindowTests
     {
       window.Close();
     }
+  }
+
+  [AvaloniaFact]
+  public void RailSearch_Always_IsTheActiveEnabledEntry()
+  {
+    (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
+    try
+    {
+      Button search = Find<Button>(window, "RailSearch");
+
+      Assert.True(search.IsEffectivelyEnabled);
+      Assert.Contains("active", search.Classes);
+      Assert.Equal("Search", AutomationProperties.GetName(search));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaTheory]
+  [InlineData("RailHome", "Home")]
+  [InlineData("RailOpen", "Open")]
+  [InlineData("RailSaved", "Saved")]
+  [InlineData("RailTags", "Tags")]
+  [InlineData("RailInbox", "Inbox")]
+  [InlineData("RailProcessing", "Processing")]
+  [InlineData("RailAudit", "Audit")]
+  [InlineData("RailAdmin", "Admin")]
+  public void RailEntry_NotBuiltYet_IsDisabledAndComingSoon(string name, string label)
+  {
+    (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
+    try
+    {
+      Button entry = Find<Button>(window, name);
+
+      Assert.False(entry.IsEffectivelyEnabled);
+      Assert.DoesNotContain("active", entry.Classes);
+      Assert.Equal("Coming soon", ToolTip.GetTip(entry));
+      Assert.True(ToolTip.GetShowOnDisabled(entry));
+      Assert.Equal(label + ", coming soon", AutomationProperties.GetName(entry));
+      Assert.Contains(label, TextsIn(entry));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task RailEntry_DisabledClicked_ChangesNothing()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 3, count: 3);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await WaitForAsync(() => viewModel.Search.Results.Count == 3);
+
+      Click(window, Find<Button>(window, "RailHome"));
+
+      Assert.True(Find<DockPanel>(window, "ResultsPanel").IsEffectivelyVisible);
+      Assert.Equal(3, Find<ListBox>(window, "ResultsList").ItemCount);
+      Assert.False(viewModel.Viewer.IsOpen);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task CtrlK_FromTheResults_FocusesTheSearchBox()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 3, count: 3);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await WaitForAsync(() => viewModel.Search.Results.Count == 3);
+      Click(window, ResultRow(window, 1));
+      Assert.True(ResultRow(window, 1).IsFocused);
+
+      PressCtrlK(window);
+
+      Assert.True(Find<TextBox>(window, "SearchBox").IsFocused);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task CtrlK_FromTheViewer_FocusesTheSearchBox()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await OpenViewerAsync(viewModel, bundleId);
+      Assert.True(Find<DockPanel>(window, "ViewerPanel").IsFocused);
+
+      PressCtrlK(window);
+
+      Assert.True(Find<TextBox>(window, "SearchBox").IsFocused);
+      Assert.True(viewModel.Viewer.IsOpen);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public void CtrlK_SignedOut_LeavesTheDisabledSearchBoxUnfocused()
+  {
+    (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
+    try
+    {
+      PressCtrlK(window);
+
+      Assert.False(Find<TextBox>(window, "SearchBox").IsFocused);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [Theory]
+  [InlineData(Key.K, KeyModifiers.Control, true)]
+  [InlineData(Key.K, KeyModifiers.None, false)]
+  [InlineData(Key.K, KeyModifiers.Control | KeyModifiers.Shift, false)]
+  [InlineData(Key.J, KeyModifiers.Control, false)]
+  public void IsFocusSearchGesture_Keys_OnlyCtrlK(Key key, KeyModifiers modifiers, bool expected)
+  {
+    Assert.Equal(expected, MainWindow.IsFocusSearchGesture(key, modifiers));
+  }
+
+  [Theory]
+  [InlineData(1440, 900, 1920, 1040, false)]
+  [InlineData(1440, 900, 1440, 900, false)]
+  [InlineData(1440, 900, 1366, 728, true)]
+  [InlineData(1440, 900, 1600, 860, true)]
+  public void ShouldMaximize_WorkArea_MaximizesOnlyWhenTheWindowDoesNotFit(double width, double height, double workWidth, double workHeight, bool expected)
+  {
+    Assert.Equal(expected, MainWindow.ShouldMaximize(new Size(width, height), new Size(workWidth, workHeight)));
+  }
+
+  [AvaloniaTheory]
+  [InlineData(ApiStatus.Reachable, "Connected to api.test")]
+  [InlineData(ApiStatus.SignInRequired, "Connected to api.test")]
+  [InlineData(ApiStatus.Error, "The API at http://api.test/ answered with an error.")]
+  [InlineData(ApiStatus.Unreachable, "The API at http://api.test/ cannot be reached. Is it running?")]
+  public async Task StatusBar_CheckFinished_ShowsTheHostOrTheProblem(ApiStatus status, string expected)
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(status);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object);
+    try
+    {
+      await viewModel.CheckApiCommand.ExecuteAsync(null);
+      Dispatcher.UIThread.RunJobs();
+
+      Assert.Equal(expected, Find<TextBlock>(window, "ConnectionText").Text);
+      Assert.True(Find<TextBlock>(window, "ConnectionText").IsEffectivelyVisible);
+      Assert.True(Find<TextBlock>(window, "AccessNoteText").IsEffectivelyVisible);
+      Assert.Equal("Results filtered by your access", Find<TextBlock>(window, "AccessNoteText").Text);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task StatusBar_UploadsRunning_ShowsTheirCountOnlyWhileTheyRun()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 0, count: 0);
+    TaskCompletionSource<UploadAccepted> accepted = new();
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(accepted.Task);
+    apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Ready, null));
+    Mock<IFilePicker> picker = new();
+    picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([UploadSource("a.pdf"), UploadSource("b.pdf")]);
+    FakeTimeProvider uploadClock = new();
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object, uploadClock);
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      StackPanel panel = Find<StackPanel>(window, "ActiveUploadsPanel");
+      Assert.False(panel.IsVisible);
+
+      Click(window, Find<Button>(window, "UploadButton"));
+      await WaitForAsync(() => viewModel.Upload.Uploads.Count == 2);
+
+      Assert.True(panel.IsEffectivelyVisible);
+      Assert.Equal("2 uploading", Find<TextBlock>(window, "ActiveUploadsText").Text);
+
+      accepted.SetResult(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
+      await WaitForAsync(() => !viewModel.Upload.IsUploading);
+      uploadClock.Advance(UploadViewModel.FastPollInterval);
+      await WaitForAsync(() => viewModel.Upload.Uploads.All(u => u.IsDone));
+
+      Assert.False(panel.IsVisible);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  // A real Ctrl+K press on whatever has the focus.
+  private static void PressCtrlK(Window window)
+  {
+    window.KeyPress(Key.K, RawInputModifiers.Control, PhysicalKey.K, "k");
+    window.KeyRelease(Key.K, RawInputModifiers.Control, PhysicalKey.K, "k");
+    Dispatcher.UIThread.RunJobs();
   }
 
   // A bundle of count sheets, the first being the root. Thumbnails are real PNGs in alternating colors.
@@ -1597,15 +1820,16 @@ public sealed class MainWindowTests
     MainWindow window = new() { DataContext = viewModel };
 
     // WebView2 can't start on the headless platform's thread; the page area shows a placeholder.
-    window.FindControl<PdfPageView>("PageView")!.WebViewFactory = () => null; // The window always has its PageView.
+    Find<PdfPageView>(window, "PageView").WebViewFactory = () => null;
     window.Show();
     Dispatcher.UIThread.RunJobs();
     return (window, viewModel);
   }
 
+  // Crosses the area views' name scopes (UI-16); FindControl would stop at them.
   private static T Find<T>(Window window, string name)
     where T : Control =>
-    window.FindControl<T>(name) ?? throw new InvalidOperationException($"No {typeof(T).Name} named {name}.");
+    NamedControlFinder.Find<T>(window, name);
 
   // A real mouse click in the middle of the control, so hit testing and IsEnabled are exercised too.
   // Pending layout runs first: a changed status text moves the button.

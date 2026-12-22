@@ -1,0 +1,225 @@
+<!-- UI-16: the search area: the filter panel, the results and their empty states. Restyled with the
+     new palette but laid out as before; UI-17 rebuilds it. Its data context is the main window's view model. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:viewer="using:Scrinium.Desktop.Viewer"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             x:Class="Scrinium.Desktop.Views.Search.SearchView"
+             x:DataType="vm:MainWindowViewModel">
+  <UserControl.Styles>
+    <Style Selector="ListBox#ResultsList > ListBoxItem" x:DataType="vm:SearchResultItem">
+      <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="Margin" Value="0,0,0,2" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="ListBox#ResultsList > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox#ResultsList > ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ScSelectedRowBrush}" />
+    </Style>
+    <Style Selector="TextBlock.filterLabel">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,0,8,0" />
+    </Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <Border x:Name="FiltersPanel"
+            DockPanel.Dock="Top"
+            Classes="card"
+            Margin="0,0,0,16"
+            Padding="16,12"
+            IsVisible="{Binding Search.Filters.IsOpen}"
+            IsEnabled="{Binding CanUseDocuments}">
+      <StackPanel Spacing="10">
+        <TextBlock Classes="sectionHeader" Text="Filters" />
+        <Grid ColumnDefinitions="Auto,*,Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="8">
+          <TextBlock Grid.Row="0" Grid.Column="0" Classes="filterLabel" Text="File name" />
+          <TextBox x:Name="FilterFileNameBox" Grid.Row="0" Grid.Column="1"
+                   Text="{Binding Search.Filters.FileName}"
+                   AutomationProperties.Name="File name filter">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding Search.SearchCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <TextBlock Grid.Row="0" Grid.Column="2" Classes="filterLabel" Text="Author" Margin="16,0,8,0" />
+          <TextBox x:Name="FilterAuthorBox" Grid.Row="0" Grid.Column="3"
+                   Text="{Binding Search.Filters.Author}"
+                   AutomationProperties.Name="Author filter">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding Search.SearchCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Classes="filterLabel" Text="Document number" />
+          <TextBox x:Name="FilterDocumentNumberBox" Grid.Row="1" Grid.Column="1"
+                   Text="{Binding Search.Filters.DocumentNumbers}"
+                   PlaceholderText="e.g. 10423, 10424"
+                   AutomationProperties.Name="Document number filter">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding Search.SearchCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <TextBlock Grid.Row="1" Grid.Column="2" Classes="filterLabel" Text="File type" Margin="16,0,8,0" />
+          <ItemsControl x:Name="FilterFileTypes" Grid.Row="1" Grid.Column="3" ItemsSource="{Binding Search.Filters.FileTypes}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="12" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SearchFileTypeOption">
+                <CheckBox Content="{Binding Label}"
+                          IsChecked="{Binding IsSelected}"
+                          AutomationProperties.Name="{Binding Label, StringFormat='{}{0} file type filter'}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Grid.Row="2" Grid.Column="0" Classes="filterLabel" Text="Uploaded" />
+          <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="6">
+            <CalendarDatePicker x:Name="FilterUploadedFrom"
+                                SelectedDate="{Binding Search.Filters.UploadedFrom}"
+                                PlaceholderText="From"
+                                AutomationProperties.Name="Uploaded from filter" />
+            <TextBlock Text="to" VerticalAlignment="Center" />
+            <CalendarDatePicker x:Name="FilterUploadedTo"
+                                SelectedDate="{Binding Search.Filters.UploadedTo}"
+                                PlaceholderText="To"
+                                AutomationProperties.Name="Uploaded to filter" />
+          </StackPanel>
+          <TextBlock Grid.Row="2" Grid.Column="2" Classes="filterLabel" Text="Created" Margin="16,0,8,0" />
+          <StackPanel Grid.Row="2" Grid.Column="3" Orientation="Horizontal" Spacing="6">
+            <CalendarDatePicker x:Name="FilterCreatedFrom"
+                                SelectedDate="{Binding Search.Filters.CreatedFrom}"
+                                PlaceholderText="From"
+                                AutomationProperties.Name="Created from filter" />
+            <TextBlock Text="to" VerticalAlignment="Center" />
+            <CalendarDatePicker x:Name="FilterCreatedTo"
+                                SelectedDate="{Binding Search.Filters.CreatedTo}"
+                                PlaceholderText="To"
+                                AutomationProperties.Name="Created to filter" />
+          </StackPanel>
+        </Grid>
+        <Button x:Name="ClearFiltersButton"
+                Classes="subtle withIcon"
+                views:ButtonIcon.Kind="FilterRemoveOutline"
+                Content="Clear filters"
+                Command="{Binding Search.ClearFiltersCommand}" />
+      </StackPanel>
+    </Border>
+
+    <!-- Results, with an empty state in front of the list when there is nothing to show. -->
+    <Border x:Name="ResultsCard" Classes="card" Padding="8" IsVisible="{Binding !Viewer.IsOpen}">
+      <Panel>
+        <DockPanel x:Name="ResultsPanel" IsVisible="{Binding !Viewer.IsOpen}">
+          <ProgressBar x:Name="SearchingIndicator"
+                       DockPanel.Dock="Top"
+                       IsIndeterminate="True"
+                       IsVisible="{Binding Search.IsSearching}"
+                       Margin="4,0,4,4" />
+          <TextBlock x:Name="ResultSummaryText"
+                     DockPanel.Dock="Top"
+                     Classes="caption"
+                     Text="{Binding Search.ResultSummary}"
+                     Margin="8,4,8,6" />
+          <StackPanel x:Name="SearchErrorPanel"
+                      DockPanel.Dock="Top"
+                      Orientation="Horizontal"
+                      Spacing="8"
+                      Margin="8,0,8,6"
+                      IsVisible="{Binding Search.HasSearchError}">
+            <mi:MaterialIcon Kind="AlertCircleOutline" Width="18" Height="18" Foreground="{DynamicResource ScErrorBrush}" VerticalAlignment="Top" />
+            <TextBlock x:Name="SearchErrorText"
+                       Classes="error"
+                       Text="{Binding Search.SearchError}"
+                       IsVisible="{Binding Search.HasSearchError}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+          <ListBox x:Name="ResultsList" ItemsSource="{Binding Search.Results}" Background="Transparent">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:SearchResultItem">
+                <Grid ColumnDefinitions="Auto,*">
+                  <Panel x:Name="ResultThumbnail" Width="60" Height="85" VerticalAlignment="Top">
+                    <Border Classes="thumbnailPlaceholder" />
+                    <Image Source="{Binding Image, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}"
+                           Stretch="Uniform" />
+                  </Panel>
+                  <StackPanel Grid.Column="1" Spacing="3" Margin="14,0,0,0">
+                    <TextBlock Classes="title" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <mi:MaterialIcon x:Name="ResultFileIcon"
+                                       Kind="{Binding ContentType, Converter={x:Static views:ContentTypeIconConverter.Instance}}"
+                                       Width="14" Height="14"
+                                       Foreground="{DynamicResource ScMutedForegroundBrush}" />
+                      <TextBlock Classes="caption" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <views:SnippetTextBlock x:Name="ResultSnippet"
+                                            Parts="{Binding Snippet}"
+                                            IsVisible="{Binding HasSnippet}"
+                                            TextWrapping="Wrap"
+                                            MaxLines="2"
+                                            TextTrimming="CharacterEllipsis"
+                                            Margin="0,2,0,0" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+
+        <StackPanel x:Name="SignedOutState" Classes="emptyState" IsVisible="{Binding IsSignedOut}">
+          <mi:MaterialIcon Classes="emptyIcon" Kind="LockOutline" />
+          <TextBlock Classes="emptyTitle" Text="Sign in to search your documents" />
+          <Button x:Name="SignInButton"
+                  Classes="accent withIcon"
+                  views:ButtonIcon.Kind="Login"
+                  HorizontalAlignment="Center"
+                  Content="Sign in"
+                  Command="{Binding SignInCommand}"
+                  IsVisible="{Binding IsSignedOut}" />
+          <TextBlock x:Name="SigningInText" Classes="caption" HorizontalAlignment="Center" Text="Signing in..." IsVisible="{Binding IsSigningIn}" />
+          <TextBlock x:Name="SignInErrorText"
+                     Classes="error"
+                     HorizontalAlignment="Center"
+                     TextAlignment="Center"
+                     TextWrapping="Wrap"
+                     Text="{Binding SignInError}"
+                     IsVisible="{Binding HasSignInError}" />
+        </StackPanel>
+
+        <StackPanel x:Name="StartState" Classes="emptyState">
+          <StackPanel.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="CanUseDocuments" />
+              <Binding Path="!Search.HasAnswered" />
+              <Binding Path="!Search.IsSearching" />
+              <Binding Path="!Search.HasSearchError" />
+            </MultiBinding>
+          </StackPanel.IsVisible>
+          <mi:MaterialIcon Classes="emptyIcon" Kind="FileSearchOutline" />
+          <TextBlock Classes="emptyTitle" Text="Search or upload to get started" />
+        </StackPanel>
+
+        <StackPanel x:Name="NoResultsState" Classes="emptyState">
+          <StackPanel.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="CanUseDocuments" />
+              <Binding Path="Search.IsEmptyResult" />
+              <Binding Path="!Search.HasSearchError" />
+            </MultiBinding>
+          </StackPanel.IsVisible>
+          <mi:MaterialIcon Classes="emptyIcon" Kind="TextBoxSearchOutline" />
+          <TextBlock Classes="emptyTitle" Text="No documents found" />
+          <Button x:Name="EmptyClearFiltersButton"
+                  Classes="withIcon"
+                  views:ButtonIcon.Kind="FilterRemoveOutline"
+                  HorizontalAlignment="Center"
+                  Content="Clear filters"
+                  Command="{Binding Search.ClearFiltersCommand}"
+                  IsVisible="{Binding Search.Filters.HasActiveFilters}" />
+        </StackPanel>
+      </Panel>
+    </Border>
+  </DockPanel>
+</UserControl>

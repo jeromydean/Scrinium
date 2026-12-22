@@ -42,6 +42,52 @@ public class MainWindowViewModelTests
     Assert.False(viewModel.IsChecking);
   }
 
+  [Theory]
+  [InlineData(ApiStatus.Reachable, "Connected to api.test")]
+  [InlineData(ApiStatus.SignInRequired, "Connected to api.test")]
+  [InlineData(ApiStatus.Error, "The API at http://api.test/ answered with an error.")]
+  [InlineData(ApiStatus.Unreachable, "The API at http://api.test/ cannot be reached. Is it running?")]
+  public async Task ConnectionText_ProbeResult_IsTheHostWhenReachableElseTheStatus(ApiStatus status, string expected)
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(status);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, new Mock<ISignInFlow>());
+    List<string?> changed = [];
+    viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+    await viewModel.CheckApiCommand.ExecuteAsync(null);
+
+    Assert.Equal(expected, viewModel.ConnectionText);
+    Assert.Contains(nameof(MainWindowViewModel.ConnectionText), changed);
+  }
+
+  [Fact]
+  public void ConnectionText_WhileChecking_IsTheCheckingText()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), new Mock<ISignInFlow>());
+
+    Assert.Equal("Checking the API at http://api.test/...", viewModel.ConnectionText);
+  }
+
+  [Theory]
+  [InlineData("http://api.test/", "api.test")]
+  [InlineData("http://localhost:5000/", "localhost:5000")]
+  [InlineData("https://dms.example.org:443/api/", "dms.example.org")]
+  public void ApiHost_BaseUrl_IsTheHostAndAnyOtherThanDefaultPort(string baseUrl, string expected)
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    IOptions<ScriniumClientOptions> options = Microsoft.Extensions.Options.Options.Create(new ScriniumClientOptions { ApiBaseUrl = new Uri(baseUrl) });
+    MainWindowViewModel viewModel = new(
+      apiClient.Object,
+      CreateAuthentication(new Mock<ISignInFlow>()),
+      options,
+      new SearchViewModel(apiClient.Object, TimeProvider.System),
+      new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System),
+      new ViewerViewModel(apiClient.Object));
+
+    Assert.Equal(expected, viewModel.ApiHost);
+  }
+
   [Fact]
   public async Task CheckApiCommand_WhileProbing_IsCheckingAndStatusCleared()
   {

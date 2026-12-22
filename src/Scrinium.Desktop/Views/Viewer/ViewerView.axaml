@@ -1,0 +1,116 @@
+<!-- UI-16: the viewer area: the page toolbar, the thumbnail strip and the page. Its data context is the
+     main window's view model. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:viewer="using:Scrinium.Desktop.Viewer"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             x:Class="Scrinium.Desktop.Views.Viewer.ViewerView"
+             x:DataType="vm:MainWindowViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button.thumbnail">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.thumbnail:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.thumbnail:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="Border.thumbnailFrame">
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="6" />
+    </Style>
+    <Style Selector="Border.thumbnailFrame.current">
+      <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <DockPanel x:Name="ViewerPanel" IsVisible="{Binding Viewer.IsOpen}" Focusable="True">
+    <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,12">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Button x:Name="BackToResultsButton"
+                Classes="outline withIcon"
+                views:ButtonIcon.Kind="ArrowLeft"
+                Content="Back to results"
+                Command="{Binding Viewer.CloseCommand}" />
+        <TextBlock x:Name="ViewerTitleText"
+                   Grid.Column="1"
+                   Classes="title"
+                   Text="{Binding Viewer.Title}"
+                   TextTrimming="CharacterEllipsis"
+                   VerticalAlignment="Center"
+                   Margin="16,0,0,0" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
+          <ProgressBar x:Name="PageLoadingIndicator" IsIndeterminate="True" IsVisible="{Binding Viewer.IsLoading}" Width="60" MinWidth="60" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <Button x:Name="FirstPageButton" Classes="iconOnly" Command="{Binding Viewer.FirstCommand}"
+                  ToolTip.Tip="First page (Home)" AutomationProperties.Name="First page">
+            <mi:MaterialIcon Kind="PageFirst" />
+          </Button>
+          <Button x:Name="PreviousPageButton" Classes="iconOnly" Command="{Binding Viewer.PreviousCommand}"
+                  ToolTip.Tip="Previous page (Left)" AutomationProperties.Name="Previous page">
+            <mi:MaterialIcon Kind="ChevronLeft" />
+          </Button>
+          <TextBlock x:Name="PageLabelText" Text="{Binding Viewer.PageLabel}" VerticalAlignment="Center" MinWidth="90" TextAlignment="Center" />
+          <Button x:Name="NextPageButton" Classes="iconOnly" Command="{Binding Viewer.NextCommand}"
+                  ToolTip.Tip="Next page (Right)" AutomationProperties.Name="Next page">
+            <mi:MaterialIcon Kind="ChevronRight" />
+          </Button>
+          <Button x:Name="LastPageButton" Classes="iconOnly" Command="{Binding Viewer.LastCommand}"
+                  ToolTip.Tip="Last page (End)" AutomationProperties.Name="Last page">
+            <mi:MaterialIcon Kind="PageLast" />
+          </Button>
+        </StackPanel>
+      </Grid>
+      <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Viewer.HasPageError}">
+        <mi:MaterialIcon Kind="AlertCircleOutline" Width="18" Height="18" Foreground="{DynamicResource ScErrorBrush}" />
+        <TextBlock x:Name="ViewerErrorText"
+                   Classes="error"
+                   Text="{Binding Viewer.PageError}"
+                   IsVisible="{Binding Viewer.HasPageError}"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+    </StackPanel>
+    <Border DockPanel.Dock="Left" Classes="card" Width="172" Margin="0,0,12,0" Padding="4">
+      <ScrollViewer x:Name="ThumbnailScroller"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto">
+        <ItemsControl x:Name="ThumbnailList" ItemsSource="{Binding Viewer.Thumbnails}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <VirtualizingStackPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ThumbnailItem">
+              <!-- Not focusable: the viewer panel keeps the focus, so its keys keep flipping pages. -->
+              <Button Classes="thumbnail"
+                      Focusable="False"
+                      Margin="0,0,0,4"
+                      Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Viewer.GoToPageCommand}"
+                      CommandParameter="{Binding}">
+                <Border Classes="thumbnailFrame" Classes.current="{Binding IsCurrent}">
+                  <StackPanel Spacing="4">
+                    <Panel Width="120" Height="170">
+                      <Border Classes="thumbnailPlaceholder" />
+                      <Image Source="{Binding Image, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}"
+                             Stretch="Uniform" />
+                    </Panel>
+                    <TextBlock Classes="caption" Text="{Binding Label}" HorizontalAlignment="Center" />
+                  </StackPanel>
+                </Border>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+    <Border Classes="card" ClipToBounds="True">
+      <viewer:PdfPageView x:Name="PageView" Pdf="{Binding Viewer.CurrentPdf}" />
+    </Border>
+  </DockPanel>
+</UserControl>

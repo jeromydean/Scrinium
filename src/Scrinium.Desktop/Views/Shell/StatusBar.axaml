@@ -1,0 +1,57 @@
+<!-- UI-16: the status bar. The connection dot and the API host (or the problem), the uploads still
+     running, and a reminder that results are filtered by the user's access. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             x:Class="Scrinium.Desktop.Views.Shell.StatusBar"
+             x:DataType="vm:MainWindowViewModel"
+             Height="26">
+  <Border Background="{DynamicResource ScStatusBarBrush}"
+          BorderBrush="{DynamicResource ScCardBorderBrush}"
+          BorderThickness="0,1,0,0"
+          Padding="12,0">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Orientation="Horizontal" Spacing="16">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <ProgressBar x:Name="CheckingIndicator"
+                       IsIndeterminate="True"
+                       IsVisible="{Binding IsChecking}"
+                       Width="32" MinWidth="32"
+                       VerticalAlignment="Center" />
+          <Ellipse x:Name="ConnectionDot"
+                   Classes="connectionDot"
+                   Classes.reachable="{Binding IsApiReachable}"
+                   Classes.problem="{Binding HasApiProblem}"
+                   VerticalAlignment="Center"
+                   ToolTip.Tip="{Binding StatusText}"
+                   AutomationProperties.Name="{Binding StatusText}" />
+          <TextBlock x:Name="ConnectionText"
+                     Classes="tiny muted"
+                     VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis"
+                     Text="{Binding ConnectionText}" />
+        </StackPanel>
+        <StackPanel x:Name="ActiveUploadsPanel"
+                    Orientation="Horizontal"
+                    Spacing="5"
+                    IsVisible="{Binding Upload.HasActiveUploads}">
+          <mi:MaterialIcon Kind="ProgressUpload" Width="13" Height="13" VerticalAlignment="Center"
+                           Foreground="{DynamicResource ScAccentBrush}" />
+          <TextBlock x:Name="ActiveUploadsText"
+                     Classes="tiny muted"
+                     VerticalAlignment="Center"
+                     Text="{Binding Upload.ActiveText}" />
+        </StackPanel>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
+        <mi:MaterialIcon Kind="ShieldLockOutline" Width="13" Height="13" VerticalAlignment="Center"
+                         Foreground="{DynamicResource ScMutedForegroundBrush}" />
+        <TextBlock x:Name="AccessNoteText"
+                   Classes="tiny muted"
+                   VerticalAlignment="Center"
+                   Text="Results filtered by your access" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

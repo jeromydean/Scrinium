@@ -1,25 +1,28 @@
 using System.ComponentModel;
-using System.Windows.Input;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Storage;
-using Scrinium.Desktop.Viewer;
 
 namespace Scrinium.Desktop.Views;
 
 /// <summary>
-/// The main window. Its data context is a <see cref="MainWindowViewModel"/>. The code-behind only
-/// turns scrolling, drops, double-clicks and viewer keys into the view model's commands, shows the
-/// drop overlay while files are dragged over the window, moves the
-/// keyboard focus between the results and the viewer, and keeps the current thumbnail in view.
+/// The main window: the shell (navigation rail, top bar, status bar) around the area views (search,
+/// viewer, uploads pane). Its data context is a <see cref="MainWindowViewModel"/>, which every view
+/// inherits. The code-behind only turns drops into uploads, shows the drop overlay while files are
+/// dragged over the window, moves the focus to the search box on Ctrl+K, moves the keyboard focus
+/// between the results and the viewer, and maximizes the window on screens smaller than its size.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
+  private ViewerViewModel? _observedViewer;
+
   public MainWindow()
   {
     InitializeComponent();
@@ -27,18 +30,12 @@ public sealed partial class MainWindow : Window
     AddHandler(DragDrop.DragOverEvent, OnDragOver);
     AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
     AddHandler(DragDrop.DropEvent, OnDrop);
-    ResultsList.AddHandler(ScrollViewer.ScrollChangedEvent, OnResultsScrolled);
-    ResultsList.DoubleTapped += OnResultDoubleTapped;
 
-    // Tunnel: the list would otherwise take Enter for itself.
-    ResultsList.AddHandler(KeyDownEvent, OnResultsKeyDown, RoutingStrategies.Tunnel);
-    ViewerPanel.KeyDown += OnViewerKeyDown;
-    PageView.PageKeyPressed += OnPageKeyPressed;
+    // Tunnel: Ctrl+K works wherever the focus is, before a focused control can take the key.
+    AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
   }
 
   private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
-
-  private ViewerViewModel? _observedViewer;
 
   /// <summary>
   /// <c>true</c> when the visible part of a list is within one viewport height of its end, which is
@@ -46,6 +43,55 @@ public sealed partial class MainWindow : Window
   /// </summary>
   public static bool IsNearEnd(double offset, double viewport, double extent) =>
     offset + viewport >= extent - viewport;
+
+  /// <summary>
+  /// <c>true</c> when a window of <paramref name="windowSize"/> doesn't fit the screen's work area
+  /// (both in device-independent pixels), so it opens maximized instead.
+  /// </summary>
+  public static bool ShouldMaximize(Size windowSize, Size workArea) =>
+    windowSize.Width > workArea.Width || windowSize.Height > workArea.Height;
+
+  /// <summary><c>true</c> for the key press that moves the focus to the search box: Ctrl+K.</summary>
+  public static bool IsFocusSearchGesture(Key key, KeyModifiers modifiers) =>
+    key == Key.K && modifiers == KeyModifiers.Control;
+
+  protected override void OnOpened(EventArgs e)
+  {
+    base.OnOpened(e);
+    if (Screens.ScreenFromWindow(this) is not { } screen)
+    {
+      return;
+    }
+
+    Size workArea = screen.WorkingArea.Size.ToSize(screen.Scaling);
+    if (ShouldMaximize(new Size(Width, Height), workArea))
+    {
+      WindowState = WindowState.Maximized;
+    }
+  }
+
+  protected override void OnDataContextChanged(EventArgs e)
+  {
+    base.OnDataContextChanged(e);
+    if (_observedViewer is not null)
+    {
+      _observedViewer.PropertyChanged -= OnViewerPropertyChanged;
+    }
+
+    _observedViewer = ViewModel?.Viewer;
+    if (_observedViewer is not null)
+    {
+      _observedViewer.PropertyChanged += OnViewerPropertyChanged;
+    }
+  }
+
+  private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+  {
+    if (IsFocusSearchGesture(e.Key, e.KeyModifiers) && TopBarArea.FocusSearchBox())
+    {
+      e.Handled = true;
+    }
+  }
 
   private static bool CanTakeDrop(MainWindowViewModel? viewModel, DragEventArgs e) =>
     viewModel is { CanUseDocuments: true } && e.DataTransfer.Contains(DataFormat.File);
@@ -81,127 +127,10 @@ public sealed partial class MainWindow : Window
     await viewModel.Upload.UploadFilesCommand.ExecuteAsync(sources);
   }
 
-  private void OnResultsScrolled(object? sender, ScrollChangedEventArgs e)
-  {
-    if (e.Source is ScrollViewer scroll
-      && ViewModel is { } viewModel
-      && IsNearEnd(scroll.Offset.Y, scroll.Viewport.Height, scroll.Extent.Height))
-    {
-      viewModel.Search.LoadMoreCommand.Execute(null);
-    }
-  }
-
-  protected override void OnDataContextChanged(EventArgs e)
-  {
-    base.OnDataContextChanged(e);
-    if (_observedViewer is not null)
-    {
-      _observedViewer.PropertyChanged -= OnViewerPropertyChanged;
-    }
-
-    _observedViewer = ViewModel?.Viewer;
-    if (_observedViewer is not null)
-    {
-      _observedViewer.PropertyChanged += OnViewerPropertyChanged;
-    }
-  }
-
-  private void OnResultDoubleTapped(object? sender, TappedEventArgs e)
-  {
-    OpenSelectedResult();
-  }
-
-  private void OnResultsKeyDown(object? sender, KeyEventArgs e)
-  {
-    if (e.Key == Key.Enter && OpenSelectedResult())
-    {
-      e.Handled = true;
-    }
-  }
-
-  private bool OpenSelectedResult()
-  {
-    if (ResultsList.SelectedItem is not SearchResultItem item || ViewModel is not { } viewModel)
-    {
-      return false;
-    }
-
-    viewModel.OpenResultCommand.Execute(item);
-    return true;
-  }
-
-  private void OnViewerKeyDown(object? sender, KeyEventArgs e)
-  {
-    if (Run(ViewerKeys.FromKey(e.Key)))
-    {
-      e.Handled = true;
-    }
-  }
-
-  private void OnPageKeyPressed(object? sender, PageKeyEventArgs e)
-  {
-    Run(ViewerKeys.FromBrowserKey(e.Key));
-  }
-
-  private bool Run(ViewerKeyAction action)
-  {
-    if (ViewModel?.Viewer is not { IsOpen: true } viewer)
-    {
-      return false;
-    }
-
-    ICommand? command = action switch
-    {
-      ViewerKeyAction.Previous => viewer.PreviousCommand,
-      ViewerKeyAction.Next => viewer.NextCommand,
-      ViewerKeyAction.First => viewer.FirstCommand,
-      ViewerKeyAction.Last => viewer.LastCommand,
-      ViewerKeyAction.Close => viewer.CloseCommand,
-      _ => null,
-    };
-    if (command is null)
-    {
-      return false;
-    }
-
-    if (command.CanExecute(null))
-    {
-      command.Execute(null);
-    }
-
-    return true;
-  }
-
-  // Keeps the current page's thumbnail visible when the page changes by buttons or keys.
-  private void ScrollCurrentThumbnailIntoView()
-  {
-    if (_observedViewer is not { IsOpen: true } viewer || viewer.CurrentIndex >= viewer.Thumbnails.Count)
-    {
-      return;
-    }
-
-    int index = viewer.CurrentIndex;
-    Dispatcher.UIThread.Post(
-      () =>
-      {
-        if (index < ThumbnailList.ItemCount)
-        {
-          ThumbnailList.ScrollIntoView(index);
-        }
-      },
-      DispatcherPriority.Background);
-  }
-
   // Opening the viewer gives it the keyboard focus, so the keys flip pages; closing gives the focus
   // back to the results.
   private void OnViewerPropertyChanged(object? sender, PropertyChangedEventArgs e)
   {
-    if (e.PropertyName == nameof(ViewerViewModel.CurrentIndex))
-    {
-      ScrollCurrentThumbnailIntoView();
-      return;
-    }
-
     if (e.PropertyName != nameof(ViewerViewModel.IsOpen))
     {
       return;
@@ -213,13 +142,11 @@ public sealed partial class MainWindow : Window
       {
         if (opened)
         {
-          ViewerPanel.Focus();
+          ViewerArea.FocusViewer();
         }
         else
         {
-          // The list's rows take the focus, not the list itself.
-          int row = Math.Max(ResultsList.SelectedIndex, 0);
-          (ResultsList.ContainerFromIndex(row) ?? (Control)ResultsList).Focus();
+          SearchArea.FocusResults();
         }
       },
       DispatcherPriority.Input);

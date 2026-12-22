@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
 using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -63,7 +65,11 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
     _apiClient = apiClient;
     _filePicker = filePicker;
     _timeProvider = timeProvider;
-    Uploads.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasUploads));
+    Uploads.CollectionChanged += (_, _) =>
+    {
+      OnPropertyChanged(nameof(HasUploads));
+      OnActiveCountChanged();
+    };
   }
 
   /// <summary>Every file of this session, oldest first.</summary>
@@ -71,6 +77,15 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
 
   /// <summary><c>true</c> once the list has a file.</summary>
   public bool HasUploads => Uploads.Count > 0;
+
+  /// <summary>The number of files not finished yet: waiting, uploading or being processed.</summary>
+  public int ActiveCount => Uploads.Count(u => u.IsActive);
+
+  /// <summary><c>true</c> while <see cref="ActiveCount"/> is above zero.</summary>
+  public bool HasActiveUploads => ActiveCount > 0;
+
+  /// <summary>The status bar's text for <see cref="ActiveCount"/>, e.g. "2 uploading".</summary>
+  public string ActiveText => string.Create(CultureInfo.InvariantCulture, $"{ActiveCount} uploading");
 
   /// <summary><c>true</c> while files are uploading or waiting to.</summary>
   [ObservableProperty]
@@ -122,6 +137,7 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
     foreach (IUploadSource file in files)
     {
       UploadItem item = new(file.Name);
+      item.PropertyChanged += OnItemPropertyChanged;
       Uploads.Add(item);
       batch.Add((item, file));
     }
@@ -246,6 +262,21 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
       item.Message = PollingStoppedMessage;
       item.State = UploadState.Done;
     }
+  }
+
+  private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName == nameof(UploadItem.IsActive))
+    {
+      OnActiveCountChanged();
+    }
+  }
+
+  private void OnActiveCountChanged()
+  {
+    OnPropertyChanged(nameof(ActiveCount));
+    OnPropertyChanged(nameof(HasActiveUploads));
+    OnPropertyChanged(nameof(ActiveText));
   }
 
   private static void MarkCancelled(List<(UploadItem Item, IUploadSource Source)> batch, int from)

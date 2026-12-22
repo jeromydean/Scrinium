@@ -43,6 +43,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Upload = upload;
     Viewer = viewer;
     ApiBaseUrl = options.Value.ApiBaseUrl.ToString();
+    ApiHost = options.Value.ApiBaseUrl.Authority;
     _uiContext = SynchronizationContext.Current;
     _authentication.SessionEnded += OnSessionEnded;
     RefreshSignedIn();
@@ -50,6 +51,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   /// <summary>The API's base address.</summary>
   public string ApiBaseUrl { get; }
+
+  /// <summary>The API's host and port as the status bar shows them, e.g. <c>localhost:5000</c> (default ports left out).</summary>
+  public string ApiHost { get; }
 
   /// <summary>The search box and result list.</summary>
   public SearchViewModel Search { get; }
@@ -62,7 +66,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   /// <summary>The result of the last check, or <c>null</c> while none has finished.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(StatusText), nameof(IsApiReachable), nameof(HasApiProblem))]
+  [NotifyPropertyChangedFor(nameof(StatusText), nameof(IsApiReachable), nameof(HasApiProblem), nameof(ConnectionText))]
   public partial ApiStatus? Status { get; private set; }
 
   /// <summary><c>true</c> while a check is running.</summary>
@@ -77,6 +81,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   /// <summary><c>true</c> when the last check found the API unreachable or failing.</summary>
   public bool HasApiProblem => Status is ApiStatus.Error or ApiStatus.Unreachable;
+
+  /// <summary>
+  /// The status bar's connection text: "Connected to &lt;host&gt;" while the API is reachable, otherwise
+  /// <see cref="StatusText"/> (checking, an error or unreachable).
+  /// </summary>
+  public string ConnectionText => IsApiReachable ? $"Connected to {ApiHost}" : StatusText;
 
   /// <summary><c>true</c> while a user is signed in.</summary>
   [ObservableProperty]

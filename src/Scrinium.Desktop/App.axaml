@@ -11,11 +11,11 @@
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
-    <!-- The walnut-bronze accent from the logo (UI-12) colors every Fluent control. -->
-    <FluentTheme>
+    <!-- UI-16: the concept's indigo accent colors every Fluent control; compact density. -->
+    <FluentTheme DensityStyle="Compact">
       <FluentTheme.Palettes>
-        <ColorPaletteResources x:Key="Light" Accent="#8A5A2B" RegionColor="#F7F3EC" />
-        <ColorPaletteResources x:Key="Dark" Accent="#C8925A" RegionColor="#1E1B18" />
+        <ColorPaletteResources x:Key="Light" Accent="#2F55C8" RegionColor="#F3F5F8" />
+        <ColorPaletteResources x:Key="Dark" Accent="#7D96F2" RegionColor="#12161C" />
       </FluentTheme.Palettes>
     </FluentTheme>
     <!-- Required: without it a MaterialIcon has no template and draws nothing. -->

@@ -1,39 +1,70 @@
-<!-- UI-12: the app's colors. Light and dark values; the window follows the OS theme. -->
+<!-- UI-16: the app's colors, from the UI revamp concept: cool neutrals with an indigo accent; the walnut
+     bronze stays for the brand (logo, avatar). Light and dark values; the window follows the OS theme. -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Light">
-      <SolidColorBrush x:Key="ScAccentBrush" Color="#8A5A2B" />
-      <SolidColorBrush x:Key="ScAccentSoftBrush" Color="#268A5A2B" />
+      <SolidColorBrush x:Key="ScAccentBrush" Color="#2F55C8" />
+      <SolidColorBrush x:Key="ScAccentSoftBrush" Color="#E8EDFB" />
       <SolidColorBrush x:Key="ScOnAccentBrush" Color="#FFFFFF" />
-      <SolidColorBrush x:Key="ScWindowBackgroundBrush" Color="#F7F3EC" />
+      <SolidColorBrush x:Key="ScWindowBackgroundBrush" Color="#F3F5F8" />
       <SolidColorBrush x:Key="ScHeaderBackgroundBrush" Color="#FFFFFF" />
       <SolidColorBrush x:Key="ScCardBackgroundBrush" Color="#FFFFFF" />
-      <SolidColorBrush x:Key="ScCardBorderBrush" Color="#E6DDD0" />
-      <SolidColorBrush x:Key="ScPlaceholderBrush" Color="#EFE9DF" />
-      <SolidColorBrush x:Key="ScMutedForegroundBrush" Color="#6B6158" />
+      <SolidColorBrush x:Key="ScCardBorderBrush" Color="#E1E5EB" />
+      <SolidColorBrush x:Key="ScSurfaceAltBrush" Color="#F8F9FB" />
+      <SolidColorBrush x:Key="ScPlaceholderBrush" Color="#E6E9EE" />
+      <SolidColorBrush x:Key="ScForegroundBrush" Color="#1B2430" />
+      <SolidColorBrush x:Key="ScMutedForegroundBrush" Color="#5D6878" />
+      <SolidColorBrush x:Key="ScFaintForegroundBrush" Color="#8A94A3" />
+      <SolidColorBrush x:Key="ScSelectedRowBrush" Color="#EEF2FD" />
+      <SolidColorBrush x:Key="ScRailBrush" Color="#1C2533" />
+      <SolidColorBrush x:Key="ScRailForegroundBrush" Color="#AEB8C7" />
+      <SolidColorBrush x:Key="ScRailActiveBrush" Color="#2E3A4D" />
+      <SolidColorBrush x:Key="ScOnRailActiveBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="ScStatusBarBrush" Color="#EAEDF2" />
+      <SolidColorBrush x:Key="ScBrandBrush" Color="#8A5A2B" />
+      <SolidColorBrush x:Key="ScOnBrandBrush" Color="#FFFFFF" />
       <SolidColorBrush x:Key="ScErrorBrush" Color="#C42B1C" />
       <SolidColorBrush x:Key="ScErrorSoftBrush" Color="#FDE7E9" />
-      <SolidColorBrush x:Key="ScSuccessBrush" Color="#0F7B0F" />
-      <SolidColorBrush x:Key="ScNeutralDotBrush" Color="#A19A92" />
-      <SolidColorBrush x:Key="ScOverlayBrush" Color="#D9F7F3EC" />
+      <SolidColorBrush x:Key="ScWarningBrush" Color="#A15C00" />
+      <SolidColorBrush x:Key="ScWarningSoftBrush" Color="#FFF3DC" />
+      <SolidColorBrush x:Key="ScSuccessBrush" Color="#16794A" />
+      <SolidColorBrush x:Key="ScPlannedBrush" Color="#7A4FC4" />
+      <SolidColorBrush x:Key="ScPlannedSoftBrush" Color="#F1EAFB" />
+      <SolidColorBrush x:Key="ScNeutralDotBrush" Color="#8A94A3" />
+      <SolidColorBrush x:Key="ScOverlayBrush" Color="#D9F3F5F8" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Dark">
-      <SolidColorBrush x:Key="ScAccentBrush" Color="#C8925A" />
-      <SolidColorBrush x:Key="ScAccentSoftBrush" Color="#33C8925A" />
-      <SolidColorBrush x:Key="ScOnAccentBrush" Color="#1E1B18" />
-      <SolidColorBrush x:Key="ScWindowBackgroundBrush" Color="#1E1B18" />
-      <SolidColorBrush x:Key="ScHeaderBackgroundBrush" Color="#26221E" />
-      <SolidColorBrush x:Key="ScCardBackgroundBrush" Color="#2A2622" />
-      <SolidColorBrush x:Key="ScCardBorderBrush" Color="#3D3731" />
-      <SolidColorBrush x:Key="ScPlaceholderBrush" Color="#34302B" />
-      <SolidColorBrush x:Key="ScMutedForegroundBrush" Color="#B3A99E" />
-      <SolidColorBrush x:Key="ScErrorBrush" Color="#FF99A4" />
-      <SolidColorBrush x:Key="ScErrorSoftBrush" Color="#442726" />
-      <SolidColorBrush x:Key="ScSuccessBrush" Color="#6CCB5F" />
-      <SolidColorBrush x:Key="ScNeutralDotBrush" Color="#7A736B" />
-      <SolidColorBrush x:Key="ScOverlayBrush" Color="#D91E1B18" />
+      <SolidColorBrush x:Key="ScAccentBrush" Color="#7D96F2" />
+      <SolidColorBrush x:Key="ScAccentSoftBrush" Color="#25304F" />
+      <SolidColorBrush x:Key="ScOnAccentBrush" Color="#0E1320" />
+      <SolidColorBrush x:Key="ScWindowBackgroundBrush" Color="#12161C" />
+      <SolidColorBrush x:Key="ScHeaderBackgroundBrush" Color="#161B22" />
+      <SolidColorBrush x:Key="ScCardBackgroundBrush" Color="#191E26" />
+      <SolidColorBrush x:Key="ScCardBorderBrush" Color="#2A313C" />
+      <SolidColorBrush x:Key="ScSurfaceAltBrush" Color="#1E242D" />
+      <SolidColorBrush x:Key="ScPlaceholderBrush" Color="#0F1217" />
+      <SolidColorBrush x:Key="ScForegroundBrush" Color="#E5E9EF" />
+      <SolidColorBrush x:Key="ScMutedForegroundBrush" Color="#9AA4B2" />
+      <SolidColorBrush x:Key="ScFaintForegroundBrush" Color="#6E7887" />
+      <SolidColorBrush x:Key="ScSelectedRowBrush" Color="#212B42" />
+      <SolidColorBrush x:Key="ScRailBrush" Color="#0D1015" />
+      <SolidColorBrush x:Key="ScRailForegroundBrush" Color="#8B95A5" />
+      <SolidColorBrush x:Key="ScRailActiveBrush" Color="#222A36" />
+      <SolidColorBrush x:Key="ScOnRailActiveBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="ScStatusBarBrush" Color="#0F1318" />
+      <SolidColorBrush x:Key="ScBrandBrush" Color="#C8925A" />
+      <SolidColorBrush x:Key="ScOnBrandBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="ScErrorBrush" Color="#FF8A80" />
+      <SolidColorBrush x:Key="ScErrorSoftBrush" Color="#3A2222" />
+      <SolidColorBrush x:Key="ScWarningBrush" Color="#F0B45A" />
+      <SolidColorBrush x:Key="ScWarningSoftBrush" Color="#3A2E17" />
+      <SolidColorBrush x:Key="ScSuccessBrush" Color="#5CC88E" />
+      <SolidColorBrush x:Key="ScPlannedBrush" Color="#B79AF0" />
+      <SolidColorBrush x:Key="ScPlannedSoftBrush" Color="#2C2440" />
+      <SolidColorBrush x:Key="ScNeutralDotBrush" Color="#6E7887" />
+      <SolidColorBrush x:Key="ScOverlayBrush" Color="#D912161C" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
-  <CornerRadius x:Key="ScCardCornerRadius">8</CornerRadius>
+  <CornerRadius x:Key="ScCardCornerRadius">6</CornerRadius>
 </ResourceDictionary>

@@ -93,11 +93,28 @@ public sealed class LiveSession
   /// <summary>Writes a note under the current check.</summary>
   public void Note(string message) => _log.WriteLine("        " + message);
 
-  /// <summary>Finds a named control of the window.</summary>
-  /// <exception cref="LiveCheckFailedException">There is no such control.</exception>
+  /// <summary>Finds a named control of the window, in whichever of its views it is (UI-16).</summary>
+  /// <exception cref="LiveCheckFailedException">There is no such control, or more than one.</exception>
   public T Find<T>(string name)
-    where T : Control =>
-    Window.FindControl<T>(name) ?? throw new LiveCheckFailedException($"The window has no {typeof(T).Name} named {name}.");
+    where T : Control
+  {
+    try
+    {
+      return NamedControlFinder.Find<T>(Window, name);
+    }
+    catch (InvalidOperationException ex)
+    {
+      throw new LiveCheckFailedException("The window: " + ex.Message);
+    }
+  }
+
+  /// <summary>A real key press (down and up) with <paramref name="modifiers"/> held, e.g. Ctrl+K.</summary>
+  public void PressKey(Key key, PhysicalKey physicalKey, RawInputModifiers modifiers, string? text)
+  {
+    Window.KeyPress(key, modifiers, physicalKey, text);
+    Window.KeyRelease(key, modifiers, physicalKey, text);
+    Dispatcher.UIThread.RunJobs();
+  }
 
   /// <summary>A real mouse click in the middle of the control, after pending layout has run.</summary>
   public void Click(Control control)
