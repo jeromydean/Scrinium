@@ -30,7 +30,7 @@ public sealed class SolrSearchService : ISearchService
   /// <summary>How many characters a snippet holds, roughly (<c>hl.fragsize</c>).</summary>
   public const int SnippetSize = 160;
 
-  /// <summary>The fields a word of the query may match.</summary>
+  /// <summary>The fields a word of the search box text may match (edismax <c>qf</c>, see <see cref="SolrMainQuery"/>).</summary>
   public static IReadOnlyList<string> SearchFields { get; } =
   [
     SolrQuery.PageTextField,
@@ -101,14 +101,15 @@ public sealed class SolrSearchService : ISearchService
 
     List<string> filterQueries = [SheetDocTypeFilter, accessFilter, .. BuildFilterQueries(request.Filters), CollapseFilter];
     bool highlight = !string.IsNullOrWhiteSpace(request.Query);
+    SolrMainQuery main = SolrMainQuery.Build(request.Query);
     string url = SolrQuery.BuildSelectUrl(
-      SolrQuery.BuildFieldsQueryWithNumber(SearchFields, SolrQuery.DocNumberField, request.Query),
+      main.Query,
       filterQueries,
       request.Offset,
       request.Limit,
       SearchSort,
       SearchFieldList,
-      highlight ? HighlightParameters : null);
+      highlight ? [.. main.Parameters, .. HighlightParameters] : main.Parameters);
 
     return await SelectAsync(url, ct);
   }

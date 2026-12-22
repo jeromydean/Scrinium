@@ -249,33 +249,6 @@ public class SolrQueryTests
     Assert.Throws<ArgumentException>(() => SolrQuery.Tag(tag, "f:x"));
   }
 
-  [Theory]
-  [InlineData("10423", "name:(10423) OR page_text:(10423) OR doc_number:10423")]
-  [InlineData(" 1 ", "name:(1) OR page_text:(1) OR doc_number:1")]
-  [InlineData("9223372036854775807", "name:(9223372036854775807) OR page_text:(9223372036854775807) OR doc_number:9223372036854775807")]
-  public void BuildFieldsQueryWithNumber_WholeNumberQuery_AddsTheNumberClause(string userQuery, string expected)
-  {
-    Assert.Equal(expected, SolrQuery.BuildFieldsQueryWithNumber(TwoFields, "doc_number", userQuery));
-  }
-
-  [Theory]
-  [InlineData("0")]
-  [InlineData("-5")]
-  [InlineData("1.5")]
-  [InlineData("10423 invoice")]
-  [InlineData("9223372036854775808")]
-  [InlineData("abc")]
-  public void BuildFieldsQueryWithNumber_OtherQuery_AddsNoNumberClause(string userQuery)
-  {
-    Assert.DoesNotContain("doc_number", SolrQuery.BuildFieldsQueryWithNumber(TwoFields, "doc_number", userQuery), StringComparison.Ordinal);
-  }
-
-  [Fact]
-  public void BuildFieldsQueryWithNumber_BlankQuery_MatchesAll()
-  {
-    Assert.Equal("*:*", SolrQuery.BuildFieldsQueryWithNumber(TwoFields, "doc_number", " "));
-  }
-
   [Fact]
   public void BuildSelectUrl_ExtraParameters_AreAppendedInOrderUrlEncoded()
   {

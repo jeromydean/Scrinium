@@ -6,13 +6,23 @@ using Scrinium.Infrastructure.Search.Solr;
 
 namespace Scrinium.Containers.Tests;
 
-// SolrSearchService on a real core: the join on bundle ACLs, the collapse to bundles and highlighting.
+// SolrSearchService on a real core: the join on bundle ACLs, the collapse to bundles, highlighting and
+// the search box syntax through edismax (SEARCH-9).
 // The tests share a core and run one after another; each uses its own token and its own word, so a
 // search sees only its own sheets.
 public sealed class SolrSearchTests
 {
   private static readonly TimeSpan CommitWait = TimeSpan.FromSeconds(10);
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 20, 9, 0, 0, TimeSpan.Zero);
+
+  // Each is searched as text: no parser switch, no embedded query, no field syntax.
+  private static readonly string[] Attempts = ["{!lucene}*:*", "_query_:\"{!lucene}*:*\"", "allowed_access_tokens:*"];
+
+  // Each finds nothing, though the page has the word (Solr's behavior, recorded).
+  private static readonly string[] DanglingOperators = ["invoice OR", "AND acme"];
+
+  // Each still finds the "acme invoice" page.
+  private static readonly string[] BrokenQueries = ["\"acme invoice", "(acme invoice", "acme invoice)"];
 
   private readonly SolrFixture _solr;
   private readonly string _token = "user_test-" + Guid.NewGuid().ToString("N")[..12];
@@ -228,6 +238,307 @@ public sealed class SolrSearchTests
     }
   }
 
+  [ContainerFact]
+  public async Task SearchSheetsAsync_Or_FindsDocumentsWithEitherWord()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle invoice = Page("acme invoice");
+      TestBundle receipt = Page("acme receipt");
+      TestBundle memo = Page("acme memo");
+      SolrSearchService service = await IndexAsync(client, ct, invoice, receipt, memo);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("invoice OR receipt"), [_token], ct);
+
+      AssertBundles(result, invoice, receipt);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_TwoWords_FindsOnlyDocumentsWithBoth()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle both = Page("invoice with receipt");
+      TestBundle one = Page("invoice alone");
+      SolrSearchService service = await IndexAsync(client, ct, both, one);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("invoice receipt"), [_token], ct);
+
+      AssertBundles(result, both);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_ExcludedWord_HidesDocumentsWithItInPageTextOrFileName()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle clean = Page("acme report");
+      TestBundle draftText = Page("acme report draft");
+      TestBundle draftName = Page("acme report", "report-draft.pdf");
+      SolrSearchService service = await IndexAsync(client, ct, clean, draftText, draftName);
+
+      SheetSearchResult minus = await service.SearchSheetsAsync(Request("acme -draft"), [_token], ct);
+      SheetSearchResult not = await service.SearchSheetsAsync(Request("acme NOT draft"), [_token], ct);
+
+      AssertBundles(minus, clean);
+      AssertBundles(not, clean);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_Phrase_MatchesTheWordsInOrderOnly()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle inOrder = Page("payment due date is near");
+      TestBundle reversed = Page("payment date due is near");
+      SolrSearchService service = await IndexAsync(client, ct, inOrder, reversed);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("\"due date\""), [_token], ct);
+
+      AssertBundles(result, inOrder);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_Prefix_FindsWordsStartingWithIt()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle invoices = Page("several invoices attached");
+      TestBundle other = Page("several letters attached");
+      SolrSearchService service = await IndexAsync(client, ct, invoices, other);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("inv*"), [_token], ct);
+
+      AssertBundles(result, invoices);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_ParenthesesAroundOr_RequireTheWordOutside()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle invoice = Page("acme invoice");
+      TestBundle receipt = Page("acme receipt");
+      TestBundle memo = Page("acme memo");
+      TestBundle noAcme = Page("invoice elsewhere");
+      SolrSearchService service = await IndexAsync(client, ct, invoice, receipt, memo, noAcme);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("acme (invoice OR receipt)"), [_token], ct);
+
+      AssertBundles(result, invoice, receipt);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_OrWithoutParentheses_MakesBothSidesOptionalNextToTheRequiredWord()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle invoice = Page("acme invoice");
+      TestBundle receipt = Page("acme receipt");
+      TestBundle memo = Page("acme memo");
+      TestBundle noAcme = Page("invoice elsewhere");
+      SolrSearchService service = await IndexAsync(client, ct, invoice, receipt, memo, noAcme);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("acme invoice OR receipt"), [_token], ct);
+
+      AssertBundles(result, invoice, receipt, memo);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_WordsInDifferentFields_FindTheDocument()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle split = Page("invoice details", "acme-letter.pdf");
+      TestBundle other = Page("invoice details");
+      SolrSearchService service = await IndexAsync(client, ct, split, other);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("acme invoice"), [_token], ct);
+
+      AssertBundles(result, split);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_CommonEnglishWordInTheQuery_StillFindsThePageText()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle page = Page("the invoice is attached");
+      SolrSearchService service = await IndexAsync(client, ct, page);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("the invoice"), [_token], ct);
+
+      AssertBundles(result, page);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_LowercaseOr_IsSearchedAsAWord()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle withOr = Page("photo", "black-or-white.pdf");
+      TestBundle withAnd = Page("photo", "black-and-white.pdf");
+      SolrSearchService service = await IndexAsync(client, ct, withOr, withAnd);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("black or white"), [_token], ct);
+
+      AssertBundles(result, withOr);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_ParserSwitchOrEmbeddedQuery_IsSearchedAsTextAndCannotWidenAccess()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      string otherToken = _token + "-other";
+      TestBundle mine = Page("acme invoice");
+      TestBundle theirs = TestBundle.Create([otherToken], "acme invoice", "filler");
+      SolrSearchService service = new(client);
+      await service.UpdateAsync(Merge(mine, theirs), ct);
+      await SearchUntilAsync(service, string.Empty, [_token, otherToken], r => r.Total == 2, ct);
+
+      foreach (string attempt in Attempts)
+      {
+        SheetSearchResult result = await service.SearchSheetsAsync(Request(attempt), [_token], ct);
+
+        Assert.True(result.Total == 0, "'" + attempt + "' found " + result.Total + " bundles; it should be searched as text.");
+      }
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_BrokenSyntax_IsSearchedAsText()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle page = Page("acme invoice");
+      SolrSearchService service = await IndexAsync(client, ct, page);
+
+      List<string> totals = [];
+      foreach (string broken in BrokenQueries)
+      {
+        SheetSearchResult result = await service.SearchSheetsAsync(Request(broken), [_token], ct);
+        totals.Add(broken + " => " + result.Total);
+      }
+
+      Assert.Equal(BrokenQueries.Select(q => q + " => 1"), totals);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_MatchAllSyntax_FindsEverythingTheUserMaySeeLikeABlankSearch()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      string otherToken = _token + "-other";
+      TestBundle mine = Page("acme invoice");
+      TestBundle theirs = TestBundle.Create([otherToken], "acme invoice", "filler");
+      SolrSearchService service = new(client);
+      await service.UpdateAsync(Merge(mine, theirs), ct);
+      await SearchUntilAsync(service, string.Empty, [_token, otherToken], r => r.Total == 2, ct);
+
+      // Edismax matches everything for *:* even with uf=-*; the access filter still applies.
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("*:*"), [_token], ct);
+
+      AssertBundles(result, mine);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_DanglingOperator_FindsNothing()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle page = Page("acme invoice");
+      SolrSearchService service = await IndexAsync(client, ct, page);
+
+      // Edismax doesn't drop an operator with nothing on one side; the query matches nothing instead of failing.
+      List<string> totals = [];
+      foreach (string dangling in DanglingOperators)
+      {
+        SheetSearchResult result = await service.SearchSheetsAsync(Request(dangling), [_token], ct);
+        totals.Add(dangling + " => " + result.Total);
+      }
+
+      Assert.Equal(DanglingOperators.Select(q => q + " => 0"), totals);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_Or_MarksTheMatchingWordInTheSnippet()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle page = Page("the signed receipt is here");
+      SolrSearchService service = await IndexAsync(client, ct, page);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request("invoice OR receipt"), [_token], ct);
+
+      IReadOnlyList<SearchSnippetPart>? snippet = Assert.Single(result.Hits).Snippet;
+      Assert.NotNull(snippet);
+      Assert.Contains(new SearchSnippetPart("receipt", true), snippet);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_WholeNumber_FindsTheBundleByItsDocumentNumber()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle page = Page("acme invoice");
+      TestBundle other = Page("acme invoice");
+      SolrSearchService service = await IndexAsync(client, ct, page, other);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(
+        Request(page.Bundle.DocumentNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)), [_token], ct);
+
+      AssertBundles(result, page);
+    }
+  }
+
+  private TestBundle Page(string text, string? fileName = null) =>
+    TestBundle.Create([_token], text, "filler", PageTextSource.TextLayer, fileName);
+
+  // Indexes the bundles (all readable with this test's token) and waits until search sees them.
+  private async Task<SolrSearchService> IndexAsync(HttpClient client, CancellationToken ct, params TestBundle[] bundles)
+  {
+    SolrSearchService service = new(client);
+    await service.UpdateAsync(new SearchIndexBatch([.. bundles.SelectMany(b => b.Batch.Sheets)], [.. bundles.Select(b => b.Bundle)], [], []), ct);
+    await SearchUntilAsync(service, string.Empty, [_token], r => r.Total == bundles.Length, ct);
+    return service;
+  }
+
+  private static void AssertBundles(SheetSearchResult result, params TestBundle[] expected) =>
+    Assert.Equal(
+      expected.Select(b => b.Bundle.Id).OrderBy(id => id.Value).ToList(),
+      result.Hits.Select(h => h.BundleId).OrderBy(id => id.Value).ToList());
+
   private static SheetSearchRequest Request(string query) => new(query, 0, 20, SheetSearchFilters.None);
 
   private static async Task<SheetSearchResult> SearchUntilAsync(
@@ -269,12 +580,13 @@ public sealed class SolrSearchTests
   // A two-page bundle from one synthetic PDF: the bundle document holds the ACL, the sheets the text.
   private sealed record TestBundle(Bundle Bundle, Sheet First, Sheet Second, SourceFile File, SearchIndexBatch Batch)
   {
-    public static TestBundle Create(string[] tokens, string firstText, string secondText, PageTextSource source = PageTextSource.TextLayer)
+    public static TestBundle Create(
+      string[] tokens, string firstText, string secondText, PageTextSource source = PageTextSource.TextLayer, string? fileName = null)
     {
       // Solr doesn't require unique numbers; random ones keep bundles apart in failure output.
       long number = Random.Shared.NextInt64(1, 10_000_000);
       SourceFile file = SourceFile.CreateOriginal(
-        Identity.FromGuid(Guid.NewGuid()), "blob", "Synthetic Document " + number + ".pdf", ContentTypes.Pdf, 100, new string('a', SourceFile.ContentHashLength), 2);
+        Identity.FromGuid(Guid.NewGuid()), "blob", fileName ?? "Synthetic Document " + number + ".pdf", ContentTypes.Pdf, 100, new string('a', SourceFile.ContentHashLength), 2);
       Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, UploadedAt, "test-uploader");
       bundle.SetAllowedAccessTokens(tokens);
       Sheet first = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First, file.Id, 0, UploadedAt, "test-uploader");

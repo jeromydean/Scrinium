@@ -55,14 +55,15 @@ public static class BenchRequests
     ArgumentNullException.ThrowIfNull(filter);
     ArgumentOutOfRangeException.ThrowIfNegative(rows);
 
-    List<KeyValuePair<string, string>> extra = [.. filter.Parameters];
+    SolrMainQuery main = SolrMainQuery.Build(userQuery);
+    List<KeyValuePair<string, string>> extra = [.. main.Parameters, .. filter.Parameters];
     if (kind == QueryKind.Facet)
     {
       extra.Add(new("json.facet", FacetJson));
     }
 
     return SolrQuery.BuildSelectUrl(
-      SolrQuery.BuildFieldsQueryWithNumber(SolrSearchService.SearchFields, SolrQuery.DocNumberField, userQuery),
+      main.Query,
       [SheetFilter, filter.Filter, CollapseFilter],
       0,
       rows,

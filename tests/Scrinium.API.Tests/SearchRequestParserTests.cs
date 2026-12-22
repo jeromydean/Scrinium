@@ -185,6 +185,23 @@ public sealed class SearchRequestParserTests
     AssertInvalid([("q", new string('a', 501))], "q");
   }
 
+  [Fact]
+  public void TryParse_Query64Words_IsAllowed()
+  {
+    string q = string.Join(" OR ", Enumerable.Repeat("a", 32)) + " b";
+
+    Assert.Equal(q, Parse([("q", q)]).Query);
+  }
+
+  [Fact]
+  public void TryParse_QueryOver64Words_ReturnsAnError()
+  {
+    string q = string.Join("  ", Enumerable.Repeat("a", 65));
+
+    Assert.False(SearchRequestParser.TryParse(Query([("q", q)]), out _, out string? error));
+    Assert.Equal("q can have at most 64 words.", error);
+  }
+
   [Theory]
   [InlineData("q")]
   [InlineData("fileName")]

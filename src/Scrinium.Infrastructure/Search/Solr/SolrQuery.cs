@@ -292,29 +292,6 @@ public static class SolrQuery
   }
 
   /// <summary>
-  /// Builds the main query like <see cref="BuildFieldsQuery"/>, and when the whole query is one whole
-  /// number from 1 to <see cref="long.MaxValue"/>, also matches it as a document number:
-  /// <c>... OR doc_number:10423</c>.
-  /// </summary>
-  /// <exception cref="ArgumentException">A field is blank, or there are no fields.</exception>
-  /// <exception cref="ArgumentNullException"><paramref name="fields"/> is null.</exception>
-  public static string BuildFieldsQueryWithNumber(IReadOnlyCollection<string> fields, string numberField, string? userQuery)
-  {
-    ArgumentException.ThrowIfNullOrWhiteSpace(numberField);
-
-    string query = BuildFieldsQuery(fields, userQuery);
-    string[] words = SplitWords(userQuery);
-    if (words.Length == 1
-      && long.TryParse(words[0], NumberStyles.None, CultureInfo.InvariantCulture, out long number)
-      && number >= 1)
-    {
-      query += $" OR {numberField}:{number.ToString(CultureInfo.InvariantCulture)}";
-    }
-
-    return query;
-  }
-
-  /// <summary>
   /// Builds a query matching the documents with any of <paramref name="ids"/>, each quoted, or
   /// <c>null</c> when there are no usable ids.
   /// </summary>

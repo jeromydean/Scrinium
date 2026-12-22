@@ -16,7 +16,8 @@ public sealed class QueryTests
     Assert.Contains("fq=bench_sheet_tokens:(\"dept_b\")", url, StringComparison.Ordinal);
     Assert.Contains("fq={!collapse tag=bundle field=bundle_id sort='score desc,position asc'}", url, StringComparison.Ordinal);
     Assert.Contains("rows=50", url, StringComparison.Ordinal);
-    Assert.Contains("page_text:(word)", url, StringComparison.Ordinal);
+    Assert.Contains("q=word&", url, StringComparison.Ordinal);
+    Assert.Contains("&defType=edismax&qf=page_text file_name", url, StringComparison.Ordinal);
     Assert.DoesNotContain("hl=", url, StringComparison.Ordinal);
     Assert.DoesNotContain("json.facet", url, StringComparison.Ordinal);
   }

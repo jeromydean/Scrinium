@@ -26,6 +26,12 @@ public static class SearchRequestParser
   /// <summary>The longest allowed <c>q</c>, in characters.</summary>
   public const int MaxQueryLength = 500;
 
+  /// <summary>
+  /// The most whitespace-separated words allowed in <c>q</c>. Each word becomes one clause per search
+  /// field, and Solr's total clause limit (<c>maxBooleanClauses</c>, 1024) counts them all.
+  /// </summary>
+  public const int MaxQueryWords = 64;
+
   /// <summary>The most values a repeatable filter parameter may have.</summary>
   public const int MaxValuesPerParameter = 20;
 
@@ -54,6 +60,10 @@ public static class SearchRequestParser
     if (q.Length > MaxQueryLength)
     {
       reader.Fail($"q cannot be longer than {MaxQueryLength} characters.");
+    }
+    else if (q.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length > MaxQueryWords)
+    {
+      reader.Fail($"q can have at most {MaxQueryWords} words.");
     }
 
     int offset = reader.Int("offset", 0, 0, MaxOffset);

@@ -79,36 +79,37 @@ public class SolrSearchServiceTests
   }
 
   [Fact]
-  public async Task SearchSheetsAsync_Query_EveryWordMustMatchWithinOneOfTheSevenFields()
+  public async Task SearchSheetsAsync_Query_SendsTheTextAsTypedToEdismaxOverTheSevenFields()
   {
     RecordingHttpMessageHandler handler = new(EmptyResponse);
     SolrSearchService service = CreateService(handler);
 
-    await service.SearchSheetsAsync(Request("acme a:b"), ["user_1", "role_admin"], TestContext.Current.CancellationToken);
+    await service.SearchSheetsAsync(Request("acme (invoice OR receipt) -draft a:b"), ["user_1", "role_admin"], TestContext.Current.CancellationToken);
 
     (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Get, method);
     Assert.Equal("/solr/scrinium/select", uri.AbsolutePath);
-    string terms = "(acme AND a\\:b)";
-    string expected = "q=page_text:" + terms + " OR file_name:" + terms + " OR file_title:" + terms + " OR file_author:" + terms
-      + " OR file_subject:" + terms + " OR file_keywords:" + terms + " OR file_meta_text:" + terms + "&";
-    Assert.Contains(expected, Query(uri), StringComparison.Ordinal);
-    Assert.DoesNotContain("doc_number:", Query(uri), StringComparison.Ordinal);
+    Assert.Contains("q=acme (invoice OR receipt) -draft a:b&", Query(uri), StringComparison.Ordinal);
+    Assert.Contains(
+      "&defType=edismax&qf=page_text file_name file_title file_author file_subject file_keywords file_meta_text"
+      + "&uf=-*&q.op=AND&lowercaseOperators=false&tie=0.1&",
+      Query(uri),
+      StringComparison.Ordinal);
     Assert.Contains("fq=doc_type:sheet&", Query(uri), StringComparison.Ordinal);
     Assert.Contains("fq={!join from=bundle_id to=bundle_id}allowed_access_tokens:(\"user_1\" OR \"role_admin\")&", Query(uri), StringComparison.Ordinal);
   }
 
   [Theory]
-  [InlineData("10423", " OR doc_number:10423&")]
-  [InlineData(" 7 ", " OR doc_number:7&")]
-  public async Task SearchSheetsAsync_WholeNumberQuery_AlsoMatchesTheDocumentNumber(string query, string expected)
+  [InlineData("10423")]
+  [InlineData(" 7 ")]
+  public async Task SearchSheetsAsync_WholeNumberQuery_AlsoSearchesTheDocumentNumber(string query)
   {
     RecordingHttpMessageHandler handler = new(EmptyResponse);
     SolrSearchService service = CreateService(handler);
 
     await service.SearchSheetsAsync(Request(query), Tokens, TestContext.Current.CancellationToken);
 
-    Assert.Contains(expected, Query(handler.Requests[0].Uri), StringComparison.Ordinal);
+    Assert.Contains(" file_meta_text doc_number&", Query(handler.Requests[0].Uri), StringComparison.Ordinal);
   }
 
   [Fact]
@@ -155,6 +156,7 @@ public class SolrSearchServiceTests
     string query = Query(handler.Requests[0].Uri);
     Assert.Contains("q=*:*&", query, StringComparison.Ordinal);
     Assert.DoesNotContain("hl", query, StringComparison.Ordinal);
+    Assert.DoesNotContain("defType", query, StringComparison.Ordinal);
   }
 
   [Fact]

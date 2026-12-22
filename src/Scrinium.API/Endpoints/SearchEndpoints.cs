@@ -24,10 +24,32 @@ public static class SearchEndpoints
   /// <summary>The longest allowed <c>q</c>, in characters.</summary>
   public const int MaxQueryLength = SearchRequestParser.MaxQueryLength;
 
+  /// <summary>The most words allowed in <c>q</c>.</summary>
+  public const int MaxQueryWords = SearchRequestParser.MaxQueryWords;
+
+  /// <summary>The endpoint's OpenAPI description: what <c>q</c> understands.</summary>
+  public const string Description = """
+    Searches the bundles the caller may see; one hit per bundle. `q` is the search box text, read by
+    Solr's edismax parser over the page text, file name and file metadata:
+
+    - `invoice receipt`: both words (each word may match in any of those fields)
+    - `invoice OR receipt`: either word (only uppercase `OR`, `AND` and `NOT` are operators)
+    - `-draft` or `NOT draft`: leave out documents containing the word
+    - `"due date"`: the exact phrase
+    - `inv*`: words starting with `inv` (prefixes aren't stemmed)
+    - `acme (invoice OR receipt)`: use parentheses to group. Without them, `acme invoice OR receipt`
+      makes `invoice` and `receipt` optional next to a required `acme`.
+    - a single whole number also finds the bundle with that document number
+
+    Field syntax (`author:doe`) isn't supported; use the filter parameters. Broken syntax is searched
+    as plain text. At most 500 characters and 64 words.
+    """;
+
   /// <summary>Maps the search endpoint.</summary>
   public static void MapSearchEndpoints(this IEndpointRouteBuilder app)
   {
     app.MapGet("/api/search", SearchAsync)
+      .WithDescription(Description)
       .RequireAuthorization();
   }
 
