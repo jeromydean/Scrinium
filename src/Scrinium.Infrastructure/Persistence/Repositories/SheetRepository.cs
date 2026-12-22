@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Infrastructure.Persistence.Repositories;
@@ -84,23 +85,26 @@ public sealed class SheetRepository : ISheetRepository
   }
 
   /// <inheritdoc />
-  public async Task<IReadOnlyDictionary<Identity, int>> GetPageNumbersAsync(IReadOnlyCollection<Identity> sheetIds, CancellationToken ct = default)
+  public async Task<IReadOnlyList<SheetPageNumber>> GetPageNumbersAsync(IReadOnlyCollection<Identity> sheetIds, IReadOnlyCollection<string> callerTokens, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sheetIds);
+    ArgumentNullException.ThrowIfNull(callerTokens);
 
-    if (sheetIds.Count == 0)
+    List<string> tokens = AccessTokens.Normalize(callerTokens).ToList();
+    if (sheetIds.Count == 0 || tokens.Count == 0)
     {
-      return new Dictionary<Identity, int>();
+      return [];
     }
 
-    // One query: each sheet's rank is the number of sheets of its bundle at or before its position.
+    // One query: each sheet's rank is the number of sheets of its bundle at or before its position
+    // (an index range on BundleId, Position), for sheets whose bundle has an ACL row with a caller token.
     List<Identity> idList = sheetIds.Distinct().ToList();
-    List<PageNumber> rows = await _context.Sheets
+    return await _context.Sheets
       .AsNoTracking()
-      .Where(s => idList.Contains(s.Id))
-      .Select(s => new PageNumber(s.Id, _context.Sheets.Count(o => o.BundleId == s.BundleId && o.Position <= s.Position)))
+      .Where(s => idList.Contains(s.Id)
+        && _context.Acls.Any(a => a.ResourceId == s.BundleId && tokens.Contains(a.PrincipalToken)))
+      .Select(s => new SheetPageNumber(s.Id, s.BundleId, _context.Sheets.Count(o => o.BundleId == s.BundleId && o.Position <= s.Position)))
       .ToListAsync(ct);
-    return rows.ToDictionary(r => r.SheetId, r => r.Number);
   }
 
   /// <inheritdoc />
@@ -151,6 +155,4 @@ public sealed class SheetRepository : ISheetRepository
   }
 
   private sealed record SheetWithText(Sheet Sheet, string? Text, PageTextSource? Source);
-
-  private sealed record PageNumber(Identity SheetId, int Number);
 }

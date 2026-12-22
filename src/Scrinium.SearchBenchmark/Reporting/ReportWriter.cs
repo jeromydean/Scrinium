@@ -62,7 +62,7 @@ public static class ReportWriter
     Line(md, $"| Index | {N(results.Index.NumDocs)} documents, {Gib(results.Index.SizeInBytes)} GiB on disk, {results.Index.SegmentCount} segments |");
     Line(md, $"| Generation | {Duration(TimeSpan.FromSeconds(results.Generation.Seconds))} ({N(results.Generation.Seconds > 0 ? shape.Sheets / results.Generation.Seconds : 0)} sheets/s), finished {Date(results.Generation.FinishedAt)} |");
     Line(md, $"| Run | {Duration(results.Duration)}: {results.Settings.Requests} requests per data point with distinct users, {results.Settings.SameUserRepeats} repeats with the same user, {results.Settings.Warmup} uncounted warm-up requests per query kind, load {results.Settings.LoadClients} clients for {results.Settings.LoadSeconds} s per profile |");
-    Line(md, "| Requests | The production shape (`OpenSearchSearchService.BuildSearchBody`): a `terms` filter on the sheets' tokens, `collapse` on `bundle_id`, `simple_query_string` over the seven search fields, sort `_score, bundle_id, position`, 50 rows, the bundle count from `cardinality` (`precision_threshold` 40,000), no highlighting. The facet: `terms` on `file_ext` with a bundle `cardinality` per value |");
+    Line(md, $"| Requests | The production shape (`OpenSearchSearchService.BuildSearchBody`): a `terms` filter on the sheets' tokens, `collapse` on `bundle_id` with `inner_hits` for each bundle's first {RequestShapes.MatchingPagesPerHit} matching pages, `simple_query_string` over the seven search fields, sort `_score, bundle_id, position`, 50 rows, the bundle count from `cardinality` (`precision_threshold` 40,000), the sheet count from `track_total_hits`, no highlighting. The facet: `terms` on `file_ext` with a bundle `cardinality` per value |");
     Line(md, "| Caches | `_cache/clear` before each variant empties the node query cache, the request cache and fielddata. The OS page cache stays warm. Word queries rotate through 20 words |");
     Line(md, results.CountTolerance == 0
       ? $"| Correctness | {N(results.CorrectnessChecks)} hit counts (every empty search, including the load) matched the generator's count of visible bundles |"
@@ -128,6 +128,36 @@ public static class ReportWriter
       }
     }
 
+    if (results.ShapePoints.Count > 0)
+    {
+      Line(md);
+      Line(md, "## Matching pages and their count (SEARCH-17, SEARCH-22)");
+      Line(md);
+      Line(md, $"Distinct users. Each request runs every shape in turn (a different one first each time). **Before**: no matching pages, `track_total_hits: false`. **inner_hits**: the collapse lists each bundle's first {RequestShapes.MatchingPagesPerHit} matching pages, sorted by position. **track_total_hits: true**: every matching sheet counted. **Production**: what `OpenSearchSearchService` sends now. QTime (`took`) p50 / p95, and in brackets the p95 difference to Before.");
+      Line(md);
+      Line(md, "| Query | Profile | " + string.Join(" | ", RequestShapes.All.Select(s => s.Label())) + " |");
+      Line(md, "|---|---|" + string.Concat(RequestShapes.All.Select(_ => "---:|")));
+      foreach (IGrouping<(QueryKind Kind, UserProfile Profile), ShapePoint> row in results.ShapePoints.GroupBy(p => (p.Kind, p.Profile)).OrderBy(g => g.Key.Kind).ThenBy(g => g.Key.Profile))
+      {
+        double? before = row.FirstOrDefault(p => p.Shape == RequestShape.Before)?.QTime.P95;
+        IEnumerable<string> cells = RequestShapes.All.Select(shape => row.FirstOrDefault(p => p.Shape == shape) is ShapePoint p
+          ? $"{Ms(p.QTime.P50)} / {Ms(p.QTime.P95)}" + (shape == RequestShape.Before || before is null || p.QTime.P95 is null ? string.Empty : $" ({Delta(p.QTime.P95.Value - before.Value)})")
+          : "–");
+        Line(md, $"| {row.Key.Kind.Label()} | {row.Key.Profile.Label()} | {string.Join(" | ", cells)} |");
+      }
+
+      Line(md);
+      Line(md, "Round trip p95, the same requests:");
+      Line(md);
+      Line(md, "| Query | Profile | " + string.Join(" | ", RequestShapes.All.Select(s => s.Label())) + " |");
+      Line(md, "|---|---|" + string.Concat(RequestShapes.All.Select(_ => "---:|")));
+      foreach (IGrouping<(QueryKind Kind, UserProfile Profile), ShapePoint> row in results.ShapePoints.GroupBy(p => (p.Kind, p.Profile)).OrderBy(g => g.Key.Kind).ThenBy(g => g.Key.Profile))
+      {
+        IEnumerable<string> cells = RequestShapes.All.Select(shape => row.FirstOrDefault(p => p.Shape == shape) is ShapePoint p ? Ms(p.RoundTrip.P95) : "–");
+        Line(md, $"| {row.Key.Kind.Label()} | {row.Key.Profile.Label()} | {string.Join(" | ", cells)} |");
+      }
+    }
+
     if (results.Loads.Count > 0)
     {
       Line(md);
@@ -185,6 +215,9 @@ public static class ReportWriter
     < 10 => value.Value.ToString("0.0", CultureInfo.InvariantCulture),
     _ => value.Value.ToString("N0", CultureInfo.InvariantCulture),
   };
+
+  /// <summary>A signed difference in milliseconds, e.g. <c>+12</c> or <c>-0.4</c>.</summary>
+  public static string Delta(double value) => (value >= 0 ? "+" : "-") + Ms(Math.Abs(value));
 
   private static void Line(StringBuilder md, string text = "") => md.Append(text).Append('\n');
 

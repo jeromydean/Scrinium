@@ -65,6 +65,55 @@ public class BundleReaderTests
     await Assert.ThrowsAsync<ArgumentNullException>(() => CreateReader().GetSheetsAsync(Identity.FromGuid(Guid.NewGuid()), null!, TestContext.Current.CancellationToken));
   }
 
+  [Fact]
+  public async Task GetPageNumbersAsync_SheetsFoundInTheirBundle_ReturnsTheirPageNumbersWithTheCallerTokens()
+  {
+    Identity bundle = Identity.FromGuid(Guid.NewGuid());
+    Identity first = Identity.FromGuid(Guid.NewGuid());
+    Identity second = Identity.FromGuid(Guid.NewGuid());
+    _sheets
+      .Setup(s => s.GetPageNumbersAsync(It.Is<IReadOnlyCollection<Identity>>(ids => ids.Count == 2), CallerTokens, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([new SheetPageNumber(first, bundle, 1), new SheetPageNumber(second, bundle, 4)]);
+
+    IReadOnlyDictionary<Identity, int> pages = await CreateReader().GetPageNumbersAsync(
+      [new SheetDocumentKey(bundle, first), new SheetDocumentKey(bundle, second), new SheetDocumentKey(bundle, first)], CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, pages[first]);
+    Assert.Equal(4, pages[second]);
+    Assert.Equal(2, pages.Count);
+  }
+
+  [Fact]
+  public async Task GetPageNumbersAsync_SheetMovedToAnotherBundle_LeavesItOut()
+  {
+    Identity foundIn = Identity.FromGuid(Guid.NewGuid());
+    Identity movedTo = Identity.FromGuid(Guid.NewGuid());
+    Identity sheet = Identity.FromGuid(Guid.NewGuid());
+    _sheets
+      .Setup(s => s.GetPageNumbersAsync(It.IsAny<IReadOnlyCollection<Identity>>(), CallerTokens, It.IsAny<CancellationToken>()))
+      .ReturnsAsync([new SheetPageNumber(sheet, movedTo, 1)]);
+
+    IReadOnlyDictionary<Identity, int> pages = await CreateReader().GetPageNumbersAsync([new SheetDocumentKey(foundIn, sheet)], CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.Empty(pages);
+  }
+
+  [Fact]
+  public async Task GetPageNumbersAsync_NoSheets_ReturnsEmptyWithoutAQuery()
+  {
+    IReadOnlyDictionary<Identity, int> pages = await CreateReader().GetPageNumbersAsync([], CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.Empty(pages);
+    _sheets.Verify(s => s.GetPageNumbersAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task GetPageNumbersAsync_NullTokens_ThrowsArgumentNullException()
+  {
+    // null! deliberately violates the contract to test the guard clause.
+    await Assert.ThrowsAsync<ArgumentNullException>(() => CreateReader().GetPageNumbersAsync([], null!, TestContext.Current.CancellationToken));
+  }
+
   [Theory]
   [InlineData(RenditionKind.Page)]
   [InlineData(RenditionKind.Preview)]

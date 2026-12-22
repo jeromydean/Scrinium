@@ -203,6 +203,46 @@ public class ScriniumApiClientTests
   }
 
   [Fact]
+  public async Task SearchAsync_Answer_ParsesMatchingPagesTheirTotalsAndTook()
+  {
+    const string body = """
+      {"total":2,"offset":0,"limit":50,"matchingPageTotal":10000,"matchingPageTotalIsLowerBound":true,"tookMs":213,"hits":[
+        {"sheetId":"11111111-1111-1111-1111-111111111111","bundleId":"22222222-2222-2222-2222-222222222222","pageNumber":2,"documentNumber":7,
+         "matchingPages":[{"sheetId":"11111111-1111-1111-1111-111111111111","pageNumber":2},{"sheetId":"33333333-3333-3333-3333-333333333333","pageNumber":5}],
+         "matchingPageCount":9},
+        {"sheetId":"44444444-4444-4444-4444-444444444444","bundleId":"55555555-5555-5555-5555-555555555555","pageNumber":1,"documentNumber":8,
+         "matchingPages":null,"matchingPageCount":null}
+      ]}
+      """;
+
+    SearchPage page = await CreateClient(new RecordingHttpMessageHandler(body)).SearchAsync("a", SearchFilters.None, SearchSort.Relevance, 0, 50, TestContext.Current.CancellationToken);
+
+    Assert.Equal((10000L, true, 213L), (page.MatchingPageTotal, page.MatchingPageTotalIsLowerBound, page.TookMs));
+    Assert.Collection(
+      page.Hits,
+      hit =>
+      {
+        Assert.Equal(
+          [new MatchingPage(Guid.Parse("11111111-1111-1111-1111-111111111111"), 2), new MatchingPage(Guid.Parse("33333333-3333-3333-3333-333333333333"), 5)],
+          hit.MatchingPages);
+        Assert.Equal(9, hit.MatchingPageCount);
+      },
+      hit =>
+      {
+        Assert.Null(hit.MatchingPages);
+        Assert.Null(hit.MatchingPageCount);
+      });
+  }
+
+  [Fact]
+  public async Task SearchAsync_AnswerWithoutMatchingPageFields_LeavesThemUnset()
+  {
+    SearchPage page = await CreateClient(new RecordingHttpMessageHandler(EmptyPage)).SearchAsync("a", SearchFilters.None, SearchSort.Relevance, 0, 50, TestContext.Current.CancellationToken);
+
+    Assert.Equal(((long?)null, false, 0L), (page.MatchingPageTotal, page.MatchingPageTotalIsLowerBound, page.TookMs));
+  }
+
+  [Fact]
   public async Task SearchAsync_HitWithNullSnippet_ParsesAsNull()
   {
     const string body = """

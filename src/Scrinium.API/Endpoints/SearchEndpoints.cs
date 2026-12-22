@@ -50,6 +50,12 @@ public static class SearchEndpoints
 
     `sort` orders the bundles: `relevance` (the default; best match first, or newest uploaded first
     when `q` is blank), `uploaded_desc`, `uploaded_asc` or `doc_number` (lowest first).
+
+    `pages` (0 to 1000, default 20) is how many of each bundle's matching pages a hit lists in
+    `matchingPages`, in page order; `matchingPageCount` counts them all, even above that. With a blank
+    `q` every page matches, so only the count is returned; `pages=0` returns neither.
+    `matchingPageTotal` is the number of matching pages (not bundles) across all hits;
+    `matchingPageTotalIsLowerBound` says counting stopped there. `tookMs` is the search's own time.
     """;
 
   /// <summary>Maps the search endpoint.</summary>
@@ -60,7 +66,7 @@ public static class SearchEndpoints
       .RequireAuthorization();
   }
 
-  private static async Task<IResult> SearchAsync(HttpContext context, ISearchService searchService, ISheetRepository sheetRepository)
+  private static async Task<IResult> SearchAsync(HttpContext context, ISearchService searchService, IBundleReader bundleReader)
   {
     IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
     if (tokens.Count == 0)
@@ -76,12 +82,39 @@ public static class SearchEndpoints
 
     SheetSearchResult result = await searchService.SearchSheetsAsync(request, tokens, context.RequestAborted);
 
-    // Positions are sparse, so the page numbers come from the database: one query for the whole page.
-    IReadOnlyDictionary<Identity, int> pageNumbers = result.Hits.Count == 0
-      ? new Dictionary<Identity, int>()
-      : await sheetRepository.GetPageNumbersAsync(result.Hits.Select(h => h.SheetId).ToList(), context.RequestAborted);
+    // Positions are sparse and only the database knows the current order, so the page numbers of every
+    // hit and matching sheet come from one query; sheets that moved since they were indexed drop out.
+    List<SheetDocumentKey> found = result.Hits
+      .SelectMany(h => (h.MatchingSheets ?? []).Select(m => m.SheetId).Prepend(h.SheetId).Select(id => new SheetDocumentKey(h.BundleId, id)))
+      .Distinct()
+      .ToList();
+    IReadOnlyDictionary<Identity, int> pageNumbers = await bundleReader.GetPageNumbersAsync(found, tokens, context.RequestAborted);
     List<SearchHitResponse> hits = result.Hits.Select(h => ToResponse(h, pageNumbers)).ToList();
-    return Results.Ok(new SearchResponse(result.Total, request.Offset, request.Limit, hits));
+    return Results.Ok(new SearchResponse(
+      result.Total,
+      request.Offset,
+      request.Limit,
+      hits,
+      result.MatchingSheetTotal,
+      result.MatchingSheetTotalIsLowerBound,
+      result.TookMs));
+  }
+
+  /// <summary>
+  /// The matching pages of a hit in page order, without the sheets <paramref name="pageNumbers"/> lacks;
+  /// <c>null</c> when the hit lists no sheets.
+  /// </summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  public static IReadOnlyList<MatchingPageResponse>? ToMatchingPages(SheetSearchHit hit, IReadOnlyDictionary<Identity, int> pageNumbers)
+  {
+    ArgumentNullException.ThrowIfNull(hit);
+    ArgumentNullException.ThrowIfNull(pageNumbers);
+
+    return hit.MatchingSheets?
+      .Where(m => pageNumbers.ContainsKey(m.SheetId))
+      .Select(m => new MatchingPageResponse(m.SheetId.Value, pageNumbers[m.SheetId]))
+      .OrderBy(p => p.PageNumber)
+      .ToList();
   }
 
   private static SearchHitResponse ToResponse(SheetSearchHit hit, IReadOnlyDictionary<Identity, int> pageNumbers) =>
@@ -95,5 +128,7 @@ public static class SearchEndpoints
       hit.UploadedAt,
       hit.Snippet?.Select(p => new SnippetPartResponse(p.Text, p.Match)).ToList(),
       hit.FileTitle,
-      hit.FileAuthor);
+      hit.FileAuthor,
+      ToMatchingPages(hit, pageNumbers),
+      hit.MatchingSheetCount);
 }

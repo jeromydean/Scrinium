@@ -30,11 +30,15 @@ public interface ISheetRepository
   Task<int> CountInBundleAsync(Identity bundleId, CancellationToken ct = default);
 
   /// <summary>
-  /// Returns each sheet's page number: its 1-based rank by <see cref="Sheet.Position"/> within its bundle.
-  /// Unknown ids are left out.
+  /// Returns each sheet's bundle and page number: its 1-based rank by <see cref="Sheet.Position"/> within
+  /// the bundle it belongs to now, in one query. Unknown ids, and sheets whose bundle grants none of
+  /// <paramref name="callerTokens"/>, are left out.
   /// </summary>
-  /// <exception cref="ArgumentNullException"><paramref name="sheetIds"/> is null.</exception>
-  Task<IReadOnlyDictionary<Identity, int>> GetPageNumbersAsync(IReadOnlyCollection<Identity> sheetIds, CancellationToken ct = default);
+  /// <param name="sheetIds">The sheets.</param>
+  /// <param name="callerTokens">The caller's access tokens.</param>
+  /// <param name="ct">Cancels the read.</param>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  Task<IReadOnlyList<SheetPageNumber>> GetPageNumbersAsync(IReadOnlyCollection<Identity> sheetIds, IReadOnlyCollection<string> callerTokens, CancellationToken ct = default);
 
   /// <summary>Adds a sheet. Saves immediately.</summary>
   Task AddAsync(Sheet sheet, CancellationToken ct = default);

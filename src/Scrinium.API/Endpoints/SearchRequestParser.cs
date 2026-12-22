@@ -8,7 +8,7 @@ namespace Scrinium.API.Endpoints;
 
 /// <summary>
 /// Reads and checks the query parameters of <c>GET /api/search</c>: <c>q</c>, <c>offset</c>,
-/// <c>limit</c>, <c>sort</c> and the structured filters. Pure: no HTTP, so it's tested directly. Unknown
+/// <c>limit</c>, <c>sort</c>, <c>pages</c> and the structured filters. Pure: no HTTP, so it's tested directly. Unknown
 /// parameters are ignored; a blank value counts as not given. Pass the parameters with case-insensitive
 /// keys, as ASP.NET Core reads them.
 /// </summary>
@@ -31,6 +31,15 @@ public static class SearchRequestParser
   /// field, and the index's total clause limit (<c>indices.query.bool.max_clause_count</c>) counts them all.
   /// </summary>
   public const int MaxQueryWords = 64;
+
+  /// <summary>How many matching pages per hit are returned when <c>pages</c> is not given.</summary>
+  public const int DefaultMatchingPages = 20;
+
+  /// <summary>
+  /// The largest allowed <c>pages</c>: the viewer asks for one document's matching pages with it. The
+  /// index allows as many (<c>OpenSearchMapping.MaxInnerResultWindow</c>).
+  /// </summary>
+  public const int MaxMatchingPages = 1000;
 
   /// <summary>The most values a repeatable filter parameter may have.</summary>
   public const int MaxValuesPerParameter = 20;
@@ -80,6 +89,7 @@ public static class SearchRequestParser
 
     int offset = reader.Int("offset", 0, 0, MaxOffset);
     int limit = reader.Int("limit", DefaultLimit, 1, MaxLimit);
+    int matchingPages = reader.Int("pages", DefaultMatchingPages, 0, MaxMatchingPages);
     SearchSort sort = SearchSort.Relevance;
     string? sortText = reader.Single("sort");
     if (sortText is not null && !SortValues.TryGetValue(sortText, out sort))
@@ -110,7 +120,7 @@ public static class SearchRequestParser
       return false;
     }
 
-    request = new SheetSearchRequest(q, offset, limit, filters, sort);
+    request = new SheetSearchRequest(q, offset, limit, filters, sort, matchingPages);
     return true;
   }
 

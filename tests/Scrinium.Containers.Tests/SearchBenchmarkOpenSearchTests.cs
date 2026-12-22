@@ -34,7 +34,7 @@ public sealed class SearchBenchmarkOpenSearchTests
       foreach (BenchUser user in pools[profile].Take(3))
       {
         List<string> tokens = user.Tokens.ToList();
-        SelectResult result = await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.All, null, tokens, world.Bundles.Count, true, ct);
+        SelectResult result = await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.All, null, tokens, world.Bundles.Count, true, RequestShape.Production, ct);
 
         List<string> expected = world.VisibleBundles(tokens).Select(b => b.Id.ToString("D")).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(expected.Count, result.NumFound);
@@ -51,13 +51,31 @@ public sealed class SearchBenchmarkOpenSearchTests
     List<string> tokens = UserProfiles.Select(world)[UserProfile.Broad][0].Tokens.ToList();
     QueryWords words = QueryWords.For(world);
 
-    SelectResult facet = await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.Facet, string.Empty, tokens, 50, false, ct);
-    SelectResult common = await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.CommonWord, words.QueryFor(QueryKind.CommonWord, 0), tokens, 50, false, ct);
-    SelectResult both = await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.TwoWords, words.QueryFor(QueryKind.TwoWords, 0), tokens, 50, false, ct);
+    SelectResult facet = await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.Facet, string.Empty, tokens, 50, false, RequestShape.Production, ct);
+    SelectResult common = await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.CommonWord, words.QueryFor(QueryKind.CommonWord, 0), tokens, 50, false, RequestShape.Production, ct);
+    SelectResult both = await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.TwoWords, words.QueryFor(QueryKind.TwoWords, 0), tokens, 50, false, RequestShape.Production, ct);
 
     Assert.Equal(world.VisibleBundleCount(tokens), facet.NumFound);
     Assert.InRange(common.NumFound, 1, facet.NumFound);
     Assert.InRange(both.NumFound, 0, common.NumFound);
+  }
+
+  [ContainerFact]
+  public async Task Search_EveryRequestShape_RunsAndFindsTheSameBundles()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    (OpenSearchBenchEngine engine, BenchWorld world) = await LoadedAsync(ct);
+    List<string> tokens = UserProfiles.Select(world)[UserProfile.Broad][0].Tokens.ToList();
+    string query = QueryWords.For(world).QueryFor(QueryKind.CommonWord, 0);
+
+    List<long> counts = [];
+    foreach (RequestShape shape in RequestShapes.All)
+    {
+      counts.Add((await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.CommonWord, query, tokens, 50, false, shape, ct)).NumFound);
+    }
+
+    Assert.Single(counts.Distinct());
+    Assert.True(counts[0] > 0);
   }
 
   [ContainerFact]

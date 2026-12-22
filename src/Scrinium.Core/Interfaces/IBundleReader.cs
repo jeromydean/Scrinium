@@ -24,4 +24,16 @@ public interface IBundleReader
   /// <param name="ct">Cancels the read.</param>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
   Task<RenditionResult> OpenRenditionAsync(Identity sheetId, RenditionKind kind, IReadOnlyList<string> callerTokens, CancellationToken ct = default);
+
+  /// <summary>
+  /// Returns the page numbers of sheets a search found, keyed by sheet id. Page numbers are ranks by
+  /// position within the bundle the sheet belongs to now, read in one query. A sheet is left out when it
+  /// no longer exists, has left the bundle it was found in (it moved since it was indexed), or its bundle
+  /// grants none of the caller's tokens.
+  /// </summary>
+  /// <param name="sheets">Each sheet with the bundle the search found it in.</param>
+  /// <param name="callerTokens">The caller's access tokens.</param>
+  /// <param name="ct">Cancels the read.</param>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  Task<IReadOnlyDictionary<Identity, int>> GetPageNumbersAsync(IReadOnlyCollection<SheetDocumentKey> sheets, IReadOnlyList<string> callerTokens, CancellationToken ct = default);
 }

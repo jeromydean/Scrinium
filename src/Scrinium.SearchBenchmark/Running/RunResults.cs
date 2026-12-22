@@ -48,6 +48,9 @@ public sealed record RunResults
   /// <summary>The measured data points.</summary>
   public required IReadOnlyList<PointResult> Points { get; init; }
 
+  /// <summary>The request shape comparison (SEARCH-17, SEARCH-22); empty when it didn't run.</summary>
+  public IReadOnlyList<ShapePoint> ShapePoints { get; init; } = [];
+
   /// <summary>The load runs.</summary>
   public required IReadOnlyList<LoadResult> Loads { get; init; }
 

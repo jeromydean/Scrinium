@@ -725,6 +725,151 @@ public sealed class OpenSearchSearchTests
     }
   }
 
+  [ContainerFact]
+  public async Task SearchSheetsAsync_MatchesOnPages2And5Of6_ReturnsThoseSheetsInPositionOrderAndCount2()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      LongBundle bundle = LongBundle.Create([_token], PagesWith(6, _word, 2, 5));
+      OpenSearchSearchService service = await IndexLongAsync(client, bundle, ct);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request(_word, matchingPages: 20), [_token], ct);
+
+      SheetSearchHit hit = Assert.Single(result.Hits);
+      Assert.Equal(
+        [new MatchingSheet(bundle.Sheets[1].Id, bundle.Sheets[1].Position), new MatchingSheet(bundle.Sheets[4].Id, bundle.Sheets[4].Position)],
+        hit.MatchingSheets);
+      Assert.Equal(2, hit.MatchingSheetCount);
+      Assert.Equal((2L, false), (result.MatchingSheetTotal, result.MatchingSheetTotalIsLowerBound));
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_MoreMatchingPagesThanTheCap_ListsTheFirstByPositionAndCountsThemAll()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      LongBundle bundle = LongBundle.Create([_token], PagesWith(6, _word, 1, 3, 4, 6));
+      OpenSearchSearchService service = await IndexLongAsync(client, bundle, ct);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request(_word, matchingPages: 2), [_token], ct);
+
+      SheetSearchHit hit = Assert.Single(result.Hits);
+      Assert.Equal([bundle.Sheets[0].Id, bundle.Sheets[2].Id], hit.MatchingSheets?.Select(m => m.SheetId));
+      Assert.Equal(4, hit.MatchingSheetCount);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_ThousandMatchingPages_IsAllowedByTheIndex()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      LongBundle bundle = LongBundle.Create([_token], PagesWith(3, _word, 1, 2, 3));
+      OpenSearchSearchService service = await IndexLongAsync(client, bundle, ct);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request(_word, matchingPages: OpenSearchMapping.MaxInnerResultWindow), [_token], ct);
+
+      Assert.Equal(3, Assert.Single(result.Hits).MatchingSheets?.Count);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_MatchingSheetTotal_CountsSheetsAcrossBundlesAndTookIsRead()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      LongBundle three = LongBundle.Create([_token], PagesWith(6, _word, 1, 2, 6));
+      LongBundle two = LongBundle.Create([_token], PagesWith(4, _word, 3, 4));
+      OpenSearchSearchService service = await IndexLongAsync(client, three, ct, two);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request(_word, matchingPages: 20), [_token], ct);
+
+      Assert.Equal(2, result.Total);
+      Assert.Equal((5L, false), (result.MatchingSheetTotal, result.MatchingSheetTotalIsLowerBound));
+      Assert.True(result.TookMs >= 0);
+      Assert.Equal(
+        [(three.Bundle.Id, 3L), (two.Bundle.Id, 2L)],
+        result.Hits.Select(h => (h.BundleId, h.MatchingSheetCount ?? -1)).OrderByDescending(h => h.Item2));
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_SheetsIndexedWithOtherTokens_AreLeftOutOfMatchingPagesAndTheirCounts()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      // Mid re-index after an ACL change: pages 3 and 4 already carry another token.
+      string otherToken = _token + "-other";
+      LongBundle bundle = LongBundle.Create([_token], PagesWith(4, _word, 1, 2, 3, 4), sheetIndex => sheetIndex >= 2 ? [otherToken] : [_token]);
+      OpenSearchSearchService service = await IndexLongAsync(client, bundle, ct);
+
+      SheetSearchResult mine = await service.SearchSheetsAsync(Request(_word, matchingPages: 20), [_token], ct);
+      SheetSearchResult theirs = await service.SearchSheetsAsync(Request(_word, matchingPages: 20), [otherToken], ct);
+
+      SheetSearchHit hit = Assert.Single(mine.Hits);
+      Assert.Equal([bundle.Sheets[0].Id, bundle.Sheets[1].Id], hit.MatchingSheets?.Select(m => m.SheetId));
+      Assert.Equal((2L, 2L), (hit.MatchingSheetCount ?? -1, mine.MatchingSheetTotal ?? -1));
+      Assert.Equal([bundle.Sheets[2].Id, bundle.Sheets[3].Id], Assert.Single(theirs.Hits).MatchingSheets?.Select(m => m.SheetId));
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_BlankQuery_CountsTheBundlesSheetsWithoutListingThem()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      LongBundle bundle = LongBundle.Create([_token], PagesWith(5, _word));
+      OpenSearchSearchService service = await IndexLongAsync(client, bundle, ct);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request(string.Empty, matchingPages: 20), [_token], ct);
+
+      SheetSearchHit hit = Assert.Single(result.Hits);
+      Assert.Null(hit.MatchingSheets);
+      Assert.Equal(5, hit.MatchingSheetCount);
+      Assert.Equal(5, result.MatchingSheetTotal);
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_NoMatchingPagesAsked_ReturnsNeitherSheetsNorCount()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      LongBundle bundle = LongBundle.Create([_token], PagesWith(3, _word, 2));
+      OpenSearchSearchService service = await IndexLongAsync(client, bundle, ct);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request(_word, matchingPages: 0), [_token], ct);
+
+      SheetSearchHit hit = Assert.Single(result.Hits);
+      Assert.Null(hit.MatchingSheets);
+      Assert.Null(hit.MatchingSheetCount);
+    }
+  }
+
+  // Page texts for a bundle of pageCount pages; the given 1-based pages mention the word.
+  private static string[] PagesWith(int pageCount, string word, params int[] matchingPages) =>
+    Enumerable.Range(1, pageCount)
+      .Select(page => matchingPages.Contains(page) ? "Synthetic page " + page + " mentions " + word : "Synthetic filler page " + page)
+      .ToArray();
+
+  // Indexes the bundles and waits until a search for this test's word sees all of them.
+  private async Task<OpenSearchSearchService> IndexLongAsync(HttpClient client, LongBundle first, CancellationToken ct, params LongBundle[] more)
+  {
+    OpenSearchSearchService service = new(client, _index);
+    LongBundle[] bundles = [first, .. more];
+    await service.UpdateAsync(new SearchIndexBatch([.. bundles.SelectMany(b => b.Entries)], [], []), ct);
+    await RefreshAsync(client, ct);
+    return service;
+  }
+
   // Makes every write so far searchable now, instead of waiting for the next refresh.
   private async Task RefreshAsync(HttpClient client, CancellationToken ct)
   {
@@ -752,6 +897,8 @@ public sealed class OpenSearchSearchTests
       result.Hits.Select(h => h.BundleId).OrderBy(id => id.Value).ToList());
 
   private static SheetSearchRequest Request(string query) => new(query, 0, 20, SheetSearchFilters.None);
+
+  private static SheetSearchRequest Request(string query, int matchingPages) => new(query, 0, 20, SheetSearchFilters.None, MatchingPages: matchingPages);
 
   private static async Task<SheetSearchResult> SearchUntilAsync(
     OpenSearchSearchService service, string query, string[] tokens, Func<SheetSearchResult, bool> done, CancellationToken ct)
@@ -796,6 +943,33 @@ public sealed class OpenSearchSearchTests
 
   private static SearchIndexBatch Merge(TestBundle first, TestBundle second) =>
     new([.. first.Batch.Sheets, .. second.Batch.Sheets], [], []);
+
+  // A bundle of any length from one synthetic PDF, at sparse positions; each sheet carries the tokens
+  // tokensOf gives it (by default the bundle's).
+  private sealed record LongBundle(Bundle Bundle, IReadOnlyList<Sheet> Sheets, IReadOnlyList<SheetIndexEntry> Entries)
+  {
+    public static LongBundle Create(string[] tokens, string[] pageTexts, Func<int, string[]>? tokensOf = null)
+    {
+      long number = Random.Shared.NextInt64(1, 10_000_000);
+      SourceFile file = SourceFile.CreateOriginal(
+        Identity.FromGuid(Guid.NewGuid()), "blob", "Synthetic Document " + number + ".pdf", ContentTypes.Pdf, 100, new string('a', SourceFile.ContentHashLength), pageTexts.Length);
+      Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, UploadedAt, "test-uploader");
+      bundle.SetAllowedAccessTokens(tokens);
+      List<Sheet> sheets = [];
+      List<SheetIndexEntry> entries = [];
+      long position = SheetPositions.First;
+      for (int i = 0; i < pageTexts.Length; i++)
+      {
+        Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, file.Id, i, UploadedAt, "test-uploader");
+        sheet.SetPageText(pageTexts[i], PageTextSource.TextLayer);
+        sheets.Add(sheet);
+        entries.Add(new SheetIndexEntry(sheet, number, file, [], tokensOf?.Invoke(i) ?? bundle.AllowedAccessTokens));
+        position = SheetPositions.After(position);
+      }
+
+      return new LongBundle(bundle, sheets, entries);
+    }
+  }
 
   // A two-page bundle from one synthetic PDF; each sheet carries the bundle's tokens.
   private sealed record TestBundle(Bundle Bundle, Sheet First, Sheet Second, SourceFile File, SearchIndexBatch Batch)

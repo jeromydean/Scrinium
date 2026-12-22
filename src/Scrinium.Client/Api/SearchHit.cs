@@ -11,6 +11,11 @@ namespace Scrinium.Client.Api;
 /// <param name="Snippet">The page text around the match in parts, or <c>null</c> when the page text didn't match.</param>
 /// <param name="FileTitle">The file's own title from its metadata, or <c>null</c>.</param>
 /// <param name="FileAuthor">The file's author from its metadata, or <c>null</c>.</param>
+/// <param name="MatchingPages">
+/// The bundle's matching pages in page order (capped by the request), or <c>null</c> when the server
+/// listed none (a blank query matches every page).
+/// </param>
+/// <param name="MatchingPageCount">How many of the bundle's pages match, even above the cap, or <c>null</c> when not counted.</param>
 public sealed record SearchHit(
   Guid SheetId,
   Guid BundleId,
@@ -21,4 +26,6 @@ public sealed record SearchHit(
   DateTimeOffset? UploadedAt = null,
   IReadOnlyList<SnippetPart>? Snippet = null,
   string? FileTitle = null,
-  string? FileAuthor = null);
+  string? FileAuthor = null,
+  IReadOnlyList<MatchingPage>? MatchingPages = null,
+  long? MatchingPageCount = null);

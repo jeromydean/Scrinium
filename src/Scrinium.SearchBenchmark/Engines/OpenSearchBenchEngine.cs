@@ -107,18 +107,36 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
   }
 
   /// <summary>
-  /// Builds one request: the production body for <paramref name="tokens"/> without highlighting, plus for
-  /// <see cref="QueryKind.Facet"/> a <c>terms</c> aggregation on <c>file_ext</c> with a bundle
-  /// <c>cardinality</c> per value (SEARCH-4's planned facet, approximate counts).
+  /// Builds one request: the production body for <paramref name="tokens"/> without highlighting, in the
+  /// given <paramref name="shape"/> (matching pages per hit as the API's default, and the sheet count on
+  /// or off), plus for <see cref="QueryKind.Facet"/> a <c>terms</c> aggregation on <c>file_ext</c> with a
+  /// bundle <c>cardinality</c> per value (SEARCH-4's planned facet, approximate counts).
   /// </summary>
   /// <exception cref="ArgumentException">There are no usable tokens.</exception>
-  public static JsonObject BuildSearchBody(QueryKind kind, string? userQuery, IReadOnlyList<string> tokens, int rows)
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> isn't a known shape.</exception>
+  public static JsonObject BuildSearchBody(QueryKind kind, string? userQuery, IReadOnlyList<string> tokens, int rows, RequestShape shape = RequestShape.Production)
   {
     ArgumentNullException.ThrowIfNull(tokens);
+    if (!RequestShapes.All.Contains(shape))
+    {
+      throw new ArgumentOutOfRangeException(nameof(shape), shape, "Unknown request shape.");
+    }
 
-    JsonObject body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest(userQuery ?? string.Empty, 0, rows, SheetSearchFilters.None), tokens)
+    int matchingPages = shape.HasMatchingPages() ? RequestShapes.MatchingPagesPerHit : 0;
+    JsonObject body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest(userQuery ?? string.Empty, 0, rows, SheetSearchFilters.None, MatchingPages: matchingPages), tokens)
       ?? throw new ArgumentException("A generated user has no tokens.", nameof(tokens));
     body.Remove("highlight");
+    switch (shape)
+    {
+      case RequestShape.Before:
+      case RequestShape.MatchingPages:
+        body["track_total_hits"] = false;
+        break;
+      case RequestShape.ExactSheetCount:
+        body["track_total_hits"] = true;
+        break;
+    }
+
     if (kind == QueryKind.Facet)
     {
       body["aggs"]![FacetAggregation] = new JsonObject // Always set by BuildSearchBody.
@@ -200,14 +218,14 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
     return SendAsync(HttpMethod.Put, _indexPath + "/_settings", settings, "application/json", ct);
   }
 
-  public async Task<SelectResult> SearchAsync(AclVariant variant, QueryKind kind, string? userQuery, IReadOnlyList<string> tokens, int rows, bool readBundleIds, CancellationToken ct)
+  public async Task<SelectResult> SearchAsync(AclVariant variant, QueryKind kind, string? userQuery, IReadOnlyList<string> tokens, int rows, bool readBundleIds, RequestShape shape, CancellationToken ct)
   {
     if (variant != AclVariant.SheetTokens)
     {
       throw new InvalidOperationException("OpenSearch runs variant C only.");
     }
 
-    string request = BuildSearchBody(kind, userQuery, tokens, rows).ToJsonString();
+    string request = BuildSearchBody(kind, userQuery, tokens, rows, shape).ToJsonString();
     long started = _time.GetTimestamp();
     string body = await SendAsync(HttpMethod.Post, _indexPath + "/_search", request, "application/json", ct);
     return ParseSearch(body, _time.GetElapsedTime(started).TotalMilliseconds, readBundleIds);

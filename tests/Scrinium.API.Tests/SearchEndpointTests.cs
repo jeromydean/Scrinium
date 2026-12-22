@@ -167,6 +167,141 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     }
   }
 
+  [Theory]
+  [InlineData("", 20)]
+  [InlineData("&pages=0", 0)]
+  [InlineData("&pages=1000", 1000)]
+  public async Task Search_Pages_ReachesTheService(string parameter, int expected)
+  {
+    SearchCall call = SetupSearch(SheetSearchResult.Empty);
+
+    HttpResponseMessage response = await GetAsync(SearchPath + "?q=a" + parameter, DevUserToken());
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    Assert.Equal(expected, call.MatchingPages);
+  }
+
+  [Fact]
+  public async Task Search_MatchingSheets_ReturnsTheirPageNumbersInPageOrderWithCountTotalAndTook()
+  {
+    // Sparse positions: 9000 is page 3.
+    (Identity bundleId, Identity[] sheets) = await SeedBundleAsync("user_" + TestTokens.DevUserSubject, 1024, 2048, 9000);
+    SheetSearchResult result = new(1,
+    [
+      new SheetSearchHit(sheets[0], bundleId, 1024, 1,
+        MatchingSheets: [new MatchingSheet(sheets[2], 9000), new MatchingSheet(sheets[0], 1024)],
+        MatchingSheetCount: 25),
+    ])
+    {
+      MatchingSheetTotal = 3912,
+      MatchingSheetTotalIsLowerBound = false,
+      TookMs = 213,
+    };
+    SetupSearch(result);
+
+    HttpResponseMessage response = await GetAsync(SearchPath + "?q=invoice", DevUserToken());
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    using (JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
+    {
+      JsonElement root = body.RootElement;
+      Assert.Equal(3912, root.GetProperty("matchingPageTotal").GetInt64());
+      Assert.False(root.GetProperty("matchingPageTotalIsLowerBound").GetBoolean());
+      Assert.Equal(213, root.GetProperty("tookMs").GetInt64());
+      JsonElement hit = Assert.Single(root.GetProperty("hits").EnumerateArray().ToList());
+      Assert.Equal(25, hit.GetProperty("matchingPageCount").GetInt64());
+      Assert.Equal(
+        [(sheets[0].Value, 1), (sheets[2].Value, 3)],
+        hit.GetProperty("matchingPages").EnumerateArray().Select(p => (p.GetProperty("sheetId").GetGuid(), p.GetProperty("pageNumber").GetInt32())));
+    }
+  }
+
+  [Fact]
+  public async Task Search_MatchingSheetThatMovedToAnotherBundle_IsLeftOut()
+  {
+    string token = "user_" + TestTokens.DevUserSubject;
+    (Identity bundleId, Identity[] sheets) = await SeedBundleAsync(token, 1024, 2048);
+    (_, Identity[] moved) = await SeedBundleAsync(token, 1024);
+    SetupSearch(new SheetSearchResult(1,
+    [
+      new SheetSearchHit(sheets[1], bundleId, 2048, 1,
+        MatchingSheets: [new MatchingSheet(moved[0], 1536), new MatchingSheet(sheets[1], 2048), new MatchingSheet(Identity.FromGuid(Guid.NewGuid()), 4096)],
+        MatchingSheetCount: 3),
+    ]));
+
+    JsonElement hit = await SingleHitAsync(SearchPath + "?q=invoice");
+
+    Assert.Equal(2, hit.GetProperty("pageNumber").GetInt32());
+    Assert.Equal([2], hit.GetProperty("matchingPages").EnumerateArray().Select(p => p.GetProperty("pageNumber").GetInt32()));
+    Assert.Equal(3, hit.GetProperty("matchingPageCount").GetInt64());
+  }
+
+  [Fact]
+  public async Task Search_HitWhoseBundleNoLongerGrantsTheCaller_GetsNoPageNumbers()
+  {
+    (Identity bundleId, Identity[] sheets) = await SeedBundleAsync("user_someone-else", 1024);
+    SetupSearch(new SheetSearchResult(1,
+    [
+      new SheetSearchHit(sheets[0], bundleId, 1024, 1, MatchingSheets: [new MatchingSheet(sheets[0], 1024)], MatchingSheetCount: 1),
+    ]));
+
+    JsonElement hit = await SingleHitAsync(SearchPath + "?q=invoice");
+
+    Assert.Equal(JsonValueKind.Null, hit.GetProperty("pageNumber").ValueKind);
+    Assert.Empty(hit.GetProperty("matchingPages").EnumerateArray());
+  }
+
+  [Fact]
+  public async Task Search_HitWithoutMatchingSheets_ReturnsNullPagesAndCountAndNoTotal()
+  {
+    (Identity bundleId, Identity[] sheets) = await SeedBundleAsync("user_" + TestTokens.DevUserSubject, 1024);
+    SetupSearch(new SheetSearchResult(1, [new SheetSearchHit(sheets[0], bundleId, 1024, 1)]));
+
+    HttpResponseMessage response = await GetAsync(SearchPath + "?pages=0", DevUserToken());
+
+    using (JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
+    {
+      JsonElement root = body.RootElement;
+      Assert.Equal(JsonValueKind.Null, root.GetProperty("matchingPageTotal").ValueKind);
+      Assert.False(root.GetProperty("matchingPageTotalIsLowerBound").GetBoolean());
+      Assert.Equal(0, root.GetProperty("tookMs").GetInt64());
+      JsonElement hit = Assert.Single(root.GetProperty("hits").EnumerateArray().ToList());
+      Assert.Equal(JsonValueKind.Null, hit.GetProperty("matchingPages").ValueKind);
+      Assert.Equal(JsonValueKind.Null, hit.GetProperty("matchingPageCount").ValueKind);
+    }
+  }
+
+  [Fact]
+  public async Task Search_LowerBoundTotal_IsReturnedAsSuch()
+  {
+    SetupSearch(new SheetSearchResult(0, []) { MatchingSheetTotal = 10000, MatchingSheetTotalIsLowerBound = true });
+
+    HttpResponseMessage response = await GetAsync(SearchPath + "?q=a", DevUserToken());
+
+    using (JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
+    {
+      Assert.Equal(10000, body.RootElement.GetProperty("matchingPageTotal").GetInt64());
+      Assert.True(body.RootElement.GetProperty("matchingPageTotalIsLowerBound").GetBoolean());
+    }
+  }
+
+  [Fact]
+  public void Description_Always_ExplainsPagesAndTheMatchingPageFields()
+  {
+    Assert.Contains("`pages` (0 to 1000, default 20)", SearchEndpoints.Description, StringComparison.Ordinal);
+    Assert.Contains("matchingPageTotal", SearchEndpoints.Description, StringComparison.Ordinal);
+  }
+
+  private async Task<JsonElement> SingleHitAsync(string pathAndQuery)
+  {
+    HttpResponseMessage response = await GetAsync(pathAndQuery, DevUserToken());
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    using (JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
+    {
+      return Assert.Single(body.RootElement.GetProperty("hits").EnumerateArray().ToList()).Clone();
+    }
+  }
+
   [Fact]
   public async Task Search_Filters_ReachTheServiceParsed()
   {
@@ -225,6 +360,9 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   [InlineData("limit=0")]
   [InlineData("limit=101")]
   [InlineData("limit=abc")]
+  [InlineData("pages=-1")]
+  [InlineData("pages=1001")]
+  [InlineData("pages=x")]
   public async Task Search_InvalidPaging_Returns400AndDoesNotSearch(string queryString)
   {
     HttpResponseMessage response = await GetAsync(SearchPath + "?" + queryString, DevUserToken());
@@ -259,11 +397,35 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     {
       db.SourceFiles.Add(SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, "Invoice.pdf", ContentTypes.Pdf, 100, contentHash, 2));
       db.Bundles.Add(bundle);
+      db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, "user_" + TestTokens.DevUserSubject));
       db.Sheets.AddRange(first, second);
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     return (bundle.Id.Value, second.Id.Value);
+  }
+
+  // A bundle with one sheet per position, granted to the given token.
+  private async Task<(Identity BundleId, Identity[] SheetIds)> SeedBundleAsync(string aclToken, params long[] positions)
+  {
+    DateTimeOffset uploadedAt = new(2026, 12, 22, 9, 0, 0, TimeSpan.Zero);
+    Identity sourceFileId = Identity.FromGuid(Guid.NewGuid());
+    string contentHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+    long documentNumber = await _factory.DocumentNumbers.NextAsync(TestContext.Current.CancellationToken);
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), documentNumber, uploadedAt, TestTokens.DevUserSubject);
+    Sheet[] sheets = positions
+      .Select((position, index) => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, sourceFileId, index, uploadedAt, TestTokens.DevUserSubject))
+      .ToArray();
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      db.SourceFiles.Add(SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, "Report.pdf", ContentTypes.Pdf, 100, contentHash, positions.Length));
+      db.Bundles.Add(bundle);
+      db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, aclToken));
+      db.Sheets.AddRange(sheets);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    return (bundle.Id, sheets.Select(s => s.Id).ToArray());
   }
 
   private SearchCall SetupSearch(SheetSearchResult result)
@@ -279,6 +441,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
         call.Limit = request.Limit;
         call.Filters = request.Filters;
         call.Sort = request.Sort;
+        call.MatchingPages = request.MatchingPages;
       })
       .ReturnsAsync(result);
     return call;
@@ -336,5 +499,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     public SheetSearchFilters? Filters { get; set; }
 
     public SearchSort? Sort { get; set; }
+
+    public int MatchingPages { get; set; } = -1;
   }
 }

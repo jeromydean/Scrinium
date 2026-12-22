@@ -123,7 +123,7 @@ public sealed partial class MainWindowTests
     (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
     try
     {
-      Assert.Equal(["SEARCH-22"], TextsIn(Find<Border>(window, "MatchingPagesTag")));
+      Assert.Equal(["UI-18"], TextsIn(Find<Border>(window, "MatchingPagesTag")));
     }
     finally
     {

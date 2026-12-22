@@ -83,9 +83,112 @@ public class OpenSearchSearchServiceTests
     Assert.Equal("""{"field":"bundle_id"}""", json["collapse"]?.ToJsonString());
     Assert.Equal("""[{"_score":{"order":"desc"}},{"bundle_id":{"order":"asc"}},{"position":{"order":"asc"}}]""", json["sort"]?.ToJsonString());
     Assert.Equal("""{"bundles":{"cardinality":{"field":"bundle_id","precision_threshold":40000}}}""", json["aggs"]?.ToJsonString());
-    Assert.False(json["track_total_hits"]?.GetValue<bool>());
+    Assert.True(json["track_total_hits"]?.GetValue<bool>());
     Assert.Equal(160, json["highlight"]?["fields"]?["page_text"]?["fragment_size"]?.GetValue<int>());
     Assert.Equal("\uE000", json["highlight"]?["pre_tags"]?[0]?.GetValue<string>());
+  }
+
+  [Theory]
+  [InlineData(20)]
+  [InlineData(1000)]
+  public void BuildSearchBody_MatchingPagesWithQuery_AddsInnerHitsOfThatSizeSortedByPosition(int pages)
+  {
+    JsonObject? body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest("acme", 0, 20, SheetSearchFilters.None, MatchingPages: pages), Tokens);
+
+    Assert.Equal(
+      "{\"field\":\"bundle_id\",\"inner_hits\":{\"name\":\"pages\",\"size\":" + pages + ",\"_source\":[\"sheet_id\",\"position\"],\"sort\":[{\"position\":{\"order\":\"asc\"}}]}}",
+      body?["collapse"]?.ToJsonString());
+  }
+
+  [Fact]
+  public void BuildSearchBody_NoMatchingPages_CollapsesWithoutInnerHits()
+  {
+    JsonObject? body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest("acme", 0, 20, SheetSearchFilters.None, MatchingPages: 0), Tokens);
+
+    Assert.Equal("""{"field":"bundle_id"}""", body?["collapse"]?.ToJsonString());
+  }
+
+  [Fact]
+  public void BuildSearchBody_MatchingPagesWithBlankQuery_AsksOnlyForTheCount()
+  {
+    JsonObject? body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest(" ", 0, 20, SheetSearchFilters.None, MatchingPages: 20), Tokens);
+
+    Assert.Equal("""{"name":"pages","size":0,"_source":false}""", body?["collapse"]?["inner_hits"]?.ToJsonString());
+  }
+
+  [Fact]
+  public void BuildMatchingPagesInnerHits_NegativePages_ThrowsArgumentOutOfRangeException()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => OpenSearchSearchService.BuildMatchingPagesInnerHits(-1, true));
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_NegativeMatchingPages_ThrowsArgumentOutOfRangeException()
+  {
+    OpenSearchSearchService service = CreateService(new RecordingHttpMessageHandler(EmptyResponse));
+
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+      () => service.SearchSheetsAsync(new SheetSearchRequest("x", 0, 10, SheetSearchFilters.None, MatchingPages: -1), Tokens, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public void ParseSearchResponse_InnerHits_ReadsMatchingSheetsInOrderAndTheirCount()
+  {
+    Guid id = Guid.NewGuid();
+    Guid bundle = Guid.NewGuid();
+    Guid second = Guid.NewGuid();
+    Guid fifth = Guid.NewGuid();
+    string json = $$$$$"""
+      {"took":12,"hits":{"total":{"value":3,"relation":"eq"},"hits":[{"_source":{"sheet_id":"{{{{{id}}}}}","bundle_id":"{{{{{bundle}}}}}","position":2048},
+        "inner_hits":{"pages":{"hits":{"total":{"value":9,"relation":"eq"},"hits":[
+          {"_source":{"sheet_id":"{{{{{second}}}}}","position":2048}},{"_source":{"sheet_id":"{{{{{fifth}}}}}","position":5120}}]}}}}]},
+       "aggregations":{"bundles":{"value":1}}}
+      """;
+
+    SheetSearchResult result = OpenSearchSearchService.ParseSearchResponse(json);
+
+    SheetSearchHit hit = Assert.Single(result.Hits);
+    Assert.Equal([new MatchingSheet(new Identity(second), 2048), new MatchingSheet(new Identity(fifth), 5120)], hit.MatchingSheets);
+    Assert.Equal(9, hit.MatchingSheetCount);
+  }
+
+  [Fact]
+  public void ParseSearchResponse_InnerHitsWithoutSheets_HasOnlyTheCount()
+  {
+    Guid id = Guid.NewGuid();
+    string json = $$$$$"""
+      {"hits":{"hits":[{"_source":{"sheet_id":"{{{{{id}}}}}","bundle_id":"{{{{{id}}}}}","position":1},
+        "inner_hits":{"pages":{"hits":{"total":{"value":4,"relation":"eq"},"hits":[]}}}}]},"aggregations":{"bundles":{"value":1}}}
+      """;
+
+    SheetSearchHit hit = Assert.Single(OpenSearchSearchService.ParseSearchResponse(json).Hits);
+
+    Assert.Null(hit.MatchingSheets);
+    Assert.Equal(4, hit.MatchingSheetCount);
+  }
+
+  [Fact]
+  public void ParseSearchResponse_NoInnerHits_LeavesMatchingSheetsAndCountNull()
+  {
+    Guid id = Guid.NewGuid();
+    string json = $$$$"""{"hits":{"hits":[{"_source":{"sheet_id":"{{{{id}}}}","bundle_id":"{{{{id}}}}","position":1}}]},"aggregations":{"bundles":{"value":1}}}""";
+
+    SheetSearchHit hit = Assert.Single(OpenSearchSearchService.ParseSearchResponse(json).Hits);
+
+    Assert.Null(hit.MatchingSheets);
+    Assert.Null(hit.MatchingSheetCount);
+  }
+
+  [Theory]
+  [InlineData("""{"took":213,"hits":{"total":{"value":3912,"relation":"eq"},"hits":[]}}""", 3912L, false, 213L)]
+  [InlineData("""{"took":5,"hits":{"total":{"value":10000,"relation":"gte"},"hits":[]}}""", 10000L, true, 5L)]
+  [InlineData("""{"took":0,"hits":{"hits":[]}}""", null, false, 0L)]
+  [InlineData("""{"hits":{"total":null,"hits":[]}}""", null, false, 0L)]
+  public void ParseSearchResponse_TotalAndTook_ReadsMatchingSheetTotalItsRelationAndTook(string json, long? total, bool isLowerBound, long took)
+  {
+    SheetSearchResult result = OpenSearchSearchService.ParseSearchResponse(json);
+
+    Assert.Equal((total, isLowerBound, took), (result.MatchingSheetTotal, result.MatchingSheetTotalIsLowerBound, result.TookMs));
   }
 
   [Fact]

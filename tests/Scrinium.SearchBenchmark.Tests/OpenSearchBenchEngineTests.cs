@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Scrinium.Core.Models;
+using Scrinium.Infrastructure.Search.OpenSearch;
 using Scrinium.SearchBenchmark.Engines;
 using Scrinium.SearchBenchmark.Indexing;
 using Scrinium.SearchBenchmark.Queries;
@@ -62,8 +64,36 @@ public sealed class OpenSearchBenchEngineTests
     Assert.Null(body["highlight"]);
     Assert.Equal(50, body["size"]?.GetValue<int>());
     Assert.Equal("""{"terms":{"access_tokens":["user_a","dept_b"]}}""", body["query"]?["bool"]?["filter"]?[0]?.ToJsonString());
-    Assert.Equal("""{"field":"bundle_id"}""", body["collapse"]?.ToJsonString());
+    Assert.Equal(20, body["collapse"]?["inner_hits"]?["size"]?.GetValue<int>());
     Assert.Null(body["aggs"]?[OpenSearchBenchEngine.FacetAggregation]);
+  }
+
+  [Theory]
+  [InlineData(RequestShape.Before, false, false)]
+  [InlineData(RequestShape.MatchingPages, true, false)]
+  [InlineData(RequestShape.ExactSheetCount, false, true)]
+  public void BuildSearchBody_Shape_SetsInnerHitsAndTheSheetCount(RequestShape shape, bool innerHits, bool countsSheets)
+  {
+    JsonObject body = OpenSearchBenchEngine.BuildSearchBody(QueryKind.CommonWord, "alpha", Tokens, 50, shape);
+
+    Assert.Equal(innerHits, body["collapse"]?["inner_hits"] is not null);
+    Assert.Equal(countsSheets, body["track_total_hits"]?.GetValue<bool>());
+  }
+
+  [Fact]
+  public void BuildSearchBody_Production_IsWhatTheSearchServiceSends()
+  {
+    JsonObject body = OpenSearchBenchEngine.BuildSearchBody(QueryKind.CommonWord, "alpha", Tokens, 50, RequestShape.Production);
+    JsonObject? production = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest("alpha", 0, 50, SheetSearchFilters.None, MatchingPages: RequestShapes.MatchingPagesPerHit), Tokens);
+    production?.Remove("highlight");
+
+    Assert.Equal(production?.ToJsonString(), body.ToJsonString());
+  }
+
+  [Fact]
+  public void BuildSearchBody_UnknownShape_ThrowsArgumentOutOfRangeException()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => OpenSearchBenchEngine.BuildSearchBody(QueryKind.All, null, Tokens, 50, (RequestShape)99));
   }
 
   [Fact]

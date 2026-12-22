@@ -33,6 +33,12 @@ public static class OpenSearchMapping
   /// </summary>
   public const int MaxResultWindow = 10_100;
 
+  /// <summary>
+  /// The most matching sheets one bundle's <c>inner_hits</c> may list (<c>index.max_inner_result_window</c>,
+  /// default 100): the API's largest <c>pages</c>, which the viewer asks for to find in a document.
+  /// </summary>
+  public const int MaxInnerResultWindow = 1000;
+
   /// <summary>The query-time analyzer of the <c>standard</c> fields: <c>standard</c> with English stop words.</summary>
   public const string StandardSearchAnalyzer = "standard_search";
 
@@ -127,6 +133,7 @@ public static class OpenSearchMapping
           ["number_of_replicas"] = replicas.ToString(CultureInfo.InvariantCulture),
           ["refresh_interval"] = refreshInterval,
           ["max_result_window"] = MaxResultWindow.ToString(CultureInfo.InvariantCulture),
+          ["max_inner_result_window"] = MaxInnerResultWindow.ToString(CultureInfo.InvariantCulture),
         },
         ["analysis"] = new JsonObject
         {

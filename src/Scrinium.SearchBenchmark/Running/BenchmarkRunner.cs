@@ -9,8 +9,8 @@ namespace Scrinium.SearchBenchmark.Running;
 
 /// <summary>
 /// The run phase: for each variant, empties the engine's caches, measures every query kind for every
-/// profile with distinct users and with one repeated user, runs the load, then measures what ACL changes
-/// cost. Every empty search's hit count is checked against the generator, within the engine's
+/// profile with distinct users and with one repeated user, runs the load, compares the request shapes
+/// of SEARCH-17 and SEARCH-22, then measures what ACL changes cost. Every empty search's hit count is checked against the generator, within the engine's
 /// <see cref="IBenchEngine.CountTolerance"/>.
 /// </summary>
 public sealed class BenchmarkRunner
@@ -127,6 +127,7 @@ public sealed class BenchmarkRunner
       heap.Add((variant, (await _client.SystemInfoAsync(ct)).HeapUsedBytes));
     }
 
+    List<ShapePoint> shapePoints = await MeasureShapesAsync(pools, profiles, ct);
     List<AclChangeResult> aclChanges = await MeasureAclChangesAsync(ct);
 
     EngineSystemInfo system = await _client.SystemInfoAsync(ct);
@@ -151,6 +152,7 @@ public sealed class BenchmarkRunner
         ("second word of the AND query", _world.Vocabulary.Words[_words.SecondRanks[0]], _words.MeanSheetShare(_words.SecondRanks)),
       ],
       Points = points,
+      ShapePoints = shapePoints,
       Loads = loads,
       AclChanges = aclChanges,
       Heap = heap,
@@ -192,6 +194,71 @@ public sealed class BenchmarkRunner
     return error;
   }
 
+  /// <summary>
+  /// The order the shapes run in for request <paramref name="request"/>: all of them, starting one further
+  /// each request, so no shape always runs first (with the caches coldest) or last.
+  /// </summary>
+  public static IReadOnlyList<RequestShape> ShapeOrder(int request)
+  {
+    ArgumentOutOfRangeException.ThrowIfNegative(request);
+    int count = RequestShapes.All.Count;
+    return Enumerable.Range(0, count).Select(i => RequestShapes.All[(request + i) % count]).ToList();
+  }
+
+  // Each request of a data point runs every shape for distinct users, in turn (ShapeOrder).
+  private async Task<List<ShapePoint>> MeasureShapesAsync(IReadOnlyDictionary<UserProfile, IReadOnlyList<BenchUser>> pools, List<UserProfile> profiles, CancellationToken ct)
+  {
+    AclVariant variant = _settings.Variants[0];
+    await _output.WriteLineAsync("Request shapes (SEARCH-17, SEARCH-22): " + string.Join(", ", RequestShapes.All.Select(s => s.Label())));
+    List<ShapePoint> points = [];
+    foreach (QueryKind kind in RequestShapes.Kinds)
+    {
+      for (int i = 0; i < _settings.Warmup; i++)
+      {
+        UserProfile profile = profiles[i % profiles.Count];
+        foreach (RequestShape shape in ShapeOrder(i))
+        {
+          await MeasureAsync(variant, kind, NextUser(pools[profile], i), i, shape, ct);
+        }
+      }
+
+      foreach (UserProfile profile in profiles)
+      {
+        Dictionary<RequestShape, List<SelectResult>> results = RequestShapes.All.ToDictionary(s => s, _ => new List<SelectResult>());
+        for (int i = 0; i < _settings.Requests; i++)
+        {
+          foreach (RequestShape shape in ShapeOrder(i))
+          {
+            results[shape].Add(await MeasureAsync(variant, kind, NextUser(pools[profile], i), i, shape, ct));
+          }
+        }
+
+        foreach (RequestShape shape in RequestShapes.All)
+        {
+          List<SelectResult> measured = results[shape];
+          points.Add(new ShapePoint(
+            shape,
+            profile,
+            kind,
+            LatencySummary.From(measured.Select(r => (double)r.QTimeMs).ToList()),
+            LatencySummary.From(measured.Select(r => r.RoundTripMs).ToList()),
+            measured.Count == 0 ? 0 : measured.Average(r => (double)r.NumFound)));
+          ShapePoint point = points[^1];
+          await _output.WriteLineAsync(string.Format(
+            CultureInfo.InvariantCulture,
+            "  {0} | {1} | {2}: QTime p50 {3:N0} ms, p95 {4:N0} ms",
+            kind.Label(),
+            profile.Label(),
+            shape.Label(),
+            point.QTime.P50 ?? 0,
+            point.QTime.P95 ?? 0));
+        }
+      }
+    }
+
+    return points;
+  }
+
   // A user of the pool under a new user token: a distinct user, so a filter the cache hasn't seen.
   private BenchUser NextUser(IReadOnlyList<BenchUser> pool, int request)
   {
@@ -199,9 +266,12 @@ public sealed class BenchmarkRunner
     return pool[request % pool.Count].WithUserToken(WorldGenerator.UserToken(_world.Shape.Seed, StableHash.Purpose.RequestUser, number));
   }
 
-  private async Task<SelectResult> MeasureAsync(AclVariant variant, QueryKind kind, BenchUser user, int request, CancellationToken ct)
+  private async Task<SelectResult> MeasureAsync(AclVariant variant, QueryKind kind, BenchUser user, int request, CancellationToken ct) =>
+    await MeasureAsync(variant, kind, user, request, RequestShape.Production, ct);
+
+  private async Task<SelectResult> MeasureAsync(AclVariant variant, QueryKind kind, BenchUser user, int request, RequestShape shape, CancellationToken ct)
   {
-    SelectResult result = await _client.SearchAsync(variant, kind, _words.QueryFor(kind, request), user.Tokens.ToList(), PageRows, false, ct);
+    SelectResult result = await _client.SearchAsync(variant, kind, _words.QueryFor(kind, request), user.Tokens.ToList(), PageRows, false, shape, ct);
     if (kind.MatchesEverything())
     {
       double error = Verify(variant, kind, user, _world.VisibleBundleCount(user.Tokens), result.NumFound, _client.CountTolerance);

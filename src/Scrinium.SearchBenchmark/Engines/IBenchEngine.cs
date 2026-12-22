@@ -40,8 +40,9 @@ public interface IBenchEngine : IBenchIndexWriter
   /// <param name="tokens">The user's tokens.</param>
   /// <param name="rows">Rows to return.</param>
   /// <param name="readBundleIds">Whether to read the returned bundle ids.</param>
+  /// <param name="shape">The variation of the production request.</param>
   /// <param name="ct">The cancellation token.</param>
-  Task<SelectResult> SearchAsync(AclVariant variant, QueryKind kind, string? userQuery, IReadOnlyList<string> tokens, int rows, bool readBundleIds, CancellationToken ct);
+  Task<SelectResult> SearchAsync(AclVariant variant, QueryKind kind, string? userQuery, IReadOnlyList<string> tokens, int rows, bool readBundleIds, RequestShape shape, CancellationToken ct);
 
   /// <summary>Empties the engine's query caches and waits until it answers again.</summary>
   Task ClearCachesAsync(CancellationToken ct);

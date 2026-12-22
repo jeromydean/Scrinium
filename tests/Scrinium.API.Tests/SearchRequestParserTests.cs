@@ -36,6 +36,27 @@ public sealed class SearchRequestParserTests
   }
 
   [Fact]
+  public void TryParse_NoPages_Asks20MatchingPagesPerHit()
+  {
+    Assert.Equal(20, Parse([]).MatchingPages);
+  }
+
+  [Theory]
+  [InlineData("0", 0)]
+  [InlineData("1", 1)]
+  [InlineData("1000", 1000)]
+  public void TryParse_Pages_IsRead(string value, int expected)
+  {
+    Assert.Equal(expected, Parse([("pages", value)]).MatchingPages);
+  }
+
+  [Fact]
+  public void MaxMatchingPages_Always_FitsTheIndexInnerResultWindow()
+  {
+    Assert.Equal(Infrastructure.Search.OpenSearch.OpenSearchMapping.MaxInnerResultWindow, SearchRequestParser.MaxMatchingPages);
+  }
+
+  [Fact]
   public void TryParse_RepeatedListParameters_KeepEveryValueInOrder()
   {
     SheetSearchFilters filters = Parse(
@@ -141,6 +162,10 @@ public sealed class SearchRequestParserTests
   [InlineData("limit", "0")]
   [InlineData("limit", "101")]
   [InlineData("limit", "abc")]
+  [InlineData("pages", "-1")]
+  [InlineData("pages", "1001")]
+  [InlineData("pages", "many")]
+  [InlineData("pages", "2.5")]
   [InlineData("documentNumber", "0")]
   [InlineData("documentNumber", "-3")]
   [InlineData("documentNumber", "12a")]

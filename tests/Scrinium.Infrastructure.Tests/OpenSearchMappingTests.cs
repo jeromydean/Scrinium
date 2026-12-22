@@ -65,7 +65,7 @@ public class OpenSearchMappingTests
   }
 
   [Fact]
-  public void BuildCreateIndexBody_Defaults_OneShardNoReplicaOneSecondRefreshAndTheDeepestApiPage()
+  public void BuildCreateIndexBody_Defaults_OneShardNoReplicaOneSecondRefreshTheDeepestApiPageAndMatchingPages()
   {
     JsonNode? index = OpenSearchMapping.BuildCreateIndexBody()["settings"]?["index"];
 
@@ -73,6 +73,7 @@ public class OpenSearchMappingTests
     Assert.Equal("0", index?["number_of_replicas"]?.GetValue<string>());
     Assert.Equal("1s", index?["refresh_interval"]?.GetValue<string>());
     Assert.Equal("10100", index?["max_result_window"]?.GetValue<string>());
+    Assert.Equal("1000", index?["max_inner_result_window"]?.GetValue<string>());
   }
 
   [Fact]

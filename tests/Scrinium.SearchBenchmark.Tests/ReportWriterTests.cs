@@ -46,6 +46,45 @@ public sealed class ReportWriterTests
   }
 
   [Fact]
+  public void Write_ShapePoints_ShowsEachShapeWithItsP95DifferenceToBefore()
+  {
+    LatencySummary before = new(40, 10, 20, 30);
+    LatencySummary slower = new(40, 12, 32.6, 40);
+    RunResults results = Results() with
+    {
+      ShapePoints =
+      [
+        new ShapePoint(RequestShape.Before, UserProfile.Narrow, QueryKind.CommonWord, before, before, 3),
+        new ShapePoint(RequestShape.MatchingPages, UserProfile.Narrow, QueryKind.CommonWord, slower, slower, 3),
+        new ShapePoint(RequestShape.ExactSheetCount, UserProfile.Narrow, QueryKind.CommonWord, before, before, 3),
+        new ShapePoint(RequestShape.Production, UserProfile.Narrow, QueryKind.CommonWord, slower, slower, 3),
+      ],
+    };
+
+    string report = ReportWriter.Write(results);
+
+    Assert.Contains("\n## Matching pages and their count (SEARCH-17, SEARCH-22)\n", report, StringComparison.Ordinal);
+    Assert.Contains("| Query | Profile | Before (no pages, no sheet count) | inner_hits, pages=20 | track_total_hits: true | Production (both) |", report, StringComparison.Ordinal);
+    Assert.Contains("| Common word | narrow (≤ 0.5%) | 10 / 20 | 12 / 33 (+13) | 10 / 20 (+0.0) | 12 / 33 (+13) |", report, StringComparison.Ordinal);
+    Assert.Contains("| Common word | narrow (≤ 0.5%) | 20 | 33 | 20 | 33 |", report, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void Write_NoShapePoints_LeavesTheSectionOut()
+  {
+    Assert.DoesNotContain("SEARCH-17", ReportWriter.Write(Results()), StringComparison.Ordinal);
+  }
+
+  [Theory]
+  [InlineData(12.6, "+13")]
+  [InlineData(0, "+0.0")]
+  [InlineData(-0.44, "-0.4")]
+  public void Delta_FormatsTheSignAndSize(double value, string expected)
+  {
+    Assert.Equal(expected, ReportWriter.Delta(value));
+  }
+
+  [Fact]
   public void Write_Title_ReplacesTheDefault()
   {
     string report = ReportWriter.Write(Results() with { Title = "SEARCH-14: OpenSearch at 10M sheets" });

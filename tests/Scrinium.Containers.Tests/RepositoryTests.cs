@@ -78,23 +78,29 @@ public sealed class RepositoryTests
   }
 
   [ContainerFact]
-  public async Task SheetRepositoryGetPageNumbersAsync_SparsePositions_CountsPagesWithinEachBundle()
+  public async Task SheetRepositoryGetPageNumbersAsync_SparsePositionsMovedSheetAndTokens_RanksVisibleSheetsInTheirCurrentBundle()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await DatabaseAsync(ct);
-    Seeded seeded = await AddBundleAsync(database, pages: 3, ["user_test-a"], ct);
-    Seeded other = await AddBundleAsync(database, pages: 2, ["user_test-a"], ct);
+    string[] tokens = ["user_test-a"];
+    Seeded seeded = await AddBundleAsync(database, pages: 3, tokens, ct);
+    Seeded other = await AddBundleAsync(database, pages: 2, tokens, ct);
+    Seeded hidden = await AddBundleAsync(database, pages: 1, ["user_test-b"], ct);
+    // Moved to the end of the other bundle: its page 3 there, and the seeded bundle has 2 pages left.
+    await MoveAsync(database, seeded.Sheets[0].Id, other.Bundle.Id, tokens, ct);
 
     await using (ScriniumDbContext context = database.CreateContext())
     {
-      IReadOnlyDictionary<Identity, int> pages = await new SheetRepository(context).GetPageNumbersAsync(
-        [seeded.Sheets[2].Id, seeded.Sheets[0].Id, other.Sheets[1].Id, Identity.FromGuid(Guid.NewGuid())],
+      IReadOnlyList<SheetPageNumber> pages = await new SheetRepository(context).GetPageNumbersAsync(
+        [seeded.Sheets[2].Id, seeded.Sheets[0].Id, other.Sheets[1].Id, hidden.Sheets[0].Id, Identity.FromGuid(Guid.NewGuid())],
+        ["user_test-a", "role_unused"],
         ct);
 
-      Assert.Equal(3, pages.Count);
-      Assert.Equal(3, pages[seeded.Sheets[2].Id]);
-      Assert.Equal(1, pages[seeded.Sheets[0].Id]);
-      Assert.Equal(2, pages[other.Sheets[1].Id]);
+      Dictionary<Identity, SheetPageNumber> byId = pages.ToDictionary(p => p.SheetId);
+      Assert.Equal(3, byId.Count);
+      Assert.Equal((seeded.Bundle.Id, 2), (byId[seeded.Sheets[2].Id].BundleId, byId[seeded.Sheets[2].Id].PageNumber));
+      Assert.Equal((other.Bundle.Id, 3), (byId[seeded.Sheets[0].Id].BundleId, byId[seeded.Sheets[0].Id].PageNumber));
+      Assert.Equal((other.Bundle.Id, 2), (byId[other.Sheets[1].Id].BundleId, byId[other.Sheets[1].Id].PageNumber));
     }
   }
 

@@ -78,6 +78,24 @@ public sealed class BundleReader : IBundleReader
     return await CanRenderAsync(sheet, kind, ct) ? await RequestAsync(sheet, kind, ct) : new RenditionResult.RenditionMissing();
   }
 
+  /// <inheritdoc />
+  public async Task<IReadOnlyDictionary<Identity, int>> GetPageNumbersAsync(IReadOnlyCollection<SheetDocumentKey> sheets, IReadOnlyList<string> callerTokens, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sheets);
+    ArgumentNullException.ThrowIfNull(callerTokens);
+
+    if (sheets.Count == 0)
+    {
+      return new Dictionary<Identity, int>();
+    }
+
+    IReadOnlyList<SheetPageNumber> numbers = await _sheets.GetPageNumbersAsync(sheets.Select(s => s.SheetId).Distinct().ToList(), callerTokens, ct);
+    HashSet<SheetDocumentKey> found = sheets.ToHashSet();
+    return numbers
+      .Where(n => found.Contains(new SheetDocumentKey(n.BundleId, n.SheetId)))
+      .ToDictionary(n => n.SheetId, n => n.PageNumber);
+  }
+
   // A page of a ready file that has not failed to render before.
   private async Task<bool> CanRenderAsync(Sheet sheet, RenditionKind kind, CancellationToken ct)
   {

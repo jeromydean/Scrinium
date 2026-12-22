@@ -27,6 +27,14 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// <c>cardinality</c> aggregation on <c>bundle_id</c>: exact up to about
 /// <see cref="CardinalityPrecisionThreshold"/> bundles, approximate above (decided acceptable).
 /// </para>
+/// <para>
+/// Each bundle's matching sheets (SEARCH-17) come from the collapse's <c>inner_hits</c>
+/// (<see cref="MatchingPagesInnerHits"/>), lowest position first; their <c>hits.total</c> is the bundle's
+/// number of matching sheets. The number of matching sheets across bundles (SEARCH-22) is
+/// <c>track_total_hits</c>, which counts sheets, not bundles. It counts exactly: at 1M sheets that cost
+/// nothing measurable, because the collapse already visits every matching sheet
+/// (<c>docs/benchmarks/search-benchmark.md</c>).
+/// </para>
 /// </remarks>
 public sealed class OpenSearchSearchService : ISearchService
 {
@@ -36,7 +44,16 @@ public sealed class OpenSearchSearchService : ISearchService
   /// <summary>How many characters a snippet holds, roughly (the highlight's <c>fragment_size</c>).</summary>
   public const int SnippetSize = 160;
 
+  /// <summary>The name of the collapse's inner hits that list a bundle's matching sheets.</summary>
+  public const string MatchingPagesInnerHits = "pages";
+
   private const string TotalAggregation = "bundles";
+
+  private static readonly string[] MatchingSheetSourceFields =
+  [
+    OpenSearchFields.SheetIdField,
+    OpenSearchFields.PositionField,
+  ];
 
   private static readonly string[] SourceFields =
   [
@@ -74,6 +91,7 @@ public sealed class OpenSearchSearchService : ISearchService
     ArgumentNullException.ThrowIfNull(request.Filters);
     ArgumentOutOfRangeException.ThrowIfNegative(request.Offset);
     ArgumentOutOfRangeException.ThrowIfLessThan(request.Limit, 1);
+    ArgumentOutOfRangeException.ThrowIfNegative(request.MatchingPages);
 
     JsonObject? body = BuildSearchBody(request, tokens);
     if (body is null)
@@ -112,6 +130,13 @@ public sealed class OpenSearchSearchService : ISearchService
       filters.Add(filter);
     }
 
+    bool hasQuery = !string.IsNullOrWhiteSpace(request.Query);
+    JsonObject collapse = new() { ["field"] = OpenSearchFields.BundleIdField };
+    if (BuildMatchingPagesInnerHits(request.MatchingPages, hasQuery) is JsonObject innerHits)
+    {
+      collapse["inner_hits"] = innerHits;
+    }
+
     JsonObject body = new()
     {
       ["from"] = request.Offset,
@@ -124,11 +149,11 @@ public sealed class OpenSearchSearchService : ISearchService
           ["filter"] = filters,
         },
       },
-      ["collapse"] = new JsonObject { ["field"] = OpenSearchFields.BundleIdField },
-      ["sort"] = BuildSort(request.Sort, !string.IsNullOrWhiteSpace(request.Query)),
+      ["collapse"] = collapse,
+      ["sort"] = BuildSort(request.Sort, hasQuery),
       ["_source"] = ToArray(SourceFields),
-      // The sheet count isn't used; the bundle count comes from the aggregation.
-      ["track_total_hits"] = false,
+      // Counts matching sheets (SEARCH-22); the bundle count comes from the aggregation.
+      ["track_total_hits"] = true,
       ["aggs"] = new JsonObject
       {
         [TotalAggregation] = new JsonObject
@@ -142,7 +167,7 @@ public sealed class OpenSearchSearchService : ISearchService
       },
     };
 
-    if (!string.IsNullOrWhiteSpace(request.Query))
+    if (hasQuery)
     {
       body["highlight"] = new JsonObject
       {
@@ -161,6 +186,36 @@ public sealed class OpenSearchSearchService : ISearchService
     }
 
     return body;
+  }
+
+  /// <summary>
+  /// Builds the collapse's <c>inner_hits</c> that list each bundle's matching sheets, lowest position first,
+  /// or <c>null</c> when <paramref name="matchingPages"/> is 0. A blank query matches every sheet, so it
+  /// asks for no sheets (<c>size</c> 0), only their count.
+  /// </summary>
+  /// <param name="matchingPages">How many sheets to list per bundle.</param>
+  /// <param name="hasQuery"><c>true</c> when the search box text isn't blank.</param>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="matchingPages"/> is negative.</exception>
+  public static JsonObject? BuildMatchingPagesInnerHits(int matchingPages, bool hasQuery)
+  {
+    ArgumentOutOfRangeException.ThrowIfNegative(matchingPages);
+    if (matchingPages == 0)
+    {
+      return null;
+    }
+
+    if (!hasQuery)
+    {
+      return new JsonObject { ["name"] = MatchingPagesInnerHits, ["size"] = 0, ["_source"] = false };
+    }
+
+    return new JsonObject
+    {
+      ["name"] = MatchingPagesInnerHits,
+      ["size"] = matchingPages,
+      ["_source"] = ToArray(MatchingSheetSourceFields),
+      ["sort"] = new JsonArray(Sort(OpenSearchFields.PositionField, "asc")),
+    };
   }
 
   /// <summary>
@@ -302,8 +357,15 @@ public sealed class OpenSearchSearchService : ISearchService
     }
   }
 
-  private static SheetSearchResult ParseSearchResponse(string json)
+  /// <summary>
+  /// Reads a <c>_search</c> response: the bundle count, the hits with their matching sheets, the number of
+  /// matching sheets (when counted) and <c>took</c>.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
+  /// <exception cref="JsonException"><paramref name="json"/> isn't JSON.</exception>
+  public static SheetSearchResult ParseSearchResponse(string json)
   {
+    ArgumentNullException.ThrowIfNull(json);
     using (JsonDocument doc = JsonDocument.Parse(json))
     {
       JsonElement root = doc.RootElement;
@@ -314,13 +376,62 @@ public sealed class OpenSearchSearchService : ISearchService
           ? value.GetInt64()
           : 0;
 
-      List<SheetSearchHit> hits = root.TryGetProperty("hits", out JsonElement hitsElement)
+      bool hasHits = root.TryGetProperty("hits", out JsonElement hitsElement);
+      List<SheetSearchHit> hits = hasHits
         && hitsElement.TryGetProperty("hits", out JsonElement hitArray)
         && hitArray.ValueKind == JsonValueKind.Array
           ? hitArray.EnumerateArray().Select(ParseHit).ToList()
           : [];
-      return new SheetSearchResult(total, hits);
+      (long? matchingSheets, bool isLowerBound) = hasHits ? ReadTotal(hitsElement) : (null, false);
+      return new SheetSearchResult(total, hits)
+      {
+        MatchingSheetTotal = matchingSheets,
+        MatchingSheetTotalIsLowerBound = isLowerBound,
+        TookMs = ReadInt64(root, "took") ?? 0,
+      };
     }
+  }
+
+  // "total": { "value": 12, "relation": "eq" | "gte" }; missing when track_total_hits is false.
+  private static (long? Value, bool IsLowerBound) ReadTotal(JsonElement hits)
+  {
+    if (!hits.TryGetProperty("total", out JsonElement total) || total.ValueKind != JsonValueKind.Object)
+    {
+      return (null, false);
+    }
+
+    long? value = ReadInt64(total, "value");
+    bool isLowerBound = value is not null && ReadString(total, "relation") == "gte";
+    return (value, isLowerBound);
+  }
+
+  // "inner_hits": { "pages": { "hits": { "total": {...}, "hits": [ { "_source": {...} } ] } } }
+  private static (IReadOnlyList<MatchingSheet>? Sheets, long? Count) ReadMatchingSheets(JsonElement hit)
+  {
+    if (!hit.TryGetProperty("inner_hits", out JsonElement innerHits)
+      || !innerHits.TryGetProperty(MatchingPagesInnerHits, out JsonElement pages)
+      || !pages.TryGetProperty("hits", out JsonElement pageHits))
+    {
+      return (null, null);
+    }
+
+    (long? count, _) = ReadTotal(pageHits);
+    if (!pageHits.TryGetProperty("hits", out JsonElement array) || array.ValueKind != JsonValueKind.Array || array.GetArrayLength() == 0)
+    {
+      return (null, count);
+    }
+
+    List<MatchingSheet> sheets = [];
+    foreach (JsonElement page in array.EnumerateArray())
+    {
+      if (page.TryGetProperty("_source", out JsonElement source)
+        && Guid.TryParse(ReadString(source, OpenSearchFields.SheetIdField), out Guid sheetId))
+      {
+        sheets.Add(new MatchingSheet(new Identity(sheetId), ReadInt64(source, OpenSearchFields.PositionField) ?? 0));
+      }
+    }
+
+    return (sheets, count);
   }
 
   private static SheetSearchHit ParseHit(JsonElement hit)
@@ -330,6 +441,7 @@ public sealed class OpenSearchSearchService : ISearchService
     DateTimeOffset? uploadedAt = DateTimeOffset.TryParse(uploadedAtText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset parsed)
       ? parsed
       : null;
+    (IReadOnlyList<MatchingSheet>? matchingSheets, long? matchingSheetCount) = ReadMatchingSheets(hit);
 
     return new SheetSearchHit(
       new Identity(Guid.Parse(ReadString(source, OpenSearchFields.SheetIdField) ?? string.Empty)),
@@ -341,7 +453,9 @@ public sealed class OpenSearchSearchService : ISearchService
       uploadedAt,
       ReadSnippet(hit),
       ReadString(source, OpenSearchFields.FileTitleField),
-      ReadString(source, OpenSearchFields.FileAuthorField));
+      ReadString(source, OpenSearchFields.FileAuthorField),
+      matchingSheets,
+      matchingSheetCount);
   }
 
   // "highlight": { "page_text": ["…"] }; missing when the page text didn't match.

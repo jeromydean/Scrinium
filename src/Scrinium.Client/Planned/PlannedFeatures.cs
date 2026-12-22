@@ -64,7 +64,7 @@ public static class PlannedFeatures
 
   // Results
   /// <summary>Matching pages and search time beside the result count.</summary>
-  public static PlannedFeature MatchingPages { get; } = new("Matching pages and search time", "How many pages match and how long the search took", ["SEARCH-22"]);
+  public static PlannedFeature MatchingPages { get; } = new("Matching pages and search time", "How many pages match and how long the search took", ["UI-18"]);
 
   /// <summary>The table view of the results.</summary>
   public static PlannedFeature TableView { get; } = new("Table view", "Results as a table with sortable columns", ["UI-30"]);
@@ -89,7 +89,7 @@ public static class PlannedFeatures
   public static PlannedFeature NewWindow { get; } = new("New window", "Open in a window of its own", ["UI-19"]);
 
   /// <summary>The preview's Hits tab.</summary>
-  public static PlannedFeature HitsTab { get; } = new("Hits", "Every matching page, to jump between hits", ["SEARCH-17"]);
+  public static PlannedFeature HitsTab { get; } = new("Hits", "Every matching page, to jump between hits", ["UI-18"]);
 
   /// <summary>The preview's Details tab.</summary>
   public static PlannedFeature DetailsTab { get; } = new("Details", "Document facts, file metadata, page text and access", ["UI-14"]);

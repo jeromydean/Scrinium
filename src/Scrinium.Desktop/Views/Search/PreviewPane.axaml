@@ -1,6 +1,6 @@
 <!-- UI-17: the preview of the selected result on the right of the search area: title, facts, Open,
      the page (pdf.js, like the viewer; the thumbnail stands in while it loads) and page flipping.
-     UI-28: Open beside and New window (UI-19) and the Hits, Details and Similar tabs (SEARCH-17,
+     UI-28: Open beside and New window (UI-19) and the Hits, Details and Similar tabs (UI-18,
      UI-14, SEARCH-19) are planned parts; Preview is the one working tab. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"

@@ -6,4 +6,8 @@ namespace Scrinium.Core.Models;
 /// <param name="Limit">The most bundles to return (1 or more).</param>
 /// <param name="Filters">The structured filters.</param>
 /// <param name="Sort">The order of the bundles.</param>
-public sealed record SheetSearchRequest(string Query, int Offset, int Limit, SheetSearchFilters Filters, SearchSort Sort = SearchSort.Relevance);
+/// <param name="MatchingPages">
+/// How many matching sheets to return per bundle (<see cref="SheetSearchHit.MatchingSheets"/>), lowest
+/// position first; 0 returns neither the sheets nor their count.
+/// </param>
+public sealed record SheetSearchRequest(string Query, int Offset, int Limit, SheetSearchFilters Filters, SearchSort Sort = SearchSort.Relevance, int MatchingPages = 0);

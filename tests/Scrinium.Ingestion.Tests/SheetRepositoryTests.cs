@@ -15,6 +15,7 @@ public sealed class SheetRepositoryTests : IDisposable
   private readonly SourceFile _sourceFile;
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 10, 15, 30, TimeSpan.Zero);
   private const string Uploader = "alice";
+  private static readonly string[] Tokens = ["dept_a"];
   private long _lastNumber;
 
   public SheetRepositoryTests()
@@ -189,30 +190,73 @@ public sealed class SheetRepositoryTests : IDisposable
   {
     Bundle bundle = await AddBundleAsync();
     Bundle other = await AddBundleAsync();
+    await GrantAsync(bundle, "dept_a");
+    await GrantAsync(other, "dept_a");
     Sheet first = await AddSheetAsync(bundle, 1024);
     Sheet second = await AddSheetAsync(bundle, 5000);
     Sheet third = await AddSheetAsync(bundle, 90000);
     Sheet otherFirst = await AddSheetAsync(other, 3000);
     Sheet otherSecond = await AddSheetAsync(other, 4000);
 
-    IReadOnlyDictionary<Identity, int> pages = await _repository.GetPageNumbersAsync(
-      [third.Id, first.Id, otherSecond.Id, otherFirst.Id], TestContext.Current.CancellationToken);
+    IReadOnlyList<SheetPageNumber> pages = await _repository.GetPageNumbersAsync(
+      [third.Id, first.Id, otherSecond.Id, otherFirst.Id], Tokens, TestContext.Current.CancellationToken);
 
-    Assert.Equal(4, pages.Count);
-    Assert.Equal(1, pages[first.Id]);
-    Assert.Equal(3, pages[third.Id]);
-    Assert.Equal(1, pages[otherFirst.Id]);
-    Assert.Equal(2, pages[otherSecond.Id]);
-    Assert.False(pages.ContainsKey(second.Id));
+    Assert.Equal(
+      new[] { (first.Id, bundle.Id, 1), (third.Id, bundle.Id, 3), (otherFirst.Id, other.Id, 1), (otherSecond.Id, other.Id, 2) }.OrderBy(p => p.Item1.Value),
+      pages.Select(p => (p.SheetId, p.BundleId, p.PageNumber)).OrderBy(p => p.SheetId.Value));
+    Assert.DoesNotContain(pages, p => p.SheetId == second.Id);
   }
 
   [Fact]
-  public async Task GetPageNumbersAsync_UnknownAndNoIds_LeavesThemOut()
+  public async Task GetPageNumbersAsync_BundleWithoutACallerToken_LeavesItsSheetsOut()
   {
-    await AddSheetAsync(await AddBundleAsync(), 1024);
+    Bundle visible = await AddBundleAsync();
+    Bundle hidden = await AddBundleAsync();
+    await GrantAsync(visible, "user_alice");
+    await GrantAsync(hidden, "user_bob");
+    Sheet seen = await AddSheetAsync(visible, 1024);
+    Sheet unseen = await AddSheetAsync(hidden, 1024);
 
-    Assert.Empty(await _repository.GetPageNumbersAsync([Identity.FromGuid(Guid.NewGuid())], TestContext.Current.CancellationToken));
-    Assert.Empty(await _repository.GetPageNumbersAsync([], TestContext.Current.CancellationToken));
+    IReadOnlyList<SheetPageNumber> pages = await _repository.GetPageNumbersAsync(
+      [seen.Id, unseen.Id], ["user_alice", " "], TestContext.Current.CancellationToken);
+
+    Assert.Equal([seen.Id], pages.Select(p => p.SheetId));
+  }
+
+  [Fact]
+  public async Task GetPageNumbersAsync_MovedSheet_GivesItsNewBundleAndPage()
+  {
+    Bundle source = await AddBundleAsync();
+    Bundle target = await AddBundleAsync();
+    await GrantAsync(source, "dept_a");
+    await GrantAsync(target, "dept_a");
+    Sheet moved = await AddSheetAsync(source, 1024);
+    await AddSheetAsync(target, 1024);
+    moved.MoveTo(target.Id, 2048);
+    await _repository.UpdateAsync(moved, TestContext.Current.CancellationToken);
+
+    SheetPageNumber page = Assert.Single(await _repository.GetPageNumbersAsync([moved.Id], Tokens, TestContext.Current.CancellationToken));
+
+    Assert.Equal((target.Id, 2), (page.BundleId, page.PageNumber));
+  }
+
+  [Fact]
+  public async Task GetPageNumbersAsync_UnknownIdsNoIdsOrNoTokens_ReturnsNothing()
+  {
+    Bundle bundle = await AddBundleAsync();
+    await GrantAsync(bundle, "dept_a");
+    Sheet sheet = await AddSheetAsync(bundle, 1024);
+
+    Assert.Empty(await _repository.GetPageNumbersAsync([Identity.FromGuid(Guid.NewGuid())], Tokens, TestContext.Current.CancellationToken));
+    Assert.Empty(await _repository.GetPageNumbersAsync([], Tokens, TestContext.Current.CancellationToken));
+    Assert.Empty(await _repository.GetPageNumbersAsync([sheet.Id], [], TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetPageNumbersAsync_NullTokens_ThrowsArgumentNullException()
+  {
+    // null! deliberately violates the contract to test the guard clause.
+    await Assert.ThrowsAsync<ArgumentNullException>(() => _repository.GetPageNumbersAsync([], null!, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -304,6 +348,12 @@ public sealed class SheetRepositoryTests : IDisposable
     Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), ++_lastNumber, UploadedAt, Uploader);
     await _bundleRepository.AddAsync(bundle);
     return bundle;
+  }
+
+  private async Task GrantAsync(Bundle bundle, string token)
+  {
+    _database.Context.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, token));
+    await _database.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 
   private async Task<Sheet> AddSheetAsync(Bundle bundle, long position, int sourceIndex = 0)

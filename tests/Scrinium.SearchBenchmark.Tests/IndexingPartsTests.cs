@@ -25,6 +25,21 @@ public sealed class IndexingPartsTests
     Assert.Empty(IndexLoader.Batches([], 10));
   }
 
+  [Theory]
+  [InlineData(0, new[] { RequestShape.Before, RequestShape.MatchingPages, RequestShape.ExactSheetCount, RequestShape.Production })]
+  [InlineData(1, new[] { RequestShape.MatchingPages, RequestShape.ExactSheetCount, RequestShape.Production, RequestShape.Before })]
+  [InlineData(7, new[] { RequestShape.Production, RequestShape.Before, RequestShape.MatchingPages, RequestShape.ExactSheetCount })]
+  public void ShapeOrder_Request_RunsEveryShapeStartingOneFurtherEachTime(int request, RequestShape[] expected)
+  {
+    Assert.Equal(expected, BenchmarkRunner.ShapeOrder(request));
+  }
+
+  [Fact]
+  public void ShapeOrder_NegativeRequest_ThrowsArgumentOutOfRangeException()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => BenchmarkRunner.ShapeOrder(-1));
+  }
+
   [Fact]
   public void Verify_CountsDiffer_Throws()
   {
