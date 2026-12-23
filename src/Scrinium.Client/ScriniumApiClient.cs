@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Scrinium.Client.Api;
 using Scrinium.Client.Api.Health;
 
@@ -30,6 +31,8 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string UploadsPath = "api/uploads";
   private const string PrincipalsPath = "api/principals";
   private const string MePath = "api/me";
+  private const string TagsPath = "api/tags?includeArchived=true";
+  private const string DocumentTypesPath = "api/document-types?includeArchived=true";
   private const string HealthPath = "api/admin/health";
   private const string HealthSummaryPath = "api/admin/health/summary";
   private const string OutboxPath = "api/admin/outbox";
@@ -391,6 +394,142 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     access.Entries is not null && access.Entries.All(e => e is { Kind: not null, DisplayName: not null, Level: not null, Source: not null });
 
   private static bool IsComplete(PrincipalSummary principal) => principal is { Kind: not null, DisplayName: not null };
+
+  public async Task<BundlePropertiesSave> UpdateBundlePropertiesAsync(Guid bundleId, long expectedVersion, BundlePropertiesChange change, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(change);
+
+    // Only the fields being set are in the body: a field left out stays, a null clears it.
+    JsonObject body = new();
+    if (change.SetsTitle)
+    {
+      body["title"] = change.Title;
+    }
+
+    if (change.SetsDocumentType)
+    {
+      body["documentTypeId"] = change.DocumentTypeId?.ToString();
+    }
+
+    string path = BundlesPath + Uri.EscapeDataString(bundleId.ToString()) + "/properties";
+    try
+    {
+      using (CancellationTokenSource timeout = CreateApiTimeout(ct))
+      using (HttpRequestMessage request = new(HttpMethod.Patch, path) { Content = JsonContent.Create(body, options: JsonSerializerOptions.Web) })
+      {
+        request.Headers.IfMatch.Add(new EntityTagHeaderValue(QuotedVersion(expectedVersion)));
+        using (HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token))
+        {
+          bool conflict = response.StatusCode == HttpStatusCode.PreconditionFailed;
+          if (!conflict)
+          {
+            await ThrowIfFailedAsync(response, timeout.Token);
+          }
+
+          BundleProperties? properties = await ReadJsonAsync<BundleProperties>(response, timeout.Token);
+          return properties is not null && properties.PropertiesVersion >= 1
+            ? new BundlePropertiesSave(properties, conflict)
+            : throw new ScriniumApiException(UnreadableMessage, response.StatusCode);
+        }
+      }
+    }
+    catch (HttpRequestException ex)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+    catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+  }
+
+  public Task AddBundleTagAsync(Guid bundleId, Guid tagId, CancellationToken ct = default) =>
+    SendWithoutBodyAsync(HttpMethod.Put, BundleTagPath(bundleId, tagId), ct);
+
+  public Task RemoveBundleTagAsync(Guid bundleId, Guid tagId, CancellationToken ct = default) =>
+    SendWithoutBodyAsync(HttpMethod.Delete, BundleTagPath(bundleId, tagId), ct);
+
+  public Task<AddableTags> GetAddableTagsAsync(Guid bundleId, CancellationToken ct = default) =>
+    GetJsonAsync<AddableTags>(
+      BundlesPath + Uri.EscapeDataString(bundleId.ToString()) + "/tags/addable",
+      a => a.Tags is not null && a.Tags.All(t => t is { Name: not null, Color: not null }),
+      ct);
+
+  // An entity tag is the version in quotes, e.g. "7" with its quotes.
+  private static string QuotedVersion(long version) =>
+    string.Concat("\u0022", version.ToString(CultureInfo.InvariantCulture), "\u0022");
+
+  private static string BundleTagPath(Guid bundleId, Guid tagId) =>
+    BundlesPath + Uri.EscapeDataString(bundleId.ToString()) + "/tags/" + Uri.EscapeDataString(tagId.ToString());
+
+  private async Task SendWithoutBodyAsync(HttpMethod method, string path, CancellationToken ct)
+  {
+    try
+    {
+      using (CancellationTokenSource timeout = CreateApiTimeout(ct))
+      using (HttpRequestMessage request = new(method, path))
+      using (HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token))
+      {
+        await ThrowIfFailedAsync(response, timeout.Token);
+      }
+    }
+    catch (HttpRequestException ex)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+    catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+  }
+
+  public Task<MetadataList<TagSummary>?> GetTagsAsync(string? ifNoneMatch, CancellationToken ct = default) =>
+    GetListAsync<TagSummary>(TagsPath, ifNoneMatch, t => t is { Name: not null, Color: not null }, ct);
+
+  public Task<MetadataList<DocumentTypeSummary>?> GetDocumentTypesAsync(string? ifNoneMatch, CancellationToken ct = default) =>
+    GetListAsync<DocumentTypeSummary>(DocumentTypesPath, ifNoneMatch, t => t is { Name: not null }, ct);
+
+  // GETs a cacheable list: null when the server answers 304 to If-None-Match.
+  private async Task<MetadataList<T>?> GetListAsync<T>(string path, string? ifNoneMatch, Func<T, bool> isComplete, CancellationToken ct)
+    where T : class
+  {
+    try
+    {
+      using (CancellationTokenSource timeout = CreateApiTimeout(ct))
+      using (HttpRequestMessage request = new(HttpMethod.Get, path))
+      {
+        if (!string.IsNullOrEmpty(ifNoneMatch))
+        {
+          request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
+        }
+
+        using (HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token))
+        {
+          if (response.StatusCode == HttpStatusCode.NotModified)
+          {
+            return null;
+          }
+
+          await ThrowIfFailedAsync(response, timeout.Token);
+          List<T>? items = await ReadJsonAsync<List<T>>(response, timeout.Token);
+          if (items is null || items.Any(i => i is null || !isComplete(i)))
+          {
+            throw new ScriniumApiException(UnreadableMessage, response.StatusCode);
+          }
+
+          return new MetadataList<T>(items, response.Headers.ETag?.ToString());
+        }
+      }
+    }
+    catch (HttpRequestException ex)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+    catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+  }
 
   public Task<UserProfile> GetMeAsync(CancellationToken ct = default) =>
     GetJsonAsync<UserProfile>(MePath, m => m.Permissions is not null, ct);
@@ -819,6 +958,13 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     AddIfSet(parameters, "uploadedTo", FormatDay(filters.UploadedTo));
     parameters.AddRange(filters.UploadedBy.Select(u => new KeyValuePair<string, string>("uploadedBy", u)));
     parameters.AddRange(filters.FileMeta.Select(p => new KeyValuePair<string, string>("fileMeta", string.Concat(p.Key, "=", p.Value))));
+    parameters.AddRange(filters.DocumentTypeIds.Select(t => new KeyValuePair<string, string>("documentType", t.ToString())));
+    if (filters.IncludeUntyped)
+    {
+      parameters.Add(new KeyValuePair<string, string>("documentType", "none"));
+    }
+
+    parameters.AddRange(filters.TagIds.Select(t => new KeyValuePair<string, string>("tag", t.ToString())));
   }
 
   private static void AddIfSet(List<KeyValuePair<string, string>> parameters, string name, string? value)

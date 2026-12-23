@@ -5,6 +5,7 @@ using Moq;
 using Scrinium.Client.Api;
 using Scrinium.Client.Authentication;
 using Scrinium.Client.Help;
+using Scrinium.Client.Metadata;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 
@@ -141,7 +142,7 @@ public class MainWindowViewModelTests
   {
     IScriniumApiClient api = new Mock<IScriniumApiClient>().Object;
     AuthenticationService auth = CreateAuthentication(new Mock<ISignInFlow>());
-    SearchViewModel search = new(api, TimeProvider.System);
+    SearchViewModel search = new(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System));
     UploadViewModel upload = new(api, new Mock<IFilePicker>().Object, TimeProvider.System);
     DocumentWorkspaceViewModel documents = new(api);
     SystemStatusViewModel status = new(api, auth, TimeProvider.System);
@@ -169,7 +170,7 @@ public class MainWindowViewModelTests
     ProcessingViewModel processing = new(api, auth, new UploadViewModel(api, new Mock<IFilePicker>().Object, TimeProvider.System), TimeProvider.System);
 
     Assert.Throws<ArgumentException>(() => new MainWindowViewModel(
-      api, auth, Options, new SearchViewModel(api, TimeProvider.System), upload, new DocumentWorkspaceViewModel(api), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
+      api, auth, Options, new SearchViewModel(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System)), upload, new DocumentWorkspaceViewModel(api), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
       new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System)), Help()));
   }
 
@@ -192,6 +193,30 @@ public class MainWindowViewModelTests
     Assert.Equal(bundleId, document.BundleId);
     Assert.Equal("Document 10423", document.Title);
     Assert.Equal("Page 2 of 2", document.PageLabel);
+  }
+
+  [Fact]
+  public async Task InspectorTagChip_Clicked_ShowsSearchFilteredByTheTag()
+  {
+    Guid bundleId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetBundleSheetsAsync(bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(bundleId, 10423, [new BundleSheet(bundleId, 1)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
+    PropertyTagItem tag = new(Guid.NewGuid(), "Finance", TagPalette.Find("teal"), CanRemove: true);
+
+    viewModel.Documents.Documents[0].Inspector.Properties.ShowTagInSearchCommand.Execute(tag);
+    await viewModel.PendingTagSearch;
+
+    Assert.True(viewModel.Documents.IsSearchActive);
+    Assert.Equal(AppArea.Search, viewModel.ActiveArea);
+    apiClient.Verify(
+      c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.TagIds.SequenceEqual(new[] { tag.Id })), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()),
+      Times.Once);
+    Assert.Equal(["Tag: Finance"], viewModel.Search.FilterChips.Select(c => c.Text));
   }
 
   [Fact]
@@ -1097,7 +1122,7 @@ public class MainWindowViewModelTests
       apiClient.Object,
       authentication,
       options ?? Options,
-      new SearchViewModel(apiClient.Object, TimeProvider.System),
+      new SearchViewModel(apiClient.Object, TimeProvider.System, new MetadataLists(apiClient.Object, TimeProvider.System)),
       upload,
       new DocumentWorkspaceViewModel(apiClient.Object),
       new SystemStatusViewModel(apiClient.Object, authentication, new FakeTimeProvider()),

@@ -13,6 +13,7 @@
              xmlns:views="using:Scrinium.Desktop.Views"
              xmlns:search="using:Scrinium.Desktop.Views.Search"
              xmlns:planned="using:Scrinium.Client.Planned"
+             xmlns:metadata="using:Scrinium.Client.Metadata"
              x:Class="Scrinium.Desktop.Views.Search.SearchView"
              x:DataType="vm:MainWindowViewModel">
   <UserControl.Styles>
@@ -177,7 +178,7 @@
                              Stretch="Uniform" />
                     </Panel>
                     <StackPanel Grid.Column="2" Spacing="4" Margin="14,0,0,0">
-                      <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                         <Border x:Name="ResultTypeBadge" Classes="typeBadge" Margin="0,0,8,0" IsVisible="{Binding HasTypeLabel}">
                           <StackPanel Orientation="Horizontal" Spacing="3">
                             <mi:MaterialIcon x:Name="ResultFileIcon"
@@ -197,8 +198,34 @@
                                    Foreground="{DynamicResource ScAccentBrush}"
                                    Text="{Binding Title}"
                                    TextTrimming="CharacterEllipsis" />
+                        <ItemsControl x:Name="ResultTags"
+                                      Grid.Column="2"
+                                      Margin="10,0,0,0"
+                                      VerticalAlignment="Center"
+                                      ItemsSource="{Binding Tags}"
+                                      IsVisible="{Binding HasTags}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <StackPanel Orientation="Horizontal" Spacing="4" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="metadata:TagChipItem">
+                              <Button x:Name="ResultTagChip"
+                                      Classes="tagChip"
+                                      Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByTagCommand}"
+                                      CommandParameter="{Binding}"
+                                      ToolTip.Tip="{Binding FilterName}"
+                                      AutomationProperties.Name="{Binding FilterName}">
+                                <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
+                                  <TextBlock Text="{Binding Name}" />
+                                </views:TagChipBorder>
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <TextBlock x:Name="ResultNumber"
-                                   Grid.Column="2"
+                                   Grid.Column="3"
                                    Classes="small faint"
                                    Margin="10,0,0,0"
                                    Text="{Binding DocumentNumberText}" />

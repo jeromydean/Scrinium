@@ -157,6 +157,44 @@ public interface IScriniumApiClient
   /// <exception cref="ScriniumApiException">The call failed.</exception>
   Task<UserProfile> GetMeAsync(CancellationToken ct = default);
 
+  /// <summary>
+  /// Saves a document's title and/or type against the version the caller has (<c>PATCH /api/bundles/{id}/properties</c>
+  /// with <c>If-Match</c>, POC-5).
+  /// </summary>
+  /// <param name="bundleId">The document.</param>
+  /// <param name="expectedVersion">The version the caller's values came from.</param>
+  /// <param name="change">The fields to set.</param>
+  /// <param name="ct">Cancels the request.</param>
+  /// <returns>The saved values, or on a stale version (412) the current ones with <see cref="BundlePropertiesSave.IsConflict"/>.</returns>
+  /// <exception cref="ScriniumApiException">The call failed (404 and 403 included).</exception>
+  Task<BundlePropertiesSave> UpdateBundlePropertiesAsync(Guid bundleId, long expectedVersion, BundlePropertiesChange change, CancellationToken ct = default);
+
+  /// <summary>Adds a tag to a document (<c>PUT /api/bundles/{id}/tags/{tagId}</c>, POC-5); adding one already there succeeds.</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task AddBundleTagAsync(Guid bundleId, Guid tagId, CancellationToken ct = default);
+
+  /// <summary>Removes a tag from a document (<c>DELETE /api/bundles/{id}/tags/{tagId}</c>, POC-5); removing one that's gone succeeds.</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task RemoveBundleTagAsync(Guid bundleId, Guid tagId, CancellationToken ct = default);
+
+  /// <summary>The tags the user may add to a document, and why none (<c>GET /api/bundles/{id}/tags/addable</c>, POC-5).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<AddableTags> GetAddableTagsAsync(Guid bundleId, CancellationToken ct = default);
+
+  /// <summary>Gets every tag, archived ones included (<c>GET /api/tags</c>, POC-5).</summary>
+  /// <param name="ifNoneMatch">The <c>ETag</c> of the copy the caller has, or <c>null</c>.</param>
+  /// <param name="ct">Cancels the request.</param>
+  /// <returns>The list, or <c>null</c> when the caller's copy is current (304).</returns>
+  /// <exception cref="ScriniumApiException">The API can't be reached or refused the request.</exception>
+  Task<MetadataList<TagSummary>?> GetTagsAsync(string? ifNoneMatch, CancellationToken ct = default);
+
+  /// <summary>Gets every document type, archived ones included (<c>GET /api/document-types</c>, POC-5).</summary>
+  /// <param name="ifNoneMatch">The <c>ETag</c> of the copy the caller has, or <c>null</c>.</param>
+  /// <param name="ct">Cancels the request.</param>
+  /// <returns>The list, or <c>null</c> when the caller's copy is current (304).</returns>
+  /// <exception cref="ScriniumApiException">The API can't be reached or refused the request.</exception>
+  Task<MetadataList<DocumentTypeSummary>?> GetDocumentTypesAsync(string? ifNoneMatch, CancellationToken ct = default);
+
   /// <summary>The System status page's snapshot (<c>GET /api/admin/health</c>, ADMIN-1; needs <c>system.health</c>).</summary>
   /// <exception cref="ScriniumApiException">The call failed.</exception>
   Task<HealthReport> GetHealthAsync(CancellationToken ct = default);

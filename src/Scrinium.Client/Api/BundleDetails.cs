@@ -13,6 +13,12 @@ namespace Scrinium.Client.Api;
 /// <param name="Access">The bundle's ACL entries counted by kind.</param>
 /// <param name="CanManageAccess">Whether the user may see and change the ACL (Manage, or <c>access.manage-any</c>).</param>
 /// <param name="Title">The title a person set (POC-5), or <c>null</c>.</param>
+/// <param name="DocumentType">The document type (POC-5), or <c>null</c>.</param>
+/// <param name="Tags">The tags (POC-5), by name; <c>null</c> or empty for none.</param>
+/// <param name="PropertiesVersion">The version of the title and type, sent back as <c>If-Match</c> when saving them.</param>
+/// <param name="PropertiesChangedAt">When the title or type last changed, or <c>null</c>.</param>
+/// <param name="PropertiesChangedBy">"You", the person's name, or <c>null</c> when nobody changed them yet.</param>
+/// <param name="CanEdit">Whether the user may change the title, type and tags (Write).</param>
 public sealed record BundleDetails(
   Guid BundleId,
   long DocumentNumber,
@@ -25,7 +31,13 @@ public sealed record BundleDetails(
   PageTextCounts Text,
   AccessSummary Access,
   bool CanManageAccess = false,
-  string? Title = null)
+  string? Title = null,
+  BundleDocumentType? DocumentType = null,
+  IReadOnlyList<BundleTag>? Tags = null,
+  long PropertiesVersion = 1,
+  DateTimeOffset? PropertiesChangedAt = null,
+  string? PropertiesChangedBy = null,
+  bool CanEdit = false)
 {
   /// <summary>The value of <see cref="CreatedBy"/> when the signed-in user uploaded the bundle.</summary>
   public const string CreatedByYou = "you";

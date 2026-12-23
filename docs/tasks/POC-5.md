@@ -1,6 +1,6 @@
 # POC-5: Document properties (title, type, tags)
 
-**PLAN item:** Roadmap §0, milestone POC-5: ING-2 (narrowed to the document type), TITLE-1, LATER-1, UI-26 (the result checkboxes and selection bar, which come with the first bulk action) and UI-21's tag and set type actions (both added by the user 2026-12-23) (one spec for the milestone). **Status:** reviewed by the user 2026-12-23; slices 1 and 2 built (slice checks passed), stopped for the user's review before slice 3. Written 2026-12-23 while POC-4 was being built; the user answered the open questions the same day and, after an end-user review of the draft, added type and tags at upload, bulk tagging and the visibility fixes (**Decided at review**). Choices this spec makes on its own are in **Choices to review**. Anything settled during the build goes in **Decided during build**.
+**PLAN item:** Roadmap §0, milestone POC-5: ING-2 (narrowed to the document type), TITLE-1, LATER-1, UI-26 (the result checkboxes and selection bar, which come with the first bulk action) and UI-21's tag and set type actions (both added by the user 2026-12-23) (one spec for the milestone). **Status:** reviewed by the user 2026-12-23; slices 1 to 4 built (slice checks passed), stopped for the user's review before slice 5. Written 2026-12-23 while POC-4 was being built; the user answered the open questions the same day and, after an end-user review of the draft, added type and tags at upload, bulk tagging and the visibility fixes (**Decided at review**). Choices this spec makes on its own are in **Choices to review**. Anything settled during the build goes in **Decided during build**.
 
 **Goal:** A person with Write on a document gives it a title, a document type and tags in the inspector, picks a type and tags as they upload, or tags and types many selected search results at once. Each field saves on its own, and the inspector tells them when someone else changed the same document. Search finds documents by title, filters by type and tags, and shows them on every result. A Records manager keeps the lists of tags and document types in Settings. Every change is an outbox event with AUDIT-0's who, when and from where.
 
@@ -231,5 +231,23 @@ Made by this spec without asking. **Reviewed by the user 2026-12-23:** all accep
 13. **`GET .../tags/addable` reasons** come from one pure method, `AddableTagsResponse.ReasonFor`.
 14. **Risk to watch:** `Bundles.PropertiesVersion` is an EF concurrency token. A bundle update elsewhere that doesn't take the bundle lock (e.g. a `Touch`) racing a property save could throw `DbUpdateConcurrencyException`. No such path failed in the tests; if one shows up, take the lock there or drop the token (the service already checks the version under the lock).
 15. **Spec inconsistency, to follow in slice 6:** its live check says Admin is "disabled" for `user`, but the user decided the rail's Admin is *hidden* without the permission (2026-12-23). Slice 6 follows hidden.
+
+**Slice 3 (search filters):**
+
+16. **A `documentType` or `tag` value that isn't a GUID (or `none` for the type) is a 400**, like the other filters; `documentType=none` and type ids together mean "this type or untyped" (`bool.should`, `minimum_should_match: 1`).
+17. **`MetadataLists` is one client singleton** for the tag and type lists, archived entries included (the filter panel's "Show archived" hides or shows them). It sends the stored `ETag` as `If-None-Match`, asks again at most once a minute when the filter panel opens, loads on sign-in and clears on sign-out.
+18. **A selected filter entry that was deleted stays in the panel** until it is unselected, so the active filter never silently changes.
+19. **Tag toggles in the filter panel show an accent ring and a check icon** when on, so "on" doesn't rely on colour alone. All tag chips draw through one control, `Views/TagChipBorder` (light/dark colours from the palette).
+20. **Clicking a tag chip on a result row adds that tag filter and searches again**; in the preview pane it does the same for the current search.
+
+**Slice 4 (inspector editing):**
+
+21. **One `DocumentPropertiesViewModel` per inspector**, also used by the preview's Details tab, so the preview can edit too. It reloads the details when its document tab becomes active and before a title edit starts.
+22. **The type picker loads the types with `GetDocumentTypesAsync(null)` when it opens** (not through `MetadataLists`), so it always offers the current list; the tag picker uses `GET .../tags/addable` and shows its reason when nothing can be added.
+23. **A 412 where only the other field changed on the server is saved again once without asking**, and an "X also changed the type/title at HH:mm" note is shown; a 412 on the same field shows the conflict notice (Use mine / Keep theirs). While the conflict is shown, losing focus doesn't commit the title box.
+24. **"Saved · Undo" shows for 5 seconds** next to the field that saved (`SavedNoticeDuration`); the notices are live regions.
+25. **Disabled edit controls keep their tooltip** (`ToolTip.ShowOnDisabled`) with the reason: read-only, no types defined, no tags defined, all tags applied.
+26. **The Correspondent row is a planned section (`PlannedFeatures.Correspondent`, REC-1) below Tags**, replacing the old planned "Classification" and "Edit title" entries, which shipped.
+27. **A tag chip in a document's inspector opens Search filtered by that tag** (`TagFilterRequested` from the properties, through the workspace, to `MainWindowViewModel.PendingTagSearch`).
 
 **Dev stack:** reset after slice 2 (`.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`): migrations `TagsAndDocumentTypes` and `BundleProperties` and the new index fields need fresh data.

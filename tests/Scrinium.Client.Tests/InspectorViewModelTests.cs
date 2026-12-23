@@ -40,6 +40,55 @@ public sealed class InspectorViewModelTests
   }
 
   [Fact]
+  public async Task LoadAsync_Answers_LoadsThePropertiesAndTheAddableTagsWithWrite()
+  {
+    _api.Setup(a => a.GetBundleDetailsAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(Details() with { CanEdit = true, Title = "Lease agreement" });
+    AnswerMetadata(Pairs(1));
+    using InspectorViewModel inspector = Create();
+
+    await inspector.LoadAsync();
+
+    Assert.True(inspector.Properties.IsLoaded);
+    Assert.Equal("Lease agreement", inspector.Properties.StoredTitle);
+    _api.Verify(a => a.GetAddableTagsAsync(BundleId, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task IsActive_AfterLoad_ReloadsThePropertiesEachTimeAndNotOtherwise()
+  {
+    AnswerDetails();
+    AnswerMetadata(Pairs(1));
+    using InspectorViewModel inspector = Create();
+    await inspector.LoadAsync();
+    _api.Verify(a => a.GetBundleDetailsAsync(BundleId, It.IsAny<CancellationToken>()), Times.Once);
+
+    inspector.IsActive = true;
+    inspector.IsActive = false;
+    inspector.IsActive = true;
+
+    _api.Verify(a => a.GetBundleDetailsAsync(BundleId, It.IsAny<CancellationToken>()), Times.Exactly(3));
+  }
+
+  [Fact]
+  public async Task PropertiesTitleSaved_UpdatesTheHeaderAndTheDetailsTitle()
+  {
+    _api.Setup(a => a.GetBundleDetailsAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(Details() with { CanEdit = true });
+    AnswerMetadata(Pairs(1));
+    using InspectorViewModel inspector = Create();
+    await inspector.LoadAsync();
+    _api.Setup(a => a.UpdateBundlePropertiesAsync(BundleId, 1, It.IsAny<BundlePropertiesChange>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundlePropertiesSave(new BundleProperties(2, "Office lease", null, null, "You"), false));
+    await inspector.Properties.StartEditTitleCommand.ExecuteAsync(null);
+    inspector.Properties.TitleText = "Office lease";
+
+    await inspector.Properties.CommitTitleCommand.ExecuteAsync(null);
+
+    Assert.Equal("Office lease", inspector.Title);
+    Assert.Equal("Office lease", inspector.Details?.Title);
+    Assert.Equal("Office lease", inspector.Details?.DisplayTitle);
+  }
+
+  [Fact]
   public async Task LoadAsync_TenKeys_ShowsSixUntilShowAll()
   {
     AnswerDetails();

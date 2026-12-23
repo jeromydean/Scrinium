@@ -54,6 +54,7 @@ public static class ClientServiceCollectionExtensions
       client.Timeout = UploadTimeout;
     })
       .AddHttpMessageHandler<BearerTokenHandler>();
+    services.AddSingleton<Metadata.MetadataLists>();
     services.AddTransient<SearchViewModel>();
     services.AddTransient<UploadViewModel>();
     services.AddTransient<DocumentWorkspaceViewModel>();

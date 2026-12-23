@@ -68,6 +68,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Search.PropertyChanged += OnSearchPropertyChanged;
     Upload.Finished += OnUploadFinished;
     Documents.PropertyChanged += OnDocumentsPropertyChanged;
+    Documents.TagFilterRequested += OnDocumentTagFilterRequested;
     Processing.OpenRequested += OnProcessingOpenRequested;
     Settings.ProcessingRequested += OnSettingsProcessingRequested;
     RefreshSignedIn();
@@ -495,12 +496,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
       // Not awaited: the Admin rail turns on when the answer comes. Never faults.
       _ = LoadProfileAsync();
+
+      // Not awaited either: the filter panel's types and tags appear when the lists arrive (POC-5). Never faults.
+      _ = Search.Lists.LoadAsync();
     }
     else
     {
       SystemStatus.Stop();
       Processing.Clear();
       Settings.Clear();
+      Search.Lists.Clear();
       Profile = null;
       ActiveArea = AppArea.Search;
     }
@@ -518,6 +523,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
       Profile = null;
     }
+  }
+
+  /// <summary>The search a tag chip in a document's inspector started; for tests.</summary>
+  public Task PendingTagSearch { get; private set; } = Task.CompletedTask;
+
+  // A tag chip in a document's inspector: Search opens filtered by that tag (POC-5).
+  private void OnDocumentTagFilterRequested(object? sender, Metadata.TagChipItem tag)
+  {
+    if (!IsSignedIn)
+    {
+      return;
+    }
+
+    ShowSearch();
+    PendingTagSearch = Search.ShowTagAsync(tag);
   }
 
   // A page's button that leads to the Processing screen, at the right tab.

@@ -1,13 +1,15 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Scrinium.Client.Api;
+using Scrinium.Client.Metadata;
 
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// The search's filter panel: file name, author, document numbers, file types, the upload preset or
-/// range, and the creation range. The filters are sent when the search runs, through
+/// range, the creation range, and POC-5's document types and tags (<see cref="SetLists"/>). The filters are sent when the search runs, through
 /// <see cref="TryBuild"/>. File types, the upload preset and the dates apply at once
 /// (<see cref="AppliesAtOnceChanged"/>); the text boxes apply on Enter or when they lose focus
 /// (<see cref="HasPendingTextChanges"/>).
@@ -31,8 +33,24 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   private static readonly char[] NumberSeparators = [',', ' ', '\t', '\r', '\n'];
 
+  /// <summary>The name of the "No type" option.</summary>
+  public const string NoTypeName = "No type";
+
+  /// <summary>The panel's text when there are no tags yet.</summary>
+  public const string NoTagsText = "No tags yet; a Records manager adds them in Settings → Tags.";
+
+  /// <summary>The panel's text when there are no document types yet.</summary>
+  public const string NoDocumentTypesText = "No document types yet; a Records manager adds them in Settings → Document types.";
+
   // True while a preset is being set, so clearing the hand-entered dates doesn't clear the preset.
   private bool _settingPreset;
+
+  // Every option, archived ones included; DocumentTypeOptions and TagOptions show the visible ones.
+  private List<MetadataFilterOption> _allTypeOptions = [];
+  private List<MetadataFilterOption> _allTagOptions = [];
+
+  // True while the options are rebuilt, so carrying a selection over doesn't schedule a search.
+  private bool _rebuildingOptions;
 
   public SearchFiltersViewModel()
   {
@@ -41,6 +59,8 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     {
       option.PropertyChanged += OnFileTypeChanged;
     }
+
+    SetLists([], []);
   }
 
   /// <summary>
@@ -135,6 +155,31 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   public IReadOnlyList<SearchFileTypeOption> FileTypes { get; }
 
   /// <summary>
+  /// The document type check boxes shown: "No type", then the active types, plus archived ones that are selected
+  /// or, with <see cref="ShowArchived"/>, all of them.
+  /// </summary>
+  public ObservableCollection<MetadataFilterOption> DocumentTypeOptions { get; } = [];
+
+  /// <summary>The tag toggle chips shown ("Any of these tags"), by the same rule as <see cref="DocumentTypeOptions"/>.</summary>
+  public ObservableCollection<MetadataFilterOption> TagOptions { get; } = [];
+
+  /// <summary>The selected document type options, "No type" included, in the panel's order.</summary>
+  public IReadOnlyList<MetadataFilterOption> SelectedDocumentTypes => _allTypeOptions.Where(o => o.IsSelected).ToList();
+
+  /// <summary>The selected tag options, in the panel's order.</summary>
+  public IReadOnlyList<MetadataFilterOption> SelectedTags => _allTagOptions.Where(o => o.IsSelected).ToList();
+
+  /// <summary><c>true</c> when at least one tag exists (archived ones count).</summary>
+  public bool HasTags => _allTagOptions.Count > 0;
+
+  /// <summary><c>true</c> when at least one document type exists (archived ones count).</summary>
+  public bool HasDocumentTypes => _allTypeOptions.Count > 1;
+
+  /// <summary><c>true</c> when archived document types and tags are listed too.</summary>
+  [ObservableProperty]
+  public partial bool ShowArchived { get; set; }
+
+  /// <summary>
   /// How many filters are set. The file types count as one filter, and so does each date range.
   /// </summary>
   public int ActiveCount =>
@@ -143,7 +188,9 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     + Count(!string.IsNullOrWhiteSpace(DocumentNumbers))
     + Count(FileTypes.Any(t => t.IsSelected))
     + Count(UploadedPreset != UploadedPreset.None || UploadedFrom is not null || UploadedTo is not null)
-    + Count(CreatedFrom is not null || CreatedTo is not null);
+    + Count(CreatedFrom is not null || CreatedTo is not null)
+    + Count(_allTypeOptions.Any(o => o.IsSelected))
+    + Count(_allTagOptions.Any(o => o.IsSelected));
 
   /// <summary><c>true</c> when at least one filter is set.</summary>
   public bool HasActiveFilters => ActiveCount > 0;
@@ -193,9 +240,63 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       case SearchFilterKind.FileName:
         FileName = null;
         break;
+      case SearchFilterKind.DocumentType:
+        Unselect(_allTypeOptions);
+        break;
+      case SearchFilterKind.Tag:
+        Unselect(_allTagOptions);
+        break;
       default:
         throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown filter.");
     }
+  }
+
+  /// <summary>
+  /// Replaces the document type and tag options with the lists' entries, keeping what was selected (a selected
+  /// entry the lists no longer hold stays, under its old name).
+  /// </summary>
+  /// <param name="documentTypes">Every document type, archived ones included.</param>
+  /// <param name="tags">Every tag, archived ones included.</param>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  public void SetLists(IReadOnlyList<DocumentTypeSummary> documentTypes, IReadOnlyList<TagSummary> tags)
+  {
+    ArgumentNullException.ThrowIfNull(documentTypes);
+    ArgumentNullException.ThrowIfNull(tags);
+
+    List<MetadataFilterOption> typeOptions = [new MetadataFilterOption(null, NoTypeName, isArchived: false)];
+    typeOptions.AddRange(documentTypes.Select(t => new MetadataFilterOption(t.Id, t.Name, t.Archived)));
+    List<MetadataFilterOption> tagOptions = tags.Select(t => new MetadataFilterOption(t.Id, t.Name, t.Archived, TagPalette.Find(t.Color))).ToList();
+
+    _allTypeOptions = CarrySelection(_allTypeOptions, typeOptions);
+    _allTagOptions = CarrySelection(_allTagOptions, tagOptions);
+    RefreshVisibleOptions();
+    OnPropertyChanged(nameof(HasTags));
+    OnPropertyChanged(nameof(HasDocumentTypes));
+    OnPropertyChanged(nameof(SelectedDocumentTypes));
+    OnPropertyChanged(nameof(SelectedTags));
+  }
+
+  /// <summary>
+  /// Adds a tag to the tag filter (a tag chip was clicked), creating its option when the lists don't hold it.
+  /// Raises <see cref="AppliesAtOnceChanged"/> when the tag wasn't selected yet.
+  /// </summary>
+  /// <param name="tagId">The tag's id.</param>
+  /// <param name="name">The tag's name, used when the lists don't know it.</param>
+  /// <param name="color">The tag's colour name, used when the lists don't know it.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+  public void AddTagFilter(Guid tagId, string name, string? color)
+  {
+    ArgumentNullException.ThrowIfNull(name);
+    MetadataFilterOption? option = _allTagOptions.FirstOrDefault(o => o.Id == tagId);
+    if (option is null)
+    {
+      option = new MetadataFilterOption(tagId, name, isArchived: false, TagPalette.Find(color));
+      option.PropertyChanged += OnMetadataOptionChanged;
+      _allTagOptions.Add(option);
+      RefreshVisibleOptions();
+    }
+
+    option.IsSelected = true;
   }
 
   /// <summary>Selects an upload preset, or clears it; either way the hand-entered upload dates are emptied.</summary>
@@ -289,8 +390,101 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       UploadedTo = uploadedTo,
       CreatedFrom = createdFrom,
       CreatedTo = createdTo,
+      DocumentTypeIds = _allTypeOptions.Where(o => o.IsSelected).Select(o => o.Id).OfType<Guid>().ToList(),
+      IncludeUntyped = _allTypeOptions.Any(o => o.IsSelected && o.Id is null),
+      TagIds = _allTagOptions.Where(o => o.IsSelected).Select(o => o.Id).OfType<Guid>().ToList(),
     };
     return true;
+  }
+
+  private static void Unselect(IEnumerable<MetadataFilterOption> options)
+  {
+    foreach (MetadataFilterOption option in options)
+    {
+      option.IsSelected = false;
+    }
+  }
+
+  // Keeps the old selection on the new options; a selected option the new list lacks is kept as it was.
+  private List<MetadataFilterOption> CarrySelection(List<MetadataFilterOption> previous, List<MetadataFilterOption> next)
+  {
+    foreach (MetadataFilterOption old in previous)
+    {
+      old.PropertyChanged -= OnMetadataOptionChanged;
+    }
+
+    _rebuildingOptions = true;
+    try
+    {
+      foreach (MetadataFilterOption old in previous.Where(o => o.IsSelected))
+      {
+        MetadataFilterOption? match = next.FirstOrDefault(o => o.Id == old.Id);
+        if (match is null)
+        {
+          next.Add(old);
+        }
+        else
+        {
+          match.IsSelected = true;
+        }
+      }
+    }
+    finally
+    {
+      _rebuildingOptions = false;
+    }
+
+    foreach (MetadataFilterOption option in next)
+    {
+      option.PropertyChanged += OnMetadataOptionChanged;
+    }
+
+    return next;
+  }
+
+  private void RefreshVisibleOptions()
+  {
+    Replace(DocumentTypeOptions, _allTypeOptions.Where(IsShown));
+    Replace(TagOptions, _allTagOptions.Where(IsShown));
+  }
+
+  private bool IsShown(MetadataFilterOption option) => !option.IsArchived || option.IsSelected || ShowArchived;
+
+  private static void Replace(ObservableCollection<MetadataFilterOption> target, IEnumerable<MetadataFilterOption> items)
+  {
+    List<MetadataFilterOption> wanted = items.ToList();
+    if (wanted.SequenceEqual(target))
+    {
+      return;
+    }
+
+    target.Clear();
+    foreach (MetadataFilterOption item in wanted)
+    {
+      target.Add(item);
+    }
+  }
+
+  partial void OnShowArchivedChanged(bool value) => RefreshVisibleOptions();
+
+  private void OnMetadataOptionChanged(object? sender, PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName != nameof(MetadataFilterOption.IsSelected))
+    {
+      return;
+    }
+
+    OnPropertyChanged(nameof(ActiveCount));
+    OnPropertyChanged(nameof(Label));
+    OnPropertyChanged(nameof(HasActiveFilters));
+    OnPropertyChanged(nameof(SelectedDocumentTypes));
+    OnPropertyChanged(nameof(SelectedTags));
+    if (!_rebuildingOptions)
+    {
+      // An archived option unselected while archived ones are hidden leaves the panel.
+      RefreshVisibleOptions();
+      AppliesAtOnceChanged?.Invoke(this, EventArgs.Empty);
+    }
   }
 
   private static int Count(bool isSet) => isSet ? 1 : 0;

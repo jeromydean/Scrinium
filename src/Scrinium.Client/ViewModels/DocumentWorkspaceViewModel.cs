@@ -51,6 +51,11 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
   /// <summary><c>true</c> while the search tab is active.</summary>
   public bool IsSearchActive => ActiveDocument is null;
 
+  // An activated document reloads its title, type and tags (POC-5: nothing polls).
+  partial void OnActiveDocumentChanged(DocumentViewModel? value) => value?.Inspector.RefreshProperties();
+
+  private void OnTagFilterRequested(object? sender, Metadata.TagChipItem tag) => TagFilterRequested?.Invoke(this, tag);
+
   /// <summary><c>true</c> while at least one document is open.</summary>
   public bool HasDocuments => Documents.Count > 0;
 
@@ -76,6 +81,9 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
   /// raised before the document is added to <see cref="Documents"/>.
   /// </summary>
   public event EventHandler<DocumentPlacementEventArgs>? PlacementRequested;
+
+  /// <summary>Raised when a tag chip in a document's inspector was clicked: Search should open filtered by the tag (POC-5).</summary>
+  public event EventHandler<Metadata.TagChipItem>? TagFilterRequested;
 
   /// <summary>The last active document that is still open, or <c>null</c> when none is open.</summary>
   public DocumentViewModel? LastActiveDocument =>
@@ -158,6 +166,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     PlacementRequested?.Invoke(this, new DocumentPlacementEventArgs(document, placement, activate));
     document.PageFlipped += OnPageFlipped;
     document.PropertyChanged += OnDocumentPropertyChanged;
+    document.Inspector.Properties.TagFilterRequested += OnTagFilterRequested;
     Documents.Add(document);
     OnPropertyChanged(nameof(HasDocuments));
     OnPropertyChanged(nameof(DocumentCount));
@@ -280,6 +289,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     bool wasActive = ReferenceEquals(ActiveDocument, document);
     document.PageFlipped -= OnPageFlipped;
     document.PropertyChanged -= OnDocumentPropertyChanged;
+    document.Inspector.Properties.TagFilterRequested -= OnTagFilterRequested;
     Documents.RemoveAt(index);
     document.Dispose();
     RefreshCanLinkPages();

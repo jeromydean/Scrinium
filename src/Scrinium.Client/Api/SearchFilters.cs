@@ -39,4 +39,13 @@ public sealed record SearchFilters
 
   /// <summary>Exact file metadata pairs (<c>fileMeta</c>, sent as <c>key=value</c>).</summary>
   public IReadOnlyList<KeyValuePair<string, string>> FileMeta { get; init; } = [];
+
+  /// <summary>Document type ids (<c>documentType</c>), any of which matches; OR'd with <see cref="IncludeUntyped"/>.</summary>
+  public IReadOnlyList<Guid> DocumentTypeIds { get; init; } = [];
+
+  /// <summary>Whether documents without a type match too (<c>documentType=none</c>).</summary>
+  public bool IncludeUntyped { get; init; }
+
+  /// <summary>Tag ids (<c>tag</c>), any of which matches.</summary>
+  public IReadOnlyList<Guid> TagIds { get; init; } = [];
 }

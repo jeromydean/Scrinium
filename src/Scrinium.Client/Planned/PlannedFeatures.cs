@@ -61,14 +61,8 @@ public static class PlannedFeatures
   /// <summary>The filter panel's saved searches.</summary>
   public static PlannedFeature SavedSearches { get; } = new("Saved searches", "Run a saved query with its filters again", ["SEARCH-18"]);
 
-  /// <summary>The document type filter.</summary>
-  public static PlannedFeature DocumentType { get; } = new("Document type", "Filter by the document's type", ["ING-2"]);
-
   /// <summary>The uploaded-by filter.</summary>
   public static PlannedFeature UploadedBy { get; } = new("Uploaded by", "Filter by who uploaded, you included", ["UI-11"]);
-
-  /// <summary>The tags filter.</summary>
-  public static PlannedFeature TagsFilter { get; } = new("Tags", "Filter by the documents' tags", ["LATER-1"]);
 
   // Results
   /// <summary>The table view of the results.</summary>
@@ -91,9 +85,6 @@ public static class PlannedFeatures
   public static PlannedFeature Download { get; } = new("Download", "The original file, or the whole document as one PDF", ["ASM-2"]);
 
   // Inspector (UI-14)
-  /// <summary>The inspector's edit button: the document's title.</summary>
-  public static PlannedFeature EditTitle { get; } = new("Edit title", "Give the document a title of its own", ["TITLE-1"]);
-
   /// <summary>The inspector's link button: link the document to a record.</summary>
   public static PlannedFeature LinkToRecord { get; } = new("Link to a record", "Link the document to a record, such as a case or a customer", ["REC-1"]);
 
@@ -106,8 +97,8 @@ public static class PlannedFeatures
   /// <summary>The inspector's History tab.</summary>
   public static PlannedFeature HistoryTab { get; } = new("History", "Who read and changed the document, and when", ["AUDIT-2"]);
 
-  /// <summary>The Details tab's Classification section.</summary>
-  public static PlannedFeature Classification { get; } = new("Classification", "Document type, date and tags", ["ING-2", "LATER-1"]);
+  /// <summary>The Classification section's Correspondent row (a record type, REC-1).</summary>
+  public static PlannedFeature Correspondent { get; } = new("Correspondent", "Who the document is from or to, as a linked record", ["REC-1"]);
 
   /// <summary>The Details tab's Fields section.</summary>
   public static PlannedFeature Fields { get; } = new("Fields", "Typed fields set by your administrators", ["FIELD-1"]);
@@ -136,10 +127,10 @@ public static class PlannedFeatures
     SettingsDocumentTypes, SettingsFields, SettingsAccessRules, SettingsRetention, SettingsImportSources, SettingsWorkflows,
     SettingsAuditLog,
     SearchScope, Notifications,
-    SavedSearches, DocumentType, UploadedBy, TagsFilter,
+    SavedSearches, UploadedBy,
     TableView, GridView, SaveSearch, ExportResults, SelectResult,
     Download,
-    EditTitle, LinkToRecord, VersionsTab, NotesTab, HistoryTab, Classification, Fields, Retention,
+    LinkToRecord, VersionsTab, NotesTab, HistoryTab, Correspondent, Fields, Retention,
     UploadFolder, ImportSources, UploadDefaults, AppliedAtUpload,
   ];
 }

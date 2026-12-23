@@ -374,6 +374,8 @@ public sealed class OpenSearchSearchService : ISearchService
       DayRange(OpenSearchFields.UploadedAtField, filters.UploadedFrom, filters.UploadedTo),
       BuildTermsFilter(OpenSearchFields.UploadedByField, filters.UploadedBy),
       BuildTermsFilter(OpenSearchFields.FileMetaField, filters.FileMeta.Select(p => Core.Ingestion.MetadataPairs.Encode(p.Key, p.Value))),
+      DocumentTypeFilter(filters.DocumentTypeIds, filters.IncludeUntyped),
+      BuildTermsFilter(OpenSearchFields.TagsField, filters.TagIds.Select(t => t.ToString())),
     ];
 
     return candidates.OfType<JsonObject>().ToList();
@@ -662,6 +664,37 @@ public sealed class OpenSearchSearchService : ISearchService
     }
 
     return new JsonObject { ["terms"] = new JsonObject { [field] = array } };
+  }
+
+  // Any of the types, or (with includeUntyped) no type at all; neither given means no filter.
+  private static JsonObject? DocumentTypeFilter(IReadOnlyList<Guid> typeIds, bool includeUntyped)
+  {
+    JsonObject? terms = BuildTermsFilter(OpenSearchFields.DocumentTypeField, typeIds.Select(t => t.ToString()));
+    if (!includeUntyped)
+    {
+      return terms;
+    }
+
+    JsonObject untyped = new()
+    {
+      ["bool"] = new JsonObject
+      {
+        ["must_not"] = new JsonArray(new JsonObject { ["exists"] = new JsonObject { ["field"] = OpenSearchFields.DocumentTypeField } }),
+      },
+    };
+    if (terms is null)
+    {
+      return untyped;
+    }
+
+    return new JsonObject
+    {
+      ["bool"] = new JsonObject
+      {
+        ["should"] = new JsonArray(terms, untyped),
+        ["minimum_should_match"] = 1,
+      },
+    };
   }
 
   // Every word must match; a blank value means no filter.

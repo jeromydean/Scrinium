@@ -328,6 +328,43 @@ public class OpenSearchSearchServiceTests
   }
 
   [Fact]
+  public void BuildFilters_TypesAndTags_TermsOnTheirIds()
+  {
+    Guid type = Guid.Parse("0198a3b4-0000-7000-8000-000000000001");
+    Guid tag = Guid.Parse("0198a3b4-0000-7000-8000-000000000002");
+
+    List<string> clauses = OpenSearchSearchService.BuildFilters(new SheetSearchFilters { DocumentTypeIds = [type], TagIds = [tag, tag] })
+      .Select(f => f.ToJsonString()).ToList();
+
+    Assert.Equal(
+      [
+        """{"terms":{"document_type":["0198a3b4-0000-7000-8000-000000000001"]}}""",
+        """{"terms":{"tags":["0198a3b4-0000-7000-8000-000000000002"]}}""",
+      ],
+      clauses);
+  }
+
+  [Fact]
+  public void BuildFilters_UntypedOnly_MatchesDocumentsWithoutAType()
+  {
+    JsonObject clause = Assert.Single(OpenSearchSearchService.BuildFilters(new SheetSearchFilters { IncludeUntyped = true }));
+
+    Assert.Equal("""{"bool":{"must_not":[{"exists":{"field":"document_type"}}]}}""", clause.ToJsonString());
+  }
+
+  [Fact]
+  public void BuildFilters_TypeOrUntyped_EitherMatches()
+  {
+    Guid type = Guid.Parse("0198a3b4-0000-7000-8000-000000000001");
+
+    JsonObject clause = Assert.Single(OpenSearchSearchService.BuildFilters(new SheetSearchFilters { DocumentTypeIds = [type], IncludeUntyped = true }));
+
+    Assert.Equal(
+      """{"bool":{"should":[{"terms":{"document_type":["0198a3b4-0000-7000-8000-000000000001"]}},{"bool":{"must_not":[{"exists":{"field":"document_type"}}]}}],"minimum_should_match":1}}""",
+      clause.ToJsonString());
+  }
+
+  [Fact]
   public void BuildFilters_None_ReturnsNoClauses()
   {
     Assert.Empty(OpenSearchSearchService.BuildFilters(SheetSearchFilters.None));

@@ -80,7 +80,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaTheory]
-  [InlineData("ClassificationSection", nameof(PlannedFeatures.Classification))]
+  [InlineData("CorrespondentSection", nameof(PlannedFeatures.Correspondent))]
   [InlineData("FieldsSection", nameof(PlannedFeatures.Fields))]
   [InlineData("RetentionSection", nameof(PlannedFeatures.Retention))]
   public async Task InspectorPlannedSection_Open_ShowsHeadingPlanTagAndDescriptionOnly(string name, string feature)

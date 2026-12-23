@@ -23,6 +23,7 @@ using Scrinium.Client;
 using Scrinium.Client.Api;
 using Scrinium.Client.Authentication;
 using Scrinium.Client.Help;
+using Scrinium.Client.Metadata;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Viewer;
@@ -1768,7 +1769,7 @@ public sealed partial class MainWindowTests
       apiClient,
       authentication,
       options ?? ClientOptions,
-      new SearchViewModel(apiClient, searchClock ?? LocalClock()),
+      new SearchViewModel(apiClient, searchClock ?? LocalClock(), new MetadataLists(apiClient, TimeProvider.System)),
       upload,
       new DocumentWorkspaceViewModel(apiClient),
       new SystemStatusViewModel(apiClient, authentication, statusClock ?? new FakeTimeProvider()),

@@ -8,7 +8,8 @@ namespace Scrinium.API.Endpoints;
 
 /// <summary>
 /// Reads and checks the query parameters of <c>GET /api/search</c>: <c>q</c>, <c>offset</c>,
-/// <c>limit</c>, <c>sort</c>, <c>pages</c> and the structured filters. Pure: no HTTP, so it's tested directly. Unknown
+/// <c>limit</c>, <c>sort</c>, <c>pages</c> and the structured filters (including POC-5's repeatable
+/// <c>documentType</c>, which also takes <c>none</c>, and <c>tag</c>). Pure: no HTTP, so it's tested directly. Unknown
 /// parameters are ignored; a blank value counts as not given. Pass the parameters with case-insensitive
 /// keys, as ASP.NET Core reads them.
 /// </summary>
@@ -61,6 +62,9 @@ public static class SearchRequestParser
 
   private const string DateFormat = "yyyy-MM-dd";
 
+  /// <summary>The <c>documentType</c> value that matches documents without a type.</summary>
+  public const string NoDocumentType = "none";
+
   /// <summary>Parses the parameters into a request, or explains the first problem found.</summary>
   /// <param name="query">The request's query parameters.</param>
   /// <param name="request">The parsed request, when valid.</param>
@@ -111,6 +115,17 @@ public static class SearchRequestParser
       FileMeta = reader.Many("fileMeta", (name, value) => ParsePair(reader, name, value)),
     };
 
+    List<string> typeValues = reader.Many("documentType", (_, value) => value);
+    filters = filters with
+    {
+      DocumentTypeIds = typeValues
+        .Where(v => !string.Equals(v, NoDocumentType, StringComparison.OrdinalIgnoreCase))
+        .Select(v => ParseId(reader, "documentType", v, allowNone: true))
+        .ToList(),
+      IncludeUntyped = typeValues.Any(v => string.Equals(v, NoDocumentType, StringComparison.OrdinalIgnoreCase)),
+      TagIds = reader.Many("tag", (name, value) => ParseId(reader, name, value, allowNone: false)),
+    };
+
     reader.CheckOrder("createdFrom", filters.CreatedFrom, "createdTo", filters.CreatedTo);
     reader.CheckOrder("uploadedFrom", filters.UploadedFrom, "uploadedTo", filters.UploadedTo);
 
@@ -122,6 +137,17 @@ public static class SearchRequestParser
 
     request = new SheetSearchRequest(q, offset, limit, filters, sort, matchingPages);
     return true;
+  }
+
+  private static Guid ParseId(Reader reader, string name, string value, bool allowNone)
+  {
+    if (Guid.TryParse(value, out Guid id))
+    {
+      return id;
+    }
+
+    reader.Fail(allowNone ? $"{name} values must be ids or '{NoDocumentType}'." : $"{name} values must be ids.");
+    return Guid.Empty;
   }
 
   private static long ParseDocumentNumber(Reader reader, string name, string value)

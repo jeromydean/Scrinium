@@ -25,6 +25,60 @@ public sealed class SearchRequestParserTests
     Assert.Null(filters.CreatedTo);
     Assert.Null(filters.UploadedFrom);
     Assert.Null(filters.UploadedTo);
+    Assert.Empty(filters.DocumentTypeIds);
+    Assert.False(filters.IncludeUntyped);
+    Assert.Empty(filters.TagIds);
+  }
+
+  [Fact]
+  public void TryParse_DocumentTypesAndTags_ReadsEveryRepeatedId()
+  {
+    Guid typeA = Guid.NewGuid();
+    Guid typeB = Guid.NewGuid();
+    Guid tagA = Guid.NewGuid();
+    Guid tagB = Guid.NewGuid();
+
+    SheetSearchFilters filters = Parse(
+    [
+      ("documentType", typeA.ToString()),
+      ("documentType", typeB.ToString()),
+      ("tag", tagA.ToString()),
+      ("tag", tagB.ToString()),
+    ]).Filters;
+
+    Assert.Equal([typeA, typeB], filters.DocumentTypeIds);
+    Assert.False(filters.IncludeUntyped);
+    Assert.Equal([tagA, tagB], filters.TagIds);
+  }
+
+  [Theory]
+  [InlineData("none")]
+  [InlineData("NONE")]
+  public void TryParse_DocumentTypeNone_IncludesUntypedDocuments(string value)
+  {
+    Guid type = Guid.NewGuid();
+
+    SheetSearchFilters filters = Parse([("documentType", value), ("documentType", type.ToString())]).Filters;
+
+    Assert.True(filters.IncludeUntyped);
+    Assert.Equal([type], filters.DocumentTypeIds);
+  }
+
+  [Theory]
+  [InlineData("documentType", "contract")]
+  [InlineData("tag", "none")]
+  [InlineData("tag", "finance")]
+  public void TryParse_FilterIdNotAGuid_ReturnsAnError(string name, string value)
+  {
+    AssertInvalid([(name, value)], name);
+  }
+
+  [Fact]
+  public void TryParse_UnknownIds_AreNotErrors()
+  {
+    Guid unknown = Guid.NewGuid();
+
+    Assert.Equal([unknown], Parse([("tag", unknown.ToString())]).Filters.TagIds);
   }
 
   [Fact]
@@ -195,6 +249,8 @@ public sealed class SearchRequestParserTests
   [InlineData("contentType", "application/pdf")]
   [InlineData("uploadedBy", "alice")]
   [InlineData("fileMeta", "k=v")]
+  [InlineData("documentType", "none")]
+  [InlineData("tag", "0198a3b4-0000-7000-8000-000000000001")]
   public void TryParse_MoreThan20Values_ReturnsAnError(string name, string value)
   {
     AssertInvalid(Enumerable.Repeat((name, value), 21).ToArray(), name);
@@ -203,6 +259,7 @@ public sealed class SearchRequestParserTests
   [Theory]
   [InlineData("documentNumber", "1")]
   [InlineData("contentType", "application/pdf")]
+  [InlineData("tag", "0198a3b4-0000-7000-8000-000000000001")]
   public void TryParse_Exactly20Values_IsAllowed(string name, string value)
   {
     Assert.True(SearchRequestParser.TryParse(Query(Enumerable.Repeat((name, value), 20).ToArray()), out SheetSearchRequest? _, out string? _));

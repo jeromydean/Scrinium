@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Scrinium.Client.Api;
+using Scrinium.Client.Metadata;
 
 namespace Scrinium.Client.ViewModels;
 
@@ -26,6 +27,8 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   /// <param name="documentNumber">The bundle's document number; <c>null</c> when unknown.</param>
   /// <param name="matchingPages">The bundle's matching pages in page order (some or all of them); <c>null</c> for none.</param>
   /// <param name="matchingPageCount">How many pages match in all; <c>null</c> for the number of <paramref name="matchingPages"/>.</param>
+  /// <param name="documentTypeName">The document type's name (POC-5); <c>null</c> for none.</param>
+  /// <param name="tags">The document's tag chips (POC-5); <c>null</c> for none.</param>
   public SearchResultItem(
     string title,
     string detail,
@@ -36,7 +39,9 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     string? contentType = null,
     long? documentNumber = null,
     IReadOnlyList<MatchingPage>? matchingPages = null,
-    long? matchingPageCount = null)
+    long? matchingPageCount = null,
+    string? documentTypeName = null,
+    IReadOnlyList<TagChipItem>? tags = null)
   {
     ArgumentNullException.ThrowIfNull(title);
     ArgumentNullException.ThrowIfNull(detail);
@@ -56,7 +61,18 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     long more = MatchingPageCount - MatchingPageLinks.Count;
     MoreMatchingPagesText = more > 0 ? string.Format(CultureInfo.InvariantCulture, " and {0:N0} more", more) : string.Empty;
     MatchingPagesPrefix = MatchingPageCount == 1 ? "Matches on page " : "Matches on pages ";
+    DocumentTypeName = string.IsNullOrWhiteSpace(documentTypeName) ? null : documentTypeName;
+    Tags = tags ?? [];
   }
+
+  /// <summary>The document type's name (POC-5), shown in the facts line; <c>null</c> for none.</summary>
+  public string? DocumentTypeName { get; }
+
+  /// <summary>The document's tag chips (POC-5), by name; clicking one filters search by it.</summary>
+  public IReadOnlyList<TagChipItem> Tags { get; }
+
+  /// <summary><c>true</c> when the document has tags.</summary>
+  public bool HasTags => Tags.Count > 0;
 
   /// <summary>The title, e.g. "Lease agreement" or "Document 10423 · Invoice.pdf".</summary>
   public string Title { get; }
@@ -145,8 +161,16 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
       hit.ContentType,
       hit.DocumentNumber,
       showMatchingPages ? hit.MatchingPages : null,
-      showMatchingPages ? hit.MatchingPageCount : null);
+      showMatchingPages ? hit.MatchingPageCount : null,
+      hit.DocumentType?.Name,
+      TagChips(hit.Tags));
   }
+
+  /// <summary>Returns a hit's tags as chips, by name; empty for none.</summary>
+  public static IReadOnlyList<TagChipItem> TagChips(IReadOnlyList<HitTag>? tags) =>
+    tags is null
+      ? []
+      : tags.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).Select(t => new TagChipItem(t.Id, t.Name, TagPalette.Find(t.Color))).ToList();
 
   /// <summary>
   /// Returns "Matches on page 3", "Matches on pages 3 and 7", "Matches on pages 3, 7 and 9" or
@@ -213,7 +237,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   }
 
   /// <summary>
-  /// Returns the facts line: "Page &lt;n&gt; · &lt;file name&gt; · &lt;author&gt; · Uploaded &lt;d MMM yyyy&gt;".
+  /// Returns the facts line: "Page &lt;n&gt; · &lt;document type&gt; · &lt;file name&gt; · &lt;author&gt; · Uploaded &lt;d MMM yyyy&gt;".
   /// The file name is left out when the title already shows it (no file title); a missing part is dropped.
   /// </summary>
   public static string DescribeDetail(SearchHit hit, TimeZoneInfo zone)
@@ -225,6 +249,11 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     if (hit.PageNumber is int page)
     {
       parts.Add(string.Format(CultureInfo.InvariantCulture, "Page {0}", page));
+    }
+
+    if (!string.IsNullOrWhiteSpace(hit.DocumentType?.Name))
+    {
+      parts.Add(hit.DocumentType.Name);
     }
 
     if (DocumentTitle.HasTitle(hit.Title, hit.FileTitle) && !string.IsNullOrWhiteSpace(hit.FileName))
@@ -247,8 +276,8 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
 
   /// <summary>
   /// Returns the screen reader label: "&lt;title&gt;, &lt;type&gt;, document &lt;n&gt;, page &lt;n&gt;,
-  /// &lt;file name&gt;, &lt;author&gt;, uploaded &lt;d MMMM yyyy&gt;". The document number and file name
-  /// are left out when the title already holds them; a missing part is dropped.
+  /// &lt;file name&gt;, &lt;author&gt;, uploaded &lt;d MMMM yyyy&gt;, &lt;document type&gt;, tags &lt;a, b&gt;". The document
+  /// number and file name are left out when the title already holds them; a missing part is dropped.
   /// </summary>
   public static string DescribeAccessibleName(SearchHit hit, TimeZoneInfo zone)
   {
@@ -285,6 +314,17 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     if (UploadDay(hit, zone) is DateTime day)
     {
       parts.Add("uploaded " + day.ToString("d MMMM yyyy", CultureInfo.InvariantCulture));
+    }
+
+    if (!string.IsNullOrWhiteSpace(hit.DocumentType?.Name))
+    {
+      parts.Add(hit.DocumentType.Name);
+    }
+
+    IReadOnlyList<TagChipItem> tags = TagChips(hit.Tags);
+    if (tags.Count > 0)
+    {
+      parts.Add((tags.Count == 1 ? "tag " : "tags ") + string.Join(" ", tags.Select(t => t.Name)));
     }
 
     return string.Join(", ", parts);

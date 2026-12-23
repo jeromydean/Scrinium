@@ -11,6 +11,46 @@ public sealed class SearchResultItemTests
   private static readonly TimeZoneInfo PlusTwo = TimeZoneInfo.CreateCustomTimeZone("Test+2", TimeSpan.FromHours(2), "Test+2", "Test+2");
 
   [Fact]
+  public void From_HitWithTypeAndTags_TypeInFactsAndNameAndTagChipsByName()
+  {
+    Guid finance = Guid.NewGuid();
+    Guid audit = Guid.NewGuid();
+    SearchHit hit = new(
+      SheetId, BundleId, 2, 10423, "Lease.pdf", Title: "Office lease",
+      DocumentType: new HitDocumentType(Guid.NewGuid(), "Contract"),
+      Tags: [new HitTag(finance, "finance", "teal"), new HitTag(audit, "Audit", "nonsense")]);
+
+    SearchResultItem item = SearchResultItem.From(hit, TimeZoneInfo.Utc);
+
+    Assert.Equal("Office lease", item.Title);
+    Assert.Equal("Contract", item.DocumentTypeName);
+    Assert.Equal("Page 2 · Contract · Lease.pdf", item.Detail);
+    Assert.Equal([("Audit", "slate"), ("finance", "teal")], item.Tags.Select(t => (t.Name, t.Swatch.Name)));
+    Assert.Equal([audit, finance], item.Tags.Select(t => t.Id));
+    Assert.True(item.HasTags);
+    Assert.Equal("Filter by tag Audit", item.Tags[0].FilterName);
+    Assert.EndsWith(", Contract, tags Audit finance", item.AccessibleName, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void From_HitWithoutTypeOrTags_NoChipsAndNoTypeInFacts()
+  {
+    SearchResultItem item = SearchResultItem.From(new SearchHit(SheetId, BundleId, 1, 5, "a.pdf"), TimeZoneInfo.Utc);
+
+    Assert.Null(item.DocumentTypeName);
+    Assert.Empty(item.Tags);
+    Assert.False(item.HasTags);
+  }
+
+  [Fact]
+  public void From_HitWithOneTag_AccessibleNameSaysTag()
+  {
+    SearchHit hit = new(SheetId, BundleId, 1, 5, Tags: [new HitTag(Guid.NewGuid(), "Finance", "teal")]);
+
+    Assert.EndsWith(", tag Finance", SearchResultItem.From(hit, TimeZoneInfo.Utc).AccessibleName, StringComparison.Ordinal);
+  }
+
+  [Fact]
   public void From_HitWithFileNameAndNoFileTitle_TitleHoldsTheFileNameAndDetailLeavesItOut()
   {
     SearchResultItem item = SearchResultItem.From(new SearchHit(SheetId, BundleId, 3, 10423, "Invoice_2024-03.pdf"), TimeZoneInfo.Utc);

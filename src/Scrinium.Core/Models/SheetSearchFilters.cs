@@ -38,4 +38,13 @@ public sealed record SheetSearchFilters
 
   /// <summary>Exact file metadata pairs, any of which matches.</summary>
   public IReadOnlyList<MetadataEntry> FileMeta { get; init; } = [];
+
+  /// <summary>Document type ids, any of which matches (POC-5). Combined with <see cref="IncludeUntyped"/> by OR.</summary>
+  public IReadOnlyList<Guid> DocumentTypeIds { get; init; } = [];
+
+  /// <summary>Whether documents without a type match too (the API's <c>documentType=none</c>).</summary>
+  public bool IncludeUntyped { get; init; }
+
+  /// <summary>Tag ids, any of which matches (POC-5).</summary>
+  public IReadOnlyList<Guid> TagIds { get; init; } = [];
 }

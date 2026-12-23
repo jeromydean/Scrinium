@@ -1,7 +1,8 @@
 <!-- UI-17: the filter panel on the left of the search area. File types, the Uploaded presets and the
      dates apply at once; the text boxes apply on Enter or when they lose focus. Its data context is
-     the main window's view model. No counts until SEARCH-4. UI-28: Saved searches, Document type,
-     Uploaded by and Tags are planned sections (heading, PLAN tag, one line), never sample values. -->
+     the main window's view model. No counts until SEARCH-4. UI-28: Saved searches and Uploaded by are
+     planned sections (heading, PLAN tag, one line), never sample values. POC-5: Document type and
+     "Any of these tags" from the lists, archived entries only with "Show archived" or when selected. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Scrinium.Client.ViewModels"
@@ -35,7 +36,60 @@
         </Grid>
 
         <views:PlannedSection x:Name="PlannedSavedSearches" Feature="{x:Static planned:PlannedFeatures.SavedSearches}" />
-        <views:PlannedSection x:Name="PlannedDocumentType" Feature="{x:Static planned:PlannedFeatures.DocumentType}" />
+        <StackPanel>
+          <TextBlock Classes="label" Text="DOCUMENT TYPE" />
+          <ItemsControl x:Name="FilterDocumentTypes" ItemsSource="{Binding Search.Filters.DocumentTypeOptions}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:MetadataFilterOption">
+                <CheckBox Content="{Binding Label}"
+                          MinHeight="28"
+                          IsChecked="{Binding IsSelected}"
+                          AutomationProperties.Name="{Binding Label, StringFormat='{}{0} document type filter'}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock x:Name="FilterNoDocumentTypes"
+                     Classes="muted small"
+                     TextWrapping="Wrap"
+                     Text="{x:Static vm:SearchFiltersViewModel.NoDocumentTypesText}"
+                     IsVisible="{Binding !Search.Filters.HasDocumentTypes}" />
+        </StackPanel>
+
+        <StackPanel>
+          <TextBlock Classes="label" Text="ANY OF THESE TAGS" />
+          <ItemsControl x:Name="FilterTags" ItemsSource="{Binding Search.Filters.TagOptions}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel ItemSpacing="6" LineSpacing="6" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:MetadataFilterOption">
+                <ToggleButton Classes="tagToggle"
+                              IsChecked="{Binding IsSelected}"
+                              ToolTip.Tip="{Binding Label}"
+                              AutomationProperties.Name="{Binding Label, StringFormat='{}{0} tag filter'}">
+                  <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <mi:MaterialIcon Kind="Check" Width="11" Height="11" IsVisible="{Binding IsSelected}" />
+                      <TextBlock Text="{Binding Label}" />
+                    </StackPanel>
+                  </views:TagChipBorder>
+                </ToggleButton>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock x:Name="FilterNoTags"
+                     Classes="muted small"
+                     TextWrapping="Wrap"
+                     Text="{x:Static vm:SearchFiltersViewModel.NoTagsText}"
+                     IsVisible="{Binding !Search.Filters.HasTags}" />
+          <CheckBox x:Name="FilterShowArchived"
+                    Margin="0,8,0,0"
+                    Content="Show archived types and tags"
+                    IsChecked="{Binding Search.Filters.ShowArchived}"
+                    AutomationProperties.Name="Show archived document types and tags" />
+        </StackPanel>
 
         <StackPanel>
           <TextBlock Classes="label" Text="FILE TYPE" />
@@ -148,7 +202,6 @@
           </TextBox>
         </StackPanel>
 
-        <views:PlannedSection x:Name="PlannedTagsFilter" Feature="{x:Static planned:PlannedFeatures.TagsFilter}" />
       </StackPanel>
     </ScrollViewer>
   </Border>

@@ -37,6 +37,8 @@ public static class KeyboardShortcuts
       new("Ctrl+mouse wheel", "Zoom"),
       new("Ctrl+0", "Actual size"),
       new("Esc", "Back to the search"),
+      new("F2", "Edit the title (in the inspector)"),
+      new("Enter, Esc", "Save the title, cancel (while editing it)"),
     ]),
   ];
 }

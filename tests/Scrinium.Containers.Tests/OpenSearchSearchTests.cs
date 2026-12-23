@@ -340,6 +340,47 @@ public sealed class OpenSearchSearchTests
   }
 
   [ContainerFact]
+  public async Task SearchSheetsAsync_TypeAndTagFilters_OrWithinAFilterAndAcrossFiltersAnd()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      Identity contract = Identity.FromGuid(Guid.NewGuid());
+      Identity invoice = Identity.FromGuid(Guid.NewGuid());
+      Identity finance = Identity.FromGuid(Guid.NewGuid());
+      Identity legal = Identity.FromGuid(Guid.NewGuid());
+      TestBundle contractFinance = WithProperties(Page(_word + " one"), contract, [finance]);
+      TestBundle invoiceLegal = WithProperties(Page(_word + " two"), invoice, [legal]);
+      TestBundle untypedFinance = WithProperties(Page(_word + " three"), null, [finance]);
+      TestBundle untypedBare = Page(_word + " four");
+      OpenSearchSearchService service = await IndexAsync(client, ct, contractFinance, invoiceLegal, untypedFinance, untypedBare);
+
+      SheetSearchResult eitherType = await service.SearchSheetsAsync(Filtered(new() { DocumentTypeIds = [contract.Value, invoice.Value] }), [_token], ct);
+      SheetSearchResult untyped = await service.SearchSheetsAsync(Filtered(new() { IncludeUntyped = true }), [_token], ct);
+      SheetSearchResult contractOrUntyped = await service.SearchSheetsAsync(Filtered(new() { DocumentTypeIds = [contract.Value], IncludeUntyped = true }), [_token], ct);
+      SheetSearchResult eitherTag = await service.SearchSheetsAsync(Filtered(new() { TagIds = [finance.Value, legal.Value] }), [_token], ct);
+      SheetSearchResult untypedAndFinance = await service.SearchSheetsAsync(Filtered(new() { IncludeUntyped = true, TagIds = [finance.Value] }), [_token], ct);
+
+      Assert.Equal(Ids(contractFinance, invoiceLegal), Sorted(eitherType));
+      Assert.Equal(Ids(untypedFinance, untypedBare), Sorted(untyped));
+      Assert.Equal(Ids(contractFinance, untypedFinance, untypedBare), Sorted(contractOrUntyped));
+      Assert.Equal(Ids(contractFinance, invoiceLegal, untypedFinance), Sorted(eitherTag));
+      Assert.Equal(Ids(untypedFinance), Sorted(untypedAndFinance));
+    }
+
+    SheetSearchRequest Filtered(SheetSearchFilters filters) => new(_word, 0, 20, filters);
+  }
+
+  private static TestBundle WithProperties(TestBundle bundle, Identity? type, Identity[] tags) => bundle with
+  {
+    Batch = new SearchIndexBatch([.. bundle.Batch.Sheets.Select(e => e with { DocumentTypeId = type, TagIds = tags })], [], []),
+  };
+
+  private static List<Identity> Ids(params TestBundle[] bundles) => bundles.Select(b => b.Bundle.Id).OrderBy(i => i.Value).ToList();
+
+  private static List<Identity> Sorted(SheetSearchResult result) => result.Hits.Select(h => h.BundleId).OrderBy(i => i.Value).ToList();
+
+  [ContainerFact]
   public async Task SearchSheetsAsync_Or_FindsDocumentsWithEitherWord()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;

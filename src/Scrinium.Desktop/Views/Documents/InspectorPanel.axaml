@@ -1,5 +1,6 @@
 <!-- UI-14: a document tab's inspector (concept screen 03, right of the page): the display title, the
-     text status line, the planned edit and link buttons, and the tabs Details, Text and Access, with
+     text status line, the edit button (POC-5: the pencil or F2 edits the title; clicking the title only
+     selects it) with the save, conflict and error notices under it, the planned link button, and the tabs Details, Text and Access, with
      Versions, Notes and History as planned parts. Its data context is the document's InspectorViewModel. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -43,6 +44,9 @@
       <Setter Property="Opacity" Value="0.6" />
     </Style>
   </UserControl.Styles>
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="F2" Command="{Binding Properties.StartEditTitleCommand}" />
+  </UserControl.KeyBindings>
   <Border x:Name="InspectorRoot"
           Background="{DynamicResource ScCardBackgroundBrush}"
           BorderBrush="{DynamicResource ScCardBorderBrush}"
@@ -50,14 +54,34 @@
     <DockPanel>
       <StackPanel DockPanel.Dock="Top" Margin="16,12,12,0" Spacing="3">
         <Grid ColumnDefinitions="*,Auto">
-          <TextBlock x:Name="InspectorTitleText"
-                     Classes="h2"
-                     Text="{Binding Title}"
-                     ToolTip.Tip="{Binding Title}"
-                     TextTrimming="CharacterEllipsis"
-                     VerticalAlignment="Center" />
+          <Panel>
+            <SelectableTextBlock x:Name="InspectorTitleText"
+                                 Classes="h2"
+                                 Text="{Binding Title}"
+                                 ToolTip.Tip="{Binding Title}"
+                                 TextTrimming="CharacterEllipsis"
+                                 VerticalAlignment="Center"
+                                 IsVisible="{Binding !Properties.IsEditingTitle}" />
+            <TextBox x:Name="InspectorTitleBox"
+                     Text="{Binding Properties.TitleText}"
+                     PlaceholderText="{Binding Properties.TitlePlaceholder}"
+                     IsVisible="{Binding Properties.IsEditingTitle}"
+                     MaxLength="200"
+                     AutomationProperties.Name="Title">
+              <TextBox.KeyBindings>
+                <KeyBinding Gesture="Enter" Command="{Binding Properties.CommitTitleCommand}" />
+                <KeyBinding Gesture="Escape" Command="{Binding Properties.CancelTitleCommand}" />
+              </TextBox.KeyBindings>
+            </TextBox>
+          </Panel>
           <StackPanel Grid.Column="1" Orientation="Horizontal">
-            <Button x:Name="InspectorEditButton" Classes="ghost" views:Planned.Feature="{x:Static planned:PlannedFeatures.EditTitle}">
+            <Button x:Name="InspectorEditButton"
+                    Classes="ghost"
+                    Command="{Binding Properties.StartEditTitleCommand}"
+                    IsEnabled="{Binding Properties.CanChange}"
+                    ToolTip.Tip="{Binding Properties.EditTitleTooltip}"
+                    ToolTip.ShowOnDisabled="True"
+                    AutomationProperties.Name="Edit the title">
               <mi:MaterialIcon Kind="PencilOutline" />
             </Button>
             <Button x:Name="InspectorLinkButton" Classes="ghost" views:Planned.Feature="{x:Static planned:PlannedFeatures.LinkToRecord}">
@@ -66,6 +90,7 @@
           </StackPanel>
         </Grid>
         <TextBlock x:Name="InspectorStatusText" Classes="small muted" Text="{Binding StatusLine}" />
+        <documents:PropertyNotices x:Name="InspectorNotices" DataContext="{Binding Properties}" />
         <StackPanel x:Name="InspectorTabs" Orientation="Horizontal" Margin="-8,8,0,0">
           <Button x:Name="InspectorTabDetails" Classes="inTab" Classes.selected="{Binding IsDetailsTabSelected}" Content="Details"
                   Command="{Binding SelectTabCommand}" CommandParameter="{x:Static inspecting:InspectorTab.Details}"

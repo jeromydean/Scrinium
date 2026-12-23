@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Scrinium.Client.Api;
+using Scrinium.Client.Metadata;
 
 namespace Scrinium.Client.ViewModels;
 
@@ -37,14 +38,20 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   private bool _suppressFilterApply;
   private CancellationTokenSource? _filterDebounce;
 
-  public SearchViewModel(IScriniumApiClient apiClient, TimeProvider timeProvider)
+  public SearchViewModel(IScriniumApiClient apiClient, TimeProvider timeProvider, MetadataLists lists)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(timeProvider);
+    ArgumentNullException.ThrowIfNull(lists);
     _apiClient = apiClient;
     _timeProvider = timeProvider;
+    Lists = lists;
+    Filters.SetLists(lists.DocumentTypes, lists.Tags);
+    lists.Changed += (_, _) => Filters.SetLists(Lists.DocumentTypes, Lists.Tags);
+    Filters.PropertyChanged += OnFiltersPanelChanged;
     Thumbnails = new ResultThumbnailLoader(apiClient);
     Preview = new PreviewViewModel(apiClient, timeProvider);
+    Preview.TagFilterRequested += (_, tag) => _ = FilterByTagCommand.ExecuteAsync(tag);
     SelectedSort = SearchSortOption.All[0];
     Results.CollectionChanged += (_, _) => NotifyResultState();
     Filters.AppliesAtOnceChanged += OnFiltersAppliesAtOnce;
@@ -58,6 +65,9 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   /// <summary>The search text.</summary>
   [ObservableProperty]
   public partial string Query { get; set; } = string.Empty;
+
+  /// <summary>The tag and document type lists the filter panel offers (POC-5), shared with the rest of the app.</summary>
+  public MetadataLists Lists { get; }
 
   /// <summary>The filter panel. Its values apply when the search runs.</summary>
   public SearchFiltersViewModel Filters { get; } = new();
@@ -406,6 +416,42 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   /// <summary>Empties the filter panel, and searches again when a search has already answered.</summary>
   [RelayCommand]
   private Task ClearFiltersAsync() => ChangeFiltersAndSearchAsync(Filters.Clear);
+
+  /// <summary>
+  /// Adds the clicked tag chip's tag to the filter and searches again (POC-5); a chip clicked on a result row
+  /// doesn't open the document.
+  /// </summary>
+  [RelayCommand]
+  private Task FilterByTagAsync(TagChipItem? tag) =>
+    tag is null ? Task.CompletedTask : ChangeFiltersAndSearchAsync(() => Filters.AddTagFilter(tag.Id, tag.Name, tag.Swatch.Name));
+
+  /// <summary>
+  /// Adds a tag to the filter and searches, whether or not a search has answered yet: a tag chip clicked in a
+  /// document's inspector opens Search filtered by it (POC-5).
+  /// </summary>
+  /// <param name="tag">The tag.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="tag"/> is null.</exception>
+  public async Task ShowTagAsync(TagChipItem tag)
+  {
+    ArgumentNullException.ThrowIfNull(tag);
+    await ChangeFiltersAndSearchAsync(() => Filters.AddTagFilter(tag.Id, tag.Name, tag.Swatch.Name));
+    if (!_hasResults)
+    {
+      await SearchCommand.ExecuteAsync(null);
+    }
+  }
+
+  // Opening the panel refreshes the tag and type lists, at most once a minute (MetadataLists.RefreshInterval).
+  private void OnFiltersPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName == nameof(SearchFiltersViewModel.IsOpen) && Filters.IsOpen)
+    {
+      PendingListRefresh = Lists.RefreshAsync();
+    }
+  }
+
+  /// <summary>The list refresh that opening the filter panel started; for tests.</summary>
+  public Task PendingListRefresh { get; private set; } = Task.CompletedTask;
 
   /// <summary>Empties the chip's filter, and searches again when a search has already answered.</summary>
   [RelayCommand]

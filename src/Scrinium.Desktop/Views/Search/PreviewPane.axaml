@@ -10,6 +10,7 @@
              xmlns:viewer="using:Scrinium.Desktop.Viewer"
              xmlns:views="using:Scrinium.Desktop.Views"
              xmlns:documents="using:Scrinium.Desktop.Views.Documents"
+             xmlns:metadata="using:Scrinium.Client.Metadata"
              x:Class="Scrinium.Desktop.Views.Search.PreviewPane"
              x:DataType="vm:MainWindowViewModel">
   <UserControl.Styles>
@@ -83,6 +84,29 @@
           </Button>
         </Grid>
         <TextBlock x:Name="PreviewFactsText" Classes="small muted" Text="{Binding Search.Preview.Facts}" />
+        <ItemsControl x:Name="PreviewTags"
+                      ItemsSource="{Binding Search.Preview.Item.Tags, FallbackValue={x:Null}}"
+                      IsVisible="{Binding Search.Preview.Item.HasTags, FallbackValue=False}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel ItemSpacing="4" LineSpacing="4" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="metadata:TagChipItem">
+              <Button x:Name="PreviewTagChip"
+                      Classes="tagChip"
+                      Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Search.FilterByTagCommand}"
+                      CommandParameter="{Binding}"
+                      ToolTip.Tip="{Binding FilterName}"
+                      AutomationProperties.Name="{Binding FilterName}">
+                <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
+                  <TextBlock Text="{Binding Name}" />
+                </views:TagChipBorder>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
         <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
           <Button x:Name="PreviewOpenButton"
                   Classes="accent withIcon"

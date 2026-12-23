@@ -52,6 +52,38 @@ public sealed class DocumentWorkspaceViewModelTests
   }
 
   [Fact]
+  public async Task Activate_DocumentWhoseFactsLoaded_ReloadsItsProperties()
+  {
+    List<Guid> first = Bundle(10423, 1);
+    List<Guid> second = Bundle(10424, 1);
+    _apiClient.Setup(c => c.GetBundleDetailsAsync(first[0], It.IsAny<CancellationToken>())).ReturnsAsync(
+      new BundleDetails(first[0], 10423, null, "Document 10423", DateTimeOffset.UnixEpoch, BundleDetails.CreatedByYou, 1, [], new PageTextCounts(1, 0, 0), new AccessSummary(1, 0, 0, 0)));
+    await _workspace.OpenAsync(first[0], first[0]);
+    DocumentViewModel document = _workspace.Documents[0];
+    await document.Inspector.LoadAsync();
+    await _workspace.OpenAsync(second[0], second[0]);
+    _apiClient.Invocations.Clear();
+
+    _workspace.Activate(document);
+
+    _apiClient.Verify(c => c.GetBundleDetailsAsync(first[0], It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task TagChipInAnInspector_Clicked_RaisesTagFilterRequested()
+  {
+    List<Guid> sheets = Bundle(10423, 1);
+    await _workspace.OpenAsync(sheets[0], sheets[0]);
+    Scrinium.Client.Metadata.TagChipItem? requested = null;
+    _workspace.TagFilterRequested += (_, tag) => requested = tag;
+    PropertyTagItem tag = new(Guid.NewGuid(), "Finance", Scrinium.Client.Metadata.TagPalette.Find("teal"), CanRemove: true);
+
+    _workspace.Documents[0].Inspector.Properties.ShowTagInSearchCommand.Execute(tag);
+
+    Assert.Equal(tag.Chip, requested);
+  }
+
+  [Fact]
   public async Task DocumentCount_OpenAndClose_CountsTheOpenDocuments()
   {
     await OpenThreeAsync();

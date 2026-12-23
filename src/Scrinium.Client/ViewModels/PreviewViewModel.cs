@@ -53,6 +53,9 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     _timeProvider = timeProvider;
   }
 
+  /// <summary>Raised when a tag chip in the Details tab was clicked: the search should filter by the tag (POC-5).</summary>
+  public event EventHandler<Metadata.TagChipItem>? TagFilterRequested;
+
   /// <summary>The previewed result, or <c>null</c> while the pane is closed.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(IsOpen), nameof(Title))]
@@ -170,6 +173,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     int generation = _generation;
     Item = item;
     Details = new InspectorViewModel(_apiClient, item.BundleId);
+    Details.Properties.TagFilterRequested += OnDetailsTagFilterRequested;
     Placeholder = placeholder ?? item.Image;
     Facts = DescribeFacts(item, -1, 0);
     foreach (MatchingPage hit in item.MatchingPages)
@@ -189,6 +193,8 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     await Task.WhenAll(page, sheets);
   }
 
+  private void OnDetailsTagFilterRequested(object? sender, Metadata.TagChipItem tag) => TagFilterRequested?.Invoke(this, tag);
+
   /// <summary>Cancels everything still loading.</summary>
   public void Dispose()
   {
@@ -206,7 +212,9 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     Reset();
   }
 
-  /// <summary>Returns "No. 10423 · PDF · Page 3 of 12"; a missing number, type or page is left out.</summary>
+  /// <summary>
+  /// Returns "No. 10423 · PDF · Contract · Page 3 of 12"; a missing number, file type, document type (POC-5) or page is left out.
+  /// </summary>
   /// <param name="item">The result.</param>
   /// <param name="index">The 0-based page shown, or -1 while unknown.</param>
   /// <param name="count">How many pages the bundle has, or 0 while unknown.</param>
@@ -223,6 +231,11 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     if (item.TypeLabel is string type)
     {
       parts.Add(type);
+    }
+
+    if (item.DocumentTypeName is string documentType)
+    {
+      parts.Add(documentType);
     }
 
     if (index >= 0 && count > 0)

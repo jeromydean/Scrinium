@@ -36,14 +36,19 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
   /// <param name="apiClient">The API client.</param>
   /// <param name="bundleId">The bundle the inspector describes.</param>
   /// <param name="zone">The time zone dates are shown in; the machine's when <c>null</c>.</param>
+  /// <param name="timeProvider">The clock of the properties' "Saved · Undo" notice; the system's when <c>null</c>.</param>
   /// <exception cref="ArgumentNullException"><paramref name="apiClient"/> is null.</exception>
-  public InspectorViewModel(IScriniumApiClient apiClient, Guid bundleId, TimeZoneInfo? zone = null)
+  public InspectorViewModel(IScriniumApiClient apiClient, Guid bundleId, TimeZoneInfo? zone = null, TimeProvider? timeProvider = null)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     _apiClient = apiClient;
     BundleId = bundleId;
     _zone = zone ?? TimeZoneInfo.Local;
     AccessList = new AccessListViewModel(apiClient, bundleId);
+    Properties = new DocumentPropertiesViewModel(apiClient, bundleId, timeProvider ?? TimeProvider.System, _zone);
+
+    // The properties live as long as the inspector, so the handler needs no unsubscribing.
+    Properties.TitleChanged += (_, _) => OnPropertiesTitleChanged();
     // The list lives as long as the inspector, so the handler needs no unsubscribing.
     AccessList.PropertyChanged += (_, e) =>
     {
@@ -53,6 +58,9 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
       }
     };
   }
+
+  /// <summary>The title, type and tags (POC-5), editable with Write.</summary>
+  public DocumentPropertiesViewModel Properties { get; }
 
   /// <summary>The access list; shown and loaded only when <see cref="CanManageAccess"/>.</summary>
   public AccessListViewModel AccessList { get; }
@@ -222,6 +230,7 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
 
     _disposed = true;
     _textGeneration++;
+    Properties.Dispose();
     _cancellation.Cancel();
     _cancellation.Dispose();
   }
@@ -232,7 +241,32 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     {
       _ = LoadAsync();
       _ = RefreshPageTextAsync();
+      RefreshProperties();
     }
+  }
+
+  /// <summary>
+  /// The document was activated or the inspector shown: once the facts are in, reloads the title, type and tags
+  /// (nothing polls, POC-5). Doesn't wait for the answer.
+  /// </summary>
+  public void RefreshProperties()
+  {
+    if (_loaded && !_disposed)
+    {
+      _ = Properties.ReloadAsync();
+    }
+  }
+
+  // A saved or reloaded title: the header and, through Details, the tab follow.
+  private void OnPropertiesTitleChanged()
+  {
+    if (Details is not BundleDetails details || details.Title == Properties.StoredTitle)
+    {
+      return;
+    }
+
+    Details = details with { Title = Properties.StoredTitle, DisplayTitle = Properties.DisplayTitle };
+    Title = Properties.DisplayTitle;
   }
 
   private async Task LoadCoreAsync()
@@ -283,6 +317,12 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
 
     Details = details;
     Title = details.DisplayTitle;
+    Properties.Load(details);
+    if (details.CanEdit)
+    {
+      // "+ Add" is enabled, or disabled with the reason, once the answer comes. Never faults.
+      _ = Properties.RefreshAddableTagsAsync();
+    }
     StatusLine = InspectorFormat.StatusLine(details.Text);
     AccessSentence = InspectorFormat.AccessSentence(details.Access);
     CanManageAccess = details.CanManageAccess;

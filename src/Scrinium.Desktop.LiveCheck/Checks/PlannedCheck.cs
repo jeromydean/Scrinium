@@ -64,12 +64,11 @@ public sealed class PlannedCheck : ILiveCheck
 
     await session.OpenUploadAsync(ct);
     ExpectPlanned(session.Find<Control>("DownloadButton"), PlannedFeatures.Download);
-    // UI-14: the details toggle opens the inspector, whose edit and link buttons and later tabs are planned.
+    // UI-14: the details toggle opens the inspector, whose link button, later tabs and Correspondent row are planned (POC-5 enabled the edit button).
     ToggleButton details = session.Find<ToggleButton>("DetailsPanelButton");
     LiveSession.Expect(details.IsEffectivelyEnabled, "The details toggle is enabled.");
     session.Click(details);
     await session.WaitForAsync(() => session.Find<Control>("Inspector").IsEffectivelyVisible, "the inspector to open", ct);
-    ExpectPlanned(session.Find<Control>("InspectorEditButton"), PlannedFeatures.EditTitle);
     ExpectPlanned(session.Find<Control>("InspectorLinkButton"), PlannedFeatures.LinkToRecord);
     ExpectPlanned(session.Find<Control>("InspectorTabVersions"), PlannedFeatures.VersionsTab);
     ExpectPlanned(session.Find<Control>("InspectorTabNotes"), PlannedFeatures.NotesTab);

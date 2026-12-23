@@ -56,6 +56,18 @@ public static class SearchFilterChips
       chips.Add(new SearchFilterChip(SearchFilterKind.FileName, "File name: " + filters.FileName.Trim()));
     }
 
+    List<string> documentTypes = filters.SelectedDocumentTypes.Select(o => o.Name).ToList();
+    if (documentTypes.Count > 0)
+    {
+      chips.Add(new SearchFilterChip(SearchFilterKind.DocumentType, "Type: " + string.Join(", ", documentTypes)));
+    }
+
+    List<string> tags = filters.SelectedTags.Select(o => o.Name).ToList();
+    if (tags.Count > 0)
+    {
+      chips.Add(new SearchFilterChip(SearchFilterKind.Tag, "Tag: " + string.Join(", ", tags)));
+    }
+
     return chips;
   }
 

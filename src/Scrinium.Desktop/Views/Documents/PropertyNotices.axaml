@@ -1,0 +1,66 @@
+<!-- POC-5: the notices under the inspector's title. "Saved · Undo" after a title save, the conflict notice
+     (decision 8: who changed the same field to what, Use mine, Keep theirs), the note after a silent second
+     save, the error with Retry, the lost-access message, and "Last changed by". Each notice is a polite live
+     region, so screen readers announce it. Its data context is a DocumentPropertiesViewModel. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             x:Class="Scrinium.Desktop.Views.Documents.PropertyNotices"
+             x:DataType="vm:DocumentPropertiesViewModel">
+  <StackPanel Spacing="4">
+    <StackPanel x:Name="TitleSavedNotice" Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsTitleSaved}">
+      <mi:MaterialIcon Kind="Check" Width="13" Height="13" Foreground="{DynamicResource ScSuccessBrush}" />
+      <TextBlock Classes="small muted" Text="Saved ·" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+      <Button x:Name="TitleUndoButton" Classes="link" Content="Undo" Command="{Binding UndoCommand}" AutomationProperties.Name="Undo the title change" />
+    </StackPanel>
+
+    <Border x:Name="ConflictNotice"
+            IsVisible="{Binding HasConflict}"
+            Background="{DynamicResource ScWarningSoftBrush}"
+            CornerRadius="6"
+            Padding="10,8">
+      <StackPanel Spacing="6">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <mi:MaterialIcon Kind="AlertOutline" Width="15" Height="15" VerticalAlignment="Top" Foreground="{DynamicResource ScWarningBrush}" />
+          <TextBlock x:Name="ConflictText"
+                     Text="{Binding ConflictText}"
+                     TextWrapping="Wrap"
+                     MaxWidth="280"
+                     FontSize="12.5"
+                     AutomationProperties.LiveSetting="Assertive" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Button x:Name="UseMineButton" Classes="accent" Content="Use mine" Command="{Binding UseMineCommand}"
+                  ToolTip.Tip="Save your value over theirs" />
+          <Button x:Name="KeepTheirsButton" Classes="outline" Content="Keep theirs" Command="{Binding KeepTheirsCommand}"
+                  ToolTip.Tip="Drop your value and show theirs" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <TextBlock x:Name="AlsoChangedNote"
+               Classes="small muted"
+               Text="{Binding NoteText}"
+               TextWrapping="Wrap"
+               IsVisible="{Binding NoteText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+               AutomationProperties.LiveSetting="Polite" />
+
+    <StackPanel x:Name="PropertiesError" Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasError}">
+      <mi:MaterialIcon Kind="AlertCircleOutline" Width="15" Height="15" Foreground="{DynamicResource ScErrorBrush}" />
+      <TextBlock x:Name="PropertiesErrorText"
+                 Classes="error"
+                 Text="{Binding ErrorText}"
+                 TextWrapping="Wrap"
+                 MaxWidth="240"
+                 VerticalAlignment="Center"
+                 AutomationProperties.LiveSetting="Assertive" />
+      <Button x:Name="PropertiesRetryButton" Classes="link" Content="Retry" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
+    </StackPanel>
+
+    <TextBlock x:Name="LastChangedText"
+               Classes="small faint"
+               Text="{Binding LastChangedText}"
+               IsVisible="{Binding LastChangedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+  </StackPanel>
+</UserControl>

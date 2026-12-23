@@ -1,5 +1,6 @@
-<!-- UI-14: the inspector's Details content (concept screen 03): the Document facts, the planned
-     Classification and Fields sections, the file metadata (readable names, first rows, "Show all n keys")
+<!-- UI-14: the inspector's Details content (concept screen 03): the Document facts, POC-5's
+     Classification (document type picker with search, the planned Correspondent row, tag chips with ✕ and
+     "+ Add"; disabled controls say why in their tooltip), the planned Fields section, the file metadata (readable names, first rows, "Show all n keys")
      and the planned Retention section. Its data context is an InspectorViewModel. Used by the document
      tab's inspector and by the search preview's Details tab. -->
 <UserControl xmlns="https://github.com/avaloniaui"
@@ -9,6 +10,7 @@
              xmlns:inspecting="using:Scrinium.Client.Inspecting"
              xmlns:views="using:Scrinium.Desktop.Views"
              xmlns:planned="using:Scrinium.Client.Planned"
+             xmlns:api="using:Scrinium.Client.Api"
              x:Class="Scrinium.Desktop.Views.Documents.InspectorDetailsView"
              x:DataType="vm:InspectorViewModel">
   <UserControl.Styles>
@@ -45,7 +47,141 @@
       </ItemsControl>
     </StackPanel>
 
-    <views:PlannedSection x:Name="ClassificationSection" Feature="{x:Static planned:PlannedFeatures.Classification}" />
+    <StackPanel x:Name="ClassificationSection" Spacing="6" DataContext="{Binding Properties}" IsVisible="{Binding IsLoaded}" x:DataType="vm:DocumentPropertiesViewModel">
+      <TextBlock Classes="label" Text="CLASSIFICATION" Margin="0,0,0,2" />
+      <Grid Classes="kv" ColumnDefinitions="118,*">
+        <TextBlock Classes="key" Text="Document type" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+          <Button x:Name="DocumentTypePickerButton"
+                  Classes="outline"
+                  Padding="8,2"
+                  Command="{Binding OpenTypePickerCommand}"
+                  IsEnabled="{Binding IsTypePickerEnabled}"
+                  ToolTip.Tip="{Binding TypePickerTooltip}"
+                  ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="{Binding DocumentTypeText, StringFormat='Document type: {0}'}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock x:Name="DocumentTypeText" Text="{Binding DocumentTypeText}" FontSize="12.5" />
+              <mi:MaterialIcon Kind="ChevronDown" Width="13" Height="13" />
+            </StackPanel>
+          </Button>
+          <StackPanel x:Name="TypeSavedNotice" Orientation="Horizontal" Spacing="3" IsVisible="{Binding IsTypeSaved}">
+            <TextBlock Classes="small muted" Text="Saved ·" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="TypeUndoButton" Classes="link" Content="Undo" Command="{Binding UndoCommand}" AutomationProperties.Name="Undo the type change" />
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+      <Popup x:Name="DocumentTypePopup"
+             PlacementTarget="{Binding #DocumentTypePickerButton}"
+             Placement="BottomEdgeAlignedLeft"
+             IsLightDismissEnabled="True"
+             IsOpen="{Binding IsTypePickerOpen, Mode=TwoWay}">
+        <Border Classes="popupCard" Width="240" Padding="6" Background="{DynamicResource ScCardBackgroundBrush}" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="1" CornerRadius="6">
+          <StackPanel Spacing="4">
+            <TextBox x:Name="DocumentTypeFilterBox" Text="{Binding TypeFilterText}" PlaceholderText="Find a type" AutomationProperties.Name="Find a document type" />
+            <ScrollViewer MaxHeight="240">
+              <ItemsControl x:Name="DocumentTypeChoices" ItemsSource="{Binding TypeChoices}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DocumentTypeChoice">
+                    <Button Classes="ghost"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Content="{Binding Label}"
+                            Command="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).SetDocumentTypeCommand}"
+                            CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding Label, StringFormat='Set the type to {0}'}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
+        </Border>
+      </Popup>
+
+      <Grid Classes="kv" ColumnDefinitions="118,*">
+        <TextBlock Classes="key" Text="Tags" VerticalAlignment="Top" Margin="0,3,0,0" />
+        <WrapPanel Grid.Column="1" ItemSpacing="4" LineSpacing="4">
+          <ItemsControl x:Name="InspectorTags" ItemsSource="{Binding Tags}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel ItemSpacing="4" LineSpacing="4" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PropertyTagItem">
+                <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}" Padding="2,0">
+                  <StackPanel Orientation="Horizontal">
+                    <Button x:Name="InspectorTagChip"
+                            Classes="tagChip"
+                            Padding="6,1"
+                            Content="{Binding Label}"
+                            Foreground="{Binding $parent[views:TagChipBorder].(TextElement.Foreground)}"
+                            Command="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).ShowTagInSearchCommand}"
+                            CommandParameter="{Binding}"
+                            ToolTip.Tip="{Binding Chip.FilterName}"
+                            AutomationProperties.Name="{Binding Chip.FilterName}" />
+                    <Button x:Name="InspectorTagRemove"
+                            Classes="tagChip"
+                            Padding="2,1,4,1"
+                            Foreground="{Binding $parent[views:TagChipBorder].(TextElement.Foreground)}"
+                            Command="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).RemoveTagCommand}"
+                            CommandParameter="{Binding}"
+                            IsVisible="{Binding CanRemove}"
+                            IsEnabled="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).CanChange}"
+                            ToolTip.Tip="{Binding RemoveName}"
+                            AutomationProperties.Name="{Binding RemoveName}">
+                      <mi:MaterialIcon Kind="Close" Width="11" Height="11" />
+                    </Button>
+                  </StackPanel>
+                </views:TagChipBorder>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button x:Name="AddTagButton"
+                  Classes="outline"
+                  Padding="8,1"
+                  MinHeight="0"
+                  FontSize="12"
+                  Content="+ Add"
+                  Command="{Binding OpenTagPickerCommand}"
+                  IsEnabled="{Binding CanAddTag}"
+                  ToolTip.Tip="{Binding AddTagTooltip}"
+                  ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="Add a tag" />
+          <StackPanel x:Name="TagsSavedNotice" Orientation="Horizontal" Spacing="3" IsVisible="{Binding IsTagsSaved}">
+            <TextBlock Classes="small muted" Text="Saved ·" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="TagsUndoButton" Classes="link" Content="Undo" Command="{Binding UndoCommand}" AutomationProperties.Name="Undo the tag change" />
+          </StackPanel>
+        </WrapPanel>
+      </Grid>
+      <Popup x:Name="AddTagPopup"
+             PlacementTarget="{Binding #AddTagButton}"
+             Placement="BottomEdgeAlignedLeft"
+             IsLightDismissEnabled="True"
+             IsOpen="{Binding IsTagPickerOpen, Mode=TwoWay}">
+        <Border Width="240" Padding="6" Background="{DynamicResource ScCardBackgroundBrush}" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="1" CornerRadius="6">
+          <StackPanel Spacing="4">
+            <TextBox x:Name="AddTagFilterBox" Text="{Binding TagFilterText}" PlaceholderText="Find a tag" AutomationProperties.Name="Find a tag" />
+            <ScrollViewer MaxHeight="240">
+              <ItemsControl x:Name="AddableTagChoices" ItemsSource="{Binding AddableTags}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="api:TagSummary">
+                    <Button Classes="ghost"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Content="{Binding Name}"
+                            Command="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).AddTagCommand}"
+                            CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding Name, StringFormat='Add the tag {0}'}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
+        </Border>
+      </Popup>
+    </StackPanel>
+    <views:PlannedSection x:Name="CorrespondentSection" Feature="{x:Static planned:PlannedFeatures.Correspondent}" />
     <views:PlannedSection x:Name="FieldsSection" Feature="{x:Static planned:PlannedFeatures.Fields}" />
 
     <StackPanel x:Name="FileMetadataSection" Spacing="2">

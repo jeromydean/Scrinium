@@ -20,4 +20,10 @@ public enum SearchFilterKind
 
   /// <summary>The file name words.</summary>
   FileName,
+
+  /// <summary>The document types (POC-5).</summary>
+  DocumentType,
+
+  /// <summary>The tags (POC-5).</summary>
+  Tag,
 }
