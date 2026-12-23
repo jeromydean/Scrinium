@@ -1,4 +1,4 @@
-<!-- UI-16: the navigation rail, dark in both themes. It shows the final layout; Search, Open and
+<!-- UI-16: the navigation rail, dark in both themes. It shows the final layout; Search, Open, Admin (ADMIN-1: Settings, for callers with system.health) and
      Processing are built (UI-18: Search activates the search tab, Open the last active document, with
      the number of open documents as a badge; UI-20: Processing shows the Processing screen, with the
      uploads in progress as a badge), so the other areas are planned parts (UI-28): disabled, with a
@@ -20,9 +20,19 @@
              Margin="0,0,0,14"
              AutomationProperties.Name="Scrinium" />
       <StackPanel DockPanel.Dock="Bottom" Spacing="2">
-        <Button x:Name="RailAdmin" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Admin}">
+        <Button x:Name="RailSettings" Classes="rail" Classes.active="{Binding IsSettingsShown}"
+                Command="{Binding ShowSettingsCommand}"
+                IsVisible="{Binding CanUseAdmin}"
+                ToolTip.Tip="Admin: system status and the search index"
+                AutomationProperties.Name="Admin">
           <StackPanel><mi:MaterialIcon Kind="CogOutline" /><TextBlock Text="Admin" /></StackPanel>
         </Button>
+        <!-- For everyone without system.health the rail's Admin stays the planned part (UI-22). -->
+        <Panel IsVisible="{Binding IsAdminPlanned}">
+          <Button x:Name="RailAdmin" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Admin}">
+            <StackPanel><mi:MaterialIcon Kind="CogOutline" /><TextBlock Text="Admin" /></StackPanel>
+          </Button>
+        </Panel>
       </StackPanel>
       <StackPanel Spacing="2">
         <Button x:Name="RailHome" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Home}">

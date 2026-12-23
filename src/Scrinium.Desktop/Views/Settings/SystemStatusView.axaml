@@ -1,0 +1,347 @@
+<!-- ADMIN-1: the System status page. Problems first (what is wrong, why it matters, the fix's button), then the
+     services, the charts (CHART-1), the processing queue, the outbox with its dead letters, and capacity. Its data
+     context is SystemHealthViewModel; the charts are drawn in code-behind by HealthCharts. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:health="using:Scrinium.Client.Health"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:lvc="using:LiveChartsCore.SkiaSharpView.Avalonia"
+             x:Class="Scrinium.Desktop.Views.Settings.SystemStatusView"
+             x:DataType="vm:SystemHealthViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.card">
+      <Setter Property="Padding" Value="16,14" />
+    </Style>
+    <Style Selector="Border.problem">
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource ScWarningSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScWarningBrush}" />
+    </Style>
+    <Style Selector="Border.problem.critical">
+      <Setter Property="Background" Value="{DynamicResource ScErrorSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScErrorBrush}" />
+    </Style>
+    <Style Selector="Border.check">
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="Margin" Value="0,2,6,2" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScSuccessBrush}" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.check > TextBlock">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Foreground" Value="{DynamicResource ScSuccessBrush}" />
+    </Style>
+    <Style Selector="Border.check.degraded">
+      <Setter Property="BorderBrush" Value="{DynamicResource ScWarningBrush}" />
+      <Setter Property="Background" Value="{DynamicResource ScWarningSoftBrush}" />
+    </Style>
+    <Style Selector="Border.check.degraded > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource ScForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.check.unhealthy">
+      <Setter Property="BorderBrush" Value="{DynamicResource ScErrorBrush}" />
+      <Setter Property="Background" Value="{DynamicResource ScErrorSoftBrush}" />
+    </Style>
+    <Style Selector="Border.check.unhealthy > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource ScErrorBrush}" />
+    </Style>
+    <Style Selector="TextBlock.state">
+      <Setter Property="Foreground" Value="{DynamicResource ScSuccessBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.state.silent">
+      <Setter Property="Foreground" Value="{DynamicResource ScErrorBrush}" />
+    </Style>
+    <Style Selector="TextBlock.state.stopped">
+      <Setter Property="Foreground" Value="{DynamicResource ScMutedForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBlock.warning">
+      <Setter Property="Foreground" Value="{DynamicResource ScWarningBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <ScrollViewer x:Name="StatusScroll">
+    <StackPanel Margin="24,18" Spacing="14" MaxWidth="1180" HorizontalAlignment="Stretch">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="2">
+          <TextBlock Classes="h1" Text="System status" />
+          <TextBlock Classes="muted" Text="What is wrong in the deployment, why it matters and how to fix it." />
+        </StackPanel>
+        <TextBlock x:Name="CheckedText" Grid.Column="1" Classes="small muted" VerticalAlignment="Bottom" Text="{Binding CheckedText}" />
+      </Grid>
+      <TextBlock x:Name="HealthError" Classes="error" TextWrapping="Wrap" IsVisible="{Binding HasError}" Text="{Binding Error}" />
+
+      <!-- Problems -->
+      <Border x:Name="ProblemsCard" Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="sectionHeader" Text="PROBLEMS" />
+          <StackPanel x:Name="AllFinePanel" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsAllFine}">
+            <mi:MaterialIcon Kind="CheckCircle" Width="20" Height="20" Foreground="{DynamicResource ScSuccessBrush}" />
+            <TextBlock x:Name="AllFineText" Classes="title" VerticalAlignment="Center" Text="Everything looks fine" />
+          </StackPanel>
+          <ItemsControl x:Name="ProblemList" ItemsSource="{Binding Problems}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="health:HealthProblemItem">
+                <Border Classes="problem" Classes.critical="{Binding IsCritical}">
+                  <Grid ColumnDefinitions="28,*,Auto">
+                    <Panel VerticalAlignment="Top" Margin="0,1,0,0">
+                      <mi:MaterialIcon Kind="AlertCircle" Width="18" Height="18" IsVisible="{Binding IsCritical}" Foreground="{DynamicResource ScErrorBrush}" />
+                      <mi:MaterialIcon Kind="Alert" Width="18" Height="18" IsVisible="{Binding !IsCritical}" Foreground="{DynamicResource ScWarningBrush}" />
+                    </Panel>
+                    <StackPanel Grid.Column="1" Spacing="3">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Classes="problemTitle" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Problem.Title}" />
+                        <TextBlock Classes="small muted" VerticalAlignment="Center" IsVisible="{Binding HasSince}" Text="{Binding SinceText}" />
+                      </StackPanel>
+                      <TextBlock Classes="small" TextWrapping="Wrap" Text="{Binding Problem.Explanation}" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Classes="outline problemAction" Margin="12,0,0,0" VerticalAlignment="Center"
+                            IsVisible="{Binding HasAction}"
+                            Content="{Binding ActionText}"
+                            Command="{Binding $parent[UserControl].((vm:SystemHealthViewModel)DataContext).ActCommand, FallbackValue={x:Null}}"
+                            CommandParameter="{Binding}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Border x:Name="RetryConfirm" Classes="problem" IsVisible="{Binding IsConfirmingRetry}">
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <TextBlock x:Name="RetryQuestion" VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding PendingRetry.Question, FallbackValue={x:Null}}" />
+              <Button x:Name="ConfirmRetryButton" Grid.Column="1" Classes="accent" Margin="12,0,6,0" Content="Retry" Command="{Binding ConfirmRetryCommand}" />
+              <Button x:Name="CancelRetryButton" Grid.Column="2" Classes="outline" Content="Cancel" Command="{Binding CancelRetryCommand}" />
+            </Grid>
+          </Border>
+          <TextBlock x:Name="RetryResultText" Classes="small muted" TextWrapping="Wrap" IsVisible="{Binding RetryResult, Converter={x:Static ObjectConverters.IsNotNull}}" Text="{Binding RetryResult}" />
+        </StackPanel>
+      </Border>
+
+      <!-- Services -->
+      <Border x:Name="ServicesCard" Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="sectionHeader" Text="SERVICES" />
+          <TextBlock Classes="small muted" IsVisible="{Binding !Services.Count}" Text="No process has reported yet." />
+          <ItemsControl x:Name="ServiceRows" ItemsSource="{Binding Services}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="10" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="health:ServiceRowItem">
+                <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto">
+                  <StackPanel Spacing="2">
+                    <TextBlock FontWeight="SemiBold" Text="{Binding ServiceName}" />
+                    <TextBlock Classes="small state" Classes.silent="{Binding IsSilent}" Classes.stopped="{Binding IsStopped}" Text="{Binding StateText}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="3">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                      <TextBlock Classes="small" Text="{Binding Instance.Host}" />
+                      <TextBlock Classes="small muted" Text="{Binding Instance.Version}" />
+                      <TextBlock Classes="small muted" Text="{Binding StartedText}" />
+                      <TextBlock Classes="small muted" Text="{Binding LastSeenText}" />
+                    </StackPanel>
+                    <TextBlock Classes="small muted" IsVisible="{Binding HasCurrentWork}" Text="{Binding CurrentWork}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasDrift}">
+                      <mi:MaterialIcon Kind="Alert" Width="13" Height="13" Foreground="{DynamicResource ScWarningBrush}" />
+                      <TextBlock Classes="small warning" Text="{Binding DriftText}" />
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding Checks}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <WrapPanel />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="health:CheckChipItem">
+                          <Border Classes="check" Classes.degraded="{Binding IsDegraded}" Classes.unhealthy="{Binding IsUnhealthy}"
+                                  ToolTip.Tip="{Binding ToolTip}" Background="Transparent">
+                            <TextBlock Text="{Binding Name}" />
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Charts -->
+      <Border x:Name="LiveCard" Classes="card">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="sectionHeader" Text="LAST 30 MINUTES" />
+          <TextBlock Classes="small muted" Text="Kept while this page is open; it starts when you open it." />
+          <lvc:CartesianChart x:Name="LiveChart" Height="200" />
+        </StackPanel>
+      </Border>
+      <Grid ColumnDefinitions="*,14,*">
+        <Border x:Name="UploadsCard" Classes="card">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="sectionHeader" Text="UPLOADS PER DAY (14 DAYS)" />
+            <lvc:CartesianChart x:Name="UploadsChart" Height="200" />
+          </StackPanel>
+        </Border>
+        <Border x:Name="StageTimesCard" Grid.Column="2" Classes="card">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="sectionHeader" Text="TIME PER STAGE (7 DAYS)" />
+            <TextBlock Classes="small muted" IsVisible="{Binding !HasStageTimes}" Text="No stage finished in the last 7 days." />
+            <lvc:CartesianChart x:Name="StageTimesChart" Height="200" IsVisible="{Binding HasStageTimes}" />
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Processing and outbox -->
+      <Grid ColumnDefinitions="*,14,*">
+        <Border x:Name="ProcessingCard" Classes="card">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="sectionHeader" Text="PROCESSING" />
+            <TextBlock x:Name="OldestWaitText" Classes="small muted" IsVisible="{Binding OldestWaitText, Converter={x:Static ObjectConverters.IsNotNull}}" Text="{Binding OldestWaitText}" />
+            <ItemsControl x:Name="StageRowList" ItemsSource="{Binding StageRows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="health:InfoRow">
+                  <Grid ColumnDefinitions="90,*" Margin="0,2">
+                    <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding Label}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                      <TextBlock Classes="small" Text="{Binding Value}" />
+                      <TextBlock Classes="small muted" IsVisible="{Binding HasDetail}" Text="{Binding Detail}" />
+                    </StackPanel>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="label" Text="STUCK" />
+            <TextBlock Classes="small muted" IsVisible="{Binding HasNoStuckJobs}" Text="Nothing is stuck." />
+            <ItemsControl x:Name="StuckRowList" ItemsSource="{Binding StuckRows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="health:InfoRow">
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                    <StackPanel Spacing="1">
+                      <TextBlock Classes="small warning" Text="{Binding Label}" />
+                      <TextBlock Classes="small muted" TextWrapping="Wrap" Text="{Binding Value}" />
+                      <TextBlock Classes="small muted" TextWrapping="Wrap" IsVisible="{Binding HasDetail}" Text="{Binding Detail}" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="link" VerticalAlignment="Center" Content="Open in Processing"
+                            Command="{Binding $parent[UserControl].((vm:SystemHealthViewModel)DataContext).OpenStuckJobCommand, FallbackValue={x:Null}}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="label" Text="FAILURES BY REASON (7 DAYS)" />
+            <TextBlock Classes="small muted" IsVisible="{Binding HasNoFailures}" Text="No upload failed." />
+            <ItemsControl x:Name="FailureRowList" ItemsSource="{Binding FailureRows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="health:InfoRow">
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                    <StackPanel Spacing="1">
+                      <TextBlock Classes="small" TextWrapping="Wrap" Text="{Binding Label}" />
+                      <TextBlock Classes="small muted" Text="{Binding Detail}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Classes="small" FontWeight="SemiBold" Margin="8,0,0,0" Text="{Binding Value}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+        <Border x:Name="OutboxCard" Grid.Column="2" Classes="card">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="sectionHeader" VerticalAlignment="Center" Text="OUTBOX" />
+              <Button x:Name="RetryAllButton" Grid.Column="1" Classes="outline withIcon" views:ButtonIcon.Kind="Restore" Content="Retry all"
+                      IsVisible="{Binding HasDeadLetters}"
+                      Command="{Binding AskRetryCommand}" CommandParameter="{x:Null}"
+                      ToolTip.Tip="{Binding RetryToolTip}" ToolTip.ShowOnDisabled="True" />
+            </Grid>
+            <ItemsControl x:Name="OutboxRowList" ItemsSource="{Binding OutboxRows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="health:InfoRow">
+                  <StackPanel Spacing="1" Margin="0,2">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding Label}" />
+                      <TextBlock Classes="small" Classes.warning="{Binding IsWarning}" Text="{Binding Value}" />
+                    </StackPanel>
+                    <TextBlock Classes="small muted" Text="{Binding Detail}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="label" Text="NOT DELIVERED, BY REASON" />
+            <TextBlock Classes="small muted" IsVisible="{Binding !HasDeadLetters}" Text="Every change was delivered." />
+            <ItemsControl x:Name="DeadLetterRowList" ItemsSource="{Binding DeadLetterRows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="health:InfoRow">
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                    <StackPanel Spacing="1">
+                      <TextBlock Classes="small" TextWrapping="Wrap" Text="{Binding Label}" />
+                      <TextBlock Classes="small muted" TextWrapping="Wrap" Text="{Binding Detail}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="8,0,0,0" VerticalAlignment="Center">
+                      <TextBlock Classes="small" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Value}" />
+                      <Button Classes="outline deadLetterRetry" Content="Retry"
+                              Command="{Binding $parent[UserControl].((vm:SystemHealthViewModel)DataContext).AskRetryCommand, FallbackValue={x:Null}}"
+                              CommandParameter="{Binding Source}"
+                              ToolTip.Tip="{Binding $parent[UserControl].((vm:SystemHealthViewModel)DataContext).RetryToolTip, FallbackValue={x:Null}}"
+                              ToolTip.ShowOnDisabled="True" />
+                    </StackPanel>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Capacity -->
+      <Border x:Name="CapacityCard" Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="sectionHeader" Text="CAPACITY" />
+          <Grid ColumnDefinitions="*,24,*">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="label" Text="SEARCH NODES" />
+              <TextBlock Classes="small muted" IsVisible="{Binding !NodeRows.Count}" Text="The search cluster didn't answer." />
+              <ItemsControl x:Name="NodeRowList" ItemsSource="{Binding NodeRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="health:InfoRow">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+                      <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding Label}" />
+                      <TextBlock Classes="small" Classes.warning="{Binding IsWarning}" Text="{Binding Value}" />
+                      <TextBlock Classes="small muted" Classes.warning="{Binding IsWarning}" Text="{Binding Detail}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock x:Name="WatermarksText" Classes="small muted" IsVisible="{Binding WatermarksText, Converter={x:Static ObjectConverters.IsNotNull}}" Text="{Binding WatermarksText}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="4">
+              <TextBlock x:Name="DatabaseText" Classes="label" Text="{Binding DatabaseText}" />
+              <ItemsControl x:Name="TableRowList" ItemsSource="{Binding TableRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="health:InfoRow">
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,1">
+                      <TextBlock Classes="small" Text="{Binding Label}" />
+                      <TextBlock Grid.Column="1" Classes="small muted" Text="{Binding Value}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

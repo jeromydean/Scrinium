@@ -17,4 +17,10 @@ public enum IngestionJobEventKind
 
   /// <summary>The uploader retried a failed upload: it starts again.</summary>
   Restarted,
+
+  /// <summary>
+  /// The processing worker working on it stopped answering (its lease ran out) and another claim took the job
+  /// over (ADMIN-1); counted to find stuck uploads.
+  /// </summary>
+  LeaseLost,
 }

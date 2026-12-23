@@ -1753,7 +1753,8 @@ public sealed partial class MainWindowTests
     FakeTimeProvider? searchClock = null,
     IOptions<ScriniumClientOptions>? options = null,
     TimeProvider? statusClock = null,
-    TimeProvider? processingClock = null)
+    TimeProvider? processingClock = null,
+    TimeProvider? settingsClock = null)
   {
     AuthenticationService authentication = new(
       signInFlow ?? new Mock<ISignInFlow>().Object,
@@ -1770,7 +1771,8 @@ public sealed partial class MainWindowTests
       upload,
       new DocumentWorkspaceViewModel(apiClient),
       new SystemStatusViewModel(apiClient, authentication, statusClock ?? new FakeTimeProvider()),
-      new ProcessingViewModel(apiClient, authentication, upload, processingClock ?? new FakeTimeProvider()));
+      new ProcessingViewModel(apiClient, authentication, upload, processingClock ?? new FakeTimeProvider()),
+      new SettingsViewModel(new SystemHealthViewModel(apiClient, settingsClock ?? new FakeTimeProvider()), new SearchIndexViewModel(apiClient, settingsClock ?? new FakeTimeProvider())));
     MainWindow window = new() { DataContext = viewModel };
 
     // WebView2 can't start on the headless platform's thread; the page areas show a placeholder.

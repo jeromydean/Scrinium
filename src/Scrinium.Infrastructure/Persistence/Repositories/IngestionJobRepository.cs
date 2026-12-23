@@ -21,12 +21,11 @@ public sealed class IngestionJobRepository : IIngestionJobRepository
 {
   // PostgreSQL only: SQLite has no FOR UPDATE SKIP LOCKED, so the tests take the plain path below.
   // Tested against PostgreSQL by IngestionJobClaimTests (tests/Scrinium.Containers.Tests). The stage
-  // names are IngestionStage.Done and IngestionStage.Failed.
+  // names are IngestionStage.Done and IngestionStage.Failed. "PreviousLockedBy" is the holder whose lease ran out, or
+  // null for a job nobody held: releasing a job clears it, so a holder left behind means the lease was lost (ADMIN-1).
   private const string ClaimSql = """
-    UPDATE "IngestionJobs"
-    SET "LockedUntil" = @until, "LockedBy" = @worker, "UpdatedAt" = @now
-    WHERE "Id" = (
-      SELECT "Id"
+    WITH candidate AS (
+      SELECT "Id", "LockedBy"
       FROM "IngestionJobs"
       WHERE "Stage" NOT IN ('Done', 'Failed')
         AND "NotBefore" <= @now
@@ -34,8 +33,16 @@ public sealed class IngestionJobRepository : IIngestionJobRepository
       ORDER BY "NotBefore", "CreatedAt"
       LIMIT 1
       FOR UPDATE SKIP LOCKED)
-    RETURNING "Id" AS "Value"
+    UPDATE "IngestionJobs" AS j
+    SET "LockedUntil" = @until, "LockedBy" = @worker, "UpdatedAt" = @now
+    FROM candidate AS c
+    WHERE j."Id" = c."Id"
+    RETURNING j."Id" AS "Id", c."LockedBy" AS "PreviousLockedBy"
     """;
+
+
+  /// <summary>The detail of a <see cref="IngestionJobEventKind.LeaseLost"/> event, shown in the upload's timeline.</summary>
+  public const string LeaseLostDetail = "The processing worker stopped answering; picked up again";
 
   private readonly ScriniumDbContext _dbContext;
   private readonly TimeProvider _timeProvider;
@@ -68,11 +75,26 @@ public sealed class IngestionJobRepository : IIngestionJobRepository
     ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(lease, TimeSpan.Zero);
 
     DateTime now = UtcNow();
-    Identity? claimed = _dbContext.Database.IsNpgsql()
-      ? await ClaimOnPostgresAsync(worker, now, now + lease, ct)
-      : await ClaimWithoutRowLocksAsync(worker, now, now + lease, ct);
+    using (IDbContextTransaction? own = await BeginUnlessInTransactionAsync(ct))
+    {
+      ClaimedRow? claimed = _dbContext.Database.IsNpgsql()
+        ? await ClaimOnPostgresAsync(worker, now, now + lease, ct)
+        : await ClaimWithoutRowLocksAsync(worker, now, now + lease, ct);
+      if (claimed is null)
+      {
+        return null;
+      }
 
-    return claimed is null ? null : await GetByIdAsync(claimed, ct);
+      Identity jobId = Identity.FromGuid(claimed.Id);
+      IngestionJob? job = await GetByIdAsync(jobId, ct);
+      if (job is not null && claimed.PreviousLockedBy is not null)
+      {
+        await AddEventAsync(IngestionJobEvent.Create(jobId, now, IngestionJobEventKind.LeaseLost, job.Stage, LeaseLostDetail), ct);
+      }
+
+      await CommitOwnAsync(own, ct);
+      return job;
+    }
   }
 
   public async Task<bool> AdvanceAsync(Identity jobId, string worker, IngestionStage finishedStage, string? detail, TimeSpan lease, CancellationToken ct = default)
@@ -347,42 +369,43 @@ public sealed class IngestionJobRepository : IIngestionJobRepository
       .AnyAsync(ct);
   }
 
-  private async Task<Identity?> ClaimOnPostgresAsync(string worker, DateTime now, DateTime until, CancellationToken ct)
+  private async Task<ClaimedRow?> ClaimOnPostgresAsync(string worker, DateTime now, DateTime until, CancellationToken ct)
   {
-    List<Guid> claimed = await _dbContext.Database
-      .SqlQueryRaw<Guid>(
+    List<ClaimedRow> claimed = await _dbContext.Database
+      .SqlQueryRaw<ClaimedRow>(
         ClaimSql,
         new NpgsqlParameter("until", until),
         new NpgsqlParameter("worker", worker),
         new NpgsqlParameter("now", now))
       .ToListAsync(ct);
-    return claimed.Count == 0 ? null : Identity.FromGuid(claimed[0]);
+    return claimed.Count == 0 ? null : claimed[0];
   }
 
   // SQLite serializes writers, so a read followed by a guarded update is enough there.
-  private async Task<Identity?> ClaimWithoutRowLocksAsync(string worker, DateTime now, DateTime until, CancellationToken ct)
+  private async Task<ClaimedRow?> ClaimWithoutRowLocksAsync(string worker, DateTime now, DateTime until, CancellationToken ct)
   {
-    Identity? candidate = await Unfinished()
+    var candidate = await Unfinished()
       .Where(j => j.NotBefore <= now && (j.LockedUntil == null || j.LockedUntil < now))
       .OrderBy(j => j.NotBefore)
       .ThenBy(j => j.CreatedAt)
-      .Select(j => j.Id)
+      .Select(j => new { j.Id, j.LockedBy })
       .FirstOrDefaultAsync(ct);
     if (candidate is null)
     {
       return null;
     }
 
+    Identity candidateId = candidate.Id;
     DateTime? lockedUntil = until;
     int updated = await _dbContext.IngestionJobs
-      .Where(j => j.Id == candidate && (j.LockedUntil == null || j.LockedUntil < now))
+      .Where(j => j.Id == candidateId && (j.LockedUntil == null || j.LockedUntil < now))
       .ExecuteUpdateAsync(
         s => s
           .SetProperty(j => j.LockedUntil, lockedUntil)
           .SetProperty(j => j.LockedBy, worker)
           .SetProperty(j => j.UpdatedAt, now),
         ct);
-    return updated == 1 ? candidate : null;
+    return updated == 1 ? new ClaimedRow(candidateId.Value, candidate.LockedBy) : null;
   }
 
   // The rule of UploadStatus.From as a query: the caller uploaded it, or the bundle grants one of the
@@ -475,6 +498,8 @@ public sealed class IngestionJobRepository : IIngestionJobRepository
     await Held(jobId, worker).AsNoTracking().Select(j => new HeldState(j.Stage, j.Attempts)).SingleOrDefaultAsync(ct);
 
   private sealed record HeldState(IngestionStage Stage, int Attempts);
+
+  private sealed record ClaimedRow(Guid Id, string? PreviousLockedBy);
 
   private IQueryable<IngestionJob> Unfinished() =>
     _dbContext.IngestionJobs.AsNoTracking().Where(j => j.Stage != IngestionStage.Done && j.Stage != IngestionStage.Failed);

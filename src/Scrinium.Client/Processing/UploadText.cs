@@ -117,6 +117,7 @@ public static class UploadText
       UploadEvent.RetryScheduledKind => detail is null ? $"{stage} failed; trying again" : $"{stage}: {detail}",
       UploadEvent.FailedKind => detail is null ? $"Failed at {stage}" : $"Failed at {stage}: {detail}",
       UploadEvent.RestartedKind => Restarted,
+      UploadEvent.LeaseLostKind => detail is null ? $"{stage}: picked up again" : $"{stage}: {detail}",
       _ => detail ?? stage,
     };
   }

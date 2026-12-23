@@ -33,9 +33,11 @@
     <PackageReference Include="Dock.Avalonia" Version="12.2.0" />
     <PackageReference Include="Dock.Avalonia.Themes.Fluent" Version="12.2.0" />
     <PackageReference Include="Dock.Model.Mvvm" Version="12.2.0" />
+    <PackageReference Include="LiveChartsCore.SkiaSharpView.Avalonia" Version="2.2.0" />
     <PackageReference Include="Material.Icons.Avalonia" Version="3.0.2" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.*" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.*" />
+    <PackageReference Include="SkiaSharp.HarfBuzz" Version="3.119.4" />
   </ItemGroup>
 
   <!-- Third-party license and notice texts ship with the binaries (third-party/README.md). -->

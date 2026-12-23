@@ -1,3 +1,4 @@
+using Scrinium.Core.Health;
 using Scrinium.Core.Search;
 using Scrinium.Infrastructure.Search.OpenSearch;
 
@@ -57,5 +58,22 @@ public class OpenSearchClusterReaderTests
       """[{"index":"b","shard":"0","prirep":"r","state":"STARTED","node":"n"},{"index":"a","shard":"1","prirep":"p","state":"STARTED","node":"n"},{"index":"b","shard":"0","prirep":"p","state":"STARTED","node":"n"}]""");
 
     Assert.Equal([("a", 1, true), ("b", 0, true), ("b", 0, false)], shards.Select(s => (s.Index, s.Shard, s.Primary)));
+  }
+
+  [Fact]
+  public void ParseDiskWatermarks_Levels_TransientOverPersistentOverDefaults()
+  {
+    DiskWatermarks marks = OpenSearchClusterReader.ParseDiskWatermarks(
+      """{"persistent":{"cluster.routing.allocation.disk.watermark.low":"80%","cluster.routing.allocation.disk.watermark.high":"88%"},"transient":{"cluster.routing.allocation.disk.watermark.low":"75%"},"defaults":{"cluster.routing.allocation.disk.watermark.low":"85%","cluster.routing.allocation.disk.watermark.high":"90%","cluster.routing.allocation.disk.watermark.flood_stage":"5gb"}}""");
+
+    Assert.Equal(new DiskWatermarks(DiskWatermark.Percent(75), DiskWatermark.Percent(88), DiskWatermark.Free(5L << 30)), marks);
+  }
+
+  [Fact]
+  public void ParseDiskWatermarks_NothingSetOrUnreadable_UsesOpenSearchDefaults()
+  {
+    DiskWatermarks marks = OpenSearchClusterReader.ParseDiskWatermarks("""{"persistent":{"cluster.routing.allocation.disk.watermark.low":"lots"}}""");
+
+    Assert.Equal(DiskWatermarks.Default, marks);
   }
 }

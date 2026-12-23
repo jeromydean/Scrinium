@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Client.Api;
+using Scrinium.Client.Api.Health;
 using Scrinium.Client.Authentication;
 using Scrinium.Client.Status;
 using Scrinium.Client.ViewModels;
@@ -121,6 +122,70 @@ public sealed class SystemStatusViewModelTests : IDisposable
   }
 
   public void Dispose() => _viewModel.Dispose();
+
+  [Theory]
+  [InlineData(1, 1, "2 problems", true)]
+  [InlineData(0, 1, "1 problem", false)]
+  public async Task SetHealthBadge_On_ShowsTheCountRedWithACriticalOne(int critical, int warning, string text, bool red)
+  {
+    _api.Setup(a => a.GetHealthSummaryAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new HealthSummary(Start.UtcDateTime, critical, warning));
+
+    _viewModel.SetHealthBadge(true);
+    await WaitUntilAsync(() => _viewModel.IsHealthBadgeVisible);
+
+    Assert.Equal((text, red), (_viewModel.HealthBadgeText, _viewModel.IsHealthBadgeCritical));
+  }
+
+  [Fact]
+  public async Task SetHealthBadge_NoProblems_Hidden()
+  {
+    _api.Setup(a => a.GetHealthSummaryAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new HealthSummary(Start.UtcDateTime, 0, 0));
+
+    _viewModel.SetHealthBadge(true);
+    await Task.Yield();
+
+    Assert.False(_viewModel.IsHealthBadgeVisible);
+    Assert.Null(_viewModel.HealthBadgeText);
+  }
+
+  [Fact]
+  public async Task SetHealthBadge_EveryHealthPollInterval_AsksAgain()
+  {
+    _api.Setup(a => a.GetHealthSummaryAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new HealthSummary(Start.UtcDateTime, 0, 1));
+    _viewModel.SetHealthBadge(true);
+    await WaitUntilAsync(() => _viewModel.IsHealthBadgeVisible);
+    _api.Setup(a => a.GetHealthSummaryAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new HealthSummary(Start.UtcDateTime, 0, 3));
+
+    _time.Advance(SystemStatusViewModel.HealthPollInterval);
+
+    await WaitUntilAsync(() => _viewModel.WarningProblems == 3);
+    _api.Verify(a => a.GetHealthSummaryAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+  }
+
+  [Fact]
+  public async Task SetHealthBadge_Off_HidesItAndStopsAsking()
+  {
+    _api.Setup(a => a.GetHealthSummaryAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new HealthSummary(Start.UtcDateTime, 2, 0));
+    _viewModel.SetHealthBadge(true);
+    await WaitUntilAsync(() => _viewModel.IsHealthBadgeVisible);
+
+    _viewModel.SetHealthBadge(false);
+    _time.Advance(SystemStatusViewModel.HealthPollInterval * 2);
+    await Task.Yield();
+
+    Assert.False(_viewModel.IsHealthBadgeVisible);
+    _api.Verify(a => a.GetHealthSummaryAsync(It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task RefreshHealthAsync_ApiFails_HidesTheBadge()
+  {
+    _api.Setup(a => a.GetHealthSummaryAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new ScriniumApiException("The API cannot be reached."));
+
+    await _viewModel.RefreshHealthAsync(TestContext.Current.CancellationToken);
+
+    Assert.False(_viewModel.IsHealthBadgeVisible);
+  }
 
   private static async Task WaitUntilAsync(Func<bool> condition)
   {

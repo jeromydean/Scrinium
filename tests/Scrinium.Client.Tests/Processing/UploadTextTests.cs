@@ -93,6 +93,8 @@ public class UploadTextTests
   [InlineData("failed", "Split", "The PDF is damaged.", "Failed at Split: The PDF is damaged.")]
   [InlineData("failed", null, null, "Failed at Processing")]
   [InlineData("restarted", "Split", null, UploadText.Restarted)]
+  [InlineData("lease_lost", "OCR", "The processing worker stopped answering; picked up again", "OCR: The processing worker stopped answering; picked up again")]
+  [InlineData("lease_lost", "OCR", null, "OCR: picked up again")]
   [InlineData("something_new", "Split", "detail", "detail")]
   public void Event_Kind_IsItsTimelineLine(string kind, string? stage, string? detail, string expected)
   {

@@ -24,8 +24,37 @@ public static class PlannedFeatures
   public static PlannedFeature Audit { get; } = new("Audit", "Who read and changed what, and when", ["AUDIT-2"]);
 
   /// <summary>The rail's Admin.</summary>
-  public static PlannedFeature Admin { get; } = new("Admin", "Settings: groups and permissions, tags, document types, fields", ["UI-22"]);
+  public static PlannedFeature Admin { get; } = new("Admin", "Settings for administrators: users and groups, roles, tags, document types, fields", ["UI-22"]);
 
+  // Settings area's navigation (ADMIN-1 builds System status and Search index; UI-22 the rest)
+  /// <summary>Settings: Preferences.</summary>
+  public static PlannedFeature SettingsPreferences { get; } = new("Preferences", "Theme, page size, default sort and your dashboard", ["PREF-1"]);
+  /// <summary>Settings: Notifications.</summary>
+  public static PlannedFeature SettingsNotifications { get; } = new("Notifications", "Which events notify you, and how", ["NOTIFY-1"]);
+  /// <summary>Settings: Saved searches.</summary>
+  public static PlannedFeature SettingsSavedSearches { get; } = new("Saved searches", "Rename and delete your saved searches", ["SEARCH-18"]);
+  /// <summary>Settings: Users and groups.</summary>
+  public static PlannedFeature SettingsUsersAndGroups { get; } = new("Users and groups", "People and groups from the identity provider", ["UI-22"]);
+  /// <summary>Settings: Roles and permissions.</summary>
+  public static PlannedFeature SettingsRoles { get; } = new("Roles and permissions", "Which roles may do what, and who has them", ["UI-22"]);
+  /// <summary>Settings: Tags.</summary>
+  public static PlannedFeature SettingsTags { get; } = new("Tags", "The tags documents can carry", ["LATER-1"]);
+  /// <summary>Settings: Document types.</summary>
+  public static PlannedFeature SettingsDocumentTypes { get; } = new("Document types", "The types a document can have", ["ING-2"]);
+  /// <summary>Settings: Fields.</summary>
+  public static PlannedFeature SettingsFields { get; } = new("Fields", "Typed fields on documents", ["FIELD-1"]);
+  /// <summary>Settings: Access rules.</summary>
+  public static PlannedFeature SettingsAccessRules { get; } = new("Access rules", "Default access for new uploads from their tags", ["SEC-5"]);
+  /// <summary>Settings: Retention and legal hold.</summary>
+  public static PlannedFeature SettingsRetention { get; } = new("Retention and legal hold", "How long documents are kept, and holds that stop deletion", ["RET-1"]);
+  /// <summary>Settings: Import sources.</summary>
+  public static PlannedFeature SettingsImportSources { get; } = new("Import sources", "Watched folders, scanner folders and an email inbox", ["IMPORT-1"]);
+  /// <summary>Settings: Workflows.</summary>
+  public static PlannedFeature SettingsWorkflows { get; } = new("Workflows", "Rules that act when documents arrive or change", ["LATER-2"]);
+  /// <summary>Settings: Audit log.</summary>
+  public static PlannedFeature SettingsAuditLog { get; } = new("Audit log", "Who read and changed what, and when", ["AUDIT-2"]);
+  /// <summary>Settings: Licenses and about.</summary>
+  public static PlannedFeature SettingsAbout { get; } = new("Licenses and about", "The version, licenses and third-party notices", ["HELP-1"]);
   // Top bar
   /// <summary>The scope picker left of the search box.</summary>
   public static PlannedFeature SearchScope { get; } = new("Search scope", "Search all documents, a saved search, a record or a tag", ["SEARCH-21"]);
@@ -115,6 +144,9 @@ public static class PlannedFeatures
   public static IReadOnlyList<PlannedFeature> All { get; } =
   [
     Home, Saved, Tags, Inbox, Audit, Admin,
+    SettingsPreferences, SettingsNotifications, SettingsSavedSearches, SettingsUsersAndGroups, SettingsRoles, SettingsTags,
+    SettingsDocumentTypes, SettingsFields, SettingsAccessRules, SettingsRetention, SettingsImportSources, SettingsWorkflows,
+    SettingsAuditLog, SettingsAbout,
     SearchScope, Notifications, Help,
     SavedSearches, DocumentType, UploadedBy, TagsFilter,
     TableView, GridView, SaveSearch, ExportResults, SelectResult,

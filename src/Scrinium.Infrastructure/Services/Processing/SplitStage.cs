@@ -18,6 +18,9 @@ namespace Scrinium.Infrastructure.Services.Processing;
 /// </summary>
 public sealed class SplitStage
 {
+  /// <summary>The rejection of a file without pages. No file name: it is stored as the job's error, which admins see (ADMIN-1).</summary>
+  public const string NoPagesMessage = "No pages were found in the file.";
+
   private readonly ScriniumDbContext _dbContext;
   private readonly IStorageService _storage;
   private readonly ISourceFileRepository _sourceFiles;
@@ -68,7 +71,7 @@ public sealed class SplitStage
       pageCount = rendered.PageCount;
       if (pageCount == 0)
       {
-        throw new IngestionRejectedException($"No pages were found in {file.FileName}.");
+        throw new IngestionRejectedException(NoPagesMessage);
       }
 
       // No OCR text layer here: a file being split has no OCR words yet (the Ocr stage runs after Split, and a job that

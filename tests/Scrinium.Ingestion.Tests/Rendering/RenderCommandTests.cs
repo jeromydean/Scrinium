@@ -66,7 +66,7 @@ public sealed class RenderCommandTests : IDisposable
   }
 
   [Fact]
-  public void Run_SourceFileMissing_ReturnsTwo()
+  public void Run_SourceFileMissing_ReturnsTwoWithoutTheFileName()
   {
     string request = Path.Combine(_work.FullName, "request.json");
     File.WriteAllText(request, RenderJob.For(Path.Combine(_work.FullName, "gone"), "gone.pdf", RenderRequest.AtUpload).ToJson());
@@ -75,7 +75,9 @@ public sealed class RenderCommandTests : IDisposable
     int exitCode = RenderCommand.Run(request, Output, error);
 
     Assert.Equal(RenderExitCodes.Failed, exitCode);
-    Assert.Contains("gone.pdf", error.ToString(), StringComparison.Ordinal);
+    // The end of standard error becomes the job's error, which admins see: it names no file (ADMIN-1).
+    Assert.StartsWith("render: failed: System.IO.FileNotFoundException", error.ToString(), StringComparison.Ordinal);
+    Assert.DoesNotContain("gone.pdf", error.ToString(), StringComparison.Ordinal);
   }
 
   [Fact]

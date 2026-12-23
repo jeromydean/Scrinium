@@ -33,7 +33,8 @@ public sealed class SearchRebuildSource : ISearchRebuildSource
   public Task<long> CountSheetsAsync(CancellationToken ct = default) => _dbContext.Sheets.LongCountAsync(ct);
 
   /// <inheritdoc />
-  public Task<long> CountBundlesAsync(CancellationToken ct = default) => _dbContext.Bundles.LongCountAsync(ct);
+  public Task<long> CountBundlesAsync(CancellationToken ct = default) =>
+    _dbContext.Bundles.LongCountAsync(b => _dbContext.Sheets.Any(s => s.BundleId == b.Id), ct);
 
   /// <inheritdoc />
   public async Task<IReadOnlyList<Identity>> NextBundleIdsAsync(Identity? after, int count, CancellationToken ct = default)

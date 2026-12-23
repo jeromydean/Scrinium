@@ -63,6 +63,7 @@ public static class AdminSearchIndexEndpoints
     ISearchRebuildSource source,
     ISearchIndexRebuildRepository rebuilds,
     IHeartbeatRepository heartbeats,
+    IPrincipalRepository principals,
     TimeProvider timeProvider)
   {
     CancellationToken ct = context.RequestAborted;
@@ -72,6 +73,7 @@ public static class AdminSearchIndexEndpoints
     IReadOnlyList<SearchIndexRebuild> recent = await rebuilds.ListRecentAsync(RecentRebuilds, ct);
     long storedSheets = await source.CountSheetsAsync(ct);
     long storedBundles = await source.CountBundlesAsync(ct);
+    Dictionary<Identity, string> names = await NamesAsync(principals, recent.Append(active).OfType<SearchIndexRebuild>(), ct);
     try
     {
       string? live = await admin.GetLiveIndexAsync(ct);
@@ -91,8 +93,8 @@ public static class AdminSearchIndexEndpoints
         settings.RefreshInterval,
         HealthNames.OfMapping(mapping),
         mapping?.Status == CheckStatus.Healthy ? null : mapping?.Description,
-        active is null ? null : SearchIndexRebuildResponse.From(active, now),
-        recent.Select(r => SearchIndexRebuildResponse.From(r, now)).ToList()));
+        active is null ? null : SearchIndexRebuildResponse.From(active, now, names.GetValueOrDefault(active.RequestedBy)),
+        recent.Select(r => SearchIndexRebuildResponse.From(r, now, names.GetValueOrDefault(r.RequestedBy))).ToList()));
     }
     catch (HttpRequestException)
     {
@@ -116,6 +118,7 @@ public static class AdminSearchIndexEndpoints
     HttpContext context,
     SearchIndexRebuildRequest? request,
     SearchIndexRebuildRequester requester,
+    IPrincipalRepository principals,
     TimeProvider timeProvider)
   {
     int? shards = request?.Shards;
@@ -130,7 +133,7 @@ public static class AdminSearchIndexEndpoints
       SearchIndexRebuild? rebuild = await requester.RequestAsync(shards, replicas, context.RequestAborted);
       return rebuild is null
         ? Results.Problem(RebuildActiveDetail, statusCode: StatusCodes.Status409Conflict)
-        : Results.Accepted("/api/admin/search-index/rebuilds/" + rebuild.Id.Value.ToString("D"), SearchIndexRebuildResponse.From(rebuild, timeProvider.GetUtcNow().UtcDateTime));
+        : Results.Accepted("/api/admin/search-index/rebuilds/" + rebuild.Id.Value.ToString("D"), SearchIndexRebuildResponse.From(rebuild, timeProvider.GetUtcNow().UtcDateTime, await NameAsync(principals, rebuild, context.RequestAborted)));
     }
     catch (HttpRequestException)
     {
@@ -138,7 +141,7 @@ public static class AdminSearchIndexEndpoints
     }
   }
 
-  private static async Task<IResult> CancelRebuildAsync(HttpContext context, Guid id, ISearchIndexRebuildRepository rebuilds, TimeProvider timeProvider)
+  private static async Task<IResult> CancelRebuildAsync(HttpContext context, Guid id, ISearchIndexRebuildRepository rebuilds, IPrincipalRepository principals, TimeProvider timeProvider)
   {
     Identity rebuildId = new(id);
     SearchIndexCancelResult result = await rebuilds.RequestCancelAsync(rebuildId, context.RequestAborted);
@@ -155,7 +158,7 @@ public static class AdminSearchIndexEndpoints
     SearchIndexRebuild? rebuild = await rebuilds.GetAsync(rebuildId, context.RequestAborted);
     return rebuild is null
       ? Results.Problem(RebuildNotFoundDetail, statusCode: StatusCodes.Status404NotFound)
-      : Results.Ok(SearchIndexRebuildResponse.From(rebuild, timeProvider.GetUtcNow().UtcDateTime));
+      : Results.Ok(SearchIndexRebuildResponse.From(rebuild, timeProvider.GetUtcNow().UtcDateTime, await NameAsync(principals, rebuild, context.RequestAborted)));
   }
 
   private static async Task<IResult> ChangeSettingsAsync(
@@ -198,4 +201,15 @@ public static class AdminSearchIndexEndpoints
       return Results.Problem(SearchDownDetail, statusCode: StatusCodes.Status503ServiceUnavailable);
     }
   }
+
+  private static async Task<Dictionary<Identity, string>> NamesAsync(IPrincipalRepository principals, IEnumerable<SearchIndexRebuild> rebuilds, CancellationToken ct)
+  {
+    List<Identity> ids = rebuilds.Select(r => r.RequestedBy).Distinct().ToList();
+    return ids.Count == 0
+      ? []
+      : (await principals.GetByIdsAsync(ids, ct)).ToDictionary(p => p.Id, p => p.DisplayName);
+  }
+
+  private static async Task<string?> NameAsync(IPrincipalRepository principals, SearchIndexRebuild rebuild, CancellationToken ct) =>
+    (await NamesAsync(principals, [rebuild], ct)).GetValueOrDefault(rebuild.RequestedBy);
 }

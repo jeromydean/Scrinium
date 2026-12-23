@@ -23,7 +23,7 @@ build output folders, the vendored pdf.js release and `docker-compose.yml`.
 | Avalonia (`Avalonia.*`) | 12.2.2 | MIT | `avalonia.txt` |
 | Avalonia.Controls.WebView | 12.1.2 | MIT | `avalonia.txt` |
 | ANGLE (`Avalonia.Angle.Windows.Natives`, native `libEGL`/`libGLESv2`) | 2.1.27548.20260419 | BSD-3-Clause | `angle.txt` |
-| SkiaSharp, HarfBuzzSharp (managed + native assets) | 3.119.4, 8.3.1.3 | MIT | `skiasharp-harfbuzzsharp.txt` |
+| SkiaSharp, SkiaSharp.HarfBuzz, HarfBuzzSharp (managed + native assets) | 3.119.4, 3.119.4, 8.3.1.3 and 8.3.1.5 | MIT | `skiasharp-harfbuzzsharp.txt` |
 | Native libraries inside SkiaSharp/HarfBuzzSharp (Skia, HarfBuzz, FreeType, libpng, zlib, Expat, libjpeg-turbo, libwebp, ...) | bundled | BSD-3-Clause, MIT, FTL, zlib, IJG, ... | `skiasharp-harfbuzzsharp-third-party-notices.txt` |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | `communitytoolkit-mvvm.md`, `communitytoolkit-mvvm-third-party-notices.txt` |
 | MicroCom.Runtime | 0.11.7 | MIT | `microcom-runtime.txt` |
@@ -31,6 +31,7 @@ build output folders, the vendored pdf.js release and `docker-compose.yml`.
 | Microsoft.Extensions.* | 10.0.x | MIT | `dotnet.txt`, `dotnet-runtime-10.0-third-party-notices.txt` |
 | Material.Icons.Avalonia, Material.Icons (UI-12) | 3.0.2 | MIT | `material-icons.txt` |
 | Dock (`Dock.Avalonia`, `Dock.Avalonia.Themes.Fluent`, `Dock.Model.Mvvm` and their `Dock.*` dependencies; DOCK-1) | 12.2.0 | MIT | `dock.txt` |
+| LiveCharts2 (`LiveChartsCore.SkiaSharpView.Avalonia`, `LiveChartsCore.SkiaSharpView`, `LiveChartsCore`; CHART-1) | 2.2.0 | MIT | `livecharts.txt` |
 | Material Design Icons by Pictogrammers (path data inside `Material.Icons.dll`) | from Material.Icons 3.0.2 | Apache-2.0 (Pictogrammers Free License) | `material-design-icons.txt` |
 | pdf.js (`pdf.mjs`, `pdf.worker.mjs`) | 6.5.438 | Apache-2.0 | `pdfjs.txt` |
 | Adobe CMaps (`pdfjs/cmaps`) | from pdf.js 6.5.438 | BSD-3-Clause | `pdfjs-cmaps-adobe.txt` |

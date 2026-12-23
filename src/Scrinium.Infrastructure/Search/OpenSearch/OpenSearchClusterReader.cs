@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Scrinium.Core.Health;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Search;
 
@@ -15,6 +16,18 @@ public sealed class OpenSearchClusterReader : ISearchClusterReader
 {
   /// <summary>The name of the bundle-count aggregation.</summary>
   public const string BundlesAggregation = "bundles";
+
+  /// <summary>The setting of the low disk watermark.</summary>
+  public const string LowWatermarkSetting = "cluster.routing.allocation.disk.watermark.low";
+
+  /// <summary>The setting of the high disk watermark.</summary>
+  public const string HighWatermarkSetting = "cluster.routing.allocation.disk.watermark.high";
+
+  /// <summary>The setting of the flood-stage disk watermark.</summary>
+  public const string FloodStageWatermarkSetting = "cluster.routing.allocation.disk.watermark.flood_stage";
+
+  // Where settings come from, strongest first.
+  private static readonly string[] SettingLevels = ["transient", "persistent", "defaults"];
 
   private readonly HttpClient _httpClient;
   private readonly string _alias;
@@ -39,7 +52,7 @@ public sealed class OpenSearchClusterReader : ISearchClusterReader
     {
       ["size"] = 0,
       ["track_total_hits"] = true,
-      ["aggs"] = new JsonObject { [BundlesAggregation] = new JsonObject { ["cardinality"] = new JsonObject { ["field"] = OpenSearchFields.BundleIdField } } },
+      ["aggs"] = new JsonObject { [BundlesAggregation] = new JsonObject { ["cardinality"] = new JsonObject { ["field"] = OpenSearchFields.BundleIdField, ["precision_threshold"] = SearchHealth.ExactBundleCountUpTo } } },
     };
     (HttpStatusCode status, string counts) = await OpenSearchHttp.SendAsync(_httpClient, HttpMethod.Post, path + "/_search", countBody, ct, HttpStatusCode.NotFound);
     if (status == HttpStatusCode.NotFound)
@@ -76,6 +89,31 @@ public sealed class OpenSearchClusterReader : ISearchClusterReader
 
     (string name, IndexHealth clusterHealth) = ParseClusterHealth(health);
     return new SearchClusterView(name, clusterHealth, ParseNodes(nodes), parsedShards);
+  }
+
+  /// <inheritdoc />
+  public async Task<DiskWatermarks> GetDiskWatermarksAsync(CancellationToken ct = default)
+  {
+    (_, string settings) = await OpenSearchHttp.SendAsync(_httpClient, HttpMethod.Get, "_cluster/settings?include_defaults=true&flat_settings=true", null, ct);
+    return ParseDiskWatermarks(settings);
+  }
+
+  /// <summary>
+  /// Reads the disk watermarks from <c>_cluster/settings?include_defaults=true&amp;flat_settings=true</c>: transient over
+  /// persistent over defaults, and OpenSearch's own defaults for a value that is missing or can't be read.
+  /// </summary>
+  /// <exception cref="JsonException">The answer isn't JSON.</exception>
+  public static DiskWatermarks ParseDiskWatermarks(string json)
+  {
+    ArgumentNullException.ThrowIfNull(json);
+    using (JsonDocument doc = JsonDocument.Parse(json))
+    {
+      JsonElement root = doc.RootElement;
+      return new DiskWatermarks(
+        Watermark(root, LowWatermarkSetting) ?? DiskWatermarks.Default.Low,
+        Watermark(root, HighWatermarkSetting) ?? DiskWatermarks.Default.High,
+        Watermark(root, FloodStageWatermarkSetting) ?? DiskWatermarks.Default.FloodStage);
+    }
   }
 
   /// <summary>Reads the counting <c>_search</c> and the <c>_stats/store</c> answers.</summary>
@@ -190,6 +228,24 @@ public sealed class OpenSearchClusterReader : ISearchClusterReader
     }
 
     return shards.OrderBy(s => s.Index, StringComparer.Ordinal).ThenBy(s => s.Shard).ThenByDescending(s => s.Primary).ToList();
+  }
+
+  private static DiskWatermark? Watermark(JsonElement root, string setting)
+  {
+    foreach (string level in SettingLevels)
+    {
+      if (root.ValueKind == JsonValueKind.Object
+        && root.TryGetProperty(level, out JsonElement settings)
+        && settings.ValueKind == JsonValueKind.Object
+        && settings.TryGetProperty(setting, out JsonElement value)
+        && value.ValueKind == JsonValueKind.String
+        && DiskWatermark.Parse(value.GetString()) is { } watermark)
+      {
+        return watermark;
+      }
+    }
+
+    return null;
   }
 
   private static string? Text(JsonElement row, string name) =>

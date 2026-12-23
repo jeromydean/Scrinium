@@ -9,6 +9,7 @@ namespace Scrinium.API.Endpoints;
 /// <param name="Shards">Primary shards of the new index.</param>
 /// <param name="Replicas">Replicas the new index gets when copied.</param>
 /// <param name="RequestedBy">The principal who asked for it.</param>
+/// <param name="RequestedByName">Their name, or <c>null</c> when unknown.</param>
 /// <param name="RequestedAt">When it was asked for (UTC).</param>
 /// <param name="StartedAt">When the new index was created (UTC).</param>
 /// <param name="FinishedAt">When it ended (UTC).</param>
@@ -24,6 +25,7 @@ public sealed record SearchIndexRebuildResponse(
   int Shards,
   int Replicas,
   Guid RequestedBy,
+  string? RequestedByName,
   DateTime RequestedAt,
   DateTime? StartedAt,
   DateTime? FinishedAt,
@@ -33,9 +35,9 @@ public sealed record SearchIndexRebuildResponse(
   string? LastError,
   bool CancelRequested)
 {
-  /// <summary>Builds the response at <paramref name="now"/> (for the rate).</summary>
+  /// <summary>Builds the response at <paramref name="now"/> (for the rate), with the name of whoever asked for it.</summary>
   /// <exception cref="ArgumentNullException"><paramref name="rebuild"/> is null.</exception>
-  public static SearchIndexRebuildResponse From(SearchIndexRebuild rebuild, DateTime now)
+  public static SearchIndexRebuildResponse From(SearchIndexRebuild rebuild, DateTime now, string? requestedByName)
   {
     ArgumentNullException.ThrowIfNull(rebuild);
     return new SearchIndexRebuildResponse(
@@ -45,6 +47,7 @@ public sealed record SearchIndexRebuildResponse(
       rebuild.Shards,
       rebuild.Replicas,
       rebuild.RequestedBy.Value,
+      requestedByName,
       rebuild.RequestedAt,
       rebuild.StartedAt,
       rebuild.FinishedAt,

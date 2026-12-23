@@ -1,4 +1,5 @@
 using Scrinium.Core.Health;
+using Scrinium.Core.Models;
 using Scrinium.Core.Search;
 
 namespace Scrinium.API.Endpoints;
@@ -58,5 +59,31 @@ public static class HealthNames
     CheckStatus.Healthy => "up-to-date",
     CheckStatus.Unhealthy => "out-of-date",
     _ => "unknown",
+  };
+
+  /// <summary><c>critical</c> or <c>warning</c>.</summary>
+  public static string Of(HealthProblemSeverity severity) => severity == HealthProblemSeverity.Critical ? "critical" : "warning";
+
+  /// <summary><c>none</c>, <c>start-rebuild</c>, <c>retry-dead-letters</c>, <c>open-processing</c>, <c>open-search-index</c> or <c>open-services</c>.</summary>
+  public static string Of(HealthProblemAction action) => action switch
+  {
+    HealthProblemAction.StartRebuild => "start-rebuild",
+    HealthProblemAction.RetryDeadLetters => "retry-dead-letters",
+    HealthProblemAction.OpenProcessing => "open-processing",
+    HealthProblemAction.OpenSearchIndex => "open-search-index",
+    HealthProblemAction.OpenServices => "open-services",
+    _ => "none",
+  };
+
+  /// <summary>The stage's name in lower case, e.g. <c>split</c> or <c>ocr</c>.</summary>
+  public static string Of(IngestionStage stage) => stage.ToString().ToLowerInvariant();
+
+  /// <summary><c>fine</c>, <c>low</c>, <c>high</c> or <c>flood-stage</c>.</summary>
+  public static string Of(DiskLevel level) => level switch
+  {
+    DiskLevel.Low => "low",
+    DiskLevel.High => "high",
+    DiskLevel.FloodStage => "flood-stage",
+    _ => "fine",
   };
 }

@@ -116,6 +116,7 @@ public sealed record UploadItemResponse(
     IngestionJobEventKind.RetryScheduled => "retry_scheduled",
     IngestionJobEventKind.Failed => "failed",
     IngestionJobEventKind.Restarted => "restarted",
+    IngestionJobEventKind.LeaseLost => "lease_lost",
     _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown event kind."),
   };
 }

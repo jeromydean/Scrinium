@@ -1,5 +1,5 @@
 <!-- UI-16: the status bar. The connection dot and the API host (or the problem), the search index's
-     status (UI-29), the uploads still running (a click shows the Processing screen, UI-20), the session timer (UI-29) and a reminder that results
+     status (UI-29), the problems badge for admins (ADMIN-1; a click opens System status), the uploads still running (a click shows the Processing screen, UI-20), the session timer (UI-29) and a reminder that results
      are filtered by the user's access. The index status and the timer are hidden while unknown. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -9,6 +9,19 @@
              x:DataType="vm:MainWindowViewModel"
              Height="26">
   <UserControl.Styles>
+    <Style Selector="Border.healthBadge">
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="7,1" />
+      <Setter Property="Background" Value="{DynamicResource ScWarningBrush}" />
+    </Style>
+    <Style Selector="Border.healthBadge.critical">
+      <Setter Property="Background" Value="{DynamicResource ScErrorBrush}" />
+    </Style>
+    <Style Selector="Border.healthBadge > TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
     <Style Selector="mi|MaterialIcon.indexStatus">
       <Setter Property="Kind" Value="DatabaseCheckOutline" />
       <Setter Property="Foreground" Value="{DynamicResource ScMutedForegroundBrush}" />
@@ -61,6 +74,19 @@
                      VerticalAlignment="Center"
                      Text="{Binding SystemStatus.IndexText}" />
         </StackPanel>
+        <Button x:Name="HealthBadgeButton"
+                Classes="subtle"
+                Padding="0"
+                MinHeight="0"
+                VerticalAlignment="Center"
+                IsVisible="{Binding SystemStatus.IsHealthBadgeVisible}"
+                Command="{Binding ShowSystemStatusCommand}"
+                ToolTip.Tip="Open System status"
+                AutomationProperties.Name="{Binding SystemStatus.HealthBadgeText}">
+          <Border x:Name="HealthBadge" Classes="healthBadge" Classes.critical="{Binding SystemStatus.IsHealthBadgeCritical}">
+            <TextBlock x:Name="HealthBadgeText" Text="{Binding SystemStatus.HealthBadgeText}" />
+          </Border>
+        </Button>
         <Button x:Name="ActiveUploadsButton"
                 Classes="subtle"
                 Padding="0"

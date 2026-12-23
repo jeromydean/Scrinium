@@ -145,14 +145,16 @@ public class MainWindowViewModelTests
     DocumentWorkspaceViewModel documents = new(api);
     SystemStatusViewModel status = new(api, auth, TimeProvider.System);
     ProcessingViewModel processing = new(api, auth, upload, TimeProvider.System);
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents, status, processing)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents, status, processing)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents, status, processing)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents, status, processing)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents, status, processing)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!, status, processing)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, null!, processing)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, null!)); // null! tests the guard.
+    SettingsViewModel settings = new(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System));
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents, status, processing, settings)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents, status, processing, settings)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents, status, processing, settings)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents, status, processing, settings)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents, status, processing, settings)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!, status, processing, settings)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, null!, processing, settings)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, null!, settings)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, null!)); // null! tests the guard.
   }
 
   [Fact]
@@ -164,7 +166,8 @@ public class MainWindowViewModelTests
     ProcessingViewModel processing = new(api, auth, new UploadViewModel(api, new Mock<IFilePicker>().Object, TimeProvider.System), TimeProvider.System);
 
     Assert.Throws<ArgumentException>(() => new MainWindowViewModel(
-      api, auth, Options, new SearchViewModel(api, TimeProvider.System), upload, new DocumentWorkspaceViewModel(api), new SystemStatusViewModel(api, auth, TimeProvider.System), processing));
+      api, auth, Options, new SearchViewModel(api, TimeProvider.System), upload, new DocumentWorkspaceViewModel(api), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
+      new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System))));
   }
 
   [Fact]
@@ -779,6 +782,97 @@ public class MainWindowViewModelTests
   }
 
   [Fact]
+  public async Task Profile_SystemHealth_EnablesTheAdminRailAndTheBadge()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.SystemHealth);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await WaitUntilAsync(() => viewModel.CanUseAdmin);
+
+    Assert.Equal((true, false, false), (viewModel.CanUseAdmin, viewModel.IsAdminPlanned, viewModel.CanMaintainSystem));
+    await WaitUntilAsync(() => viewModel.SystemStatus.IsHealthBadgeVisible);
+    Assert.Equal("1 problem", viewModel.SystemStatus.HealthBadgeText);
+  }
+
+  [Fact]
+  public async Task Profile_NoSystemHealth_AdminStaysPlannedAndSettingsWontOpen()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi();
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await WaitUntilAsync(() => viewModel.Profile is not null);
+
+    viewModel.ShowSettingsCommand.Execute(null);
+
+    Assert.Equal((false, true, AppArea.Search), (viewModel.CanUseAdmin, viewModel.IsAdminPlanned, viewModel.ActiveArea));
+    apiClient.Verify(c => c.GetHealthSummaryAsync(It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task ShowSettingsCommand_Admin_ShowsSettingsAndPollsTheSelectedPage()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.SystemHealth, UserProfile.SystemMaintain);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await WaitUntilAsync(() => viewModel.CanUseAdmin);
+
+    viewModel.ShowSettingsCommand.Execute(null);
+
+    Assert.Equal((AppArea.Settings, true, false), (viewModel.ActiveArea, viewModel.IsSettingsShown, viewModel.IsDockShown));
+    Assert.True(viewModel.Settings.SystemHealth.IsShown);
+    Assert.True(viewModel.Settings.SystemHealth.CanMaintain);
+    Assert.True(viewModel.LeaveProcessing());
+    Assert.False(viewModel.Settings.SystemHealth.IsShown);
+  }
+
+  [Fact]
+  public async Task SignOut_InSettings_HidesItAndForgetsThePermissions()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.SystemHealth);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await WaitUntilAsync(() => viewModel.CanUseAdmin);
+    viewModel.ShowSettingsCommand.Execute(null);
+
+    await viewModel.SignOutCommand.ExecuteAsync(null);
+
+    Assert.Equal((AppArea.Search, false, null), (viewModel.ActiveArea, viewModel.CanUseAdmin, viewModel.Profile));
+    Assert.False(viewModel.Settings.SystemHealth.IsShown);
+    Assert.False(viewModel.SystemStatus.IsHealthBadgeVisible);
+  }
+
+  [Fact]
+  public async Task ProblemAction_OpenProcessing_ShowsTheFailedUploads()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.SystemHealth);
+    apiClient.Setup(c => c.ListUploadsAsync(It.IsAny<UploadListFilter>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new UploadList([], null, new UploadCounts(0, 0, 0, 0)));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await WaitUntilAsync(() => viewModel.CanUseAdmin);
+    viewModel.ShowSettingsCommand.Execute(null);
+
+    viewModel.Settings.SystemHealth.ActCommand.Execute(new Client.Health.HealthProblemItem(new Client.Api.Health.HealthProblem("x", "warning", "t", "e", "open-processing", null), null));
+
+    Assert.Equal((AppArea.Processing, UploadListFilter.Failed), (viewModel.ActiveArea, viewModel.Processing.Filter));
+  }
+
+  [Fact]
+  public async Task ShowSystemStatusCommand_Badge_OpensSystemStatus()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.SystemHealth);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await WaitUntilAsync(() => viewModel.CanUseAdmin);
+    viewModel.Settings.SelectCommand.Execute(SettingsPage.SearchIndex);
+
+    viewModel.ShowSystemStatusCommand.Execute(null);
+
+    Assert.Equal((AppArea.Settings, true), (viewModel.ActiveArea, viewModel.Settings.IsSystemStatusSelected));
+  }
+
+  [Fact]
   public async Task ShowProcessingCommand_SignedIn_ShowsTheScreenAndStartsItsList()
   {
     Mock<IScriniumApiClient> apiClient = new();
@@ -937,6 +1031,16 @@ public class MainWindowViewModelTests
   private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, Mock<ISignInFlow> flow) =>
     CreateViewModel(apiClient, CreateAuthentication(flow));
 
+  // An API whose caller has the given permissions and whose health has one warning.
+  private static Mock<IScriniumApiClient> AdminApi(params string[] permissions)
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetMeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserProfile(Guid.NewGuid(), "Admin", permissions));
+    apiClient.Setup(c => c.GetHealthSummaryAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new Client.Api.Health.HealthSummary(DateTime.UtcNow, 0, 1));
+    apiClient.Setup(c => c.GetHealthAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new ScriniumApiException("not in this test"));
+    return apiClient;
+  }
+
   private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, AuthenticationService authentication) =>
     CreateViewModel(apiClient, authentication, new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System));
 
@@ -960,6 +1064,7 @@ public class MainWindowViewModelTests
       upload,
       new DocumentWorkspaceViewModel(apiClient.Object),
       new SystemStatusViewModel(apiClient.Object, authentication, new FakeTimeProvider()),
-      new ProcessingViewModel(apiClient.Object, authentication, upload, processingClock ?? new FakeTimeProvider()));
+      new ProcessingViewModel(apiClient.Object, authentication, upload, processingClock ?? new FakeTimeProvider()),
+      new SettingsViewModel(new SystemHealthViewModel(apiClient.Object, new FakeTimeProvider()), new SearchIndexViewModel(apiClient.Object, new FakeTimeProvider())));
   }
 }

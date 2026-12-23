@@ -103,6 +103,11 @@ namespace Scrinium.API
       }
 
       builder.Services.AddSingleton<DependencyCheckCache>();
+      builder.Services.AddScoped<IOutboxAdminRepository, OutboxAdminRepository>();
+      builder.Services.AddScoped<IProcessingQueueReader, ProcessingQueueRepository>();
+      builder.Services.AddScoped<IDatabaseStatsReader, DatabaseStatsRepository>();
+      builder.Services.AddScoped<IUploadStatsReader, UploadStatsRepository>();
+      builder.Services.AddScoped<DeadLetterRetryService>();
       builder.Services.AddScoped<ISystemHealthService, SystemHealthService>();
 
       WebApplication app = builder.Build();
@@ -128,6 +133,9 @@ namespace Scrinium.API
       app.MapMeEndpoints();
       app.MapAdminHealthEndpoints();
       app.MapAdminSearchIndexEndpoints();
+      app.MapAdminOutboxEndpoints();
+      app.MapAdminProcessingEndpoints();
+      app.MapAdminStatsEndpoints();
       app.MapDocumentEndpoints();
       app.MapUploadEndpoints();
       app.MapStatusEndpoints();

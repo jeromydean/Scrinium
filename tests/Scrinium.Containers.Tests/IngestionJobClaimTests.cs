@@ -100,6 +100,25 @@ public sealed class IngestionJobClaimTests
   }
 
   [ContainerFact]
+  public async Task ClaimAsync_LeaseExpired_RecordsLeaseLostAtTheJobsStage()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await CleanDatabaseAsync(ct);
+    IngestionJob job = (await AddJobsAsync(database, [Now.AddMinutes(-1)], ct))[0];
+    Assert.NotNull(await ClaimAsync(database, WorkerA, ct));
+    _time.Advance(Lease + TimeSpan.FromSeconds(1));
+
+    Assert.NotNull(await ClaimAsync(database, WorkerB, ct));
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      IngestionJobEvent lost = Assert.Single(await context.IngestionJobEvents.AsNoTracking().Where(e => e.JobId == job.Id && e.Kind == IngestionJobEventKind.LeaseLost).ToListAsync(ct));
+      Assert.Equal((IngestionStage.Split, IngestionJobRepository.LeaseLostDetail), (lost.Stage, lost.Detail));
+      Assert.Empty(await context.IngestionJobEvents.AsNoTracking().Where(e => e.Kind == IngestionJobEventKind.LeaseLost && e.JobId != job.Id).ToListAsync(ct));
+    }
+  }
+
+  [ContainerFact]
   public async Task Trigger_JobAdded_NotifiesAListeningProcessingWorker()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;

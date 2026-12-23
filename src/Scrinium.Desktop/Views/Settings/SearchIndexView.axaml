@@ -1,0 +1,186 @@
+<!-- ADMIN-1: the Search index page. The alias and its index against the database's counts, the mapping, the settings
+     (replicas and refresh interval editable, with confirmation), the cluster, and the rebuild: a dialog to start it,
+     its progress with Cancel, and the last rebuilds. Its data context is SearchIndexViewModel. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:health="using:Scrinium.Client.Health"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             x:Class="Scrinium.Desktop.Views.Settings.SearchIndexView"
+             x:DataType="vm:SearchIndexViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.card">
+      <Setter Property="Padding" Value="16,14" />
+    </Style>
+    <Style Selector="Border.confirm">
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource ScWarningSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScWarningBrush}" />
+    </Style>
+    <Style Selector="TextBlock.warning">
+      <Setter Property="Foreground" Value="{DynamicResource ScWarningBrush}" />
+    </Style>
+    <Style Selector="TextBlock.fact">
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+  </UserControl.Styles>
+
+  <Panel>
+    <ScrollViewer>
+      <StackPanel Margin="24,18" Spacing="14" MaxWidth="1180">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="h1" Text="Search index" />
+            <TextBlock Classes="muted" Text="The index searches use, its settings and the search cluster. Rebuilding keeps search working." />
+          </StackPanel>
+          <Button x:Name="OpenRebuildButton" Grid.Column="1" Classes="accent withIcon" views:ButtonIcon.Kind="DatabaseRefreshOutline" VerticalAlignment="Top"
+                  Content="Rebuild…" Command="{Binding OpenRebuildDialogCommand}"
+                  ToolTip.Tip="{Binding ActionToolTip}" ToolTip.ShowOnDisabled="True" />
+        </Grid>
+        <TextBlock x:Name="IndexError" Classes="error" TextWrapping="Wrap" IsVisible="{Binding HasError}" Text="{Binding Error}" />
+
+        <!-- Rebuild in progress -->
+        <Border x:Name="RebuildProgressCard" Classes="card" IsVisible="{Binding IsRebuilding}">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="2">
+                <TextBlock Classes="sectionHeader" Text="REBUILDING" />
+                <TextBlock x:Name="RebuildStateText" FontWeight="SemiBold" Text="{Binding RebuildStateText}" />
+              </StackPanel>
+              <Button x:Name="CancelRebuildButton" Grid.Column="1" Classes="outline" VerticalAlignment="Top" Content="Cancel rebuild"
+                      Command="{Binding AskCancelRebuildCommand}" ToolTip.Tip="{Binding ActionToolTip}" ToolTip.ShowOnDisabled="True" />
+            </Grid>
+            <ProgressBar x:Name="RebuildProgress" Height="8" MinHeight="8" Minimum="0" Maximum="100" Value="{Binding RebuildPercent}" />
+            <TextBlock x:Name="RebuildProgressText" Classes="small muted" Text="{Binding RebuildProgressText}" />
+            <TextBlock Classes="small muted" Text="Search keeps working; changes made meanwhile are kept." />
+            <Border x:Name="CancelConfirm" Classes="confirm" IsVisible="{Binding IsConfirmingCancel}">
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="Cancel the rebuild? The new index is deleted; the current one stays." />
+                <Button x:Name="ConfirmCancelButton" Grid.Column="1" Classes="accent" Margin="12,0,6,0" Content="Cancel rebuild" Command="{Binding ConfirmCancelRebuildCommand}" />
+                <Button x:Name="KeepRebuildButton" Grid.Column="2" Classes="outline" Content="Keep it running" Command="{Binding KeepRebuildCommand}" />
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <Grid ColumnDefinitions="*,14,*">
+          <!-- Index -->
+          <Border x:Name="IndexCard" Classes="card">
+            <StackPanel Spacing="6">
+              <TextBlock Classes="sectionHeader" Text="INDEX" />
+              <TextBlock x:Name="IndexNameText" Classes="fact" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding IndexText}" />
+              <TextBlock Classes="small muted" Text="{Binding CreatedText}" />
+              <TextBlock x:Name="SheetsText" Classes="small" Text="{Binding SheetsText}" />
+              <TextBlock x:Name="BundlesText" Classes="small" Text="{Binding BundlesText}" />
+              <TextBlock Classes="small muted" Text="{Binding SizeText}" />
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Classes="small" Text="Mapping:" />
+                <TextBlock x:Name="MappingText" Classes="small" Classes.warning="{Binding IsMappingOutOfDate}" FontWeight="SemiBold" Text="{Binding MappingText}" />
+              </StackPanel>
+              <TextBlock Classes="small warning" TextWrapping="Wrap" IsVisible="{Binding IsMappingOutOfDate}" Text="{Binding MappingProblem}" />
+            </StackPanel>
+          </Border>
+          <!-- Settings -->
+          <Border x:Name="SettingsCard" Grid.Column="2" Classes="card">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="sectionHeader" Text="SETTINGS" />
+              <TextBlock x:Name="ShardsText" Classes="small" Text="{Binding ShardsText}" />
+              <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,8,Auto">
+                <TextBlock Classes="small" VerticalAlignment="Center" Text="Replicas" />
+                <NumericUpDown x:Name="ReplicasInput" Grid.Column="1" Width="120" HorizontalAlignment="Left" Minimum="0" Maximum="10" Increment="1" FormatString="0"
+                               Value="{Binding EditReplicas}" IsEnabled="{Binding CanMaintain}" />
+                <TextBlock Grid.Row="2" Classes="small" VerticalAlignment="Center" Text="Refresh interval" />
+                <TextBox x:Name="RefreshIntervalInput" Grid.Row="2" Grid.Column="1" Width="120" HorizontalAlignment="Left"
+                         Text="{Binding EditRefreshInterval}" IsEnabled="{Binding CanMaintain}" />
+              </Grid>
+              <TextBlock x:Name="ReplicaHintText" Classes="small warning" TextWrapping="Wrap" IsVisible="{Binding ReplicaHint, Converter={x:Static ObjectConverters.IsNotNull}}" Text="{Binding ReplicaHint}" />
+              <Button x:Name="ApplySettingsButton" Classes="outline" HorizontalAlignment="Left" Content="Apply"
+                      Command="{Binding AskApplySettingsCommand}" ToolTip.Tip="{Binding ActionToolTip}" ToolTip.ShowOnDisabled="True" />
+              <Border x:Name="ApplyConfirm" Classes="confirm" IsVisible="{Binding IsConfirmingApply}">
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                  <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="Change the live index's settings now?" />
+                  <Button x:Name="ConfirmApplyButton" Grid.Column="1" Classes="accent" Margin="12,0,6,0" Content="Apply" Command="{Binding ConfirmApplySettingsCommand}" />
+                  <Button Grid.Column="2" Classes="outline" Content="Cancel" Command="{Binding CancelApplySettingsCommand}" />
+                </Grid>
+              </Border>
+              <TextBlock x:Name="SettingsResultText" Classes="small muted" TextWrapping="Wrap" IsVisible="{Binding SettingsResult, Converter={x:Static ObjectConverters.IsNotNull}}" Text="{Binding SettingsResult}" />
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- Cluster -->
+        <Border x:Name="ClusterCard" Classes="card">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="sectionHeader" Text="CLUSTER" />
+            <TextBlock Classes="small muted" IsVisible="{Binding !HasCluster}" Text="The search cluster didn't answer." />
+            <TextBlock x:Name="ClusterText" FontWeight="SemiBold" IsVisible="{Binding HasCluster}" Text="{Binding ClusterText}" />
+            <ItemsControl x:Name="NodeList" ItemsSource="{Binding Nodes}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="health:InfoRow">
+                  <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,2">
+                    <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding Label}" />
+                    <TextBlock Classes="small muted" Text="{Binding Value}" />
+                    <TextBlock Classes="small muted" Text="{Binding Detail}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="label" Text="SHARDS" />
+            <ItemsControl x:Name="ShardList" ItemsSource="{Binding Shards}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Classes="small" TextWrapping="Wrap" Text="{Binding}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <!-- Recent rebuilds -->
+        <Border x:Name="RebuildsCard" Classes="card">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="sectionHeader" Text="LAST REBUILDS" />
+            <TextBlock Classes="small muted" IsVisible="{Binding !RecentRebuilds.Count}" Text="The index was never rebuilt." />
+            <ItemsControl x:Name="RebuildList" ItemsSource="{Binding RecentRebuilds}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="health:RebuildRowItem">
+                  <Grid ColumnDefinitions="130,160,90,*" Margin="0,2">
+                    <TextBlock Classes="small" Text="{Binding WhenText}" />
+                    <TextBlock Grid.Column="1" Classes="small" Text="{Binding Who}" />
+                    <TextBlock Grid.Column="2" Classes="small muted" Text="{Binding TookText}" />
+                    <TextBlock Grid.Column="3" Classes="small" Classes.warning="{Binding IsFailed}" TextWrapping="Wrap" Text="{Binding ResultText}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- The rebuild dialog, over the page. -->
+    <Border x:Name="RebuildDialog" Background="{DynamicResource ScOverlayBrush}" IsVisible="{Binding IsRebuildDialogOpen}">
+      <Border Classes="card" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="20,18">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="Rebuild the search index" />
+          <TextBlock TextWrapping="Wrap" Text="A new index is built from the database while search keeps using the current one; then searches move over at once." />
+          <TextBlock x:Name="RebuildWillWriteText" FontWeight="SemiBold" Text="{Binding RebuildWillWriteText}" />
+          <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,8,Auto">
+            <TextBlock Classes="small" VerticalAlignment="Center" Text="Shards" />
+            <NumericUpDown x:Name="RebuildShardsInput" Grid.Column="1" Width="120" HorizontalAlignment="Left" Minimum="1" Maximum="50" Increment="1" FormatString="0" Value="{Binding RebuildShards}" />
+            <TextBlock Grid.Row="2" Classes="small" VerticalAlignment="Center" Text="Replicas" />
+            <NumericUpDown x:Name="RebuildReplicasInput" Grid.Row="2" Grid.Column="1" Width="120" HorizontalAlignment="Left" Minimum="0" Maximum="10" Increment="1" FormatString="0" Value="{Binding RebuildReplicas}" />
+          </Grid>
+          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Search keeps working; changes made meanwhile are kept." />
+          <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+            <Button x:Name="CloseRebuildDialogButton" Classes="outline" Content="Cancel" Command="{Binding CloseRebuildDialogCommand}" />
+            <Button x:Name="StartRebuildButton" Classes="accent" Content="Start rebuild" Command="{Binding StartRebuildCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+  </Panel>
+</UserControl>

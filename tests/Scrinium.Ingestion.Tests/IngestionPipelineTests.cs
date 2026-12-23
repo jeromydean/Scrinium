@@ -740,7 +740,7 @@ public sealed class IngestionPipelineTests : IDisposable
     Assert.Equal(1, await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning(Rendered()).Object)));
 
     IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
-    Assert.Equal((IngestionStage.Failed, "No pages were found in empty.pdf."), (job.Stage, job.RejectionReason));
+    Assert.Equal((IngestionStage.Failed, SplitStage.NoPagesMessage), (job.Stage, job.RejectionReason));
     Assert.Equal(SourceFileStatus.Failed, (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Status);
   }
 

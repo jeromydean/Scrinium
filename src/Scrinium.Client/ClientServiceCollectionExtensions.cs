@@ -55,6 +55,9 @@ public static class ClientServiceCollectionExtensions
     services.AddTransient<UploadViewModel>();
     services.AddTransient<DocumentWorkspaceViewModel>();
     services.AddTransient<SystemStatusViewModel>();
+    services.AddTransient<SystemHealthViewModel>();
+    services.AddTransient<SearchIndexViewModel>();
+    services.AddTransient<SettingsViewModel>();
     // The Processing screen shows the same uploads as the main window's upload button and drop.
     services.AddTransient(provider =>
     {
@@ -69,7 +72,8 @@ public static class ClientServiceCollectionExtensions
         upload,
         provider.GetRequiredService<DocumentWorkspaceViewModel>(),
         provider.GetRequiredService<SystemStatusViewModel>(),
-        new ProcessingViewModel(apiClient, authentication, upload, provider.GetRequiredService<TimeProvider>()));
+        new ProcessingViewModel(apiClient, authentication, upload, provider.GetRequiredService<TimeProvider>()),
+        provider.GetRequiredService<SettingsViewModel>());
     });
     return services;
   }

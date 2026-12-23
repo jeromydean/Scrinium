@@ -54,6 +54,15 @@ public sealed class SearchRebuildSourceTests : IDisposable
   }
 
   [Fact]
+  public async Task CountBundlesAsync_ABundleWithoutSheets_IsNotCounted()
+  {
+    AddBundle(2);
+    AddBundle(0);
+
+    Assert.Equal((2L, 1L), (await _source.CountSheetsAsync(Ct), await _source.CountBundlesAsync(Ct)));
+  }
+
+  [Fact]
   public async Task CountAsync_Empty_IsZero()
   {
     Assert.Equal((0L, 0L), (await _source.CountSheetsAsync(Ct), await _source.CountBundlesAsync(Ct)));
@@ -61,7 +70,7 @@ public sealed class SearchRebuildSourceTests : IDisposable
 
   private Identity AddBundle(int sheets)
   {
-    SourceFile sourceFile = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), sheets);
+    SourceFile sourceFile = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), Math.Max(1, sheets));
     _database.Context.SourceFiles.Add(sourceFile);
     Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), ++_documentNumber, UploadedAt, TestPrincipals.Alice);
     _database.Context.Bundles.Add(bundle);

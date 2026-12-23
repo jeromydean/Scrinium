@@ -48,13 +48,14 @@ public static class RenderCommand
     catch (IngestionRejectedException ex)
     {
       File.WriteAllText(manifestPath, RenderManifest.ForRejection(ex.Message).ToJson());
-      error.WriteLine("render: rejected " + job.FileName + ": " + ex.Message + (ex.InnerException is null ? string.Empty : " (" + ex.InnerException.GetType().Name + ": " + ex.InnerException.Message + ")"));
+      error.WriteLine("render: rejected: " + ex.Message + (ex.InnerException is null ? string.Empty : " (" + ex.InnerException.GetType().Name + ": " + ex.InnerException.Message + ")"));
       return RenderExitCodes.Rejected;
     }
     catch (Exception ex)
     {
-      // Logged through standard error, which the parent records; the parent retries the stage.
-      error.WriteLine("render: failed on " + job.FileName + ": " + ex);
+      // Logged through standard error, which the parent records; the parent retries the stage. No file name: the
+      // end of standard error becomes the job's error, which admins see (ADMIN-1); the parent logs the name itself.
+      error.WriteLine("render: failed: " + ex);
       return RenderExitCodes.Failed;
     }
   }

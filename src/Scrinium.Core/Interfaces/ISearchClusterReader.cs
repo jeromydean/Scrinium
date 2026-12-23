@@ -1,3 +1,4 @@
+using Scrinium.Core.Health;
 using Scrinium.Core.Search;
 
 namespace Scrinium.Core.Interfaces;
@@ -10,4 +11,7 @@ public interface ISearchClusterReader
 
   /// <summary>The cluster's health, nodes and the shards of the indexes named <c>&lt;alias&gt;*</c>.</summary>
   Task<SearchClusterView> GetClusterAsync(CancellationToken ct = default);
+
+  /// <summary>The cluster's disk watermarks: set ones, else OpenSearch's defaults.</summary>
+  Task<DiskWatermarks> GetDiskWatermarksAsync(CancellationToken ct = default);
 }

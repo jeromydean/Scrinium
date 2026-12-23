@@ -1,3 +1,5 @@
+using Scrinium.Core.Health;
+
 namespace Scrinium.Infrastructure.Health;
 
 /// <summary>Timings of the health checks and heartbeats (ADMIN-1). Bound from the <c>Health</c> configuration section.</summary>
@@ -17,4 +19,7 @@ public sealed class HealthOptions
 
   /// <summary>A check that takes longer than this is unhealthy ("No answer within 5 s").</summary>
   public TimeSpan CheckTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+  /// <summary>When the health page reports a problem (<c>Health:Thresholds</c>).</summary>
+  public HealthThresholds Thresholds { get; set; } = new();
 }

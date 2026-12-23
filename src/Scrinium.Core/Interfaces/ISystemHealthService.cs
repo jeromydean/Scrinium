@@ -8,6 +8,13 @@ namespace Scrinium.Core.Interfaces;
 /// </summary>
 public interface ISystemHealthService
 {
-  /// <summary>Takes a snapshot: the API's own checks and every process's heartbeat.</summary>
+  /// <summary>
+  /// Takes a snapshot: the API's own checks, every process's heartbeat, the outbox, the processing queue, the search
+  /// index and cluster, and the database.
+  /// </summary>
   Task<HealthSnapshot> GetSnapshotAsync(CancellationToken ct = default);
+
+  /// <summary>The problems in <paramref name="snapshot"/>, worst first, by the configured thresholds and the current time.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="snapshot"/> is null.</exception>
+  IReadOnlyList<HealthProblem> ProblemsOf(HealthSnapshot snapshot);
 }

@@ -115,6 +115,7 @@ public sealed class AdminSearchIndexEndpointTests : IDisposable
     Guid id = body.GetProperty("id").GetGuid();
     Assert.Equal("/api/admin/search-index/rebuilds/" + id.ToString("D"), location?.OriginalString);
     Assert.Equal(("requested", 2, 1), (body.GetProperty("state").GetString(), body.GetProperty("shards").GetInt32(), body.GetProperty("replicas").GetInt32()));
+    Assert.False(string.IsNullOrEmpty(body.GetProperty("requestedByName").GetString()));
     await AssertEventByAdminAsync(OutboxMessageTypes.SearchIndexRebuildRequested);
   }
 

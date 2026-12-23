@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Options;
+using Scrinium.Client.Api;
 using Scrinium.Client.Authentication;
 
 namespace Scrinium.Client.ViewModels;
@@ -31,7 +32,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     UploadViewModel upload,
     DocumentWorkspaceViewModel documents,
     SystemStatusViewModel systemStatus,
-    ProcessingViewModel processing)
+    ProcessingViewModel processing,
+    SettingsViewModel settings)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(authentication);
@@ -41,6 +43,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     ArgumentNullException.ThrowIfNull(documents);
     ArgumentNullException.ThrowIfNull(systemStatus);
     ArgumentNullException.ThrowIfNull(processing);
+    ArgumentNullException.ThrowIfNull(settings);
     if (!ReferenceEquals(processing.Upload, upload))
     {
       throw new ArgumentException("The Processing screen must show the same uploads as the window.", nameof(processing));
@@ -53,6 +56,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Documents = documents;
     SystemStatus = systemStatus;
     Processing = processing;
+    Settings = settings;
     ApiBaseUrl = options.Value.ApiBaseUrl.ToString();
     ApiHost = options.Value.ApiBaseUrl.Authority;
     HidePlanned = options.Value.HidePlanned;
@@ -62,6 +66,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Upload.Finished += OnUploadFinished;
     Documents.PropertyChanged += OnDocumentsPropertyChanged;
     Processing.OpenRequested += OnProcessingOpenRequested;
+    Settings.ProcessingRequested += OnSettingsProcessingRequested;
     RefreshSignedIn();
   }
 
@@ -88,8 +93,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   private void OnSearchPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
   {
-    // A search typed in the top bar while Processing shows: its results come into view.
-    if (e.PropertyName == nameof(SearchViewModel.AnsweredQuery) && IsProcessingShown)
+    // A search typed in the top bar while Processing or Settings shows: its results come into view.
+    if (e.PropertyName == nameof(SearchViewModel.AnsweredQuery) && !IsDockShown)
     {
       ShowSearch();
     }
@@ -130,12 +135,50 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary>The Processing screen (UI-20).</summary>
   public ProcessingViewModel Processing { get; }
 
-  /// <summary>What is shown right of the rail: the dock or the Processing screen (UI-20). The dock stays loaded while hidden.</summary>
+  /// <summary>The Settings area (ADMIN-1, the rail's Admin).</summary>
+  public SettingsViewModel Settings { get; }
+
+  /// <summary>What is shown right of the rail: the dock, the Processing screen (UI-20) or Settings (ADMIN-1). The dock stays loaded while hidden.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(IsProcessingShown), nameof(IsDockShown), nameof(IsRailSearchActive), nameof(IsRailOpenActive))]
+  [NotifyPropertyChangedFor(nameof(IsProcessingShown), nameof(IsDockShown), nameof(IsSettingsShown), nameof(IsRailSearchActive), nameof(IsRailOpenActive))]
   public partial AppArea ActiveArea { get; private set; }
 
-  partial void OnActiveAreaChanged(AppArea value) => Processing.IsShown = IsSignedIn && value == AppArea.Processing;
+  partial void OnActiveAreaChanged(AppArea value) => UpdateAreaShown();
+
+  /// <summary><c>true</c> while the Settings area is shown.</summary>
+  public bool IsSettingsShown => ActiveArea == AppArea.Settings;
+
+  /// <summary>Who is signed in and what they may do (<c>GET /api/me</c>), or <c>null</c> while unknown or signed out.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(CanUseAdmin), nameof(IsAdminPlanned), nameof(CanMaintainSystem))]
+  public partial UserProfile? Profile { get; private set; }
+
+  partial void OnProfileChanged(UserProfile? value)
+  {
+    Settings.CanMaintain = CanMaintainSystem;
+    SystemStatus.SetHealthBadge(CanUseAdmin);
+    if (!CanUseAdmin && IsSettingsShown)
+    {
+      ActiveArea = AppArea.Search;
+    }
+
+    UpdateAreaShown();
+  }
+
+  /// <summary><c>true</c> when the rail's Admin opens Settings: the caller has <c>system.health</c> (ADMIN-1).</summary>
+  public bool CanUseAdmin => IsSignedIn && Profile?.Has(UserProfile.SystemHealth) == true;
+
+  /// <summary><c>true</c> when the rail's Admin is the planned part (UI-22): everyone without <c>system.health</c>.</summary>
+  public bool IsAdminPlanned => !CanUseAdmin;
+
+  /// <summary><c>true</c> when the caller may rebuild, change settings and retry (<c>system.maintain</c>).</summary>
+  public bool CanMaintainSystem => IsSignedIn && Profile?.Has(UserProfile.SystemMaintain) == true;
+
+  private void UpdateAreaShown()
+  {
+    Processing.IsShown = IsSignedIn && ActiveArea == AppArea.Processing;
+    Settings.IsShown = CanUseAdmin && ActiveArea == AppArea.Settings;
+  }
 
   /// <summary><c>true</c> while the Processing screen is shown.</summary>
   public bool IsProcessingShown => ActiveArea == AppArea.Processing;
@@ -176,7 +219,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary><c>true</c> while a user is signed in.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(IsSignedOut))]
-  [NotifyPropertyChangedFor(nameof(CanUseDocuments))]
+  [NotifyPropertyChangedFor(nameof(CanUseDocuments), nameof(CanUseAdmin), nameof(IsAdminPlanned), nameof(CanMaintainSystem))]
   public partial bool IsSignedIn { get; private set; }
 
   /// <summary><c>true</c> while nobody is signed in.</summary>
@@ -342,6 +385,27 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
   }
 
+  /// <summary>Shows the Settings area (the rail's Admin) for a caller with <c>system.health</c>.</summary>
+  [RelayCommand]
+  private void ShowSettings()
+  {
+    if (CanUseAdmin)
+    {
+      ActiveArea = AppArea.Settings;
+    }
+  }
+
+  /// <summary>Shows Settings at System status (the status bar's problems badge).</summary>
+  [RelayCommand]
+  private void ShowSystemStatus()
+  {
+    if (CanUseAdmin)
+    {
+      Settings.Select(SettingsPage.SystemStatus);
+      ActiveArea = AppArea.Settings;
+    }
+  }
+
   /// <summary>Shows the dock with the search tab active (the rail's Search).</summary>
   [RelayCommand]
   private void ShowSearch()
@@ -358,10 +422,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Documents.ActivateLastDocument();
   }
 
-  /// <summary>Leaves the Processing screen for the dock as it was (Escape). Returns <c>false</c> when it was not shown.</summary>
+  /// <summary>Leaves the Processing screen or Settings for the dock as it was (Escape). Returns <c>false</c> when neither was shown.</summary>
   public bool LeaveProcessing()
   {
-    if (!IsProcessingShown)
+    if (!IsProcessingShown && !IsSettingsShown)
     {
       return false;
     }
@@ -416,14 +480,45 @@ public sealed partial class MainWindowViewModel : ObservableObject
     if (IsSignedIn)
     {
       SystemStatus.Start();
-      Processing.IsShown = IsProcessingShown;
+      UpdateAreaShown();
+
+      // Not awaited: the Admin rail turns on when the answer comes. Never faults.
+      _ = LoadProfileAsync();
     }
     else
     {
       SystemStatus.Stop();
       Processing.Clear();
+      Settings.Clear();
+      Profile = null;
       ActiveArea = AppArea.Search;
     }
+  }
+
+  // Asks who the caller is; without an answer the caller has no admin permissions.
+  private async Task LoadProfileAsync()
+  {
+    try
+    {
+      UserProfile profile = await _apiClient.GetMeAsync();
+      Profile = IsSignedIn ? profile : null;
+    }
+    catch (ScriniumApiException)
+    {
+      Profile = null;
+    }
+  }
+
+  // A page's button that leads to the Processing screen, at the right tab.
+  private void OnSettingsProcessingRequested(object? sender, Api.UploadListFilter filter)
+  {
+    if (!IsSignedIn)
+    {
+      return;
+    }
+
+    ActiveArea = AppArea.Processing;
+    Processing.SelectFilterCommand.Execute(filter);
   }
 
   private void OnDocumentsPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

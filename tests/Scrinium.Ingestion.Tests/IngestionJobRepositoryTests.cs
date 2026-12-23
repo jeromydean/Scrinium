@@ -71,6 +71,30 @@ public sealed class IngestionJobRepositoryTests : IDisposable
   }
 
   [Fact]
+  public async Task ClaimAsync_LeaseRanOut_TakesItOverAndRecordsLeaseLost()
+  {
+    IngestionJob job = await AddJobAsync(Now.AddMinutes(-1));
+    await ClaimAsync(WorkerA);
+    _time.Advance(Lease + TimeSpan.FromSeconds(1));
+
+    IngestionJob? claimed = await ClaimAsync(WorkerB);
+
+    Assert.Equal((job.Id, WorkerB), (claimed?.Id, claimed?.LockedBy));
+    IngestionJobEvent lost = Assert.Single(await _repository.GetEventsAsync(job.Id, TestContext.Current.CancellationToken), e => e.Kind == IngestionJobEventKind.LeaseLost);
+    Assert.Equal((IngestionStage.Split, IngestionJobRepository.LeaseLostDetail, _time.GetUtcNow().UtcDateTime), (lost.Stage, lost.Detail, lost.At));
+  }
+
+  [Fact]
+  public async Task ClaimAsync_JobNobodyHeld_RecordsNoLeaseLost()
+  {
+    IngestionJob job = await AddJobAsync(Now.AddMinutes(-1));
+
+    await ClaimAsync(WorkerA);
+
+    Assert.DoesNotContain(await _repository.GetEventsAsync(job.Id, TestContext.Current.CancellationToken), e => e.Kind == IngestionJobEventKind.LeaseLost);
+  }
+
+  [Fact]
   public async Task ClaimAsync_JobNotDueYet_IsSkipped()
   {
     await AddJobAsync(Now.AddSeconds(1));

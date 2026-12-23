@@ -223,7 +223,7 @@ public sealed class ConversionPipelineTests : IDisposable
     await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object));
 
     IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
-    Assert.Equal((IngestionStage.Failed, "No pages were found in Report.docx."), (job.Stage, job.RejectionReason));
+    Assert.Equal((IngestionStage.Failed, SplitStage.NoPagesMessage), (job.Stage, job.RejectionReason));
     List<SourceFile> files = await Db.SourceFiles.ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal(2, files.Count);
     Assert.All(files, f => Assert.Equal(SourceFileStatus.Failed, f.Status));

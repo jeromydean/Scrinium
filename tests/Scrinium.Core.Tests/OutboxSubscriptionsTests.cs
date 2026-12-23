@@ -10,8 +10,15 @@ public sealed class OutboxSubscriptionsTests
   [InlineData(OutboxMessageTypes.SearchIndexRebuildCancelled)]
   [InlineData(OutboxMessageTypes.SearchIndexRebuildFinished)]
   [InlineData(OutboxMessageTypes.SearchIndexSettingsChanged)]
+  [InlineData(OutboxMessageTypes.OutboxDeliveriesRetried)]
   public void ConsumersOf_SearchIndexAdminEvent_IsKeptForTheLogWithNoConsumer(string type)
   {
     Assert.Empty(OutboxSubscriptions.Default.ConsumersOf(type));
+  }
+
+  [Fact]
+  public void Consumers_Default_ListsTheSearchIndexerOnce()
+  {
+    Assert.Equal([OutboxSubscriptions.SearchIndexer], OutboxSubscriptions.Default.Consumers);
   }
 }

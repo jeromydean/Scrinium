@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Scrinium.Client.Api;
+using Scrinium.Client.Api.Health;
 
 namespace Scrinium.Client;
 
@@ -28,6 +29,17 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string IndexStatusPath = "api/status/index";
   private const string UploadsPath = "api/uploads";
   private const string PrincipalsPath = "api/principals";
+  private const string MePath = "api/me";
+  private const string HealthPath = "api/admin/health";
+  private const string HealthSummaryPath = "api/admin/health/summary";
+  private const string OutboxPath = "api/admin/outbox";
+  private const string DeadLetterRetryPath = "api/admin/outbox/dead-letters/retry";
+  private const string UploadStatsPath = "api/admin/stats/uploads";
+  private const string StageTimesPath = "api/admin/stats/stage-times";
+  private const string SearchIndexPath = "api/admin/search-index";
+  private const string SearchClusterPath = "api/admin/search-cluster";
+  private const string RebuildsPath = "api/admin/search-index/rebuilds";
+  private const string SearchIndexSettingsPath = "api/admin/search-index/settings";
   private const int MaxServerMessageLength = 300;
 
   private const string UnreachableMessage = "The API cannot be reached.";
@@ -369,14 +381,91 @@ public sealed class ScriniumApiClient : IScriniumApiClient
 
   private static bool IsComplete(PrincipalSummary principal) => principal is { Kind: not null, DisplayName: not null };
 
+  public Task<UserProfile> GetMeAsync(CancellationToken ct = default) =>
+    GetJsonAsync<UserProfile>(MePath, m => m.Permissions is not null, ct);
+
+  public Task<HealthReport> GetHealthAsync(CancellationToken ct = default) =>
+    GetJsonAsync<HealthReport>(HealthPath, IsComplete, ct);
+
+  public Task<HealthSummary> GetHealthSummaryAsync(CancellationToken ct = default) =>
+    GetJsonAsync<HealthSummary>(HealthSummaryPath, s => s.Critical >= 0 && s.Warning >= 0, ct);
+
+  public Task<OutboxReport> GetOutboxAsync(CancellationToken ct = default) =>
+    GetJsonAsync<OutboxReport>(
+      OutboxPath,
+      o => o.Consumers is not null && o.DeadLetterGroups is not null && o.DeadLetterGroups.All(g => g is { Key: not null, Sample: not null, MessageTypes: not null }),
+      ct);
+
+  public async Task<int> RetryDeadLettersAsync(string? group, CancellationToken ct = default)
+  {
+    object body = group is null ? new { all = true } : new { group };
+    RetryAnswer answer = await SendJsonAsync<RetryAnswer>(HttpMethod.Post, DeadLetterRetryPath, body, a => a.Retried >= 0, ct);
+    return answer.Retried;
+  }
+
+  public Task<UploadStats> GetUploadStatsAsync(int days, string timeZone, CancellationToken ct = default) =>
+    GetJsonAsync<UploadStats>(StatsPath(UploadStatsPath, days, timeZone), s => s.Days is not null, ct);
+
+  public Task<StageTimes> GetStageTimesAsync(int days, string timeZone, CancellationToken ct = default) =>
+    GetJsonAsync<StageTimes>(StatsPath(StageTimesPath, days, timeZone), s => s.Stages is not null && s.Stages.All(t => t.Stage is not null), ct);
+
+  public Task<SearchIndexReport> GetSearchIndexAsync(CancellationToken ct = default) =>
+    GetJsonAsync<SearchIndexReport>(
+      SearchIndexPath,
+      r => r is { Alias: not null, Mapping: not null, RefreshInterval: not null, RecentRebuilds: not null } && r.RecentRebuilds.All(IsComplete) && (r.ActiveRebuild is null || IsComplete(r.ActiveRebuild)),
+      ct);
+
+  public Task<SearchClusterReport> GetSearchClusterAsync(CancellationToken ct = default) =>
+    GetJsonAsync<SearchClusterReport>(
+      SearchClusterPath,
+      c => c is { Name: not null, Health: not null, Nodes: not null, Shards: not null } && c.Nodes.All(n => n is { Name: not null, Roles: not null }) && c.Shards.All(s => s is { Index: not null, State: not null }),
+      ct);
+
+  public Task<SearchIndexRebuild> StartSearchIndexRebuildAsync(int shards, int replicas, CancellationToken ct = default) =>
+    SendJsonAsync<SearchIndexRebuild>(HttpMethod.Post, RebuildsPath, new { shards, replicas }, IsComplete, ct);
+
+  public Task<SearchIndexRebuild> CancelSearchIndexRebuildAsync(Guid rebuildId, CancellationToken ct = default) =>
+    SendJsonAsync<SearchIndexRebuild>(HttpMethod.Delete, RebuildsPath + "/" + Uri.EscapeDataString(rebuildId.ToString("D")), null, IsComplete, ct);
+
+  public Task<SearchIndexSettingsResult> ChangeSearchIndexSettingsAsync(int replicas, string refreshInterval, CancellationToken ct = default)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(refreshInterval);
+    return SendJsonAsync<SearchIndexSettingsResult>(HttpMethod.Put, SearchIndexSettingsPath, new { replicas, refreshInterval }, r => r is { Index: not null, RefreshInterval: not null }, ct);
+  }
+
+  private static string StatsPath(string path, int days, string timeZone)
+  {
+    ArgumentOutOfRangeException.ThrowIfLessThan(days, 1);
+    ArgumentException.ThrowIfNullOrWhiteSpace(timeZone);
+    return path + BuildQueryString([new("days", days.ToString(CultureInfo.InvariantCulture)), new("tz", timeZone)]);
+  }
+
+  private static bool IsComplete(HealthReport report) =>
+    report is { Checks: not null, Instances: not null, Problems: not null, Outbox: not null, Processing: not null, Capacity: not null }
+    && report.Checks.All(IsComplete)
+    && report.Instances.All(i => i is { InstanceId: not null, Service: not null, Host: not null, Version: not null, State: not null, Checks: not null } && i.Checks.All(IsComplete))
+    && report.Problems.All(p => p is { Code: not null, Severity: not null, Title: not null, Explanation: not null, Action: not null })
+    && report.Outbox.All(o => o.Consumer is not null)
+    && report.Processing is { Stages: not null, RunningByInstance: not null, Stuck: not null, Failures: not null }
+    && report.Processing.Stages.All(s => s.Stage is not null)
+    && report.Processing.Stuck.All(s => s.Stage is not null)
+    && report.Processing.Failures.All(f => f is { Stage: not null, Reason: not null })
+    && report.Capacity is { Nodes: not null, LargestTables: not null }
+    && report.Capacity.Nodes.All(n => n is { Name: not null, Level: not null })
+    && report.Capacity.LargestTables.All(t => t.Name is not null);
+
+  private static bool IsComplete(DependencyCheck check) => check is { Name: not null, Status: not null, Description: not null };
+
+  private static bool IsComplete(SearchIndexRebuild rebuild) => rebuild.State is not null;
+
   // Sends a JSON body and reads a JSON answer; one that is missing or fails isComplete is unreadable.
-  private async Task<T> SendJsonAsync<T>(HttpMethod method, string path, object body, Func<T, bool> isComplete, CancellationToken ct)
+  private async Task<T> SendJsonAsync<T>(HttpMethod method, string path, object? body, Func<T, bool> isComplete, CancellationToken ct)
     where T : class
   {
     try
     {
       using (CancellationTokenSource timeout = CreateApiTimeout(ct))
-      using (HttpRequestMessage request = new(method, path) { Content = JsonContent.Create(body, options: JsonSerializerOptions.Web) })
+      using (HttpRequestMessage request = new(method, path) { Content = body is null ? null : JsonContent.Create(body, options: JsonSerializerOptions.Web) })
       using (HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token))
       {
         await ThrowIfFailedAsync(response, timeout.Token);
@@ -745,4 +834,6 @@ public sealed class ScriniumApiClient : IScriniumApiClient
 
     return builder.ToString();
   }
+
+  private sealed record RetryAnswer(int Retried);
 }

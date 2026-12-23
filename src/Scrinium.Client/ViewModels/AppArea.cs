@@ -8,4 +8,7 @@ public enum AppArea
 
   /// <summary>The Processing screen.</summary>
   Processing,
+
+  /// <summary>The Settings area (ADMIN-1): System status and Search index.</summary>
+  Settings,
 }

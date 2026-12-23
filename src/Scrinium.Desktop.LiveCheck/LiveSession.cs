@@ -59,6 +59,17 @@ public sealed class LiveSession
     _log = log;
   }
 
+  /// <summary>
+  /// Returns a session for another window (a second user's, ADMIN-1) that writes its notes and
+  /// screenshots where this one does.
+  /// </summary>
+  /// <param name="window">The other shown, signed-in window.</param>
+  /// <param name="viewModel">Its view model.</param>
+  /// <param name="apiClient">Its signed-in API client.</param>
+  /// <param name="upload">The document uploaded for it.</param>
+  public LiveSession For(MainWindow window, MainWindowViewModel viewModel, IScriniumApiClient apiClient, LiveUpload upload) =>
+    new(window, viewModel, apiClient, upload, OutputDirectory, _timeProvider, _log);
+
   /// <summary>The real main window.</summary>
   public MainWindow Window { get; }
 

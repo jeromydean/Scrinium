@@ -25,6 +25,7 @@ public sealed class OutboxSubscriptions
     [OutboxMessageTypes.SearchIndexRebuildCancelled] = [],
     [OutboxMessageTypes.SearchIndexRebuildFinished] = [],
     [OutboxMessageTypes.SearchIndexSettingsChanged] = [],
+    [OutboxMessageTypes.OutboxDeliveriesRetried] = [],
   });
 
   private readonly FrozenDictionary<string, IReadOnlyList<string>> _consumersByType;
@@ -36,6 +37,9 @@ public sealed class OutboxSubscriptions
     ArgumentNullException.ThrowIfNull(consumersByType);
     _consumersByType = consumersByType.ToFrozenDictionary(StringComparer.Ordinal);
   }
+
+  /// <summary>Every consumer that receives at least one message type, in name order.</summary>
+  public IReadOnlyList<string> Consumers => _consumersByType.Values.SelectMany(c => c).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
 
   /// <summary>Returns the consumers subscribed to a message type.</summary>
   /// <exception cref="ArgumentException">The type is not mapped, so an event of it would never be read.</exception>

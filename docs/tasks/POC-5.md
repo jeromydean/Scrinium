@@ -6,7 +6,13 @@
 
 **Needs:** POC-3 (permissions, `ICurrentPrincipal`, AUDIT-0's actor) and **POC-4** (the Settings area and its navigation, `GET /api/me` with the caller's permissions, the index behind an alias with `EnsureSchemaAsync` adding new fields). If POC-4 changed a name this spec uses, follow POC-4's code and note it in **Decided during build**.
 
-**How to build it:** six slices, in this order. Each passes the Definition of done on its own. Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev stack after slice 2 (`.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`) and say so in the task notes.
+**How to build it:** six slices, in this order, built as one unit of work. Each slice writes every test its **Done when** lists, but what gets *run* is tiered to save time and tokens (decided by the user 2026-12-23):
+
+- **While building a slice:** only the test projects it touches, with `--filter`.
+- **At the end of each slice (the slice check):** `dotnet format`, `dotnet build`, the full `dotnet test`, and `.\docker\container-tests.ps1 -Filter <Class>` for each container test class the slice adds or changes. A slice's "Definition of done passes, container tests included" means this check. Pipe test output through a filter that keeps summary lines and failures only (e.g. `| Select-String -Pattern 'Passed!|Failed!|error|\[FAIL\]'`).
+- **After slice 6 (the full Definition of done):** the whole sequence from `AGENTS.md`, the full `.\docker\container-tests.ps1` and the `document-properties` live check included. Copy the command summary lines into the final reply only, not after each slice.
+
+Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev stack after slice 2 (`.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`) and say so in the task notes.
 
 1. **Lists and permissions:** tags and document types, the Records manager role, the list API, the doc updates.
 2. **Properties on the bundle:** title, type and tags stored, edited through the API with optimistic concurrency, indexed and searchable, shown with the title fallback.

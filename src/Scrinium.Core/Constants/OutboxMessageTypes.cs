@@ -51,4 +51,10 @@ public static class OutboxMessageTypes
   /// <see cref="Outbox.OutboxPayload.For{T}"/> with the old and new values.
   /// </summary>
   public const string SearchIndexSettingsChanged = "SearchIndexSettingsChanged";
+
+  /// <summary>
+  /// An admin retried dead outbox deliveries (ADMIN-1). Kept for the log (AUDIT-1 adds a reader). The payload is
+  /// <see cref="Outbox.OutboxPayload.For{T}"/> with a <see cref="Outbox.DeadLettersRetried"/>.
+  /// </summary>
+  public const string OutboxDeliveriesRetried = "OutboxDeliveriesRetried";
 }

@@ -1,4 +1,5 @@
 using Scrinium.Client.Api;
+using Scrinium.Client.Api.Health;
 
 namespace Scrinium.Client;
 
@@ -139,4 +140,56 @@ public interface IScriniumApiClient
   /// <summary>Registers a provider group by its id, for a group nobody has signed in with yet (<c>POST /api/principals/groups</c>).</summary>
   /// <exception cref="ScriniumApiException">The call failed.</exception>
   Task<PrincipalSummary> RegisterGroupAsync(string groupId, CancellationToken ct = default);
+
+  /// <summary>Who the caller is and what they may do (<c>GET /api/me</c>, POC-4).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<UserProfile> GetMeAsync(CancellationToken ct = default);
+
+  /// <summary>The System status page's snapshot (<c>GET /api/admin/health</c>, ADMIN-1; needs <c>system.health</c>).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<HealthReport> GetHealthAsync(CancellationToken ct = default);
+
+  /// <summary>The problem counts for the status bar's badge (<c>GET /api/admin/health/summary</c>, ADMIN-1).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<HealthSummary> GetHealthSummaryAsync(CancellationToken ct = default);
+
+  /// <summary>The outbox consumers and the dead deliveries by reason (<c>GET /api/admin/outbox</c>, ADMIN-1).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<OutboxReport> GetOutboxAsync(CancellationToken ct = default);
+
+  /// <summary>
+  /// Retries the dead deliveries of one reason (<paramref name="group"/>), or all of them when it is <c>null</c>
+  /// (<c>POST /api/admin/outbox/dead-letters/retry</c>, ADMIN-1; needs <c>system.maintain</c>).
+  /// </summary>
+  /// <returns>How many deliveries are tried again.</returns>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<int> RetryDeadLettersAsync(string? group, CancellationToken ct = default);
+
+  /// <summary>Uploads per day for the last <paramref name="days"/> days in <paramref name="timeZone"/>, an IANA id (<c>GET /api/admin/stats/uploads</c>).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<UploadStats> GetUploadStatsAsync(int days, string timeZone, CancellationToken ct = default);
+
+  /// <summary>Time per stage over the last <paramref name="days"/> days in <paramref name="timeZone"/> (<c>GET /api/admin/stats/stage-times</c>).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<StageTimes> GetStageTimesAsync(int days, string timeZone, CancellationToken ct = default);
+
+  /// <summary>The search index, its settings and rebuilds (<c>GET /api/admin/search-index</c>, ADMIN-1).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<SearchIndexReport> GetSearchIndexAsync(CancellationToken ct = default);
+
+  /// <summary>The search cluster's health, nodes and shards (<c>GET /api/admin/search-cluster</c>, ADMIN-1).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<SearchClusterReport> GetSearchClusterAsync(CancellationToken ct = default);
+
+  /// <summary>Starts a rebuild into a new index (<c>POST /api/admin/search-index/rebuilds</c>, ADMIN-1; needs <c>system.maintain</c>).</summary>
+  /// <exception cref="ScriniumApiException">The call failed, e.g. a rebuild is already running.</exception>
+  Task<SearchIndexRebuild> StartSearchIndexRebuildAsync(int shards, int replicas, CancellationToken ct = default);
+
+  /// <summary>Cancels a rebuild (<c>DELETE /api/admin/search-index/rebuilds/{id}</c>, ADMIN-1; needs <c>system.maintain</c>).</summary>
+  /// <exception cref="ScriniumApiException">The call failed, e.g. it has already ended.</exception>
+  Task<SearchIndexRebuild> CancelSearchIndexRebuildAsync(Guid rebuildId, CancellationToken ct = default);
+
+  /// <summary>Changes the live index's replicas and refresh interval (<c>PUT /api/admin/search-index/settings</c>, ADMIN-1; needs <c>system.maintain</c>).</summary>
+  /// <exception cref="ScriniumApiException">The call failed, e.g. a value out of range.</exception>
+  Task<SearchIndexSettingsResult> ChangeSearchIndexSettingsAsync(int replicas, string refreshInterval, CancellationToken ct = default);
 }

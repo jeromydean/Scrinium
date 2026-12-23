@@ -9,6 +9,7 @@
         xmlns:shell="using:Scrinium.Desktop.Views.Shell"
         xmlns:dock="using:Dock.Avalonia.Controls"
         xmlns:processing="using:Scrinium.Desktop.Views.Processing"
+        xmlns:settings="using:Scrinium.Desktop.Views.Settings"
         x:Class="Scrinium.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="Scrinium"
@@ -47,6 +48,7 @@
         <!-- The search tab and the document tabs; the code-behind gives it its factory and layout. -->
         <dock:DockControl x:Name="DocumentDock" InitializeLayout="False" InitializeFactory="True" IsVisible="{Binding IsDockShown}" />
         <processing:ProcessingView x:Name="ProcessingArea" IsVisible="{Binding IsProcessingShown}" />
+        <settings:SettingsView x:Name="SettingsArea" DataContext="{Binding Settings}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSettingsShown, FallbackValue=False}" />
       </Panel>
     </DockPanel>
 
