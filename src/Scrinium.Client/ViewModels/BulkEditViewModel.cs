@@ -44,6 +44,12 @@ public sealed partial class BulkEditViewModel : ObservableObject
   [ObservableProperty]
   public partial bool IsTagPopupOpen { get; set; }
 
+  /// <summary>The "what changes" notice shown before a bulk change that adds or removes an Access tag (POC-5b).</summary>
+  public AccessTagNoticeViewModel Notice { get; } = new();
+
+  /// <summary>The notice's heading for a bulk change.</summary>
+  public const string NoticeHeading = "This change affects access";
+
   /// <summary>Bulk Tag's tags matching the typed text: ticked, partly ticked or not.</summary>
   public ObservableCollection<BulkTagOption> TagOptions { get; } = [];
 
@@ -167,6 +173,11 @@ public sealed partial class BulkEditViewModel : ObservableObject
     }
 
     Dictionary<Guid, TagSummary> names = _allOptions.ToDictionary(o => o.Tag.Id, o => o.Tag);
+    if (add.Concat(remove).Any(id => names.TryGetValue(id, out TagSummary? tag) && tag.IsAccess) && !await ConfirmAccessChangeAsync(selected, add, remove))
+    {
+      return;
+    }
+
     await RunAsync(async () =>
     {
       IReadOnlyList<BulkTagsResult> results = await _apiClient.ChangeTagsAsync(selected.Select(r => r.BundleId).ToList(), add, remove);
@@ -176,6 +187,19 @@ public sealed partial class BulkEditViewModel : ObservableObject
       _undo = changed.Count == 0 ? null : () => UndoTagsAsync(selected, changed, names);
       CanUndo = _undo is not null;
     });
+  }
+
+  // Shows what the change does to access, summed over the documents; false when the user cancels or the question failed.
+  private async Task<bool> ConfirmAccessChangeAsync(IReadOnlyList<SearchResultItem> selected, IReadOnlyList<Guid> add, IReadOnlyList<Guid> remove)
+  {
+    IReadOnlyList<AccessTagEffectLine>? lines = null;
+    await RunAsync(async () => lines = await _apiClient.GetBulkTagEffectAsync(selected.Select(r => r.BundleId).ToList(), add, remove));
+    if (lines is null)
+    {
+      return false;
+    }
+
+    return lines.Count == 0 || await Notice.AskAsync(NoticeHeading, "Apply", lines);
   }
 
   /// <summary>Set type: opens the list of active types.</summary>
@@ -254,7 +278,8 @@ public sealed partial class BulkEditViewModel : ObservableObject
     return selected.Where(r => ids.Contains(r.BundleId));
   }
 
-  private static List<HitTag> HitTags(SearchResultItem row) => row.Tags.Select(t => new HitTag(t.Id, t.Name, t.Swatch.Name)).ToList();
+  private static List<HitTag> HitTags(SearchResultItem row) =>
+    row.Tags.Select(t => new HitTag(t.Id, t.Name, t.Swatch.Name, t.IsAccess ? TagKinds.Access : TagKinds.Tag)).ToList();
 
   private static HitDocumentType? HitType(SearchResultItem row) =>
     row.DocumentTypeId is Guid id && row.DocumentTypeName is { } name ? new HitDocumentType(id, name) : null;
@@ -269,7 +294,7 @@ public sealed partial class BulkEditViewModel : ObservableObject
       foreach (SearchResultItem row in selected.Where(r => r.BundleId == result.BundleId))
       {
         List<HitTag> tags = HitTags(row).Where(t => !removed.Contains(t.Id)).ToList();
-        tags.AddRange(added.Where(id => tags.All(t => t.Id != id) && names.ContainsKey(id)).Select(id => new HitTag(id, names[id].Name, names[id].Color)));
+        tags.AddRange(added.Where(id => tags.All(t => t.Id != id) && names.ContainsKey(id)).Select(id => new HitTag(id, names[id].Name, names[id].Color, names[id].Kind)));
         row.ApplyProperties(HitType(row), tags);
       }
     }

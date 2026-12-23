@@ -24,7 +24,7 @@ namespace Scrinium.Desktop.LiveCheck;
 internal static class Program
 {
   // Add a new check here (one per UI behavior; see Checks/).
-  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new ShellCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck(), new SearchScreenCheck(), new PlannedCheck(), new DocumentTabsCheck(), new SideBySideCheck(), new InspectorCheck(), new StatusBarCheck(), new ProcessingCheck(), new AccessCheck(), new SystemHealthCheck(), new HelpMenuCheck(), new SimilarCheck(), new DocumentPropertiesCheck()];
+  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new ShellCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck(), new SearchScreenCheck(), new PlannedCheck(), new DocumentTabsCheck(), new SideBySideCheck(), new InspectorCheck(), new StatusBarCheck(), new ProcessingCheck(), new AccessCheck(), new SystemHealthCheck(), new HelpMenuCheck(), new SimilarCheck(), new DocumentPropertiesCheck(), new AccessTagsCheck()];
 
   // Checks that need the real desktop platform and real web views; run with --real-window (DOCK-1).
   private static readonly ILiveCheck[] RealWindowChecks = [new DockingWebViewCheck(), new ViewerWebViewCheck()];

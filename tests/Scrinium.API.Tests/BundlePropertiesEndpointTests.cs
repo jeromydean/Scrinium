@@ -268,6 +268,7 @@ public sealed class BundlePropertiesEndpointTests : IClassFixture<ScriniumApiFac
   [InlineData(0, 0, 0, true, AddableTagsResponse.NoTags)]
   [InlineData(0, 0, 0, false, AddableTagsResponse.NotAllowed)]
   [InlineData(3, 0, 0, false, AddableTagsResponse.NotAllowed)]
+  [InlineData(1, 0, 0, true, AddableTagsResponse.NoTags)]
   [InlineData(3, 3, 0, true, AddableTagsResponse.AllApplied)]
   [InlineData(3, 3, 1, true, null)]
   public void ReasonFor_Counts_ReturnsTheReason(int active, int allowed, int addable, bool canCreate, string? expected)

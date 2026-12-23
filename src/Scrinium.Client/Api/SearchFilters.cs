@@ -48,4 +48,7 @@ public sealed record SearchFilters
 
   /// <summary>Tag ids (<c>tag</c>), any of which matches.</summary>
   public IReadOnlyList<Guid> TagIds { get; init; } = [];
+
+  /// <summary>Only documents carrying an Access tag the caller's groups may remove (POC-5b, <c>routedToMe=true</c>).</summary>
+  public bool RoutedToMe { get; init; }
 }

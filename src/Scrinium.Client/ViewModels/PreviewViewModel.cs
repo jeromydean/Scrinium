@@ -59,6 +59,12 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   /// <summary>Raised when a tag was created from the Details tab (POC-5): the app's tag lists should reload.</summary>
   public event EventHandler? TagCreated;
 
+  /// <summary>
+  /// Raised with the document's title when the user removed an Access tag in the preview's details and can no
+  /// longer see the document (POC-5b); the status bar says so.
+  /// </summary>
+  public event EventHandler<string>? DocumentHandedOn;
+
   /// <summary>The previewed result, or <c>null</c> while the pane is closed.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(IsOpen), nameof(Title))]
@@ -178,6 +184,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     Details = new InspectorViewModel(_apiClient, item.BundleId);
     Details.Properties.TagFilterRequested += OnDetailsTagFilterRequested;
     Details.Properties.TagCreated += (_, _) => TagCreated?.Invoke(this, EventArgs.Empty);
+    Details.Properties.HandedOn += (_, _) => DocumentHandedOn?.Invoke(this, item.Title);
     Placeholder = placeholder ?? item.Image;
     Facts = DescribeFacts(item, -1, 0);
     foreach (MatchingPage hit in item.MatchingPages)

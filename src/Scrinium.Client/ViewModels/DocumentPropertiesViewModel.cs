@@ -48,6 +48,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   private List<DocumentTypeSummary> _types = [];
   private List<TagSummary> _addable = [];
   private bool _canCreateTag;
+  private Dictionary<Guid, IReadOnlyList<AccessTagGrant>>? _accessGrants;
   private Func<Task>? _undo;
   private Func<Task>? _retry;
   private CancellationTokenSource? _savedNoticeTimer;
@@ -81,6 +82,18 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   /// <summary>Raised when a tag chip (not its ✕) is clicked: Search should open filtered by the tag.</summary>
   public event EventHandler<TagChipItem>? TagFilterRequested;
 
+  /// <summary>Raised after adding or removing an Access tag changed who may see the document (POC-5b): the access section reloads.</summary>
+  public event EventHandler? AccessChanged;
+
+  /// <summary>
+  /// Raised when the user removed an Access tag and can no longer see the document (POC-5b, choice 9): its tab
+  /// closes and the status bar says so.
+  /// </summary>
+  public event EventHandler? HandedOn;
+
+  /// <summary>The "what changes" notice shown before an Access tag is added or removed (POC-5b).</summary>
+  public AccessTagNoticeViewModel Notice { get; } = new();
+
   /// <summary>The document.</summary>
   public Guid BundleId { get; }
 
@@ -104,11 +117,17 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
 
   /// <summary><c>true</c> after the document went away or access was lost: everything is read-only.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(CanChange), nameof(EditDisabledReason), nameof(IsTypePickerEnabled), nameof(TypePickerTooltip), nameof(CanAddTag), nameof(AddTagTooltip), nameof(EditTitleTooltip))]
+  [NotifyPropertyChangedFor(nameof(CanChange), nameof(CanChangeTags), nameof(EditDisabledReason), nameof(IsTypePickerEnabled), nameof(TypePickerTooltip), nameof(CanAddTag), nameof(AddTagTooltip), nameof(EditTitleTooltip))]
   public partial bool IsLocked { get; private set; }
 
   /// <summary><c>true</c> while the user may change the fields.</summary>
   public bool CanChange => CanEdit && !IsLocked;
+
+  /// <summary>
+  /// Whether a tag chip's ✕ may be used: the server decides per tag (<see cref="PropertyTagItem.CanRemove"/>), since
+  /// an Access tag's delegation lets people with Read remove it (POC-5b).
+  /// </summary>
+  public bool CanChangeTags => !IsLocked;
 
   /// <summary>The pencil's tooltip when it's disabled, or <c>null</c>.</summary>
   public string? EditDisabledReason => IsLocked ? LostAccessMessage : CanEdit ? null : ReadOnlyReason;
@@ -176,7 +195,8 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   /// Whether "+ Add" is enabled: something to add, or nothing to add (no tags yet, or every tag already on the
   /// document) but the user may create one (decision 11).
   /// </summary>
-  public bool CanAddTag => CanChange && (AddableReason is null || (_canCreateTag && AddableReason is Api.AddableTags.NoTags or Api.AddableTags.AllApplied));
+  /// <remarks>People with Read only may still add an Access tag delegated to them (POC-5b), when the server offers one.</remarks>
+  public bool CanAddTag => !IsLocked && (CanEdit || _addable.Count > 0) && (AddableReason is null || (_canCreateTag && AddableReason is Api.AddableTags.NoTags or Api.AddableTags.AllApplied));
 
   /// <summary>"+ Add"'s tooltip: why it's disabled, or what it does.</summary>
   public string AddTagTooltip => IsLocked ? LostAccessMessage : AddableReason switch
@@ -184,8 +204,12 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     Api.AddableTags.NoTags when !_canCreateTag => NoTagsReason,
     Api.AddableTags.NotAllowed => ReadOnlyReason,
     Api.AddableTags.AllApplied when !_canCreateTag => AllAppliedReason,
-    _ => CanEdit ? "Add a tag" : ReadOnlyReason,
+    _ => CanEdit || _addable.Count > 0 ? "Add a tag" : ReadOnlyReason,
   };
+
+  /// <summary>Whether "Saved · Undo" offers Undo: not after removing an Access tag the user may not add back (POC-5b).</summary>
+  [ObservableProperty]
+  public partial bool CanUndo { get; private set; }
 
   /// <summary>The field whose "Saved · Undo" shows, or <see cref="PropertyField.None"/>.</summary>
   [ObservableProperty]
@@ -240,7 +264,12 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     Tags.Clear();
     foreach (BundleTag tag in (details.Tags ?? []).OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase))
     {
-      Tags.Add(new PropertyTagItem(tag.Id, tag.Name, TagPalette.Find(tag.Color), tag.CanRemove, tag.Archived));
+      Tags.Add(new PropertyTagItem(tag.Id, tag.Name, TagPalette.Find(tag.Color), tag.CanRemove, tag.Archived, tag.IsAccess, AccessTipFor(tag.Id, tag.IsAccess)));
+    }
+
+    if (_accessGrants is null && Tags.Any(t => t.IsAccess))
+    {
+      _ = LoadAccessGrantsAsync();
     }
 
     OnPropertyChanged(nameof(HasTags));
@@ -384,7 +413,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   [RelayCommand]
   private async Task OpenTagPickerAsync()
   {
-    if (!CanChange)
+    if (IsLocked)
     {
       return;
     }
@@ -426,24 +455,41 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     }
   }
 
-  /// <summary>Adds the picked tag.</summary>
+  /// <summary>Adds the picked tag; an Access tag first shows what it changes and waits for the user to confirm.</summary>
   [RelayCommand]
-  private Task AddTagAsync(TagSummary? tag)
+  private async Task AddTagAsync(TagSummary? tag)
   {
     IsTagPickerOpen = false;
-    if (tag is null || !CanChange || Tags.Any(t => t.Id == tag.Id))
+    if (tag is null || IsLocked || Tags.Any(t => t.Id == tag.Id))
     {
-      return Task.CompletedTask;
+      return;
     }
 
-    PropertyTagItem item = new(tag.Id, tag.Name, TagPalette.Find(tag.Color), CanRemove: true, tag.Archived);
-    return ChangeTagAsync(item, add: true);
+    PropertyTagItem item = new(tag.Id, tag.Name, TagPalette.Find(tag.Color), CanRemove: true, tag.Archived, tag.IsAccess, AccessTipFor(tag.Id, tag.IsAccess));
+    if (tag.IsAccess && !await ConfirmAccessChangeAsync(item, add: true))
+    {
+      return;
+    }
+
+    await ChangeTagAsync(item, add: true);
   }
 
-  /// <summary>The ✕ on a tag chip: removes the tag.</summary>
+  /// <summary>The ✕ on a tag chip: removes the tag; an Access tag first shows what it changes and waits for the user to confirm.</summary>
   [RelayCommand]
-  private Task RemoveTagAsync(PropertyTagItem? tag) =>
-    tag is null || !CanChange || !tag.CanRemove ? Task.CompletedTask : ChangeTagAsync(tag, add: false);
+  private async Task RemoveTagAsync(PropertyTagItem? tag)
+  {
+    if (tag is null || IsLocked || !tag.CanRemove)
+    {
+      return;
+    }
+
+    if (tag.IsAccess && !await ConfirmAccessChangeAsync(tag, add: false))
+    {
+      return;
+    }
+
+    await ChangeTagAsync(tag, add: false);
+  }
 
   /// <summary>A tag chip itself (not its ✕): asks for Search filtered by the tag.</summary>
   [RelayCommand]
@@ -540,7 +586,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   private void RefreshAddableChoices() =>
     TagPicker.Reset(
       _addable.Where(t => Tags.All(on => on.Id != t.Id)),
-      Tags.Select(t => new TagSummary(t.Id, t.Name, t.Swatch.Name, null, t.Archived)),
+      Tags.Select(t => t.Summary),
       _canCreateTag && CanChange);
 
   private Task OnTagCreatedAsync()
@@ -601,11 +647,39 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     ? BundlePropertiesChange.ForTitle(previous as string)
     : BundlePropertiesChange.ForDocumentType(previous as Guid?);
 
+  // Asks the server what the change does and shows the notice; false when the user cancels or the question failed.
+  private async Task<bool> ConfirmAccessChangeAsync(PropertyTagItem tag, bool add)
+  {
+    ClearNotices();
+    IReadOnlyList<AccessTagEffectLine>? lines;
+    try
+    {
+      lines = await _apiClient.GetTagEffectAsync(BundleId, tag.Id, add, _cancellation.Token);
+    }
+    catch (ScriniumApiException ex) when (IsLostAccess(ex))
+    {
+      Lock();
+      return false;
+    }
+    catch (ScriniumApiException ex)
+    {
+      ShowError(ex.Message, null);
+      return false;
+    }
+    catch (OperationCanceledException) when (_disposed)
+    {
+      return false;
+    }
+
+    return !_disposed && await Notice.AskAsync(tag.Name, add, lines ?? []);
+  }
+
   private async Task ChangeTagAsync(PropertyTagItem tag, bool add)
   {
     ClearNotices();
     try
     {
+      bool canUndo = true;
       if (add)
       {
         await _apiClient.AddBundleTagAsync(BundleId, tag.Id, _cancellation.Token);
@@ -614,22 +688,48 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
       }
       else
       {
-        await _apiClient.RemoveBundleTagAsync(BundleId, tag.Id, _cancellation.Token);
-        Tags.Remove(Tags.First(t => t.Id == tag.Id));
-        OnPropertyChanged(nameof(HasTags));
-        if (!tag.Archived && _addable.All(t => t.Id != tag.Id))
+        TagRemoval? removal = await _apiClient.RemoveBundleTagAsync(BundleId, tag.Id, _cancellation.Token);
+        PropertyTagItem? shown = Tags.FirstOrDefault(t => t.Id == tag.Id);
+        if (shown is not null)
         {
-          _addable.Add(new TagSummary(tag.Id, tag.Name, tag.Swatch.Name, null, false));
+          Tags.Remove(shown);
+        }
+
+        OnPropertyChanged(nameof(HasTags));
+        if (removal is { CallerLevel: null })
+        {
+          // Handed on: the user can no longer see the document, and Undo isn't offered (choice 9).
+          IsLocked = true;
+          AccessChanged?.Invoke(this, EventArgs.Empty);
+          HandedOn?.Invoke(this, EventArgs.Empty);
+          return;
+        }
+
+        canUndo = removal?.CanUndo ?? true;
+        if (!tag.Archived && canUndo && _addable.All(t => t.Id != tag.Id))
+        {
+          _addable.Add(tag.Summary with { Archived = false });
         }
 
         if (AddableReason == Api.AddableTags.AllApplied)
         {
           AddableReason = null;
         }
+
+        if (removal?.CallerLevel is string level && !GrantsWrite(level))
+        {
+          // The user lost Write through the tag: the fields turn read-only and the values reload.
+          CanEdit = false;
+          await ReloadAsync();
+        }
       }
 
       RefreshAddableChoices();
-      ShowSaved(PropertyField.Tags, () => ChangeTagAsync(tag, !add));
+      ShowSaved(PropertyField.Tags, () => ChangeTagAsync(tag, !add), canUndo);
+      if (tag.IsAccess)
+      {
+        AccessChanged?.Invoke(this, EventArgs.Empty);
+      }
     }
     catch (ScriniumApiException ex) when (IsLostAccess(ex))
     {
@@ -703,12 +803,13 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
       savedField == PropertyField.Title ? "type" : "title",
       FormatTime(other.PropertiesChangedAt));
 
-  private void ShowSaved(PropertyField field, Func<Task> undo)
+  private void ShowSaved(PropertyField field, Func<Task> undo, bool canUndo = true)
   {
     _savedNoticeTimer?.Cancel();
     _savedNoticeTimer?.Dispose();
     _savedNoticeTimer = new CancellationTokenSource();
-    _undo = undo;
+    _undo = canUndo ? undo : null;
+    CanUndo = canUndo;
     SavedField = field;
     SavedNoticeExpiry = HideSavedNoticeLaterAsync(_savedNoticeTimer.Token);
   }
@@ -731,6 +832,44 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     _savedNoticeTimer?.Cancel();
     SavedField = PropertyField.None;
     _undo = null;
+    CanUndo = false;
+  }
+
+  private static bool GrantsWrite(string level) =>
+    level is AccessLevels.Write or AccessLevels.Delete or AccessLevels.Manage;
+
+  private string? AccessTipFor(Guid tagId, bool isAccess) =>
+    !isAccess ? null : AccessTagText.Tip(_accessGrants?.GetValueOrDefault(tagId));
+
+  // Loads the Access tags' grants once, for the shields' tooltips; the chips are shown again with them.
+  private async Task LoadAccessGrantsAsync()
+  {
+    _accessGrants = [];
+    try
+    {
+      MetadataList<AccessTagSummary>? list = await _apiClient.GetAccessTagsAsync(null, _cancellation.Token);
+      if (list is null || _disposed)
+      {
+        return;
+      }
+
+      _accessGrants = list.Items.ToDictionary(t => t.Id, t => t.Grants);
+      for (int i = 0; i < Tags.Count; i++)
+      {
+        if (Tags[i].IsAccess)
+        {
+          Tags[i] = Tags[i] with { AccessTip = AccessTipFor(Tags[i].Id, true) };
+        }
+      }
+    }
+    catch (ScriniumApiException)
+    {
+      // The shields keep "Access tag" as their tooltip.
+    }
+    catch (OperationCanceledException) when (_disposed)
+    {
+      // Closed.
+    }
   }
 
   private void ShowError(string message, Func<Task>? retry)

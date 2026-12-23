@@ -32,6 +32,9 @@ public sealed partial class UploadChoiceViewModel : ObservableObject
     };
   }
 
+  /// <summary>The "what changes" notice shown before an Access tag joins the strip (POC-5b).</summary>
+  public AccessTagNoticeViewModel Notice { get; } = new();
+
   /// <summary>The type uploads get, or <c>null</c> for none.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(HasDocumentType), nameof(TypeButtonText))]
@@ -141,9 +144,32 @@ public sealed partial class UploadChoiceViewModel : ObservableObject
     NotifyChoice();
   }
 
-  private Task AddTagAsync(TagSummary tag)
+  /// <summary>
+  /// Returns the "what changes" lines for an Access tag at upload (POC-5b): there is no document yet, so they are
+  /// the tag's grants, e.g. "Coding gets Write while this tag is on". The uploader keeps Manage, so no line is about them.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="tag"/> is null.</exception>
+  public static IReadOnlyList<AccessTagEffectLine> UploadEffect(AccessTagSummary tag)
+  {
+    ArgumentNullException.ThrowIfNull(tag);
+    return tag.Grants.Select(g => new AccessTagEffectLine("gets", AccessTagText.GrantLine(g), false, g.GroupName, g.Level, 1)).ToList();
+  }
+
+  // An Access tag first shows what it grants and waits for the user to confirm.
+  private async Task AddTagAsync(TagSummary tag)
   {
     IsTagPickerOpen = false;
+    if (Tags.Any(t => t.Id == tag.Id))
+    {
+      return;
+    }
+
+    AccessTagSummary? rule = tag.IsAccess ? _lists.FindAccessTag(tag.Id) : null;
+    if (tag.IsAccess && !await Notice.AskAsync(tag.Name, add: true, rule is null ? [] : UploadEffect(rule)))
+    {
+      return;
+    }
+
     if (Tags.All(t => t.Id != tag.Id))
     {
       int index = 0;
@@ -152,10 +178,8 @@ public sealed partial class UploadChoiceViewModel : ObservableObject
         index++;
       }
 
-      Tags.Insert(index, new PropertyTagItem(tag.Id, tag.Name, TagPalette.Find(tag.Color), CanRemove: true));
+      Tags.Insert(index, new PropertyTagItem(tag.Id, tag.Name, TagPalette.Find(tag.Color), CanRemove: true, IsAccess: tag.IsAccess, AccessTip: tag.IsAccess ? AccessTagText.Tip(rule?.Grants) : null));
     }
-
-    return Task.CompletedTask;
   }
 
   private void NotifyChoice()

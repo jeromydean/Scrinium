@@ -100,7 +100,7 @@
 
       <Grid Classes="kv" ColumnDefinitions="118,*">
         <TextBlock Classes="key" Text="Tags" VerticalAlignment="Top" Margin="0,3,0,0" />
-        <WrapPanel Grid.Column="1" ItemSpacing="4" LineSpacing="4">
+        <WrapPanel x:Name="InspectorTagsRow" Grid.Column="1" ItemSpacing="4" LineSpacing="4">
           <ItemsControl x:Name="InspectorTags" ItemsSource="{Binding Tags}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -111,6 +111,16 @@
               <DataTemplate x:DataType="vm:PropertyTagItem">
                 <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}" Padding="2,0">
                   <StackPanel Orientation="Horizontal">
+                    <mi:MaterialIcon x:Name="InspectorTagShield"
+                                     Kind="ShieldLockOutline"
+                                     Width="12"
+                                     Height="12"
+                                     Margin="4,0,0,0"
+                                     VerticalAlignment="Center"
+                                     IsVisible="{Binding IsAccess}"
+                                     Foreground="{Binding $parent[views:TagChipBorder].(TextElement.Foreground)}"
+                                     ToolTip.Tip="{Binding ToolTip}"
+                                     AutomationProperties.Name="Access tag" />
                     <Button x:Name="InspectorTagChip"
                             Classes="tagChip"
                             Padding="6,1"
@@ -118,7 +128,7 @@
                             Foreground="{Binding $parent[views:TagChipBorder].(TextElement.Foreground)}"
                             Command="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).ShowTagInSearchCommand}"
                             CommandParameter="{Binding}"
-                            ToolTip.Tip="{Binding Chip.FilterName}"
+                            ToolTip.Tip="{Binding ToolTip}"
                             AutomationProperties.Name="{Binding Chip.FilterName}" />
                     <Button x:Name="InspectorTagRemove"
                             Classes="tagChip"
@@ -127,7 +137,7 @@
                             Command="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).RemoveTagCommand}"
                             CommandParameter="{Binding}"
                             IsVisible="{Binding CanRemove}"
-                            IsEnabled="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).CanChange}"
+                            IsEnabled="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).CanChangeTags}"
                             ToolTip.Tip="{Binding RemoveName}"
                             AutomationProperties.Name="{Binding RemoveName}">
                       <mi:MaterialIcon Kind="Close" Width="11" Height="11" />
@@ -150,10 +160,17 @@
                   AutomationProperties.Name="Add a tag" />
           <StackPanel x:Name="TagsSavedNotice" Orientation="Horizontal" Spacing="3" IsVisible="{Binding IsTagsSaved}">
             <TextBlock Classes="small muted" Text="Saved ·" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-            <Button x:Name="TagsUndoButton" Classes="link" Content="Undo" Command="{Binding UndoCommand}" AutomationProperties.Name="Undo the tag change" />
+            <Button x:Name="TagsUndoButton" Classes="link" Content="Undo" Command="{Binding UndoCommand}" IsVisible="{Binding CanUndo}" AutomationProperties.Name="Undo the tag change" />
           </StackPanel>
         </WrapPanel>
       </Grid>
+      <Popup x:Name="AccessTagNoticePopup"
+             PlacementTarget="{Binding #InspectorTagsRow}"
+             Placement="BottomEdgeAlignedLeft"
+             IsLightDismissEnabled="False"
+             IsOpen="{Binding Notice.IsOpen, Mode=OneWay}">
+        <views:AccessTagNoticePanel x:Name="InspectorAccessTagNotice" DataContext="{Binding Notice}" />
+      </Popup>
       <Popup x:Name="AddTagPopup"
              PlacementTarget="{Binding #AddTagButton}"
              Placement="BottomEdgeAlignedLeft"

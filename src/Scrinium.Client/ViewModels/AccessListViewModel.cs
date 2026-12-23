@@ -7,8 +7,9 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// The inspector's access list (SEC-1), for people with Manage: who has which level on the document, and
-/// adding, changing and removing entries. Every change is sent at once as the whole list
-/// (<c>PUT /api/bundles/{id}/access</c>), and the list shows what the API answers.
+/// adding, changing and removing entries. Every change is sent at once as the whole list of direct rows
+/// (<c>PUT /api/bundles/{id}/access</c>), and the list shows what the API answers. Rows from Access tags
+/// (POC-5b) are shown beside a principal's own row: tag grant rows are read-only, hand-off rows are removed by id.
 /// </summary>
 public sealed partial class AccessListViewModel : ObservableObject
 {
@@ -76,7 +77,7 @@ public sealed partial class AccessListViewModel : ObservableObject
   {
     IReadOnlyList<PrincipalSummary> found = await _apiClient.SearchPrincipalsAsync(SearchText.Trim(), SearchLimit, ct);
     SearchResults.Clear();
-    foreach (PrincipalSummary principal in found.Where(p => Entries.All(e => e.PrincipalId != p.Id)))
+    foreach (PrincipalSummary principal in found.Where(p => !HasDirectRow(p.Id)))
     {
       SearchResults.Add(principal);
     }
@@ -86,7 +87,7 @@ public sealed partial class AccessListViewModel : ObservableObject
   [RelayCommand]
   private Task AddAsync(PrincipalSummary? principal)
   {
-    if (principal is null || Entries.Any(e => e.PrincipalId == principal.Id))
+    if (principal is null || HasDirectRow(principal.Id))
     {
       return Task.CompletedTask;
     }
@@ -101,19 +102,25 @@ public sealed partial class AccessListViewModel : ObservableObject
   {
     PrincipalSummary group = await _apiClient.RegisterGroupAsync(GroupIdText.Trim(), ct);
     GroupIdText = string.Empty;
-    if (Entries.All(e => e.PrincipalId != group.Id))
+    if (!HasDirectRow(group.Id))
     {
       Show(await _apiClient.UpdateBundleAccessAsync(BundleId, [.. Changes(), new AccessChange(group.Id, AccessLevels.Read)], [], ct));
     }
   });
 
-  /// <summary>Removes an entry; the last Manage entry can't be removed.</summary>
+  /// <summary>Removes an entry; the last Manage entry and tag grant rows can't be removed.</summary>
   [RelayCommand]
   private Task RemoveAsync(AccessEntryItem? item)
   {
-    if (item is null || item.IsLastManage)
+    if (item is null || !item.CanRemove)
     {
       return Task.CompletedTask;
+    }
+
+    if (item.IsHandOff)
+    {
+      // A hand-off row goes by its id (POC-5b); the direct rows stay as they are.
+      return RunAsync(async ct => Show(await _apiClient.UpdateBundleAccessAsync(BundleId, Changes(), [], [item.Entry.Id], ct)));
     }
 
     // An entry someone set goes by leaving it out; an upload default must be named.
@@ -123,9 +130,18 @@ public sealed partial class AccessListViewModel : ObservableObject
 
   private bool CanAddGroupById() => !string.IsNullOrWhiteSpace(GroupIdText);
 
-  private void OnLevelChanged(AccessEntryItem item) => _ = SaveAsync(Changes(), []);
+  private bool HasDirectRow(Guid principalId) => Entries.Any(e => e.PrincipalId == principalId && e.Entry.IsDirect);
 
-  private List<AccessChange> Changes() => Entries.Select(e => new AccessChange(e.PrincipalId, e.Level)).ToList();
+  private void OnLevelChanged(AccessEntryItem item)
+  {
+    if (item.IsLevelEditable)
+    {
+      _ = SaveAsync(Changes(), []);
+    }
+  }
+
+  // Only direct rows are sent: the rows from tags aren't the user's to set.
+  private List<AccessChange> Changes() => Entries.Where(e => e.Entry.IsDirect).Select(e => new AccessChange(e.PrincipalId, e.Level)).ToList();
 
   private Task SaveAsync(IReadOnlyList<AccessChange> entries, IReadOnlyList<Guid> remove) =>
     RunAsync(async ct => Show(await _apiClient.UpdateBundleAccessAsync(BundleId, entries, remove, ct)));
@@ -172,15 +188,38 @@ public sealed partial class AccessListViewModel : ObservableObject
 
     int manageCount = access.Entries.Count(e => e.Level == AccessLevels.Manage);
     Entries.Clear();
-    foreach (BundleAccessEntry entry in access.Entries)
+
+    // A principal's rows stay together, in the order the principal first appears; the first of several rows shows
+    // the effective level, the highest of them.
+    foreach (IGrouping<Guid, BundleAccessEntry> rows in access.Entries.GroupBy(e => e.PrincipalId))
     {
-      Entries.Add(new AccessEntryItem(entry, manageCount == 1 && entry.Level == AccessLevels.Manage, OnLevelChanged));
+      string? effective = rows.Count() > 1 ? rows.MaxBy(e => LevelRank(e.Level))?.Level : null;
+      bool first = true;
+      foreach (BundleAccessEntry entry in rows)
+      {
+        Entries.Add(new AccessEntryItem(entry, manageCount == 1 && entry.Level == AccessLevels.Manage, OnLevelChanged, first ? effective : null));
+        first = false;
+      }
     }
 
-    int people = access.Entries.Count(e => e.Kind == BundleAccessEntry.UserKind);
-    int groups = access.Entries.Count(e => e.Kind == BundleAccessEntry.GroupKind);
-    int roles = access.Entries.Count(e => e.Kind == BundleAccessEntry.RoleKind);
-    Summary = new AccessSummary(people, groups, roles, access.Entries.Count - people - groups - roles);
+    List<BundleAccessEntry> principals = access.Entries.DistinctBy(e => e.PrincipalId).ToList();
+    int people = principals.Count(e => e.Kind == BundleAccessEntry.UserKind);
+    int groups = principals.Count(e => e.Kind == BundleAccessEntry.GroupKind);
+    int roles = principals.Count(e => e.Kind == BundleAccessEntry.RoleKind);
+    Summary = new AccessSummary(people, groups, roles, principals.Count - people - groups - roles);
     IsLoaded = true;
+  }
+
+  private static int LevelRank(string level)
+  {
+    for (int i = 0; i < AccessLevels.All.Count; i++)
+    {
+      if (string.Equals(AccessLevels.All[i], level, StringComparison.OrdinalIgnoreCase))
+      {
+        return i;
+      }
+    }
+
+    return -1;
   }
 }

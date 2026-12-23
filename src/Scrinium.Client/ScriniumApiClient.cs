@@ -32,6 +32,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string PrincipalsPath = "api/principals";
   private const string MePath = "api/me";
   private const string TagsPath = "api/tags?includeArchived=true";
+  private const string AccessTagsPath = "api/access-tags";
   private const string CreateTagPath = "api/tags";
   private const string BulkTagsPath = "api/bundles/tags";
   private const string BulkTypePath = "api/bundles/document-type";
@@ -373,6 +374,14 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     return SendJsonAsync<BundleAccess>(HttpMethod.Put, AccessPath(bundleId), new { entries, remove }, IsComplete, ct);
   }
 
+  public Task<BundleAccess> UpdateBundleAccessAsync(Guid bundleId, IReadOnlyList<AccessChange> entries, IReadOnlyList<Guid> remove, IReadOnlyList<Guid> removeRows, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(entries);
+    ArgumentNullException.ThrowIfNull(remove);
+    ArgumentNullException.ThrowIfNull(removeRows);
+    return SendJsonAsync<BundleAccess>(HttpMethod.Put, AccessPath(bundleId), new { entries, remove, removeRows }, IsComplete, ct);
+  }
+
   public async Task<IReadOnlyList<PrincipalSummary>> SearchPrincipalsAsync(string query, int limit, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(query);
@@ -462,8 +471,53 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   public Task AddBundleTagAsync(Guid bundleId, Guid tagId, CancellationToken ct = default) =>
     SendWithoutBodyAsync(HttpMethod.Put, BundleTagPath(bundleId, tagId), ct);
 
-  public Task RemoveBundleTagAsync(Guid bundleId, Guid tagId, CancellationToken ct = default) =>
-    SendWithoutBodyAsync(HttpMethod.Delete, BundleTagPath(bundleId, tagId), ct);
+  public async Task<TagRemoval?> RemoveBundleTagAsync(Guid bundleId, Guid tagId, CancellationToken ct = default)
+  {
+    try
+    {
+      using (CancellationTokenSource timeout = CreateApiTimeout(ct))
+      using (HttpRequestMessage request = new(HttpMethod.Delete, BundleTagPath(bundleId, tagId)))
+      using (HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token))
+      {
+        await ThrowIfFailedAsync(response, timeout.Token);
+        if (response.StatusCode == HttpStatusCode.NoContent || response.Content.Headers.ContentLength == 0)
+        {
+          return null;
+        }
+
+        return await ReadJsonAsync<TagRemoval>(response, timeout.Token);
+      }
+    }
+    catch (HttpRequestException ex)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+    catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+  }
+
+  public async Task<IReadOnlyList<AccessTagEffectLine>> GetTagEffectAsync(Guid bundleId, Guid tagId, bool add, CancellationToken ct = default)
+  {
+    string path = BundleTagPath(bundleId, tagId) + "/effect?change=" + (add ? "add" : "remove");
+    return (await GetJsonAsync<AccessTagEffectWire>(path, IsComplete, ct)).Lines ?? [];
+  }
+
+  public async Task<IReadOnlyList<AccessTagEffectLine>> GetBulkTagEffectAsync(IReadOnlyList<Guid> bundleIds, IReadOnlyList<Guid> add, IReadOnlyList<Guid> remove, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(bundleIds);
+    ArgumentNullException.ThrowIfNull(add);
+    ArgumentNullException.ThrowIfNull(remove);
+    return (await SendJsonAsync<AccessTagEffectWire>(HttpMethod.Post, BulkTagsPath + "/effect", new { bundleIds, add, remove }, IsComplete, ct)).Lines ?? [];
+  }
+
+  public Task<MetadataList<AccessTagSummary>?> GetAccessTagsAsync(string? ifNoneMatch, CancellationToken ct = default) =>
+    GetListAsync<AccessTagSummary>(AccessTagsPath, ifNoneMatch, t => t is { Name: not null, Color: not null, Grants: not null } && t.Grants.All(g => g is { GroupName: not null, Level: not null }), ct);
+
+  private static bool IsComplete(AccessTagEffectWire effect) => effect.Lines is null || effect.Lines.All(l => l is { Kind: not null, Text: not null });
+
+  private sealed record AccessTagEffectWire(IReadOnlyList<AccessTagEffectLine>? Lines);
 
   public Task<AddableTags> GetAddableTagsAsync(Guid bundleId, CancellationToken ct = default) =>
     GetJsonAsync<AddableTags>(
@@ -1160,6 +1214,10 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     }
 
     parameters.AddRange(filters.TagIds.Select(t => new KeyValuePair<string, string>("tag", t.ToString())));
+    if (filters.RoutedToMe)
+    {
+      parameters.Add(new KeyValuePair<string, string>("routedToMe", "true"));
+    }
   }
 
   private static void AddIfSet(List<KeyValuePair<string, string>> parameters, string name, string? value)

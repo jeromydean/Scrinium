@@ -68,6 +68,11 @@ public static class SearchFilterChips
       chips.Add(new SearchFilterChip(SearchFilterKind.Tag, "Tag: " + string.Join(", ", tags)));
     }
 
+    if (filters.RoutedToMe)
+    {
+      chips.Add(new SearchFilterChip(SearchFilterKind.RoutedToMe, "Routed to me"));
+    }
+
     return chips;
   }
 

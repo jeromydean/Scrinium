@@ -6,8 +6,13 @@ namespace Scrinium.Client.Metadata;
 /// <param name="Id">The tag's id.</param>
 /// <param name="Name">The tag's name.</param>
 /// <param name="Swatch">The tag's colours.</param>
-public sealed record TagChipItem(Guid Id, string Name, TagSwatch Swatch)
+/// <param name="IsAccess"><c>true</c> for an Access tag (POC-5b): the chip shows a shield.</param>
+/// <param name="AccessTip">The shield's tooltip with the tag's grants (<see cref="AccessTagText.Tip"/>), or <c>null</c> for "Access tag".</param>
+public sealed record TagChipItem(Guid Id, string Name, TagSwatch Swatch, bool IsAccess = false, string? AccessTip = null)
 {
-  /// <summary>The screen reader label, e.g. "Filter by tag Finance".</summary>
-  public string FilterName => string.Format(CultureInfo.InvariantCulture, "Filter by tag {0}", Name);
+  /// <summary>The screen reader label, e.g. "Filter by tag Finance", or "Filter by Access tag Coding".</summary>
+  public string FilterName => string.Format(CultureInfo.InvariantCulture, IsAccess ? "Filter by Access tag {0}" : "Filter by tag {0}", Name);
+
+  /// <summary>The chip's tooltip: the grants for an Access tag, else <see cref="FilterName"/>.</summary>
+  public string ToolTip => IsAccess ? AccessTip ?? AccessTagText.ShieldName : FilterName;
 }

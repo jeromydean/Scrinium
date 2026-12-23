@@ -68,6 +68,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   // The hit the row was made from, so a bulk change can redraw its facts (POC-5); null for a row made directly.
   private SearchHit? _hit;
   private TimeZoneInfo? _zone;
+  private Func<Guid, string>? _accessTip;
 
   /// <summary>The document type's name (POC-5), shown in the facts line; <c>null</c> for none.</summary>
   [ObservableProperty]
@@ -99,7 +100,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   {
     ArgumentNullException.ThrowIfNull(tags);
     DocumentTypeName = documentType?.Name;
-    Tags = TagChips(tags);
+    Tags = TagChips(tags, _accessTip);
     if (_hit is not null && _zone is not null)
     {
       _hit = _hit with { DocumentType = documentType, Tags = tags };
@@ -187,7 +188,8 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   /// <param name="showMatchingPages">
   /// <c>false</c> leaves the matching pages out (a blank query lists every document, so every page "matches").
   /// </param>
-  public static SearchResultItem From(SearchHit hit, TimeZoneInfo zone, bool showMatchingPages = true)
+  /// <param name="accessTip">Returns an Access tag's shield tooltip with its grants (POC-5b), or <c>null</c> for "Access tag".</param>
+  public static SearchResultItem From(SearchHit hit, TimeZoneInfo zone, bool showMatchingPages = true, Func<Guid, string>? accessTip = null)
   {
     ArgumentNullException.ThrowIfNull(hit);
     ArgumentNullException.ThrowIfNull(zone);
@@ -204,17 +206,22 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
       showMatchingPages ? hit.MatchingPages : null,
       showMatchingPages ? hit.MatchingPageCount : null,
       hit.DocumentType?.Name,
-      TagChips(hit.Tags));
+      TagChips(hit.Tags, accessTip));
     item._hit = hit;
     item._zone = zone;
+    item._accessTip = accessTip;
     return item;
   }
 
-  /// <summary>Returns a hit's tags as chips, by name; empty for none.</summary>
-  public static IReadOnlyList<TagChipItem> TagChips(IReadOnlyList<HitTag>? tags) =>
+  /// <summary>Returns a hit's tags as chips, by name; empty for none. Access tags get a shield (POC-5b).</summary>
+  /// <param name="tags">The hit's tags.</param>
+  /// <param name="accessTip">Returns an Access tag's shield tooltip with its grants, or <c>null</c> for "Access tag".</param>
+  public static IReadOnlyList<TagChipItem> TagChips(IReadOnlyList<HitTag>? tags, Func<Guid, string>? accessTip = null) =>
     tags is null
       ? []
-      : tags.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).Select(t => new TagChipItem(t.Id, t.Name, TagPalette.Find(t.Color))).ToList();
+      : tags.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
+        .Select(t => new TagChipItem(t.Id, t.Name, TagPalette.Find(t.Color), t.IsAccess, t.IsAccess ? accessTip?.Invoke(t.Id) : null))
+        .ToList();
 
   /// <summary>
   /// Returns "Matches on page 3", "Matches on pages 3 and 7", "Matches on pages 3, 7 and 9" or

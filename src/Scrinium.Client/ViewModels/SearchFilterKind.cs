@@ -26,4 +26,7 @@ public enum SearchFilterKind
 
   /// <summary>The tags (POC-5).</summary>
   Tag,
+
+  /// <summary>"Routed to me": documents carrying an Access tag the user's groups may remove (POC-5b).</summary>
+  RoutedToMe,
 }

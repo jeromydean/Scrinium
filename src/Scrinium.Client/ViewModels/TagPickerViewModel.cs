@@ -46,8 +46,17 @@ public sealed partial class TagPickerViewModel : ObservableObject
   /// <summary>Raised when <see cref="FilterText"/> changed (bulk Tag filters its own list by it).</summary>
   public event EventHandler? FilterChanged;
 
-  /// <summary>The offered tags matching <see cref="FilterText"/>, by name.</summary>
+  /// <summary>The offered Tags matching <see cref="FilterText"/>, by name.</summary>
   public ObservableCollection<TagSummary> Matches { get; } = [];
+
+  /// <summary>
+  /// The offered Access tags matching <see cref="FilterText"/>, by name (POC-5b): listed with their shield under a
+  /// separator after the Tags. Create "…" never makes one.
+  /// </summary>
+  public ObservableCollection<TagSummary> AccessMatches { get; } = [];
+
+  /// <summary><c>true</c> when an Access tag matches (the separator and its list show).</summary>
+  public bool HasAccessMatches => AccessMatches.Count > 0;
 
   /// <summary>The text typed to find or name a tag.</summary>
   [ObservableProperty]
@@ -94,7 +103,7 @@ public sealed partial class TagPickerViewModel : ObservableObject
   public string CreateEntryText => string.Concat("Create \u201C", NewTagName, "\u201D");
 
   /// <summary><c>true</c> when nothing matches and nothing can be created.</summary>
-  public bool HasNothingToShow => Matches.Count == 0 && !IsCreateOffered && !IsCreating;
+  public bool HasNothingToShow => Matches.Count == 0 && AccessMatches.Count == 0 && !IsCreateOffered && !IsCreating;
 
   /// <summary>
   /// Returns the colour for a new tag: the palette colour the fewest of <paramref name="activeTags"/> use (archived
@@ -130,9 +139,10 @@ public sealed partial class TagPickerViewModel : ObservableObject
   [RelayCommand]
   private Task PickAsync(TagSummary? tag) => tag is null ? Task.CompletedTask : _picked(tag);
 
-  /// <summary>Enter in the text box: picks the first match; never creates.</summary>
+  /// <summary>Enter in the text box: picks the first match (a Tag before an Access tag); never creates.</summary>
   [RelayCommand]
-  private Task CommitAsync() => Matches.Count > 0 ? _picked(Matches[0]) : Task.CompletedTask;
+  private Task CommitAsync() =>
+    Matches.Count > 0 ? _picked(Matches[0]) : AccessMatches.Count > 0 ? _picked(AccessMatches[0]) : Task.CompletedTask;
 
   /// <summary>The create entry: shows the colour choice with the least used colour chosen.</summary>
   [RelayCommand]
@@ -221,11 +231,13 @@ public sealed partial class TagPickerViewModel : ObservableObject
   {
     string filter = NewTagName;
     Matches.Clear();
+    AccessMatches.Clear();
     foreach (TagSummary tag in _offered.Where(t => t.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase)))
     {
-      Matches.Add(tag);
+      (tag.IsAccess ? AccessMatches : Matches).Add(tag);
     }
 
+    OnPropertyChanged(nameof(HasAccessMatches));
     OnPropertyChanged(nameof(IsCreateOffered));
     OnPropertyChanged(nameof(HasNothingToShow));
   }

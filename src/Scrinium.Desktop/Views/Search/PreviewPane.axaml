@@ -98,10 +98,13 @@
                       Classes="tagChip"
                       Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Search.FilterByTagCommand}"
                       CommandParameter="{Binding}"
-                      ToolTip.Tip="{Binding FilterName}"
+                      ToolTip.Tip="{Binding ToolTip}"
                       AutomationProperties.Name="{Binding FilterName}">
                 <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
-                  <TextBlock Text="{Binding Name}" />
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <mi:MaterialIcon x:Name="PreviewTagShield" Kind="ShieldLockOutline" Width="11" Height="11" IsVisible="{Binding IsAccess}" AutomationProperties.Name="Access tag" />
+                    <TextBlock Text="{Binding Name}" />
+                  </StackPanel>
                 </views:TagChipBorder>
               </Button>
             </DataTemplate>

@@ -16,6 +16,7 @@ public sealed class MetadataLists
   private readonly TimeProvider _timeProvider;
   private string? _tagsETag;
   private string? _typesETag;
+  private string? _accessTagsETag;
   private DateTimeOffset? _loadedAt;
 
   /// <summary>Creates an empty copy.</summary>
@@ -36,6 +37,21 @@ public sealed class MetadataLists
 
   /// <summary>Every document type, archived ones included, by name.</summary>
   public IReadOnlyList<DocumentTypeSummary> DocumentTypes { get; private set; } = [];
+
+  /// <summary>
+  /// The active Access tags with their grants and the user's delegation (POC-5b), by name; empty until loaded or
+  /// when the list couldn't be read.
+  /// </summary>
+  public IReadOnlyList<AccessTagSummary> AccessTags { get; private set; } = [];
+
+  /// <summary>Whether an Access tag is routed to the user: their groups may remove it ("Routed to me").</summary>
+  public bool HasRoutedTags => AccessTags.Any(t => t.MayRemove);
+
+  /// <summary>Returns the Access tag with this id, or <c>null</c> (archived ones aren't listed).</summary>
+  public AccessTagSummary? FindAccessTag(Guid id) => AccessTags.FirstOrDefault(t => t.Id == id);
+
+  /// <summary>Returns the shield's tooltip for a tag (<see cref="AccessTagText.Tip"/>), its grants when known.</summary>
+  public string AccessTip(Guid id) => AccessTagText.Tip(FindAccessTag(id)?.Grants);
 
   /// <summary>The active tags (not archived), by name.</summary>
   public IReadOnlyList<TagSummary> ActiveTags => Tags.Where(t => !t.Archived).ToList();
@@ -73,6 +89,14 @@ public sealed class MetadataLists
         changed = true;
       }
 
+      MetadataList<AccessTagSummary>? accessTags = await _apiClient.GetAccessTagsAsync(_accessTagsETag, ct);
+      if (accessTags is not null)
+      {
+        AccessTags = accessTags.Items.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        _accessTagsETag = accessTags.ETag;
+        changed = true;
+      }
+
       _loadedAt = _timeProvider.GetUtcNow();
       return true;
     }
@@ -102,6 +126,8 @@ public sealed class MetadataLists
   {
     Tags = [];
     DocumentTypes = [];
+    AccessTags = [];
+    _accessTagsETag = null;
     _tagsETag = null;
     _typesETag = null;
     _loadedAt = null;

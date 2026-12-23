@@ -146,6 +146,14 @@ public interface IScriniumApiClient
   /// <exception cref="ScriniumApiException">The call failed; the message says why (e.g. someone must keep Manage).</exception>
   Task<BundleAccess> UpdateBundleAccessAsync(Guid bundleId, IReadOnlyList<AccessChange> entries, IReadOnlyList<Guid> remove, CancellationToken ct = default);
 
+  /// <summary>
+  /// Replaces a bundle's ACL as <see cref="UpdateBundleAccessAsync(Guid, IReadOnlyList{AccessChange}, IReadOnlyList{Guid}, CancellationToken)"/>
+  /// does, and removes the rows <paramref name="removeRows"/> names by id (POC-5b: hand-off rows).
+  /// </summary>
+  /// <returns>The entries after the change.</returns>
+  /// <exception cref="ScriniumApiException">The call failed; the message says why (e.g. the row comes from a tag).</exception>
+  Task<BundleAccess> UpdateBundleAccessAsync(Guid bundleId, IReadOnlyList<AccessChange> entries, IReadOnlyList<Guid> remove, IReadOnlyList<Guid> removeRows, CancellationToken ct = default);
+
   /// <summary>Finds people and groups by name (<c>GET /api/principals</c>, SEC-1).</summary>
   /// <exception cref="ScriniumApiException">The call failed.</exception>
   Task<IReadOnlyList<PrincipalSummary>> SearchPrincipalsAsync(string query, int limit, CancellationToken ct = default);
@@ -175,8 +183,27 @@ public interface IScriniumApiClient
   Task AddBundleTagAsync(Guid bundleId, Guid tagId, CancellationToken ct = default);
 
   /// <summary>Removes a tag from a document (<c>DELETE /api/bundles/{id}/tags/{tagId}</c>, POC-5); removing one that's gone succeeds.</summary>
+  /// <returns>The user's level afterwards and whether they may add it back (POC-5b), or <c>null</c> when the server sent no body.</returns>
   /// <exception cref="ScriniumApiException">The call failed.</exception>
-  Task RemoveBundleTagAsync(Guid bundleId, Guid tagId, CancellationToken ct = default);
+  Task<TagRemoval?> RemoveBundleTagAsync(Guid bundleId, Guid tagId, CancellationToken ct = default);
+
+  /// <summary>
+  /// What adding or removing an Access tag on one document changes (<c>GET /api/bundles/{id}/tags/{tagId}/effect</c>,
+  /// POC-5b), the lines about the user first; empty for a Tag.
+  /// </summary>
+  /// <exception cref="ScriniumApiException">The call failed (404 when the document isn't visible).</exception>
+  Task<IReadOnlyList<AccessTagEffectLine>> GetTagEffectAsync(Guid bundleId, Guid tagId, bool add, CancellationToken ct = default);
+
+  /// <summary>What a bulk tag change would change, summed over the documents (<c>POST /api/bundles/tags/effect</c>, POC-5b).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<IReadOnlyList<AccessTagEffectLine>> GetBulkTagEffectAsync(IReadOnlyList<Guid> bundleIds, IReadOnlyList<Guid> add, IReadOnlyList<Guid> remove, CancellationToken ct = default);
+
+  /// <summary>Gets the active Access tags with their grants and the user's delegation (<c>GET /api/access-tags</c>, POC-5b).</summary>
+  /// <param name="ifNoneMatch">The <c>ETag</c> of the copy the caller has, or <c>null</c>.</param>
+  /// <param name="ct">Cancels the request.</param>
+  /// <returns>The list, or <c>null</c> when the caller's copy is current (304).</returns>
+  /// <exception cref="ScriniumApiException">The API can't be reached or refused the request.</exception>
+  Task<MetadataList<AccessTagSummary>?> GetAccessTagsAsync(string? ifNoneMatch, CancellationToken ct = default);
 
   /// <summary>The tags the user may add to a document, and why none (<c>GET /api/bundles/{id}/tags/addable</c>, POC-5).</summary>
   /// <exception cref="ScriniumApiException">The call failed.</exception>

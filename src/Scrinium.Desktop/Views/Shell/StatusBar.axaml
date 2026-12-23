@@ -106,6 +106,13 @@
         </Button>
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
+        <TextBlock x:Name="StatusNoteText"
+                   Classes="tiny"
+                   Margin="0,0,16,0"
+                   VerticalAlignment="Center"
+                   IsVisible="{Binding HasStatusNote}"
+                   Text="{Binding StatusNote}"
+                   AutomationProperties.LiveSetting="Polite" />
         <TextBlock x:Name="SessionTimerText"
                    Classes="tiny muted"
                    Margin="0,0,16,0"

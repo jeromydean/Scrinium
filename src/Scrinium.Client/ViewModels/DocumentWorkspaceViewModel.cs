@@ -58,6 +58,26 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
 
   private void OnTagCreated(object? sender, EventArgs e) => TagCreated?.Invoke(this, EventArgs.Empty);
 
+  // The user removed an Access tag and can no longer see the document (POC-5b, choice 9): its tab closes.
+  private void OnHandedOn(object? sender, EventArgs e)
+  {
+    DocumentViewModel? document = Documents.FirstOrDefault(d => ReferenceEquals(d.Inspector.Properties, sender));
+    if (document is null)
+    {
+      return;
+    }
+
+    string title = document.FullTitle;
+    Close(document);
+    DocumentHandedOn?.Invoke(this, title);
+  }
+
+  /// <summary>
+  /// Raised with the document's title after the user handed a document on so that they can no longer see it
+  /// (POC-5b): its tab was closed; the status bar says so.
+  /// </summary>
+  public event EventHandler<string>? DocumentHandedOn;
+
   /// <summary>Raised when a tag was created from a document's inspector (POC-5): the app's tag lists should reload.</summary>
   public event EventHandler? TagCreated;
 
@@ -173,6 +193,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     document.PropertyChanged += OnDocumentPropertyChanged;
     document.Inspector.Properties.TagFilterRequested += OnTagFilterRequested;
     document.Inspector.Properties.TagCreated += OnTagCreated;
+    document.Inspector.Properties.HandedOn += OnHandedOn;
     Documents.Add(document);
     OnPropertyChanged(nameof(HasDocuments));
     OnPropertyChanged(nameof(DocumentCount));
@@ -297,6 +318,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     document.PropertyChanged -= OnDocumentPropertyChanged;
     document.Inspector.Properties.TagFilterRequested -= OnTagFilterRequested;
     document.Inspector.Properties.TagCreated -= OnTagCreated;
+    document.Inspector.Properties.HandedOn -= OnHandedOn;
     Documents.RemoveAt(index);
     document.Dispose();
     RefreshCanLinkPages();

@@ -43,6 +43,10 @@
       <Setter Property="Foreground" Value="{DynamicResource ScFaintForegroundBrush}" />
       <Setter Property="Opacity" Value="0.6" />
     </Style>
+    <!-- POC-5b: a row an Access tag grants is greyed out and read-only (remove the tag to take it back). -->
+    <Style Selector="Grid#AccessEntryRow.fromTag">
+      <Setter Property="Opacity" Value="0.6" />
+    </Style>
   </UserControl.Styles>
   <UserControl.KeyBindings>
     <KeyBinding Gesture="F2" Command="{Binding Properties.StartEditTitleCommand}" />
@@ -149,16 +153,22 @@
             <ItemsControl x:Name="AccessEntriesList" ItemsSource="{Binding Entries}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:AccessEntryItem">
-                  <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+                  <Grid x:Name="AccessEntryRow" ColumnDefinitions="*,Auto,Auto" Margin="0,2" Classes.fromTag="{Binding IsFromTag}" ToolTip.Tip="{Binding RowToolTip}">
                     <StackPanel VerticalAlignment="Center">
                       <TextBlock x:Name="AccessEntryName" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DisplayName}" />
-                      <StackPanel Orientation="Horizontal" Spacing="6">
+                      <WrapPanel ItemSpacing="6">
                         <TextBlock Classes="small muted" Text="{Binding KindText}" />
-                        <TextBlock x:Name="AccessEntrySource" Classes="small faint" Text="{Binding SourceText}" IsVisible="{Binding HasSource}" />
-                      </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasSource}">
+                          <mi:MaterialIcon x:Name="AccessEntryTagShield" Kind="ShieldLockOutline" Width="12" Height="12" VerticalAlignment="Center"
+                                           IsVisible="{Binding IsFromTag}" AutomationProperties.Name="Access tag" />
+                          <TextBlock x:Name="AccessEntrySource" Classes="small faint" Text="{Binding SourceText}" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </WrapPanel>
+                      <TextBlock x:Name="AccessEntryEffective" Classes="small" FontWeight="Bold" Text="{Binding EffectiveLevelText}" IsVisible="{Binding HasEffectiveLevel}" />
                     </StackPanel>
                     <ComboBox x:Name="AccessEntryLevel" Grid.Column="1" Margin="8,0" MinWidth="96" VerticalAlignment="Center"
                               SelectedIndex="{Binding LevelIndex}"
+                              IsEnabled="{Binding IsLevelEditable}"
                               AutomationProperties.Name="Access level">
                       <ComboBoxItem Content="Read" />
                       <ComboBoxItem Content="Write" />

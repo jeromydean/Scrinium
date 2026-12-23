@@ -2,7 +2,8 @@
      A text box that filters the list (Enter picks the first match, never creates), the list (or the host's
      ListContent in its place), and last a Create "…" entry while no known tag has the name typed. The entry
      opens a colour choice with the least used colour chosen and says tag names are visible to everyone.
-     Its data context is a TagPickerViewModel. -->
+     Its data context is a TagPickerViewModel. POC-5b: Access tags follow the Tags under a separator, each with
+     its shield; Create "…" never makes one. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
@@ -27,20 +28,44 @@
                     IsVisible="{Binding $parent[views:TagPickerPanel].ListContent, Converter={x:Static ObjectConverters.IsNotNull}}" />
     <ScrollViewer MaxHeight="240"
                   IsVisible="{Binding $parent[views:TagPickerPanel].ListContent, Converter={x:Static ObjectConverters.IsNull}}">
-      <ItemsControl x:Name="TagPickerMatches" ItemsSource="{Binding Matches}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="api:TagSummary">
-            <Button x:Name="TagPickerMatch"
-                    Classes="ghost"
-                    HorizontalAlignment="Stretch"
-                    HorizontalContentAlignment="Left"
-                    Content="{Binding Name}"
-                    Command="{Binding $parent[ItemsControl].((vm:TagPickerViewModel)DataContext).PickCommand}"
-                    CommandParameter="{Binding}"
-                    AutomationProperties.Name="{Binding Name, StringFormat='Add the tag {0}'}" />
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+      <StackPanel>
+        <ItemsControl x:Name="TagPickerMatches" ItemsSource="{Binding Matches}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="api:TagSummary">
+              <Button x:Name="TagPickerMatch"
+                      Classes="ghost"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Left"
+                      Content="{Binding Name}"
+                      Command="{Binding $parent[ItemsControl].((vm:TagPickerViewModel)DataContext).PickCommand}"
+                      CommandParameter="{Binding}"
+                      AutomationProperties.Name="{Binding Name, StringFormat='Add the tag {0}'}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel x:Name="TagPickerAccessSection" IsVisible="{Binding HasAccessMatches}" Spacing="2">
+          <Separator Margin="0,4" />
+          <TextBlock Classes="label" Text="ACCESS TAGS" Margin="4,0" />
+          <ItemsControl x:Name="TagPickerAccessMatches" ItemsSource="{Binding AccessMatches}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="api:TagSummary">
+                <Button x:Name="TagPickerAccessMatch"
+                        Classes="ghost"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Left"
+                        Command="{Binding $parent[ItemsControl].((vm:TagPickerViewModel)DataContext).PickCommand}"
+                        CommandParameter="{Binding}"
+                        AutomationProperties.Name="{Binding Name, StringFormat='Add the Access tag {0}'}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <mi:MaterialIcon Kind="ShieldLockOutline" Width="13" Height="13" AutomationProperties.Name="Access tag" />
+                    <TextBlock Text="{Binding Name}" />
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </StackPanel>
     </ScrollViewer>
     <TextBlock x:Name="TagPickerNothing" Classes="small faint" Text="No tags match." IsVisible="{Binding HasNothingToShow}" Margin="4,2" />
     <Button x:Name="TagPickerCreateButton"

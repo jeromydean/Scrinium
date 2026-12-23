@@ -55,8 +55,13 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     _apiClient = apiClient;
     _timeProvider = timeProvider;
     Lists = lists;
-    Filters.SetLists(lists.DocumentTypes, lists.Tags);
-    lists.Changed += (_, _) => Filters.SetLists(Lists.DocumentTypes, Lists.Tags);
+    Filters.SetLists(lists.DocumentTypes, lists.Tags, lists.AccessTip);
+    Filters.SetRouting(lists.HasRoutedTags);
+    lists.Changed += (_, _) =>
+    {
+      Filters.SetLists(Lists.DocumentTypes, Lists.Tags, Lists.AccessTip);
+      Filters.SetRouting(Lists.HasRoutedTags);
+    };
     Filters.PropertyChanged += OnFiltersPanelChanged;
     Thumbnails = new ResultThumbnailLoader(apiClient);
     Preview = new PreviewViewModel(apiClient, timeProvider);
@@ -638,7 +643,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     TimeZoneInfo zone = _timeProvider.LocalTimeZone;
     foreach (SearchHit hit in page.Hits)
     {
-      Results.Add(SearchResultItem.From(hit, zone, showMatchingPages: _currentQuery.Length > 0));
+      Results.Add(SearchResultItem.From(hit, zone, showMatchingPages: _currentQuery.Length > 0, Lists.AccessTip));
     }
 
     // An empty page means fewer results exist than the total said (documents were removed): stop loading.

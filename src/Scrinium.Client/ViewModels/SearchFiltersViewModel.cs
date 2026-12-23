@@ -39,6 +39,12 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// <summary>The panel's text when there are no tags yet.</summary>
   public const string NoTagsText = "No tags yet; a Records manager adds them in Settings → Tags.";
 
+  /// <summary>"Routed to me"'s tooltip while no Access tag is routed to the user's groups (POC-5b).</summary>
+  public const string NoRoutedTagsText = "No Access tag is routed to your groups";
+
+  /// <summary>"Routed to me"'s tooltip while it can be used.</summary>
+  public const string RoutedToMeTip = "Only documents carrying an Access tag your groups may remove";
+
   /// <summary>The panel's text when there are no document types yet.</summary>
   public const string NoDocumentTypesText = "No document types yet; a Records manager adds them in Settings → Document types.";
 
@@ -175,6 +181,28 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// <summary><c>true</c> when at least one document type exists (archived ones count).</summary>
   public bool HasDocumentTypes => _allTypeOptions.Count > 1;
 
+  /// <summary>
+  /// "Routed to me" (POC-5b, decision 6): only documents carrying an Access tag the user's groups may remove.
+  /// Applies at once.
+  /// </summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label), nameof(HasActiveFilters))]
+  public partial bool RoutedToMe { get; set; }
+
+  /// <summary>Whether an Access tag is routed to the user's groups; without one, "Routed to me" is disabled.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(RoutedToMeTooltip), nameof(IsRoutedToMeEnabled))]
+  public partial bool HasRoutedTags { get; private set; }
+
+  /// <summary>Whether "Routed to me" can be switched: an Access tag is routed to the user, or it is on (so it can be switched off).</summary>
+  public bool IsRoutedToMeEnabled => HasRoutedTags || RoutedToMe;
+
+  /// <summary>"Routed to me"'s tooltip: what it does, or why it is disabled.</summary>
+  public string RoutedToMeTooltip => HasRoutedTags ? RoutedToMeTip : NoRoutedTagsText;
+
+  /// <summary>Says whether an Access tag is routed to the user (from <c>GET /api/access-tags</c>).</summary>
+  public void SetRouting(bool hasRoutedTags) => HasRoutedTags = hasRoutedTags;
+
   /// <summary><c>true</c> when archived document types and tags are listed too.</summary>
   [ObservableProperty]
   public partial bool ShowArchived { get; set; }
@@ -190,7 +218,8 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     + Count(UploadedPreset != UploadedPreset.None || UploadedFrom is not null || UploadedTo is not null)
     + Count(CreatedFrom is not null || CreatedTo is not null)
     + Count(_allTypeOptions.Any(o => o.IsSelected))
-    + Count(_allTagOptions.Any(o => o.IsSelected));
+    + Count(_allTagOptions.Any(o => o.IsSelected))
+    + Count(RoutedToMe);
 
   /// <summary><c>true</c> when at least one filter is set.</summary>
   public bool HasActiveFilters => ActiveCount > 0;
@@ -246,6 +275,9 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       case SearchFilterKind.Tag:
         Unselect(_allTagOptions);
         break;
+      case SearchFilterKind.RoutedToMe:
+        RoutedToMe = false;
+        break;
       default:
         throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown filter.");
     }
@@ -258,14 +290,17 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// <param name="documentTypes">Every document type, archived ones included.</param>
   /// <param name="tags">Every tag, archived ones included.</param>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
-  public void SetLists(IReadOnlyList<DocumentTypeSummary> documentTypes, IReadOnlyList<TagSummary> tags)
+  /// <param name="accessTip">Returns an Access tag's shield tooltip with its grants (POC-5b); <c>null</c> for "Access tag".</param>
+  public void SetLists(IReadOnlyList<DocumentTypeSummary> documentTypes, IReadOnlyList<TagSummary> tags, Func<Guid, string>? accessTip = null)
   {
     ArgumentNullException.ThrowIfNull(documentTypes);
     ArgumentNullException.ThrowIfNull(tags);
 
     List<MetadataFilterOption> typeOptions = [new MetadataFilterOption(null, NoTypeName, isArchived: false)];
     typeOptions.AddRange(documentTypes.Select(t => new MetadataFilterOption(t.Id, t.Name, t.Archived)));
-    List<MetadataFilterOption> tagOptions = tags.Select(t => new MetadataFilterOption(t.Id, t.Name, t.Archived, TagPalette.Find(t.Color))).ToList();
+    List<MetadataFilterOption> tagOptions = tags
+      .Select(t => new MetadataFilterOption(t.Id, t.Name, t.Archived, TagPalette.Find(t.Color), t.IsAccess, t.IsAccess ? accessTip?.Invoke(t.Id) : null))
+      .ToList();
 
     _allTypeOptions = CarrySelection(_allTypeOptions, typeOptions);
     _allTagOptions = CarrySelection(_allTagOptions, tagOptions);
@@ -393,6 +428,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       DocumentTypeIds = _allTypeOptions.Where(o => o.IsSelected).Select(o => o.Id).OfType<Guid>().ToList(),
       IncludeUntyped = _allTypeOptions.Any(o => o.IsSelected && o.Id is null),
       TagIds = _allTagOptions.Where(o => o.IsSelected).Select(o => o.Id).OfType<Guid>().ToList(),
+      RoutedToMe = RoutedToMe,
     };
     return true;
   }
@@ -466,6 +502,12 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   }
 
   partial void OnShowArchivedChanged(bool value) => RefreshVisibleOptions();
+
+  partial void OnRoutedToMeChanged(bool value)
+  {
+    OnPropertyChanged(nameof(IsRoutedToMeEnabled));
+    AppliesAtOnceChanged?.Invoke(this, EventArgs.Empty);
+  }
 
   private void OnMetadataOptionChanged(object? sender, PropertyChangedEventArgs e)
   {

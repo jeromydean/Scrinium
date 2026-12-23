@@ -13,14 +13,27 @@ public sealed partial class MetadataFilterOption : ObservableObject
   /// <param name="isArchived"><c>true</c> when the entry is archived.</param>
   /// <param name="swatch">The tag's colours; <c>null</c> for a document type.</param>
   /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
-  public MetadataFilterOption(Guid? id, string name, bool isArchived, TagSwatch? swatch = null)
+  /// <param name="isAccess"><c>true</c> for an Access tag (POC-5b): the chip shows a shield.</param>
+  /// <param name="accessTip">The shield's tooltip with the grants, or <c>null</c> for "Access tag".</param>
+  public MetadataFilterOption(Guid? id, string name, bool isArchived, TagSwatch? swatch = null, bool isAccess = false, string? accessTip = null)
   {
     ArgumentNullException.ThrowIfNull(name);
     Id = id;
     Name = name;
     IsArchived = isArchived;
     Swatch = swatch;
+    IsAccess = isAccess;
+    ToolTip = isAccess ? accessTip ?? AccessTagText.ShieldName : null;
   }
+
+  /// <summary><c>true</c> for an Access tag (POC-5b).</summary>
+  public bool IsAccess { get; }
+
+  /// <summary>An Access tag's tooltip with its grants, or <c>null</c> for other options.</summary>
+  public string? ToolTip { get; }
+
+  /// <summary>The chip's tooltip: an Access tag's grants, else its label.</summary>
+  public string TipText => ToolTip ?? Label;
 
   /// <summary>The type's or tag's id; <c>null</c> for "No type".</summary>
   public Guid? Id { get; }

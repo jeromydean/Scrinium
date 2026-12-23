@@ -70,6 +70,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Documents.PropertyChanged += OnDocumentsPropertyChanged;
     Documents.TagFilterRequested += OnDocumentTagFilterRequested;
     Documents.TagCreated += (_, _) => _ = Search.Lists.LoadAsync();
+    Documents.DocumentHandedOn += (_, title) => StatusNote = HandedOnNote(title);
+    Search.Preview.DocumentHandedOn += (_, title) => StatusNote = HandedOnNote(title);
     Processing.OpenRequested += OnProcessingOpenRequested;
     Settings.ProcessingRequested += OnSettingsProcessingRequested;
     RefreshSignedIn();
@@ -247,6 +249,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   /// <summary><c>true</c> when search and upload can be used (a user is signed in).</summary>
   public bool CanUseDocuments => IsSignedIn;
+
+  /// <summary>
+  /// A note in the status bar, e.g. after a hand-off (POC-5b): "You handed 'Invoice 10423' on; you can no longer
+  /// see it". <c>null</c> for none; cleared at sign-out.
+  /// </summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasStatusNote))]
+  public partial string? StatusNote { get; private set; }
+
+  /// <summary><c>true</c> while <see cref="StatusNote"/> shows.</summary>
+  public bool HasStatusNote => StatusNote is not null;
+
+  /// <summary>Returns the status bar's note after the user handed a document on and can no longer see it.</summary>
+  public static string HandedOnNote(string title) =>
+    string.Concat("You handed \u2018", title, "\u2019 on; you can no longer see it");
 
   /// <summary>"Signed in as &lt;name&gt;", or <c>null</c> while nobody is signed in.</summary>
   [ObservableProperty]
@@ -473,6 +490,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Upload.StopPolling();
     RefreshSignedIn();
     Documents.CloseAll();
+    StatusNote = null;
     Search.Clear();
     await CheckApiAsync(ct);
     await signingOut;

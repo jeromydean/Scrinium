@@ -49,6 +49,7 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
 
     // The properties live as long as the inspector, so the handler needs no unsubscribing.
     Properties.TitleChanged += (_, _) => OnPropertiesTitleChanged();
+    Properties.AccessChanged += (_, _) => OnAccessChangedByTag();
     // The list lives as long as the inspector, so the handler needs no unsubscribing.
     AccessList.PropertyChanged += (_, e) =>
     {
@@ -318,11 +319,10 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     Details = details;
     Title = details.DisplayTitle;
     Properties.Load(details);
-    if (details.CanEdit)
-    {
-      // "+ Add" is enabled, or disabled with the reason, once the answer comes. Never faults.
-      _ = Properties.RefreshAddableTagsAsync();
-    }
+
+    // "+ Add" is enabled, or disabled with the reason, once the answer comes; people with Read only may be
+    // offered an Access tag delegated to them (POC-5b). Never faults.
+    _ = Properties.RefreshAddableTagsAsync();
     StatusLine = InspectorFormat.StatusLine(details.Text);
     AccessSentence = InspectorFormat.AccessSentence(details.Access);
     CanManageAccess = details.CanManageAccess;
@@ -373,6 +373,15 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     OnPropertyChanged(nameof(CanShowAllMetadata));
     OnPropertyChanged(nameof(ShowAllMetadataText));
     ShowAllMetadataCommand.NotifyCanExecuteChanged();
+  }
+
+  // An Access tag added or removed in the properties changed the rows: a list already shown loads again.
+  private void OnAccessChangedByTag()
+  {
+    if (!_disposed && CanManageAccess && AccessList.IsLoaded && !AccessList.IsBusy && !Properties.IsLocked)
+    {
+      _ = AccessList.LoadAsync();
+    }
   }
 
   // The list is loaded the first time the Access tab shows for someone who may manage access.

@@ -56,6 +56,16 @@
         </StackPanel>
 
         <StackPanel>
+          <ToggleSwitch x:Name="RoutedToMeToggle"
+                        Margin="0,0,0,6"
+                        OnContent="Routed to me"
+                        OffContent="Routed to me"
+                        IsChecked="{Binding Search.Filters.RoutedToMe}"
+                        IsEnabled="{Binding Search.Filters.IsRoutedToMeEnabled}"
+                        ToolTip.Tip="{Binding Search.Filters.RoutedToMeTooltip}"
+                        ToolTip.ShowOnDisabled="True"
+                        AutomationProperties.Name="Routed to me"
+                        AutomationProperties.HelpText="{Binding Search.Filters.RoutedToMeTooltip}" />
           <TextBlock Classes="label" Text="ANY OF THESE TAGS" />
           <ItemsControl x:Name="FilterTags" ItemsSource="{Binding Search.Filters.TagOptions}">
             <ItemsControl.ItemsPanel>
@@ -67,11 +77,12 @@
               <DataTemplate x:DataType="vm:MetadataFilterOption">
                 <ToggleButton Classes="tagToggle"
                               IsChecked="{Binding IsSelected}"
-                              ToolTip.Tip="{Binding Label}"
+                              ToolTip.Tip="{Binding TipText}"
                               AutomationProperties.Name="{Binding Label, StringFormat='{}{0} tag filter'}">
                   <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
                     <StackPanel Orientation="Horizontal" Spacing="4">
                       <mi:MaterialIcon Kind="Check" Width="11" Height="11" IsVisible="{Binding IsSelected}" />
+                      <mi:MaterialIcon x:Name="FilterTagShield" Kind="ShieldLockOutline" Width="11" Height="11" IsVisible="{Binding IsAccess}" AutomationProperties.Name="Access tag" />
                       <TextBlock Text="{Binding Label}" />
                     </StackPanel>
                   </views:TagChipBorder>

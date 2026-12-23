@@ -179,8 +179,11 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="metadata:TagChipItem">
-                    <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
-                      <TextBlock Text="{Binding Name}" />
+                    <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}" ToolTip.Tip="{Binding ToolTip}">
+                      <StackPanel Orientation="Horizontal" Spacing="4">
+                        <mi:MaterialIcon x:Name="TimelineTagShield" Kind="ShieldLockOutline" Width="11" Height="11" IsVisible="{Binding IsAccess}" AutomationProperties.Name="Access tag" />
+                        <TextBlock Text="{Binding Name}" />
+                      </StackPanel>
                     </views:TagChipBorder>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -292,8 +295,9 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:PropertyTagItem">
-                <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}" Padding="6,0,2,0">
+                <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}" Padding="6,0,2,0" ToolTip.Tip="{Binding AccessTip}">
                   <StackPanel Orientation="Horizontal" Spacing="2">
+                    <mi:MaterialIcon x:Name="UploadChoiceTagShield" Kind="ShieldLockOutline" Width="11" Height="11" Margin="0,0,2,0" VerticalAlignment="Center" IsVisible="{Binding IsAccess}" AutomationProperties.Name="Access tag" />
                     <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
                     <Button x:Name="UploadChoiceTagRemove"
                             Classes="tagChip"
@@ -326,6 +330,13 @@
                   IsVisible="{Binding Upload.Choice.HasChoice}"
                   Command="{Binding Upload.Choice.ClearCommand}"
                   AutomationProperties.Name="Clear the type and tags new uploads get" />
+          <Popup x:Name="UploadAccessTagNoticePopup"
+                 PlacementTarget="{Binding #UploadAddTagButton}"
+                 Placement="BottomEdgeAlignedLeft"
+                 IsLightDismissEnabled="False"
+                 IsOpen="{Binding Upload.Choice.Notice.IsOpen, Mode=OneWay}">
+            <views:AccessTagNoticePanel x:Name="UploadAccessTagNotice" DataContext="{Binding Upload.Choice.Notice}" />
+          </Popup>
           <Popup x:Name="UploadTypePopup"
                  PlacementTarget="{Binding #UploadTypeButton}"
                  Placement="BottomEdgeAlignedLeft"

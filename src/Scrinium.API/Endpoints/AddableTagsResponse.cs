@@ -22,9 +22,9 @@ public sealed record AddableTagsResponse(IReadOnlyList<TagResponse> Tags, string
   public const string AllApplied = "AllApplied";
 
   /// <summary>
-  /// Returns why nothing can be added, or <c>null</c> when something can: without active tags <see cref="NoTags"/> for a
-  /// caller who may create one, else <see cref="NotAllowed"/>; <see cref="NotAllowed"/> when the caller may add none of
-  /// them, else <see cref="AllApplied"/> when all allowed ones are on.
+  /// Returns why nothing can be added, or <c>null</c> when something can: without active tags, or when the caller may add
+  /// none of them (e.g. only Access tags others add), <see cref="NoTags"/> for a caller who may create a Tag, else
+  /// <see cref="NotAllowed"/>; <see cref="AllApplied"/> when all allowed ones are on.
   /// </summary>
   /// <exception cref="ArgumentOutOfRangeException">A count is negative or larger than the one before it.</exception>
   public static string? ReasonFor(int activeCount, int allowedCount, int addableCount, bool canCreate)
@@ -32,8 +32,8 @@ public sealed record AddableTagsResponse(IReadOnlyList<TagResponse> Tags, string
     ArgumentOutOfRangeException.ThrowIfNegative(addableCount);
     ArgumentOutOfRangeException.ThrowIfGreaterThan(addableCount, allowedCount);
     ArgumentOutOfRangeException.ThrowIfGreaterThan(allowedCount, activeCount);
-    return activeCount == 0 ? (canCreate ? NoTags : NotAllowed)
-      : allowedCount == 0 ? NotAllowed
+    // A writer facing only Access tags they may not add (POC-5b) can still create a Tag: NoTags, like an empty list.
+    return activeCount == 0 || allowedCount == 0 ? (canCreate ? NoTags : NotAllowed)
       : addableCount == 0 ? AllApplied
       : null;
   }

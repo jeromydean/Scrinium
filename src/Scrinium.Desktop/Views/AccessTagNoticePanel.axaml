@@ -1,0 +1,60 @@
+<!-- POC-5b: the "what changes" notice shown before an Access tag is added or removed (inspector, upload strip and
+     bulk Tag). A small confirm panel anchored to the control that asked: the heading, the effect lines (the ones
+     about the user first, emphasised), and Cancel / Add tag (or Remove tag, Apply). Enter confirms and Esc cancels;
+     the confirm button has the focus when it opens, and the heading and lines are announced to screen readers.
+     Its data context is an AccessTagNoticeViewModel. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             x:Class="Scrinium.Desktop.Views.AccessTagNoticePanel"
+             x:DataType="vm:AccessTagNoticeViewModel">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Enter" Command="{Binding ConfirmCommand}" />
+    <KeyBinding Gesture="Escape" Command="{Binding CancelCommand}" />
+  </UserControl.KeyBindings>
+  <Border x:Name="AccessTagNotice"
+          Width="300"
+          Padding="10"
+          Background="{DynamicResource ScCardBackgroundBrush}"
+          BorderBrush="{DynamicResource ScCardBorderBrush}"
+          BorderThickness="1"
+          CornerRadius="6"
+          AutomationProperties.Name="{Binding Announcement}"
+          AutomationProperties.LiveSetting="Assertive">
+    <StackPanel Spacing="8">
+      <!-- A grid, not a horizontal stack panel: the heading must get the panel's width to wrap. -->
+      <Grid ColumnDefinitions="Auto,*">
+        <mi:MaterialIcon Kind="ShieldLockOutline" Width="14" Height="14" VerticalAlignment="Top" Margin="0,3,6,0" AutomationProperties.Name="Access tag" />
+        <TextBlock x:Name="AccessTagNoticeHeading" Grid.Column="1" Classes="h3" FontWeight="SemiBold" Text="{Binding Heading}" TextWrapping="Wrap" />
+      </Grid>
+      <ItemsControl x:Name="AccessTagNoticeLines" ItemsSource="{Binding Lines}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:AccessTagNoticeLine">
+            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2">
+              <mi:MaterialIcon Kind="AlertCircleOutline" Width="13" Height="13" VerticalAlignment="Top" Margin="0,2,0,0"
+                               Foreground="{DynamicResource ScWarningBrush}" IsVisible="{Binding IsAboutCaller}" />
+              <mi:MaterialIcon Kind="ChevronRight" Width="13" Height="13" VerticalAlignment="Top" Margin="0,2,0,0"
+                               IsVisible="{Binding !IsAboutCaller}" />
+              <TextBlock x:Name="AccessTagNoticeLine"
+                         Classes="small"
+                         MaxWidth="250"
+                         TextWrapping="Wrap"
+                         Text="{Binding Text}"
+                         Classes.callerLine="{Binding IsAboutCaller}" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+        <Button x:Name="AccessTagNoticeCancel" Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" AutomationProperties.Name="Cancel the change" />
+        <Button x:Name="AccessTagNoticeConfirm" Classes="accent" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" AutomationProperties.Name="{Binding ConfirmText}" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+  <UserControl.Styles>
+    <Style Selector="TextBlock.callerLine">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </UserControl.Styles>
+</UserControl>
