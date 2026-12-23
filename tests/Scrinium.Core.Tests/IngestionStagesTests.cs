@@ -36,6 +36,23 @@ public class IngestionStagesTests
     Assert.Equal(expected, IngestionStages.First(ownsSourceFile, contentType));
   }
 
+  [Theory]
+  [InlineData(true, ContentTypes.Pdf, false, IngestionStage.Split)]
+  [InlineData(true, ContentTypes.Docx, false, IngestionStage.Convert)]
+  [InlineData(true, ContentTypes.Docx, true, IngestionStage.Split)]
+  [InlineData(false, ContentTypes.Docx, true, IngestionStage.Attach)]
+  [InlineData(false, ContentTypes.Pdf, false, IngestionStage.Attach)]
+  public void Restart_OwnershipTypeAndConversion_DecideWhereAJobStartsAgain(bool ownsSourceFile, string contentType, bool hasConversion, IngestionStage expected)
+  {
+    Assert.Equal(expected, IngestionStages.Restart(ownsSourceFile, contentType, hasConversion));
+  }
+
+  [Fact]
+  public void Restart_NullContentType_ThrowsArgumentNullException()
+  {
+    Assert.Throws<ArgumentNullException>(() => IngestionStages.Restart(true, null!, false));
+  }
+
   [Fact]
   public void First_NullContentType_ThrowsArgumentNullException()
   {

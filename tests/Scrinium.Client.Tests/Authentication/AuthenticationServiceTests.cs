@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Client.Authentication;
+using Scrinium.Client.Status;
 
 namespace Scrinium.Client.Tests.Authentication;
 
@@ -41,6 +42,60 @@ public class AuthenticationServiceTests
     await SignInAsync(TimeSpan.FromHours(1));
 
     Assert.Equal("refresh-1", _store.Current?.RefreshToken);
+  }
+
+  [Fact]
+  public async Task SignInAsync_JwtRefreshToken_KnowsWhenTheSessionEnds()
+  {
+    DateTimeOffset end = DateTimeOffset.FromUnixTimeSeconds(1_798_000_000);
+    _flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SignInResult("access-1", TimeSpan.FromHours(1), null, TestTokens.Jwt(new Dictionary<string, long> { ["exp"] = end.ToUnixTimeSeconds() })));
+    AuthenticationService service = CreateService();
+
+    await service.SignInAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(end, service.SessionEndsAt);
+  }
+
+  [Fact]
+  public async Task SessionEndsAt_ShortAccessTokenLongerRefreshToken_FollowsTheRefreshToken()
+  {
+    // POC-3 shortens access tokens to 5 minutes with a 30-minute idle timeout: the label must show the session's end, not the access token's.
+    DateTimeOffset start = _time.GetUtcNow();
+    DateTimeOffset end = start.AddMinutes(30);
+    _flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SignInResult("access-1", TimeSpan.FromMinutes(5), null, TestTokens.Jwt(new Dictionary<string, long> { ["exp"] = end.ToUnixTimeSeconds() })));
+    AuthenticationService service = CreateService();
+
+    await service.SignInAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(end, service.SessionEndsAt);
+    Assert.Equal("Session ends in 30 min if idle", SessionTimeText.For(service.SessionEndsAt, start));
+  }
+
+  [Fact]
+  public async Task SessionEndsAt_OpaqueRefreshTokenOrSignedOut_IsNull()
+  {
+    AuthenticationService service = await SignInAsync(TimeSpan.FromHours(1));
+    Assert.Null(service.SessionEndsAt);
+
+    await service.SignOutAsync(TestContext.Current.CancellationToken);
+
+    Assert.Null(service.SessionEndsAt);
+  }
+
+  [Fact]
+  public async Task GetAccessTokenAsync_RenewedWithANewJwtRefreshToken_MovesTheSessionEnd()
+  {
+    DateTimeOffset end = DateTimeOffset.FromUnixTimeSeconds(1_798_007_200);
+    _tokenClient.Setup(c => c.RefreshAsync("refresh-1", It.IsAny<CancellationToken>()))
+      .ReturnsAsync(TokenRefreshResult.Renewed(new SignInResult("access-2", TimeSpan.FromHours(1), null, TestTokens.Jwt(new Dictionary<string, long> { ["exp"] = end.ToUnixTimeSeconds() }))));
+    AuthenticationService service = await SignInAsync(TimeSpan.FromMinutes(5));
+    _time.Advance(TimeSpan.FromMinutes(5));
+
+    await service.GetAccessTokenAsync(TestContext.Current.CancellationToken);
+
+    Assert.Equal(end, service.SessionEndsAt);
   }
 
   [Fact]

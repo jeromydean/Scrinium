@@ -72,6 +72,12 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
     };
   }
 
+  /// <summary>Raised on the UI thread when the API accepted a file (<see cref="UploadItem.JobId"/> is set), so lists of uploads can refresh (UI-20).</summary>
+  public event EventHandler<UploadItem>? Accepted;
+
+  /// <summary>Raised on the UI thread when an accepted file's processing finished, ready or failed (UI-29 refreshes the index status).</summary>
+  public event EventHandler<UploadItem>? Finished;
+
   /// <summary>Every file of this session, oldest first.</summary>
   public ObservableCollection<UploadItem> Uploads { get; } = [];
 
@@ -90,10 +96,6 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
   /// <summary><c>true</c> while files are uploading or waiting to.</summary>
   [ObservableProperty]
   public partial bool IsUploading { get; private set; }
-
-  /// <summary>Whether the uploads pane is open. It starts open; the user can collapse it.</summary>
-  [ObservableProperty]
-  public partial bool IsPaneOpen { get; set; } = true;
 
   /// <summary>
   /// Stops checking files that are still being processed (on sign-out). They are shown as uploaded
@@ -199,7 +201,9 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
         accepted = await _apiClient.UploadAsync(content, source.Name, check.ContentType, ct);
       }
 
+      item.JobId = accepted.JobId;
       item.State = UploadState.Processing;
+      Accepted?.Invoke(this, item);
       // Not awaited: the next file is sent while this one is processed. Never faults.
       _ = PollAsync(item, accepted.JobId, _polling.Token);
     }
@@ -248,9 +252,11 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
           case UploadProcessingState.Ready:
             item.Message = UploadedMessage;
             item.State = UploadState.Done;
+            Finished?.Invoke(this, item);
             return;
           case UploadProcessingState.Failed:
             Fail(item, status.Error ?? ProcessingFailedMessage);
+            Finished?.Invoke(this, item);
             return;
           default:
             break;

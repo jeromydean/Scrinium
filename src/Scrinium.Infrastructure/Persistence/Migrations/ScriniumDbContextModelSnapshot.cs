@@ -85,6 +85,10 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("FailedStage")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("LastError")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
@@ -101,6 +105,12 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("OwnsSourceFile")
                         .HasColumnType("boolean");
+
+                    b.Property<int?>("ProgressDone")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ProgressTotal")
+                        .HasColumnType("integer");
 
                     b.Property<string>("RejectionReason")
                         .HasMaxLength(500)
@@ -129,12 +139,50 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BundleId");
 
+                    b.HasIndex("CreatedAt");
+
                     b.HasIndex("NotBefore")
                         .HasFilter("\"Stage\" NOT IN ('Done', 'Failed')");
 
                     b.HasIndex("SourceFileId");
 
+                    b.HasIndex("UploadedBy", "CreatedAt");
+
                     b.ToTable("IngestionJobs");
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.IngestionJobEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Stage")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId");
+
+                    b.ToTable("IngestionJobEvents");
                 });
 
             modelBuilder.Entity("Scrinium.Core.Models.OutboxDelivery", b =>
@@ -421,6 +469,15 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("SourceFileId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.IngestionJobEvent", b =>
+                {
+                    b.HasOne("Scrinium.Core.Models.IngestionJob", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

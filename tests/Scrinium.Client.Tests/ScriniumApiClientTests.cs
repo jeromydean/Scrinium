@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using Scrinium.Client.Api;
 
@@ -368,6 +369,130 @@ public class ScriniumApiClientTests
   public void ParseUploadAccepted_NoUsableAnswer_ReturnsNull(string body)
   {
     Assert.Null(ScriniumApiClient.ParseUploadAccepted(body));
+  }
+
+  private const string UploadJson = """
+    {"jobId":"33333333-3333-3333-3333-333333333333","bundleId":"44444444-4444-4444-4444-444444444444","documentNumber":10452,
+     "fileName":"scan.pdf","contentType":"application/pdf","sizeBytes":2048,"pageCount":3,"converted":false,
+     "uploadedAt":"2026-12-22T14:06:02Z","uploadedBy":"you","state":"processing","stage":"OCR",
+     "stages":[{"name":"Received","state":"done"},{"name":"OCR","state":"active"}],
+     "progress":{"done":1,"total":3},"error":null,"indexed":false,"canRetry":false}
+    """;
+
+  [Theory]
+  [InlineData(UploadListFilter.All, null, "http://api.test/api/uploads?filter=all&limit=50")]
+  [InlineData(UploadListFilter.InProgress, null, "http://api.test/api/uploads?filter=in_progress&limit=50")]
+  [InlineData(UploadListFilter.Failed, null, "http://api.test/api/uploads?filter=failed&limit=50")]
+  [InlineData(UploadListFilter.Mine, "MTIz+/=", "http://api.test/api/uploads?filter=mine&limit=50&after=MTIz%2B%2F%3D")]
+  public async Task ListUploadsAsync_FilterAndCursor_GetsTheUploadsPath(UploadListFilter filter, string? after, string expected)
+  {
+    RecordingHttpMessageHandler handler = new("""{"items":[],"nextCursor":null,"counts":{"all":0,"inProgress":0,"failed":0,"mine":0}}""");
+
+    await CreateClient(handler).ListUploadsAsync(filter, after, 50, TestContext.Current.CancellationToken);
+
+    (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
+    Assert.Equal((HttpMethod.Get, expected), (method, uri.AbsoluteUri));
+  }
+
+  [Fact]
+  public async Task ListUploadsAsync_Answer_ParsesTheUploadsCursorAndCounts()
+  {
+    string body = JsonSerializer.Serialize(new { items = new[] { Json(UploadJson) }, nextCursor = "abc", counts = new { all = 214, inProgress = 7, failed = 2, mine = 41 } });
+
+    UploadList list = await CreateClient(new RecordingHttpMessageHandler(body)).ListUploadsAsync(UploadListFilter.All, null, 50, TestContext.Current.CancellationToken);
+
+    UploadEntry entry = Assert.Single(list.Items);
+    Assert.Equal(("scan.pdf", "processing", "OCR", 10452L, new UploadProgress(1, 3)), (entry.FileName, entry.State, entry.Stage, entry.DocumentNumber!.Value, entry.Progress)); // ! : the JSON has it.
+    Assert.Equal([new UploadStage("Received", "done"), new UploadStage("OCR", "active")], entry.Stages);
+    Assert.Equal("abc", list.NextCursor);
+    Assert.Equal(new UploadCounts(214, 7, 2, 41), list.Counts);
+  }
+
+  [Fact]
+  public async Task ListUploadsAsync_EntryWithoutStages_ThrowsUnreadable()
+  {
+    RecordingHttpMessageHandler handler = new("""{"items":[{"jobId":"33333333-3333-3333-3333-333333333333","fileName":"a.pdf"}],"counts":{"all":1,"inProgress":0,"failed":0,"mine":1}}""");
+
+    await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(handler).ListUploadsAsync(UploadListFilter.All, null, 50, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ListUploadsAsync_LimitBelowOne_ThrowsArgumentOutOfRange()
+  {
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => CreateClient(new RecordingHttpMessageHandler("{}")).ListUploadsAsync(UploadListFilter.All, null, 0, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetUploadAsync_JobId_GetsItsPathAndParsesTheEvents()
+  {
+    string body = JsonSerializer.Serialize(new { upload = Json(UploadJson), events = new[] { new { at = "2026-12-22T14:06:02Z", kind = "received", stage = "Received", detail = (string?)null } } });
+    RecordingHttpMessageHandler handler = new(body);
+
+    UploadDetails details = await CreateClient(handler).GetUploadAsync(Guid.Parse("33333333-3333-3333-3333-333333333333"), TestContext.Current.CancellationToken);
+
+    Assert.Equal("http://api.test/api/uploads/33333333-3333-3333-3333-333333333333", Assert.Single(handler.Requests).Uri.AbsoluteUri);
+    Assert.Equal("scan.pdf", details.Upload.FileName);
+    UploadEvent received = Assert.Single(details.Events);
+    Assert.Equal(UploadEvent.ReceivedKind, received.Kind);
+  }
+
+  [Fact]
+  public async Task RetryUploadAsync_Accepted_PostsToTheRetryPathAndReturnsTheUpload()
+  {
+    RecordingHttpMessageHandler handler = new(UploadJson, HttpStatusCode.Accepted);
+
+    UploadEntry entry = await CreateClient(handler).RetryUploadAsync(Guid.Parse("33333333-3333-3333-3333-333333333333"), TestContext.Current.CancellationToken);
+
+    (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
+    Assert.Equal((HttpMethod.Post, "http://api.test/api/uploads/33333333-3333-3333-3333-333333333333/retry"), (method, uri.AbsoluteUri));
+    Assert.Equal("processing", entry.State);
+  }
+
+  [Fact]
+  public async Task RetryUploadAsync_Conflict_ThrowsWithTheServersReason()
+  {
+    RecordingHttpMessageHandler handler = new("""{"detail":"The upload is not failed."}""", HttpStatusCode.Conflict);
+
+    ScriniumApiException error = await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(handler).RetryUploadAsync(Guid.NewGuid(), TestContext.Current.CancellationToken));
+
+    Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
+    Assert.Contains("The upload is not failed.", error.Message, StringComparison.Ordinal);
+  }
+
+  private static JsonElement Json(string json)
+  {
+    using (JsonDocument document = JsonDocument.Parse(json))
+    {
+      return document.RootElement.Clone();
+    }
+  }
+
+  [Fact]
+  public void FilterParameter_UnknownFilter_ThrowsArgumentOutOfRange()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => ScriniumApiClient.FilterParameter((UploadListFilter)99));
+  }
+
+  [Fact]
+  public async Task GetIndexStatusAsync_Answer_GetsTheStatusPathAndParsesIt()
+  {
+    RecordingHttpMessageHandler handler = new("""{"pendingChanges":12,"failedChanges":1,"oldestPendingAt":"2026-12-22T14:00:00Z","upToDate":false}""");
+
+    IndexStatus status = await CreateClient(handler).GetIndexStatusAsync(TestContext.Current.CancellationToken);
+
+    (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
+    Assert.Equal((HttpMethod.Get, "http://api.test/api/status/index"), (method, uri.AbsoluteUri));
+    Assert.Equal(new IndexStatus(12, 1, false), status);
+  }
+
+  [Fact]
+  public async Task GetIndexStatusAsync_ServerError_ThrowsWithTheStatusCode()
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler("{}", HttpStatusCode.InternalServerError));
+
+    ScriniumApiException error = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetIndexStatusAsync(TestContext.Current.CancellationToken));
+
+    Assert.Equal(HttpStatusCode.InternalServerError, error.StatusCode);
   }
 
   [Fact]

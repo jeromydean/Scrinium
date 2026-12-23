@@ -25,6 +25,8 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string UploadStatusPath = "api/documents/uploads/";
   private const string BundlesPath = "api/bundles/";
   private const string SheetsPath = "api/sheets/";
+  private const string IndexStatusPath = "api/status/index";
+  private const string UploadsPath = "api/uploads";
   private const int MaxServerMessageLength = 300;
 
   private const string UnreachableMessage = "The API cannot be reached.";
@@ -278,6 +280,61 @@ public sealed class ScriniumApiClient : IScriniumApiClient
       t => t.Source is not null,
       ct);
 
+  public Task<IndexStatus> GetIndexStatusAsync(CancellationToken ct = default) =>
+    GetJsonAsync<IndexStatus>(IndexStatusPath, s => s.PendingChanges >= 0 && s.FailedChanges >= 0, ct);
+
+  public Task<UploadList> ListUploadsAsync(UploadListFilter filter, string? after, int limit, CancellationToken ct = default)
+  {
+    ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+    List<KeyValuePair<string, string>> parameters = [new("filter", FilterParameter(filter)), new("limit", limit.ToString(CultureInfo.InvariantCulture))];
+    AddIfSet(parameters, "after", after);
+    return GetJsonAsync<UploadList>(UploadsPath + BuildQueryString(parameters), l => l.Items is not null && l.Counts is not null && l.Items.All(IsComplete), ct);
+  }
+
+  public Task<UploadDetails> GetUploadAsync(Guid jobId, CancellationToken ct = default) =>
+    GetJsonAsync<UploadDetails>(
+      UploadsPath + "/" + Uri.EscapeDataString(jobId.ToString()),
+      d => d.Upload is not null && IsComplete(d.Upload) && d.Events is not null && d.Events.All(e => e is { Kind: not null }),
+      ct);
+
+  public async Task<UploadEntry> RetryUploadAsync(Guid jobId, CancellationToken ct = default)
+  {
+    string path = UploadsPath + "/" + Uri.EscapeDataString(jobId.ToString()) + "/retry";
+    try
+    {
+      using (CancellationTokenSource timeout = CreateApiTimeout(ct))
+      using (HttpResponseMessage response = await _httpClient.PostAsync(path, null, timeout.Token))
+      {
+        await ThrowIfFailedAsync(response, timeout.Token);
+        UploadEntry? entry = await ReadJsonAsync<UploadEntry>(response, timeout.Token);
+        return entry is not null && IsComplete(entry) ? entry : throw new ScriniumApiException(UnreadableMessage, response.StatusCode);
+      }
+    }
+    catch (HttpRequestException ex)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+    catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+  }
+
+  /// <summary>The <c>filter</c> parameter of <c>GET /api/uploads</c> for <paramref name="filter"/>.</summary>
+  public static string FilterParameter(UploadListFilter filter) => filter switch
+  {
+    UploadListFilter.All => "all",
+    UploadListFilter.InProgress => "in_progress",
+    UploadListFilter.Failed => "failed",
+    UploadListFilter.Mine => "mine",
+    _ => throw new ArgumentOutOfRangeException(nameof(filter), filter, "Unknown upload filter."),
+  };
+
+  // The fields the Processing screen can't do without.
+  private static bool IsComplete(UploadEntry entry) =>
+    entry is { FileName: not null, ContentType: not null, UploadedBy: not null, State: not null, Stages: not null }
+    && entry.Stages.All(s => s is { Name: not null, State: not null });
+
   // GETs a JSON body; one that is missing or fails isComplete is unreadable.
   private async Task<T> GetJsonAsync<T>(string path, Func<T, bool> isComplete, CancellationToken ct)
     where T : class
@@ -477,6 +534,9 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     HttpStatusCode.Forbidden => "Your account has no access to Scrinium documents.",
     HttpStatusCode.NotFound => "Not found.",
     HttpStatusCode.BadRequest when ReadServerMessage(body) is { } message => message,
+
+    // The API says why, e.g. why an upload can't be retried (UI-20).
+    HttpStatusCode.Conflict when ReadServerMessage(body) is { } message => message,
     _ => string.Format(CultureInfo.InvariantCulture, "The API answered with an error ({0}).", (int)statusCode),
   };
 

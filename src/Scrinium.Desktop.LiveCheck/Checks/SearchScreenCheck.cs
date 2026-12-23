@@ -12,13 +12,14 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// <summary>
 /// UI-17 (with UI-10 and UI-15): on the real server, an upload-date chip and its removal search at once,
 /// the sort box re-sorts, a click on a row opens the preview with the real page PDF, the preview flips
-/// pages and opens the viewer at the page it shows, and the search help opens.
+/// pages and opens the viewer at the page it shows, and the search help opens. UI-27: at the window's minimum
+/// width the preview gives way while the filter panel is open, and the results column keeps 480 px either way.
 /// </summary>
 public sealed class SearchScreenCheck : ILiveCheck
 {
   public string Name => "search-screen";
 
-  public string Description => "date chip and its removal search at once, sort re-sorts, the preview shows real pages, flips and opens the viewer, help opens";
+  public string Description => "date chip and its removal search at once, sort re-sorts, the preview shows real pages, flips and opens the viewer, help opens; results column at 1100 px";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -62,6 +63,7 @@ public sealed class SearchScreenCheck : ILiveCheck
     LiveSession.Expect(preview.PageLabel == DocumentViewModel.DescribePage(0, count), $"The preview reads '{DocumentViewModel.DescribePage(0, count)}' (got '{preview.PageLabel}').");
     session.Note("Preview facts: " + preview.Facts);
     session.SaveScreenshot("search-screen");
+    await ResultsColumn.CheckAsync(session, "search-screen-1100", ct);
 
     // Flipping shows the next page, and Open opens the viewer at it.
     session.Click(session.Find<Button>("PreviewNextButton"));

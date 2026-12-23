@@ -15,23 +15,19 @@ namespace Scrinium.Infrastructure.Services.Processing;
 /// completes in one claim; stopping between stages is safe. A stage that throws is retried later with
 /// backoff (<see cref="IngestionRetry"/>) until <see cref="ProcessingOptions.MaxAttempts"/>; an
 /// <see cref="IngestionRejectedException"/> fails the job at once. A failed job fails its own file (and the
-/// file's pending conversion), and
-/// deletes the new bundle it would have filled if nothing else will.
+/// file's pending conversion). It keeps its bundle, even an empty one, so the uploader can retry it with the
+/// same document number and access (API-2, <c>UploadRetryService</c>).
 /// </summary>
 public sealed partial class IngestionPipeline
 {
   private readonly ScriniumDbContext _dbContext;
   private readonly IIngestionJobRepository _jobs;
   private readonly ISourceFileRepository _sourceFiles;
-  private readonly IBundleRepository _bundles;
-  private readonly ISheetRepository _sheets;
-  private readonly IOutboxRepository _outbox;
   private readonly ConvertStage _convert;
   private readonly SplitStage _split;
   private readonly ExtractStage _extract;
   private readonly OcrStage _ocr;
   private readonly AttachStage _attach;
-  private readonly IIdGenerator _idGenerator;
   private readonly TimeProvider _timeProvider;
   private readonly ProcessingOptions _options;
   private readonly ILogger<IngestionPipeline> _logger;
@@ -42,15 +38,11 @@ public sealed partial class IngestionPipeline
     ScriniumDbContext dbContext,
     IIngestionJobRepository jobs,
     ISourceFileRepository sourceFiles,
-    IBundleRepository bundles,
-    ISheetRepository sheets,
-    IOutboxRepository outbox,
     ConvertStage convert,
     SplitStage split,
     ExtractStage extract,
     OcrStage ocr,
     AttachStage attach,
-    IIdGenerator idGenerator,
     TimeProvider timeProvider,
     IOptions<ProcessingOptions> options,
     ILogger<IngestionPipeline> logger)
@@ -58,30 +50,22 @@ public sealed partial class IngestionPipeline
     ArgumentNullException.ThrowIfNull(dbContext);
     ArgumentNullException.ThrowIfNull(jobs);
     ArgumentNullException.ThrowIfNull(sourceFiles);
-    ArgumentNullException.ThrowIfNull(bundles);
-    ArgumentNullException.ThrowIfNull(sheets);
-    ArgumentNullException.ThrowIfNull(outbox);
     ArgumentNullException.ThrowIfNull(convert);
     ArgumentNullException.ThrowIfNull(split);
     ArgumentNullException.ThrowIfNull(extract);
     ArgumentNullException.ThrowIfNull(ocr);
     ArgumentNullException.ThrowIfNull(attach);
-    ArgumentNullException.ThrowIfNull(idGenerator);
     ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(options);
     ArgumentNullException.ThrowIfNull(logger);
     _dbContext = dbContext;
     _jobs = jobs;
     _sourceFiles = sourceFiles;
-    _bundles = bundles;
-    _sheets = sheets;
-    _outbox = outbox;
     _convert = convert;
     _split = split;
     _extract = extract;
     _ocr = ocr;
     _attach = attach;
-    _idGenerator = idGenerator;
     _timeProvider = timeProvider;
     _options = options.Value;
     _logger = logger;
@@ -208,7 +192,6 @@ public sealed partial class IngestionPipeline
         }
       }
 
-      await DeleteBundleLeftEmptyAsync(job, ct);
       await transaction.CommitAsync(ct);
     }
 
@@ -224,28 +207,6 @@ public sealed partial class IngestionPipeline
     }
   }
 
-  // A new bundle whose only upload failed would stay numbered, empty and invisible: delete it, retire its
-  // number and remove its bundle document. A bundle with sheets, or that another upload will fill, stays.
-  private async Task DeleteBundleLeftEmptyAsync(IngestionJob job, CancellationToken ct)
-  {
-    Bundle? bundle = await _bundles.GetByIdAsync(job.BundleId, ct);
-    if (bundle is null)
-    {
-      return;
-    }
-
-    await _bundles.LockAsync(bundle.Id, ct);
-    if (await _sheets.CountInBundleAsync(bundle.Id, ct) > 0 || await _jobs.HasUnfinishedForBundleAsync(bundle.Id, job.Id, ct))
-    {
-      return;
-    }
-
-    await _bundles.DeleteAsync(bundle, ct);
-    DateTime now = _timeProvider.GetUtcNow().UtcDateTime;
-    await _outbox.AddAsync(new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(bundle.Id), now), ct);
-    LogEmptyBundleDeleted(_logger, bundle.Id.Value, bundle.DocumentNumber, job.Id.Value);
-  }
-
   private static string Describe(Exception exception) => exception.GetType().Name + ": " + exception.Message;
 
   [LoggerMessage(Level = LogLevel.Information, Message = "Ingestion job {JobId} is done; its sheets are in bundle {BundleId}")]
@@ -259,7 +220,4 @@ public sealed partial class IngestionPipeline
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "Ingestion job {JobId} was taken over by another worker during stage {Stage}; its result was dropped")]
   private static partial void LogLeaseLost(ILogger logger, Guid jobId, IngestionStage stage);
-
-  [LoggerMessage(Level = LogLevel.Information, Message = "Deleted bundle {BundleId} (document {DocumentNumber}) left empty by failed ingestion job {JobId}")]
-  private static partial void LogEmptyBundleDeleted(ILogger logger, Guid bundleId, long documentNumber, Guid jobId);
 }

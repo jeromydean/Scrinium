@@ -215,6 +215,13 @@ public sealed partial class MainWindow : Window
       return;
     }
 
+    // Escape on the Processing screen goes back to the dock as it was (UI-20).
+    if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && viewModel.LeaveProcessing())
+    {
+      e.Handled = true;
+      return;
+    }
+
     switch (TabGestureOf(e.Key, e.KeyModifiers))
     {
       case TabGesture.CloseActive:

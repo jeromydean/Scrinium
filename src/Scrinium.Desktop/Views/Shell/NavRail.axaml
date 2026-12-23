@@ -1,6 +1,7 @@
-<!-- UI-16: the navigation rail, dark in both themes. It shows the final layout; Search and Open are
-     built (UI-18: Search activates the search tab, Open the last active document, with the number of
-     open documents as a badge), so the other areas are planned parts (UI-28): disabled, with a
+<!-- UI-16: the navigation rail, dark in both themes. It shows the final layout; Search, Open and
+     Processing are built (UI-18: Search activates the search tab, Open the last active document, with
+     the number of open documents as a badge; UI-20: Processing shows the Processing screen, with the
+     uploads in progress as a badge), so the other areas are planned parts (UI-28): disabled, with a
      tooltip naming their PLAN items. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -27,13 +28,13 @@
         <Button x:Name="RailHome" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Home}">
           <StackPanel><mi:MaterialIcon Kind="ViewDashboardOutline" /><TextBlock Text="Home" /></StackPanel>
         </Button>
-        <Button x:Name="RailSearch" Classes="rail" Classes.active="{Binding Documents.IsSearchActive}"
-                Command="{Binding Documents.ActivateSearchCommand}"
+        <Button x:Name="RailSearch" Classes="rail" Classes.active="{Binding IsRailSearchActive}"
+                Command="{Binding ShowSearchCommand}"
                 ToolTip.Tip="Search" AutomationProperties.Name="Search">
           <StackPanel><mi:MaterialIcon Kind="Magnify" /><TextBlock Text="Search" /></StackPanel>
         </Button>
-        <Button x:Name="RailOpen" Classes="rail" Classes.active="{Binding !Documents.IsSearchActive}"
-                Command="{Binding Documents.ActivateLastDocumentCommand}"
+        <Button x:Name="RailOpen" Classes="rail" Classes.active="{Binding IsRailOpenActive}"
+                Command="{Binding ShowOpenDocumentsCommand}"
                 IsEnabled="{Binding Documents.HasDocuments}"
                 ToolTip.Tip="Open documents" ToolTip.ShowOnDisabled="True"
                 AutomationProperties.Name="Open documents">
@@ -55,8 +56,19 @@
         <Button x:Name="RailInbox" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Inbox}">
           <StackPanel><mi:MaterialIcon Kind="InboxArrowDownOutline" /><TextBlock Text="Inbox" /></StackPanel>
         </Button>
-        <Button x:Name="RailProcessing" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Processing}">
-          <StackPanel><mi:MaterialIcon Kind="ProgressClock" /><TextBlock Text="Processing" /></StackPanel>
+        <Button x:Name="RailProcessing" Classes="rail" Classes.active="{Binding IsProcessingShown}"
+                Command="{Binding ShowProcessingCommand}"
+                IsEnabled="{Binding CanUseDocuments}"
+                ToolTip.Tip="Processing: uploads, their stages and failures" ToolTip.ShowOnDisabled="True"
+                AutomationProperties.Name="Processing">
+          <Panel>
+            <StackPanel><mi:MaterialIcon Kind="ProgressClock" /><TextBlock Text="Processing" /></StackPanel>
+            <Border x:Name="RailProcessingBadge" Classes="badge"
+                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,8,0"
+                    IsVisible="{Binding Processing.HasInProgress}">
+              <TextBlock Text="{Binding Processing.InProgressCount}" />
+            </Border>
+          </Panel>
         </Button>
         <Button x:Name="RailAudit" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Audit}">
           <StackPanel><mi:MaterialIcon Kind="ShieldSearch" /><TextBlock Text="Audit" /></StackPanel>

@@ -126,7 +126,7 @@ public sealed class IngestionJobRepositoryTests : IDisposable
     await ClaimAsync(WorkerA);
     _time.Advance(TimeSpan.FromMinutes(3));
 
-    bool advanced = await _repository.AdvanceAsync(job.Id, WorkerA, IngestionStage.Extract, Lease, TestContext.Current.CancellationToken);
+    bool advanced = await _repository.AdvanceAsync(job.Id, WorkerA, IngestionStage.Split, null, Lease, TestContext.Current.CancellationToken);
 
     IngestionJob read = await ReadAsync(job.Id);
     Assert.True(advanced);
@@ -140,7 +140,7 @@ public sealed class IngestionJobRepositoryTests : IDisposable
     IngestionJob job = await AddJobAsync(Now);
     await ClaimAsync(WorkerA);
 
-    Assert.True(await _repository.AdvanceAsync(job.Id, WorkerA, IngestionStage.Done, Lease, TestContext.Current.CancellationToken));
+    Assert.True(await _repository.AdvanceAsync(job.Id, WorkerA, IngestionStage.Attach, null, Lease, TestContext.Current.CancellationToken));
 
     IngestionJob read = await ReadAsync(job.Id);
     Assert.Equal(IngestionStage.Done, read.Stage);
@@ -154,18 +154,18 @@ public sealed class IngestionJobRepositoryTests : IDisposable
     IngestionJob job = await AddJobAsync(Now);
     await ClaimAsync(WorkerA);
 
-    bool advanced = await _repository.AdvanceAsync(job.Id, WorkerB, IngestionStage.Extract, Lease, TestContext.Current.CancellationToken);
+    bool advanced = await _repository.AdvanceAsync(job.Id, WorkerB, IngestionStage.Split, null, Lease, TestContext.Current.CancellationToken);
 
     Assert.False(advanced);
     Assert.Equal((IngestionStage.Split, WorkerA), ((await ReadAsync(job.Id)).Stage, (await ReadAsync(job.Id)).LockedBy));
   }
 
   [Fact]
-  public async Task AdvanceAsync_ToFailed_ThrowsArgumentException()
+  public async Task AdvanceAsync_FinishedStage_ThrowsArgumentException()
   {
     IngestionJob job = await AddJobAsync(Now);
 
-    await Assert.ThrowsAsync<ArgumentException>(() => _repository.AdvanceAsync(job.Id, WorkerA, IngestionStage.Failed, Lease, TestContext.Current.CancellationToken));
+    await Assert.ThrowsAsync<ArgumentException>(() => _repository.AdvanceAsync(job.Id, WorkerA, IngestionStage.Failed, null, Lease, TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -245,6 +245,148 @@ public sealed class IngestionJobRepositoryTests : IDisposable
     Assert.False(await _repository.HasUnfinishedForSourceFileAsync(_file.Id, unfinished.Id, TestContext.Current.CancellationToken));
   }
 
+  [Fact]
+  public async Task AddAsync_Job_RecordsItsReceipt()
+  {
+    IngestionJob job = await AddJobAsync(Now);
+
+    IngestionJobEvent received = Assert.Single(await _repository.GetEventsAsync(job.Id, TestContext.Current.CancellationToken));
+    Assert.Equal((IngestionJobEventKind.Received, Now.UtcDateTime, (IngestionStage?)null), (received.Kind, received.At, received.Stage));
+  }
+
+  [Fact]
+  public async Task AdvanceAsync_HeldJob_RecordsTheFinishedStageWithItsDetailAndClearsProgress()
+  {
+    IngestionJob job = await AddJobAsync(Now);
+    await ClaimAsync(WorkerA);
+    await _repository.ReportProgressAsync(job.Id, WorkerA, 1, 2, TestContext.Current.CancellationToken);
+
+    await _repository.AdvanceAsync(job.Id, WorkerA, IngestionStage.Split, "2 pages", Lease, TestContext.Current.CancellationToken);
+
+    IngestionJobEvent finished = (await _repository.GetEventsAsync(job.Id, TestContext.Current.CancellationToken))[^1];
+    Assert.Equal((IngestionJobEventKind.StageFinished, (IngestionStage?)IngestionStage.Split, "2 pages"), (finished.Kind, finished.Stage, finished.Detail));
+    IngestionJob read = await ReadAsync(job.Id);
+    Assert.Equal(((int?)null, (int?)null), (read.ProgressDone, read.ProgressTotal));
+  }
+
+  [Fact]
+  public async Task AdvanceAsync_LeaseLost_RecordsNothing()
+  {
+    IngestionJob job = await AddJobAsync(Now);
+    await ClaimAsync(WorkerA);
+
+    await _repository.AdvanceAsync(job.Id, WorkerB, IngestionStage.Split, "2 pages", Lease, TestContext.Current.CancellationToken);
+
+    Assert.Single(await _repository.GetEventsAsync(job.Id, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ReportProgressAsync_HeldJob_StoresIt()
+  {
+    IngestionJob job = await AddJobAsync(Now);
+    await ClaimAsync(WorkerA);
+
+    Assert.True(await _repository.ReportProgressAsync(job.Id, WorkerA, 15, 38, TestContext.Current.CancellationToken));
+
+    IngestionJob read = await ReadAsync(job.Id);
+    Assert.Equal(((int?)15, (int?)38), (read.ProgressDone, read.ProgressTotal));
+  }
+
+  [Fact]
+  public async Task ReportProgressAsync_JobHeldByAnotherWorker_ReturnsFalse()
+  {
+    IngestionJob job = await AddJobAsync(Now);
+    await ClaimAsync(WorkerA);
+
+    Assert.False(await _repository.ReportProgressAsync(job.Id, WorkerB, 1, 2, TestContext.Current.CancellationToken));
+    Assert.Null((await ReadAsync(job.Id)).ProgressDone);
+  }
+
+  [Theory]
+  [InlineData(-1, 2)]
+  [InlineData(3, 2)]
+  public async Task ReportProgressAsync_BadCounts_ThrowsArgumentOutOfRangeException(int done, int total)
+  {
+    IngestionJob job = await AddJobAsync(Now);
+
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _repository.ReportProgressAsync(job.Id, WorkerA, done, total, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task RenewLeaseAsync_HeldJob_ExtendsTheLeaseAndKeepsTheStage()
+  {
+    IngestionJob job = await AddJobAsync(Now);
+    await ClaimAsync(WorkerA);
+    _time.Advance(TimeSpan.FromMinutes(4));
+
+    Assert.True(await _repository.RenewLeaseAsync(job.Id, WorkerA, Lease, TestContext.Current.CancellationToken));
+
+    IngestionJob read = await ReadAsync(job.Id);
+    Assert.Equal((IngestionStage.Split, _time.GetUtcNow().UtcDateTime + Lease), (read.Stage, read.LockedUntil));
+    Assert.Single(await _repository.GetEventsAsync(job.Id, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task RenewLeaseAsync_JobHeldByAnotherWorker_ReturnsFalse()
+  {
+    IngestionJob job = await AddJobAsync(Now);
+    await ClaimAsync(WorkerA);
+
+    Assert.False(await _repository.RenewLeaseAsync(job.Id, WorkerB, Lease, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task FailAsync_HeldJob_RemembersTheStageAndRecordsTheReason()
+  {
+    IngestionJob job = await AddJobAsync(Now);
+    await ClaimAsync(WorkerA);
+
+    await _repository.FailAsync(job.Id, WorkerA, "IOException: disk", "Damaged PDF.", TestContext.Current.CancellationToken);
+
+    Assert.Equal((IngestionStage?)IngestionStage.Split, (await ReadAsync(job.Id)).FailedStage);
+    IngestionJobEvent failed = (await _repository.GetEventsAsync(job.Id, TestContext.Current.CancellationToken))[^1];
+    Assert.Equal((IngestionJobEventKind.Failed, (IngestionStage?)IngestionStage.Split, "Damaged PDF."), (failed.Kind, failed.Stage, failed.Detail));
+  }
+
+  [Fact]
+  public async Task RestartAsync_FailedJob_StartsItAgainAndRecordsIt()
+  {
+    IngestionJob job = await AddJobAsync(Now);
+    await FinishAsync(job, IngestionStage.Failed);
+    _time.Advance(TimeSpan.FromMinutes(1));
+
+    Assert.True(await _repository.RestartAsync(job.Id, ownsSourceFile: false, IngestionStage.Attach, TestContext.Current.CancellationToken));
+
+    IngestionJob read = await ReadAsync(job.Id);
+    Assert.Equal((IngestionStage.Attach, false, 0, (string?)null, (IngestionStage?)null), (read.Stage, read.OwnsSourceFile, read.Attempts, read.LastError, read.FailedStage));
+    Assert.Equal(_time.GetUtcNow().UtcDateTime, read.NotBefore);
+    Assert.Equal(IngestionJobEventKind.Restarted, (await _repository.GetEventsAsync(job.Id, TestContext.Current.CancellationToken))[^1].Kind);
+  }
+
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task RestartAsync_JobNotFailed_ReturnsFalse(bool done)
+  {
+    IngestionJob job = await AddJobAsync(Now);
+    if (done)
+    {
+      await FinishAsync(job, IngestionStage.Done);
+    }
+
+    Assert.False(await _repository.RestartAsync(job.Id, true, IngestionStage.Split, TestContext.Current.CancellationToken));
+  }
+
+  [Theory]
+  [InlineData(IngestionStage.Done)]
+  [InlineData(IngestionStage.Failed)]
+  public async Task RestartAsync_FinishedStage_ThrowsArgumentException(IngestionStage stage)
+  {
+    IngestionJob job = await AddJobAsync(Now);
+
+    await Assert.ThrowsAsync<ArgumentException>(() => _repository.RestartAsync(job.Id, true, stage, TestContext.Current.CancellationToken));
+  }
+
   public void Dispose() => _database.Dispose();
 
   private async Task<IngestionJob> AddJobAsync(DateTimeOffset due, Identity? bundleId = null)
@@ -261,7 +403,7 @@ public sealed class IngestionJobRepositoryTests : IDisposable
   {
     Assert.Equal(job.Id, (await ClaimAsync(WorkerA))?.Id);
     bool changed = finished == IngestionStage.Done
-      ? await _repository.AdvanceAsync(job.Id, WorkerA, IngestionStage.Done, Lease, TestContext.Current.CancellationToken)
+      ? await _repository.AdvanceAsync(job.Id, WorkerA, IngestionStage.Attach, null, Lease, TestContext.Current.CancellationToken)
       : await _repository.FailAsync(job.Id, WorkerA, "broken", null, TestContext.Current.CancellationToken);
     Assert.True(changed);
   }

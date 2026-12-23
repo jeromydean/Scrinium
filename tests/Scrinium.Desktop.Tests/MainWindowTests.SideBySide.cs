@@ -776,14 +776,17 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task TightToolbar_SplitWindowAtItsMinimumWidth_ZoomMovesIntoMore()
+  public async Task TightToolbar_SplitPaneNarrowerThan440_ZoomMovesIntoMore()
   {
     Mock<IScriniumApiClient> apiClient = new();
     List<Guid> bundles = AnswerBundles(apiClient, 10423, 10431);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      window.Width = 1100;
+      // Since the uploads pane went (UI-20), a split at the window's minimum width leaves each pane
+      // about 510 px; a narrower window gives the panes under 440 px, as a dragged splitter does.
+      window.MinWidth = 0;
+      window.Width = 900;
       await OpenDocumentAsync(window, viewModel, bundles[0]);
       await viewModel.Documents.OpenAsync(bundles[1], bundles[1], null, DocumentPlacement.Beside);
       await WaitForAsync(() => DocumentAreas(window).Count == 2 && IsDocumentShown(viewModel));

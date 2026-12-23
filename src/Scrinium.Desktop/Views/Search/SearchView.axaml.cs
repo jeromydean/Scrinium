@@ -40,9 +40,31 @@ public sealed partial class SearchView : UserControl
   // The open documents, watched for a beside pane.
   private DocumentWorkspaceViewModel? _workspace;
 
-  // The search area is about 700 px wide in a window at its 1100 px minimum with the uploads pane open (wide).
+  // The filters, watched for the panel opening and closing (UI-27).
+  private SearchFiltersViewModel? _filters;
+
+  // The search area is about 1024 px wide in a window at its 1100 px minimum (wide).
   /// <summary>Below this width the search is narrow (UI-19): no preview, and the filter panel opens over the results.</summary>
   public const double NarrowWidth = 640;
+
+  /// <summary>The filter panel's width when it is in the layout.</summary>
+  public const double FilterPanelWidth = 260;
+
+  /// <summary>The preview's width.</summary>
+  public const double PreviewWidth = 400;
+
+  /// <summary>The narrowest the results column may get before the preview gives way (UI-27).</summary>
+  public const double MinResultsWidth = 480;
+
+  /// <summary>
+  /// Returns whether the preview would leave the results column narrower than <see cref="MinResultsWidth"/> in a
+  /// search area of this width (UI-27): then the preview stays closed until the filter panel closes or the
+  /// window widens. At the window's 1100 px minimum that is so while the filter panel is open.
+  /// </summary>
+  /// <param name="width">The area's width; 0 before it is laid out.</param>
+  /// <param name="filtersOpen">Whether the filter panel is open in the layout.</param>
+  public static bool IsPreviewCrowded(double width, bool filtersOpen) =>
+    width > 0 && width - (filtersOpen ? FilterPanelWidth : 0) - PreviewWidth < MinResultsWidth;
 
   /// <summary>Returns whether a search area of this width is narrow (UI-19).</summary>
   /// <param name="width">The area's width; 0 before it is laid out.</param>
@@ -79,7 +101,35 @@ public sealed partial class SearchView : UserControl
       _workspace.PropertyChanged += OnWorkspacePropertyChanged;
     }
 
+    if (_filters is not null)
+    {
+      _filters.PropertyChanged -= OnFiltersPropertyChanged;
+    }
+
+    _filters = ViewModel?.Search.Filters;
+    if (_filters is not null)
+    {
+      _filters.PropertyChanged += OnFiltersPropertyChanged;
+    }
+
     UpdateNarrow();
+  }
+
+  private void OnFiltersPropertyChanged(object? sender, PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName == nameof(SearchFiltersViewModel.IsOpen))
+    {
+      UpdateCrowded();
+    }
+  }
+
+  // UI-27: the preview gives way while it would squeeze the results; narrow, it is hidden anyway.
+  private void UpdateCrowded()
+  {
+    if (ViewModel is { } viewModel)
+    {
+      viewModel.IsPreviewCrowded = !IsNarrow && IsPreviewCrowded(Bounds.Width, viewModel.Search.Filters.IsOpen);
+    }
   }
 
   private void OnWorkspacePropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -90,7 +140,11 @@ public sealed partial class SearchView : UserControl
     }
   }
 
-  private void UpdateNarrow() => SetNarrow(IsNarrowLayout(Bounds.Width, _workspace?.HasBesidePane == true));
+  private void UpdateNarrow()
+  {
+    SetNarrow(IsNarrowLayout(Bounds.Width, _workspace?.HasBesidePane == true));
+    UpdateCrowded();
+  }
 
   // Narrow: the preview stays closed (a document beside the search shows the selected result), and
   // the filter panel leaves the layout for an overlay that starts closed. Wide again, both come back.

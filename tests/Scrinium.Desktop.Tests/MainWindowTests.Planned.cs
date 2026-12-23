@@ -23,8 +23,6 @@ public sealed partial class MainWindowTests
   [InlineData("SearchScopeButton", nameof(PlannedFeatures.SearchScope))]
   [InlineData("NotificationsButton", nameof(PlannedFeatures.Notifications))]
   [InlineData("HelpButton", nameof(PlannedFeatures.Help))]
-  [InlineData("IndexStatusPanel", nameof(PlannedFeatures.IndexStatus))]
-  [InlineData("SessionTimerPanel", nameof(PlannedFeatures.SessionTimer))]
   [InlineData("PlannedSavedSearches", nameof(PlannedFeatures.SavedSearches))]
   [InlineData("PlannedDocumentType", nameof(PlannedFeatures.DocumentType))]
   [InlineData("PlannedUploadedBy", nameof(PlannedFeatures.UploadedBy))]
@@ -135,7 +133,6 @@ public sealed partial class MainWindowTests
       [
         Find<Control>(window, "RailHome"),
         Find<Control>(window, "SearchScopeButton"),
-        Find<Control>(window, "IndexStatusPanel"),
         Find<Control>(window, "PlannedSavedSearches"),
         Find<Control>(window, "SaveSearchButton"),
         Find<Control>(window, "PreviewTabSimilar"),
@@ -224,6 +221,9 @@ public sealed partial class MainWindowTests
       window.Width = 1100;
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 1);
+
+      // At the minimum width the preview has room once the filter panel is closed (UI-27).
+      Click(window, Find<Button>(window, "FiltersButton"));
       Click(window, ResultRow(window, 0));
       await WaitForAsync(() => viewModel.Search.Preview.IsOpen && !viewModel.Search.Preview.IsLoading);
 
@@ -267,7 +267,7 @@ public sealed partial class MainWindowTests
   }
 
   private static readonly string[] TodaysControls =
-    ["SearchBox", "FiltersButton", "UploadButton", "UploadsPaneButton", "SignOutButton", "SortBox", "PreviewOpenButton", "PreviewCloseButton"];
+    ["SearchBox", "FiltersButton", "UploadButton", "SignOutButton", "SortBox", "PreviewOpenButton", "PreviewCloseButton"];
 
   private static IScriniumApiClient NoResults()
   {

@@ -83,6 +83,23 @@ public sealed class DockingWebViewCheck : ILiveCheck
     await session.WaitForAsync(() => workspace.ActiveDocument == first && IsShown(firstTab), "the first document's tab to show", ct);
     await ExpectSurvivedAsync(session, "docking-2-switched", sync, loadIds, ct);
 
+    // UI-20: the rail's Processing hides the dock and Escape brings it back; the pages stay loaded.
+    Button railProcessing = session.Find<Button>("RailProcessing");
+    if (OperatingSystem.IsWindows())
+    {
+      await ClickAsync(Center(railProcessing));
+    }
+    else
+    {
+      session.ViewModel.ShowProcessingCommand.Execute(null);
+    }
+
+    await session.WaitForAsync(() => session.ViewModel.IsProcessingShown && !IsShown(firstTab), "the Processing screen to hide the dock", ct);
+    SaveCaptures(session, "docking-2a-processing");
+    session.PressKey(Avalonia.Input.Key.Escape, Avalonia.Input.PhysicalKey.Escape);
+    await session.WaitForAsync(() => session.ViewModel.IsDockShown && IsShown(firstTab), "Escape to bring the dock back", ct);
+    await ExpectSurvivedAsync(session, "docking-2b-back-from-processing", sync, loadIds, ct);
+
     // Split: the second document's tab to the right edge of the pane.
     if (OperatingSystem.IsWindows())
     {

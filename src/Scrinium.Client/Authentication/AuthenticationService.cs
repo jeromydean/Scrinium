@@ -49,6 +49,8 @@ public sealed partial class AuthenticationService : IAuthenticationService, IAcc
 
   public string? CurrentUser => _tokenStore.Current?.UserName;
 
+  public DateTimeOffset? SessionEndsAt => _tokenStore.Current?.RefreshExpiresAt;
+
   public async Task SignInAsync(CancellationToken ct = default)
   {
     SignInResult result = await _signInFlow.SignInAsync(ct);
@@ -57,7 +59,8 @@ public sealed partial class AuthenticationService : IAuthenticationService, IAcc
       result.AccessToken,
       ExpiresAt(result.ExpiresIn),
       IdTokenClaims.ReadPreferredUsername(result.IdToken),
-      result.RefreshToken));
+      result.RefreshToken,
+      JwtExpiry.Read(result.RefreshToken)));
     SignedInChanged?.Invoke(this, EventArgs.Empty);
   }
 
@@ -111,11 +114,13 @@ public sealed partial class AuthenticationService : IAuthenticationService, IAcc
     switch (result.Outcome)
     {
       case TokenRefreshOutcome.Renewed when result.Tokens is { } tokens:
+        // Keycloak sends a new refresh token, whose expiry is the session's new idle limit.
         TokenSession renewed = new(
           tokens.AccessToken,
           ExpiresAt(tokens.ExpiresIn),
           IdTokenClaims.ReadPreferredUsername(tokens.IdToken) ?? session.UserName,
-          tokens.RefreshToken ?? refreshToken);
+          tokens.RefreshToken ?? refreshToken,
+          tokens.RefreshToken is null ? session.RefreshExpiresAt : JwtExpiry.Read(tokens.RefreshToken));
 
         // A sign-out or a new sign-in during the renewal wins over its result.
         return _tokenStore.Replace(session, renewed) ? renewed.AccessToken : UsableToken(_tokenStore.Current);

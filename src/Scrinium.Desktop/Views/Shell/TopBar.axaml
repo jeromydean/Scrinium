@@ -128,21 +128,6 @@
                 Content="Upload"
                 Command="{Binding Upload.PickAndUploadCommand}"
                 IsEnabled="{Binding CanUseDocuments}" />
-        <ToggleButton x:Name="UploadsPaneButton"
-                      Classes="ghost"
-                      IsChecked="{Binding Upload.IsPaneOpen}"
-                      ToolTip.Tip="Show or hide the uploads"
-                      AutomationProperties.Name="Uploads pane">
-          <Panel>
-            <mi:MaterialIcon Kind="PageLayoutSidebarRight" />
-            <Ellipse x:Name="UploadingBadge"
-                     Width="8" Height="8"
-                     HorizontalAlignment="Right" VerticalAlignment="Top"
-                     Margin="0,-2,-2,0"
-                     Fill="{DynamicResource ScAccentBrush}"
-                     IsVisible="{Binding Upload.IsUploading}" />
-          </Panel>
-        </ToggleButton>
         <Button x:Name="NotificationsButton"
                 Classes="ghost"
                 views:Planned.Feature="{x:Static planned:PlannedFeatures.Notifications}">

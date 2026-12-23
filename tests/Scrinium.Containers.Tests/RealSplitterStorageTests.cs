@@ -139,9 +139,6 @@ public sealed class RealSplitterStorageTests
       context,
       jobs,
       sourceFiles,
-      bundles,
-      sheets,
-      outbox,
       // Only PDF and images are uploaded here: nothing reaches the converter.
       new ConvertStage(context, storage, sourceFiles, jobs, new PassThroughConversionInputPreparer(), new Mock<IDocumentConverter>(MockBehavior.Strict).Object, ids, options, NullLogger<ConvertStage>.Instance),
       new SplitStage(context, storage, sourceFiles, jobs, splitter, options),
@@ -150,7 +147,6 @@ public sealed class RealSplitterStorageTests
       // OCR comes from Tika, which TikaOcrTests covers; here it reads nothing.
       new OcrStage(context, storage, sourceFiles, jobs, NoOcrText(), splitter, new OcrTextLayerWriter(), _time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, _time, options),
-      ids,
       _time,
       options,
       NullLogger<IngestionPipeline>.Instance);

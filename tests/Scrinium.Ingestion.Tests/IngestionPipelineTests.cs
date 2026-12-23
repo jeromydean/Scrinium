@@ -773,17 +773,20 @@ public sealed class IngestionPipelineTests : IDisposable
   }
 
   [Fact]
-  public async Task ProcessNextAsync_FailedNewUpload_DeletesItsEmptyBundleAndWritesABundleEvent()
+  public async Task ProcessNextAsync_FailedNewUpload_KeepsItsEmptyBundleAndItsAccess()
   {
     IngestionAccepted accepted = await _harness.UploadAsync("empty.pdf");
 
     await _harness.ProcessAllAsync(_harness.CreatePipeline(SplitterReturning(Rendered()).Object));
 
-    Assert.Equal(0, await Db.Bundles.CountAsync(TestContext.Current.CancellationToken));
-    Assert.Equal(0, await Db.Acls.CountAsync(TestContext.Current.CancellationToken));
+    // API-2: kept (empty, so invisible) so the uploader can retry with the same number and access.
+    Bundle bundle = await Db.Bundles.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((accepted.BundleId, accepted.DocumentNumber), (bundle.Id, bundle.DocumentNumber));
+    Assert.NotEqual(0, await Db.Acls.CountAsync(a => a.ResourceId == accepted.BundleId, TestContext.Current.CancellationToken));
+    Assert.Equal(0, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
     List<string> bundleEvents = await Db.OutboxMessages.Where(m => m.Type == OutboxMessageTypes.BundleIndexed).Select(m => m.Payload).ToListAsync(TestContext.Current.CancellationToken);
-    Assert.Equal([OutboxPayload.ForEntity(accepted.BundleId), OutboxPayload.ForEntity(accepted.BundleId)], bundleEvents);
-    Assert.Equal(accepted.BundleId, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).BundleId);
+    Assert.Equal([OutboxPayload.ForEntity(accepted.BundleId)], bundleEvents);
+    Assert.Equal(IngestionStage.Failed, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
   }
 
   [Fact]

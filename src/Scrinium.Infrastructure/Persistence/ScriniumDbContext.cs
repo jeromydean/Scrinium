@@ -17,6 +17,7 @@ public class ScriniumDbContext : DbContext
   public DbSet<Acl> Acls => Set<Acl>();
   public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
   public DbSet<OutboxDelivery> OutboxDeliveries => Set<OutboxDelivery>();
+  public DbSet<IngestionJobEvent> IngestionJobEvents => Set<IngestionJobEvent>();
   public DbSet<IngestionJob> IngestionJobs => Set<IngestionJob>();
   public DbSet<RenditionRequest> RenditionRequests => Set<RenditionRequest>();
 
@@ -195,6 +196,7 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.BundleId).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.UploadedBy).IsRequired().HasMaxLength(IngestionJob.MaxUploadedByLength);
       entity.Property(e => e.Stage).HasConversion<string>().HasMaxLength(StateNameLength);
+      entity.Property(e => e.FailedStage).HasConversion<string>().HasMaxLength(StateNameLength);
       entity.Property(e => e.LockedBy).HasMaxLength(IngestionJob.MaxLockedByLength);
       entity.Property(e => e.LastError).HasMaxLength(IngestionJob.MaxErrorLength);
       entity.Property(e => e.RejectionReason).HasMaxLength(IngestionJob.MaxRejectionReasonLength);
@@ -207,6 +209,24 @@ public class ScriniumDbContext : DbContext
       entity.HasIndex(e => e.NotBefore).HasFilter(UnfinishedJobFilter);
       entity.HasIndex(e => e.SourceFileId);
       entity.HasIndex(e => e.BundleId);
+
+      // The upload list (API-2): newest first, and a user's own uploads.
+      entity.HasIndex(e => e.CreatedAt);
+      entity.HasIndex(e => new { e.UploadedBy, e.CreatedAt });
+    });
+
+    modelBuilder.Entity<IngestionJobEvent>(entity =>
+    {
+      entity.HasKey(e => e.Id);
+      entity.Property(e => e.Id).ValueGeneratedOnAdd();
+      entity.Property(e => e.JobId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.Kind).HasConversion<string>().HasMaxLength(StateNameLength);
+      entity.Property(e => e.Stage).HasConversion<string>().HasMaxLength(StateNameLength);
+      entity.Property(e => e.Detail).HasMaxLength(IngestionJobEvent.MaxDetailLength);
+
+      // A job's timeline goes with it.
+      entity.HasOne<IngestionJob>().WithMany().HasForeignKey(e => e.JobId).OnDelete(DeleteBehavior.Cascade);
+      entity.HasIndex(e => e.JobId);
     });
 
     modelBuilder.Entity<RenditionRequest>(entity =>

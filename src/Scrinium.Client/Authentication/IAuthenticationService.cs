@@ -18,6 +18,12 @@ public interface IAuthenticationService
   /// <summary>The signed-in user's name, or <c>null</c> when nobody is signed in or the name is unknown.</summary>
   string? CurrentUser { get; }
 
+  /// <summary>
+  /// When the session ends if the app is not used, or <c>null</c> when nobody is signed in or it is unknown
+  /// (UI-29). It moves forward each time the session is renewed.
+  /// </summary>
+  DateTimeOffset? SessionEndsAt { get; }
+
   /// <summary>Runs the interactive sign-in and keeps the tokens.</summary>
   /// <exception cref="SignInException">The sign-in failed.</exception>
   /// <exception cref="OperationCanceledException">The user closed the sign-in window, or <paramref name="ct"/> was cancelled.</exception>

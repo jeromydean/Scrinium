@@ -48,6 +48,9 @@ public sealed class IngestionJob
   /// <summary>The stage to run next, or <see cref="IngestionStage.Done"/> / <see cref="IngestionStage.Failed"/>.</summary>
   public IngestionStage Stage { get; private set; }
 
+  /// <summary>The stage the job failed at; <c>null</c> unless <see cref="Stage"/> is <see cref="IngestionStage.Failed"/>.</summary>
+  public IngestionStage? FailedStage { get; private set; }
+
   /// <summary>Failed attempts at the current stage.</summary>
   public int Attempts { get; private set; }
 
@@ -65,6 +68,12 @@ public sealed class IngestionJob
 
   /// <summary>Why the file can't be processed, shown to the uploader; <c>null</c> unless it was rejected.</summary>
   public string? RejectionReason { get; private set; }
+
+  /// <summary>Items of the current stage done so far, e.g. pages read by OCR; <c>null</c> when the stage reports none.</summary>
+  public int? ProgressDone { get; private set; }
+
+  /// <summary>Items the current stage has to do in all; <c>null</c> when the stage reports none.</summary>
+  public int? ProgressTotal { get; private set; }
 
   /// <summary>When the job was created (UTC).</summary>
   public DateTime CreatedAt { get; private set; }

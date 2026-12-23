@@ -251,17 +251,6 @@ public class UploadViewModelTests
   }
 
   [Fact]
-  public void IsPaneOpen_NewViewModel_IsOpenAndCanBeCollapsed()
-  {
-    UploadViewModel viewModel = new(new Mock<IScriniumApiClient>().Object, new Mock<IFilePicker>().Object, _time);
-    Assert.True(viewModel.IsPaneOpen);
-
-    viewModel.IsPaneOpen = false;
-
-    Assert.False(viewModel.IsPaneOpen);
-  }
-
-  [Fact]
   public async Task UploadFilesCommand_Accepted_IsProcessingUntilTheServerIsReady()
   {
     Guid jobId = Guid.NewGuid();
@@ -281,6 +270,58 @@ public class UploadViewModelTests
     PollOnce();
     Assert.Equal((UploadState.Done, UploadViewModel.UploadedMessage), (item.State, item.Message));
     apiClient.Verify(c => c.GetUploadStatusAsync(jobId, It.IsAny<CancellationToken>()), Times.Exactly(2));
+  }
+
+  [Fact]
+  public async Task UploadFilesCommand_Accepted_RaisesAcceptedWithTheJobIdThenFinishedOnceReady()
+  {
+    Guid jobId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = ApiClient(jobId);
+    AnswerStatuses(apiClient, jobId, Status(UploadProcessingState.Processing), Status(UploadProcessingState.Ready));
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
+    List<string> raised = [];
+    viewModel.Accepted += (_, item) => raised.Add($"accepted {item.FileName} {item.JobId}");
+    viewModel.Finished += (_, item) => raised.Add($"finished {item.FileName} {item.State}");
+
+    await viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("a.pdf") });
+    PollOnce();
+    PollOnce();
+
+    Assert.Equal([$"accepted a.pdf {jobId}", "finished a.pdf Done"], raised);
+  }
+
+  [Fact]
+  public async Task UploadFilesCommand_ProcessingFails_RaisesFinished()
+  {
+    Guid jobId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = ApiClient(jobId);
+    AnswerStatuses(apiClient, jobId, new UploadStatus(UploadProcessingState.Failed, null));
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
+    List<UploadState> finished = [];
+    viewModel.Finished += (_, item) => finished.Add(item.State);
+
+    await viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("a.pdf") });
+    PollOnce();
+
+    Assert.Equal([UploadState.Failed], finished);
+  }
+
+  [Fact]
+  public async Task UploadFilesCommand_RejectedByTheApi_RaisesNeitherEvent()
+  {
+    Mock<IScriniumApiClient> apiClient = ApiClient();
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new ScriniumApiException("File size exceeds the limit of 50MB."));
+    UploadViewModel viewModel = new(apiClient.Object, Picker().Object, _time);
+    int raised = 0;
+    viewModel.Accepted += (_, _) => raised++;
+    viewModel.Finished += (_, _) => raised++;
+
+    await viewModel.UploadFilesCommand.ExecuteAsync(new[] { Source("a.pdf") });
+    PollOnce();
+
+    Assert.Equal(0, raised);
+    Assert.Null(Assert.Single(viewModel.Uploads).JobId);
   }
 
   [Theory]

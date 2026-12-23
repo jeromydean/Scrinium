@@ -115,7 +115,7 @@ public sealed partial class ConvertStage
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
     {
       await _sourceFiles.AddAsync(conversion, ct);
-      if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStages.Next(IngestionStage.Convert), _options.LeaseDuration, ct))
+      if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStage.Convert, "Converted to PDF", _options.LeaseDuration, ct))
       {
         await transaction.RollbackAsync(CancellationToken.None);
         await DeleteBlobAsync(conversion.BlobKey);

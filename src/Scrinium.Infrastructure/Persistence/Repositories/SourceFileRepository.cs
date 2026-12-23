@@ -63,6 +63,15 @@ public sealed class SourceFileRepository : ISourceFileRepository
     await _context.SaveChangesAsync(ct);
   }
 
+  public async Task<bool> ReopenIfFailedAsync(Identity sourceFileId, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sourceFileId);
+    int updated = await _context.SourceFiles
+      .Where(f => f.Id == sourceFileId && f.Status == SourceFileStatus.Failed)
+      .ExecuteUpdateAsync(s => s.SetProperty(f => f.Status, SourceFileStatus.Pending), ct);
+    return updated == 1;
+  }
+
   public async Task ReplacePageTextsAsync(Identity sourceFileId, IReadOnlyCollection<PageText> pageTexts, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sourceFileId);

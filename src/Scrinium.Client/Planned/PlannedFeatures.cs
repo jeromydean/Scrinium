@@ -20,9 +20,6 @@ public static class PlannedFeatures
   /// <summary>The rail's Inbox.</summary>
   public static PlannedFeature Inbox { get; } = new("Inbox", "Documents that still need someone", ["INBOX-1"]);
 
-  /// <summary>The rail's Processing.</summary>
-  public static PlannedFeature Processing { get; } = new("Processing", "Uploads, their processing stages and failures", ["UI-20"]);
-
   /// <summary>The rail's Audit.</summary>
   public static PlannedFeature Audit { get; } = new("Audit", "Who read and changed what, and when", ["AUDIT-2"]);
 
@@ -38,13 +35,6 @@ public static class PlannedFeatures
 
   /// <summary>The help menu.</summary>
   public static PlannedFeature Help { get; } = new("Help", "Keyboard shortcuts, search syntax and about", ["HELP-1"]);
-
-  // Status bar
-  /// <summary>The search index status.</summary>
-  public static PlannedFeature IndexStatus { get; } = new("Search index status", "Whether the search index has caught up with the latest changes", ["UI-29"]);
-
-  /// <summary>The session timer.</summary>
-  public static PlannedFeature SessionTimer { get; } = new("Session timer", "When your session renews", ["UI-29"]);
 
   // Filter panel
   /// <summary>The filter panel's saved searches.</summary>
@@ -111,16 +101,29 @@ public static class PlannedFeatures
   /// <summary>The Access tab's list of groups and roles.</summary>
   public static PlannedFeature AccessList { get; } = new("Groups and roles", "People with Manage see the groups and roles", ["SEC-1"]);
 
+  // Processing screen
+  /// <summary>The Processing screen's Upload a folder.</summary>
+  public static PlannedFeature UploadFolder { get; } = new("Upload a folder", "Upload a folder, large files resumably", ["STOR-3"]);
+
+  /// <summary>The Processing screen's Import sources.</summary>
+  public static PlannedFeature ImportSources { get; } = new("Import sources", "Watched folders, scanner folders and an email inbox", ["IMPORT-1"]);
+
+  /// <summary>The drop zone's access and tags new uploads get.</summary>
+  public static PlannedFeature UploadDefaults { get; } = new("New uploads get", "The access and tags new uploads get, from tag rules", ["SEC-5"]);
+
+  /// <summary>The timeline's access and tags applied at upload.</summary>
+  public static PlannedFeature AppliedAtUpload { get; } = new("Applied at upload", "The access and tags the upload got", ["SEC-5"]);
+
   /// <summary>Every planned part, in the order above.</summary>
   public static IReadOnlyList<PlannedFeature> All { get; } =
   [
-    Home, Saved, Tags, Inbox, Processing, Audit, Admin,
+    Home, Saved, Tags, Inbox, Audit, Admin,
     SearchScope, Notifications, Help,
-    IndexStatus, SessionTimer,
     SavedSearches, DocumentType, UploadedBy, TagsFilter,
     TableView, GridView, SaveSearch, ExportResults, SelectResult,
     SimilarTab,
     Download,
     EditTitle, LinkToRecord, VersionsTab, NotesTab, HistoryTab, Classification, Fields, Retention, AccessList,
+    UploadFolder, ImportSources, UploadDefaults, AppliedAtUpload,
   ];
 }

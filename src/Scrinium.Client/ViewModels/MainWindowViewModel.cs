@@ -29,7 +29,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     IOptions<ScriniumClientOptions> options,
     SearchViewModel search,
     UploadViewModel upload,
-    DocumentWorkspaceViewModel documents)
+    DocumentWorkspaceViewModel documents,
+    SystemStatusViewModel systemStatus,
+    ProcessingViewModel processing)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(authentication);
@@ -37,17 +39,29 @@ public sealed partial class MainWindowViewModel : ObservableObject
     ArgumentNullException.ThrowIfNull(search);
     ArgumentNullException.ThrowIfNull(upload);
     ArgumentNullException.ThrowIfNull(documents);
+    ArgumentNullException.ThrowIfNull(systemStatus);
+    ArgumentNullException.ThrowIfNull(processing);
+    if (!ReferenceEquals(processing.Upload, upload))
+    {
+      throw new ArgumentException("The Processing screen must show the same uploads as the window.", nameof(processing));
+    }
+
     _apiClient = apiClient;
     _authentication = authentication;
     Search = search;
     Upload = upload;
     Documents = documents;
+    SystemStatus = systemStatus;
+    Processing = processing;
     ApiBaseUrl = options.Value.ApiBaseUrl.ToString();
     ApiHost = options.Value.ApiBaseUrl.Authority;
     HidePlanned = options.Value.HidePlanned;
     _uiContext = SynchronizationContext.Current;
     _authentication.SessionEnded += OnSessionEnded;
     Search.PropertyChanged += OnSearchPropertyChanged;
+    Upload.Finished += OnUploadFinished;
+    Documents.PropertyChanged += OnDocumentsPropertyChanged;
+    Processing.OpenRequested += OnProcessingOpenRequested;
     RefreshSignedIn();
   }
 
@@ -59,10 +73,27 @@ public sealed partial class MainWindowViewModel : ObservableObject
   [ObservableProperty]
   public partial bool IsSearchNarrow { get; set; }
 
-  partial void OnIsSearchNarrowChanged(bool value) => Search.IsPreviewSuppressed = value;
+  partial void OnIsSearchNarrowChanged(bool value) => UpdatePreviewSuppressed();
+
+  /// <summary>
+  /// <c>true</c> while the preview would leave the results column too narrow (UI-27; set by the view): the
+  /// preview then stays closed. At the window's minimum width that is so while the filter panel is open.
+  /// </summary>
+  [ObservableProperty]
+  public partial bool IsPreviewCrowded { get; set; }
+
+  partial void OnIsPreviewCrowdedChanged(bool value) => UpdatePreviewSuppressed();
+
+  private void UpdatePreviewSuppressed() => Search.IsPreviewSuppressed = IsSearchNarrow || IsPreviewCrowded;
 
   private void OnSearchPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
   {
+    // A search typed in the top bar while Processing shows: its results come into view.
+    if (e.PropertyName == nameof(SearchViewModel.AnsweredQuery) && IsProcessingShown)
+    {
+      ShowSearch();
+    }
+
     if (e.PropertyName == nameof(SearchViewModel.SelectedResult)
       && IsSearchNarrow
       && IsSignedIn
@@ -90,8 +121,33 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary>The upload list.</summary>
   public UploadViewModel Upload { get; }
 
+  /// <summary>The status bar's index status and session timer (UI-29).</summary>
+  public SystemStatusViewModel SystemStatus { get; }
+
   /// <summary>The open documents, shown as tabs beside the search tab (DOCK-1).</summary>
   public DocumentWorkspaceViewModel Documents { get; }
+
+  /// <summary>The Processing screen (UI-20).</summary>
+  public ProcessingViewModel Processing { get; }
+
+  /// <summary>What is shown right of the rail: the dock or the Processing screen (UI-20). The dock stays loaded while hidden.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsProcessingShown), nameof(IsDockShown), nameof(IsRailSearchActive), nameof(IsRailOpenActive))]
+  public partial AppArea ActiveArea { get; private set; }
+
+  partial void OnActiveAreaChanged(AppArea value) => Processing.IsShown = IsSignedIn && value == AppArea.Processing;
+
+  /// <summary><c>true</c> while the Processing screen is shown.</summary>
+  public bool IsProcessingShown => ActiveArea == AppArea.Processing;
+
+  /// <summary><c>true</c> while the dock (search and documents) is shown.</summary>
+  public bool IsDockShown => ActiveArea == AppArea.Search;
+
+  /// <summary><c>true</c> when the rail's Search is the active area: the dock shows the search tab.</summary>
+  public bool IsRailSearchActive => IsDockShown && Documents.IsSearchActive;
+
+  /// <summary><c>true</c> when the rail's Open is the active area: the dock shows a document.</summary>
+  public bool IsRailOpenActive => IsDockShown && !Documents.IsSearchActive;
 
   /// <summary>The result of the last check, or <c>null</c> while none has finished.</summary>
   [ObservableProperty]
@@ -276,6 +332,44 @@ public sealed partial class MainWindowViewModel : ObservableObject
       ? Documents.OpenAsync(bundleId, sheetId, Search.AnsweredQuery, placement)
       : Task.CompletedTask;
 
+  /// <summary>Shows the Processing screen (the rail's Processing, or the status bar's running uploads).</summary>
+  [RelayCommand]
+  private void ShowProcessing()
+  {
+    if (IsSignedIn)
+    {
+      ActiveArea = AppArea.Processing;
+    }
+  }
+
+  /// <summary>Shows the dock with the search tab active (the rail's Search).</summary>
+  [RelayCommand]
+  private void ShowSearch()
+  {
+    ActiveArea = AppArea.Search;
+    Documents.ActivateSearch();
+  }
+
+  /// <summary>Shows the dock with the last active document (the rail's Open).</summary>
+  [RelayCommand]
+  private void ShowOpenDocuments()
+  {
+    ActiveArea = AppArea.Search;
+    Documents.ActivateLastDocument();
+  }
+
+  /// <summary>Leaves the Processing screen for the dock as it was (Escape). Returns <c>false</c> when it was not shown.</summary>
+  public bool LeaveProcessing()
+  {
+    if (!IsProcessingShown)
+    {
+      return false;
+    }
+
+    ActiveArea = AppArea.Search;
+    return true;
+  }
+
   // The upload list stays: it is a record of this session's uploads. Files still being processed
   // are no longer checked.
   [RelayCommand]
@@ -319,5 +413,42 @@ public sealed partial class MainWindowViewModel : ObservableObject
     IsSignedIn = _authentication.IsSignedIn;
     SignedInAs = IsSignedIn ? DescribeSignedIn(_authentication.CurrentUser) : null;
     UserInitials = IsSignedIn ? Initials(_authentication.CurrentUser) : null;
+    if (IsSignedIn)
+    {
+      SystemStatus.Start();
+      Processing.IsShown = IsProcessingShown;
+    }
+    else
+    {
+      SystemStatus.Stop();
+      Processing.Clear();
+      ActiveArea = AppArea.Search;
+    }
   }
+
+  private void OnDocumentsPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName == nameof(DocumentWorkspaceViewModel.IsSearchActive))
+    {
+      OnPropertyChanged(nameof(IsRailSearchActive));
+      OnPropertyChanged(nameof(IsRailOpenActive));
+    }
+  }
+
+  // The timeline's Open document: the dock comes back with the document at its first page.
+  private void OnProcessingOpenRequested(object? sender, Api.UploadEntry entry)
+  {
+    if (!IsSignedIn)
+    {
+      return;
+    }
+
+    ActiveArea = AppArea.Search;
+
+    // The page loads in the background; the document shows its own errors.
+    _ = Documents.OpenAsync(entry.BundleId, entry.BundleId);
+  }
+
+  // A finished upload changed the index backlog: say so now rather than at the next poll.
+  private void OnUploadFinished(object? sender, UploadItem item) => _ = SystemStatus.RefreshIndexAsync();
 }

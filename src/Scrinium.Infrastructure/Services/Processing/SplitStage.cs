@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using Scrinium.Core.Ingestion;
@@ -79,7 +80,8 @@ public sealed class SplitStage
     {
       file.MarkSplit(pageCount);
       await _sourceFiles.UpdateAsync(file, ct);
-      if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStages.Next(IngestionStage.Split), _options.LeaseDuration, ct))
+      string detail = string.Create(CultureInfo.InvariantCulture, $"{pageCount} {(pageCount == 1 ? "page" : "pages")}");
+      if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStage.Split, detail, _options.LeaseDuration, ct))
       {
         await transaction.RollbackAsync(CancellationToken.None);
         return StageOutcome.LeaseLost;

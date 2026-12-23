@@ -139,7 +139,7 @@ public sealed class ConversionPipelineTests : IDisposable
   }
 
   [Fact]
-  public async Task ProcessNextAsync_ConverterRejectsTheFile_FailsTheJobAndTheOriginalAndLeavesNoConversion()
+  public async Task ProcessNextAsync_ConverterRejectsTheFile_FailsTheJobAndTheOriginalLeavesNoConversionAndKeepsTheBundle()
   {
     _harness.Converter.Failures.Enqueue(new IngestionRejectedException("Password-protected files are not accepted."));
     IngestionAccepted accepted = await UploadDocxAsync();
@@ -153,7 +153,8 @@ public sealed class ConversionPipelineTests : IDisposable
     // No PDF was stored: the only blob is the original upload.
     Assert.Equal(1, _harness.Storage.Uploads);
     Assert.Equal([original.BlobKey], _harness.Storage.Keys);
-    Assert.False(await Db.Bundles.AnyAsync(b => b.Id == accepted.BundleId, TestContext.Current.CancellationToken));
+    // API-2: a failed upload keeps its bundle, so it can be retried with the same number and access.
+    Assert.True(await Db.Bundles.AnyAsync(b => b.Id == accepted.BundleId, TestContext.Current.CancellationToken));
   }
 
   [Fact]

@@ -98,4 +98,25 @@ public interface IScriniumApiClient
   /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
   Task<SheetText> GetSheetTextAsync(Guid sheetId, CancellationToken ct = default);
+
+  /// <summary>Asks how far the search index has caught up (<c>GET /api/status/index</c>, UI-29).</summary>
+  /// <exception cref="ScriniumApiException">The API can't be reached or answered with an error.</exception>
+  Task<IndexStatus> GetIndexStatusAsync(CancellationToken ct = default);
+
+  /// <summary>Lists the uploads the user may see, newest first (<c>GET /api/uploads</c>, UI-20).</summary>
+  /// <param name="filter">Which uploads.</param>
+  /// <param name="after">The previous page's <see cref="UploadList.NextCursor"/>, or <c>null</c> for the first page.</param>
+  /// <param name="limit">The most uploads to return (1 to 100).</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
+  Task<UploadList> ListUploadsAsync(UploadListFilter filter, string? after, int limit, CancellationToken ct = default);
+
+  /// <summary>Returns one upload with its timeline (<c>GET /api/uploads/{jobId}</c>, UI-20).</summary>
+  /// <exception cref="ScriniumApiException">The call failed (404 when the user may not see it).</exception>
+  Task<UploadDetails> GetUploadAsync(Guid jobId, CancellationToken ct = default);
+
+  /// <summary>Retries a failed upload of the user's (<c>POST /api/uploads/{jobId}/retry</c>, UI-20).</summary>
+  /// <returns>The upload, restarted.</returns>
+  /// <exception cref="ScriniumApiException">The call failed; the message says why (e.g. it is no longer failed).</exception>
+  Task<UploadEntry> RetryUploadAsync(Guid jobId, CancellationToken ct = default);
 }

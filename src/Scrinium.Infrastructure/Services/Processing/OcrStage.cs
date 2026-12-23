@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -98,6 +99,7 @@ public sealed partial class OcrStage
       ?? throw new InvalidOperationException($"Source file {pagesFile.Id} has no page count at the Ocr stage.");
 
     List<PageText> batch = [];
+    int recognized = 0;
     if (ReferenceEquals(pagesFile, file))
     {
       IReadOnlyList<PageText> stored = await _sourceFiles.GetPageTextsAsync(pagesFile.Id, ct);
@@ -118,6 +120,13 @@ public sealed partial class OcrStage
         }
 
         batch.Add(chosen);
+        recognized++;
+
+        // Every page, so the upload's progress moves while OCR runs (API-2).
+        if (!await _jobs.ReportProgressAsync(job.Id, worker, i + 1, pages.Count, ct))
+        {
+          return StageOutcome.LeaseLost;
+        }
 
         bool morePages = i < pages.Count - 1;
         if (morePages && _timeProvider.GetUtcNow() - batchStart >= batchDuration)
@@ -150,7 +159,10 @@ public sealed partial class OcrStage
         await _sourceFiles.UpdateAsync(pagesFile, ct);
       }
 
-      if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStages.Next(IngestionStage.Ocr), _options.LeaseDuration, ct))
+      string detail = recognized == 0
+        ? "No pages needed OCR"
+        : string.Create(CultureInfo.InvariantCulture, $"Read {recognized} {(recognized == 1 ? "page" : "pages")} by OCR");
+      if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStage.Ocr, detail, _options.LeaseDuration, ct))
       {
         await transaction.RollbackAsync(CancellationToken.None);
         return StageOutcome.LeaseLost;
@@ -167,7 +179,7 @@ public sealed partial class OcrStage
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
     {
       await _sourceFiles.UpsertPageTextsAsync(pagesFile.Id, batch, ct);
-      if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStage.Ocr, _options.LeaseDuration, ct))
+      if (!await _jobs.RenewLeaseAsync(job.Id, worker, _options.LeaseDuration, ct))
       {
         await transaction.RollbackAsync(CancellationToken.None);
         return false;

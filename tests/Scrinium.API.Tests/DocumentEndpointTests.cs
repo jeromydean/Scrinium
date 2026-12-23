@@ -67,7 +67,7 @@ public sealed class DocumentEndpointTests : IClassFixture<ScriniumApiFactory>
   public async Task UploadStatus_JobDone_Returns200Ready()
   {
     UploadIds upload = await UploadAsync();
-    await FinishJobAsync(upload.JobId, (repository, id) => repository.AdvanceAsync(id, Worker, IngestionStage.Done, Lease, TestContext.Current.CancellationToken));
+    await FinishJobAsync(upload.JobId, (repository, id) => repository.AdvanceAsync(id, Worker, IngestionStage.Attach, null, Lease, TestContext.Current.CancellationToken));
 
     JsonElement status = await GetStatusAsync(upload.JobId, DevUserJwt(), HttpStatusCode.OK);
 

@@ -1,0 +1,334 @@
+<!-- UI-20: the Processing screen, as in design/ui-revamp/06-processing-light.png: the drop zone, the
+     uploads in tabs with their stage chips, status and Retry, and the selected upload's timeline on the
+     right. Its data context is the main window's view model. Folder upload, import sources and the
+     access and tags new uploads get are planned parts (UI-28). -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:proc="using:Scrinium.Client.Processing"
+             xmlns:api="using:Scrinium.Client.Api"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:planned="using:Scrinium.Client.Planned"
+             x:Class="Scrinium.Desktop.Views.Processing.ProcessingView"
+             x:DataType="vm:MainWindowViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.stage">
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Padding" Value="6,2" />
+      <Setter Property="Margin" Value="0,2,4,2" />
+      <Setter Property="Background" Value="{DynamicResource ScSurfaceAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.stage > TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource ScFaintForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.stage.done">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScSuccessBrush}" />
+    </Style>
+    <Style Selector="Border.stage.done > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource ScSuccessBrush}" />
+    </Style>
+    <Style Selector="Border.stage.active">
+      <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+    </Style>
+    <Style Selector="Border.stage.active > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.stage.failed">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScErrorBrush}" />
+    </Style>
+    <Style Selector="Border.stage.failed > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource ScErrorBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.stage.skipped">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="TextBlock.status.active">
+      <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.status.failed">
+      <Setter Property="Foreground" Value="{DynamicResource ScErrorBrush}" />
+    </Style>
+    <Style Selector="Button.tab">
+      <Setter Property="Padding" Value="10,0,10,8" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource ScMutedForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+    </Style>
+    <Style Selector="Button.tab.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource ScForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.tab.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource ScForegroundBrush}" />
+    </Style>
+    <Style Selector="ListBox#UploadRows > ListBoxItem">
+      <Setter Property="Padding" Value="14,10" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="ListBox#UploadRows > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox#UploadRows > ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ScSelectedRowBrush}" />
+    </Style>
+    <Style Selector="Button#DropZone">
+      <Setter Property="Padding" Value="20,0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button#DropZone:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <!-- The selected upload: its facts, progress and timeline. -->
+    <Border x:Name="TimelinePanel"
+            DockPanel.Dock="Right"
+            Width="380"
+            Background="{DynamicResource ScCardBackgroundBrush}"
+            BorderBrush="{DynamicResource ScCardBorderBrush}"
+            BorderThickness="1,0,0,0">
+      <Panel>
+        <TextBlock x:Name="TimelineHint"
+                   Classes="muted"
+                   Margin="18,16"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding !Processing.Timeline.HasUpload}"
+                   Text="Select an upload to see its steps." />
+        <ScrollViewer IsVisible="{Binding Processing.Timeline.HasUpload}">
+          <StackPanel Margin="18,16" Spacing="14">
+            <StackPanel Spacing="3">
+              <TextBlock x:Name="TimelineTitle" Classes="h2" TextWrapping="Wrap" Text="{Binding Processing.Timeline.Title}" />
+              <TextBlock x:Name="TimelineSummary" Classes="small muted" TextWrapping="Wrap" Text="{Binding Processing.Timeline.Summary}" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+              <TextBlock x:Name="TimelineStep"
+                         Classes="small status"
+                         Classes.failed="{Binding Processing.Timeline.IsFailed}"
+                         FontWeight="SemiBold"
+                         TextWrapping="Wrap"
+                         Text="{Binding Processing.Timeline.StepText}" />
+              <ProgressBar x:Name="TimelineProgress"
+                           Height="6" MinHeight="6"
+                           Minimum="0" Maximum="100"
+                           IsVisible="{Binding Processing.Timeline.HasProgress}"
+                           Value="{Binding Processing.Timeline.ProgressPercent}" />
+            </StackPanel>
+            <TextBlock Classes="small error" IsVisible="{Binding Processing.Timeline.HasLoadError}" Text="{Binding Processing.Timeline.LoadError}" TextWrapping="Wrap" />
+            <Border Height="1" Background="{DynamicResource ScCardBorderBrush}" />
+            <TextBlock Classes="label" Text="TIMELINE" />
+            <ItemsControl x:Name="TimelineEntries" ItemsSource="{Binding Processing.Timeline.Entries}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="10" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="proc:TimelineEntry">
+                  <Grid ColumnDefinitions="22,*,Auto">
+                    <Panel Width="15" Height="15" VerticalAlignment="Top" Margin="0,1,0,0">
+                      <mi:MaterialIcon Kind="CheckCircle" IsVisible="{Binding IsDone}" Foreground="{DynamicResource ScSuccessBrush}" />
+                      <mi:MaterialIcon Kind="ProgressClock" IsVisible="{Binding IsActive}" Foreground="{DynamicResource ScAccentBrush}" />
+                      <mi:MaterialIcon Kind="Restore" IsVisible="{Binding IsRetry}" Foreground="{DynamicResource ScWarningBrush}" />
+                      <mi:MaterialIcon Kind="AlertCircle" IsVisible="{Binding IsFailed}" Foreground="{DynamicResource ScErrorBrush}" />
+                      <mi:MaterialIcon Kind="CircleOutline" IsVisible="{Binding IsPending}" Foreground="{DynamicResource ScFaintForegroundBrush}" />
+                    </Panel>
+                    <TextBlock Grid.Column="1" Classes="small" Classes.faint="{Binding IsPending}" TextWrapping="Wrap" Text="{Binding Text}" />
+                    <TextBlock Grid.Column="2" Classes="small faint" Margin="8,0,0,0" FontFamily="Consolas, Menlo, monospace" Text="{Binding Time}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Height="1" Background="{DynamicResource ScCardBorderBrush}" />
+            <views:PlannedSection x:Name="PlannedAppliedAtUpload" Feature="{x:Static planned:PlannedFeatures.AppliedAtUpload}" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button x:Name="TimelineOpenButton"
+                      Classes="accent withIcon"
+                      views:ButtonIcon.Kind="OpenInApp"
+                      Content="Open document"
+                      IsVisible="{Binding Processing.Timeline.CanOpen}"
+                      Command="{Binding Processing.OpenSelectedCommand}" />
+              <Button x:Name="TimelineRetryButton"
+                      Classes="outline withIcon"
+                      views:ButtonIcon.Kind="Restore"
+                      Content="Retry"
+                      IsVisible="{Binding Processing.Timeline.CanRetry}"
+                      Command="{Binding Processing.RetryCommand}"
+                      CommandParameter="{Binding Processing.SelectedRow}" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Panel>
+    </Border>
+
+    <DockPanel Margin="20,16">
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+        <StackPanel Spacing="2">
+          <TextBlock Classes="h1" Text="Processing" />
+          <TextBlock Classes="muted" Text="Every upload, from receipt to searchable. Failures say why." />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+          <Button x:Name="UploadFolderButton" Classes="outline withIcon" views:ButtonIcon.Kind="FolderArrowUpOutline" Content="Upload a folder"
+                  views:Planned.Feature="{x:Static planned:PlannedFeatures.UploadFolder}" />
+          <Button x:Name="ImportSourcesButton" Classes="outline withIcon" views:ButtonIcon.Kind="EmailArrowRightOutline" Content="Import sources"
+                  views:Planned.Feature="{x:Static planned:PlannedFeatures.ImportSources}" />
+        </StackPanel>
+      </Grid>
+
+      <!-- A click picks files; files dropped anywhere in the window upload too. -->
+      <Button x:Name="DropZone"
+              DockPanel.Dock="Top"
+              Height="78"
+              Margin="0,0,0,14"
+              Command="{Binding Upload.PickAndUploadCommand}"
+              ToolTip.Tip="Choose files to upload"
+              AutomationProperties.Name="Choose files to upload">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <mi:MaterialIcon Kind="CloudUploadOutline" Width="32" Height="32" Foreground="{DynamicResource ScAccentBrush}" />
+          <StackPanel Grid.Column="1" Margin="14,0" Spacing="2" VerticalAlignment="Center">
+            <TextBlock Classes="h3" Text="Drop files anywhere to upload, or click to choose" />
+            <TextBlock Classes="small muted" Text="PDF, Word, Excel, PowerPoint, OpenDocument, RTF, text, TIFF, PNG, JPEG · up to 50 MB per file" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <TextBlock Classes="small muted" Text="New uploads get:" VerticalAlignment="Center" />
+            <Border x:Name="UploadDefaultsTag" Classes="planned" views:Planned.Feature="{x:Static planned:PlannedFeatures.UploadDefaults}">
+              <TextBlock Text="SEC-5" />
+            </Border>
+          </StackPanel>
+        </Grid>
+      </Button>
+
+      <StackPanel x:Name="UploadTabs" DockPanel.Dock="Top" Orientation="Horizontal" Spacing="4" Margin="0,0,0,8">
+        <Button x:Name="TabAll" Classes="tab" Classes.selected="{Binding Processing.IsAllSelected}"
+                Content="{Binding Processing.AllTabText}"
+                Command="{Binding Processing.SelectFilterCommand}" CommandParameter="{x:Static api:UploadListFilter.All}" />
+        <Button x:Name="TabInProgress" Classes="tab" Classes.selected="{Binding Processing.IsInProgressSelected}"
+                Content="{Binding Processing.InProgressTabText}"
+                Command="{Binding Processing.SelectFilterCommand}" CommandParameter="{x:Static api:UploadListFilter.InProgress}" />
+        <Button x:Name="TabFailed" Classes="tab" Classes.selected="{Binding Processing.IsFailedSelected}"
+                Content="{Binding Processing.FailedTabText}"
+                Command="{Binding Processing.SelectFilterCommand}" CommandParameter="{x:Static api:UploadListFilter.Failed}" />
+        <Button x:Name="TabMine" Classes="tab" Classes.selected="{Binding Processing.IsMineSelected}"
+                Content="{Binding Processing.MineTabText}"
+                Command="{Binding Processing.SelectFilterCommand}" CommandParameter="{x:Static api:UploadListFilter.Mine}" />
+      </StackPanel>
+
+      <Border Classes="card" Padding="0">
+        <DockPanel>
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="2*,96,3*,180" Margin="14,9">
+            <TextBlock Classes="label" Text="FILE" />
+            <TextBlock Grid.Column="1" Classes="label" Text="UPLOADED BY" />
+            <TextBlock Grid.Column="2" Classes="label" Text="STAGES" />
+            <TextBlock Grid.Column="3" Classes="label" Text="STATUS" />
+          </Grid>
+          <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource ScCardBorderBrush}" />
+
+          <TextBlock x:Name="UploadsError" DockPanel.Dock="Top" Classes="small error" Margin="14,8"
+                     IsVisible="{Binding Processing.HasLoadError}" Text="{Binding Processing.LoadError}" TextWrapping="Wrap" />
+
+          <!-- Files still being sent, or refused before they got a job. -->
+          <ItemsControl x:Name="LocalUploads" DockPanel.Dock="Top" ItemsSource="{Binding Processing.LocalUploads}" IsVisible="{Binding Processing.HasLocalUploads}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:UploadItem">
+                <Border Padding="14,10" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="0,0,0,1">
+                  <Grid ColumnDefinitions="2*,96,3*,180">
+                    <TextBlock Classes="small" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding FileName}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Classes="small" Text="You" VerticalAlignment="Center" />
+                    <ProgressBar Grid.Column="2" IsIndeterminate="True" IsVisible="{Binding IsActive}" Width="120" MinWidth="120" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="3" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Classes="small status" Classes.active="{Binding IsActive}" Classes.failed="{Binding IsFailed}" Text="{Binding StateText}" />
+                      <TextBlock Classes="tiny muted" TextWrapping="Wrap" Text="{Binding Message}" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <Button x:Name="LoadMoreButton" DockPanel.Dock="Bottom" Classes="link" HorizontalAlignment="Center" Margin="0,8"
+                  Content="Load more" IsVisible="{Binding Processing.HasMore}" Command="{Binding Processing.LoadMoreCommand}" />
+
+          <Panel>
+            <ListBox x:Name="UploadRows"
+                     Background="Transparent"
+                     ItemsSource="{Binding Processing.Rows}"
+                     SelectedItem="{Binding Processing.SelectedRow}">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:UploadRowViewModel">
+                  <Grid ColumnDefinitions="2*,96,3*,180">
+                    <Grid ColumnDefinitions="Auto,*">
+                      <Border Classes="typeBadge" Margin="0,0,8,0" VerticalAlignment="Top"><TextBlock Text="{Binding TypeLabel}" /></Border>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock Classes="small" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding FileName}" ToolTip.Tip="{Binding FileName}" />
+                        <TextBlock Classes="tiny muted" Text="{Binding SizeText}" />
+                      </StackPanel>
+                    </Grid>
+                    <TextBlock Grid.Column="1" Classes="small" Text="{Binding UploadedByText}" VerticalAlignment="Center" />
+                    <ItemsControl Grid.Column="2" ItemsSource="{Binding Stages}" VerticalAlignment="Center">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="proc:StageChipItem">
+                          <Border Classes="stage" Classes.done="{Binding IsDone}" Classes.active="{Binding IsActive}" Classes.failed="{Binding IsFailed}" Classes.skipped="{Binding IsSkipped}">
+                            <TextBlock Text="{Binding Text}" />
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Grid.Column="3" Spacing="2" VerticalAlignment="Center">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock x:Name="UploadStatusText"
+                                   Classes="small status" Classes.active="{Binding IsProcessing}" Classes.failed="{Binding IsFailed}"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   ToolTip.Tip="{Binding StatusText}"
+                                   Text="{Binding StatusText}" />
+                        <Button x:Name="UploadRetryButton" Grid.Column="1" Classes="outline" Padding="6,1" Margin="6,0,0,0"
+                                IsVisible="{Binding CanRetry}"
+                                Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Processing.RetryCommand}"
+                                CommandParameter="{Binding}"
+                                AutomationProperties.Name="Retry">
+                          <TextBlock Text="Retry" FontSize="11" />
+                        </Button>
+                      </Grid>
+                      <TextBlock Classes="tiny error" IsVisible="{Binding HasRetryError}" Text="{Binding RetryError}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <StackPanel x:Name="UploadsEmpty" Classes="emptyState" IsVisible="{Binding Processing.IsEmpty}">
+              <mi:MaterialIcon Classes="emptyIcon" Kind="TrayArrowUp" />
+              <TextBlock Classes="emptyTitle" HorizontalAlignment="Center" Text="No uploads here" />
+            </StackPanel>
+          </Panel>
+        </DockPanel>
+      </Border>
+    </DockPanel>
+  </DockPanel>
+</UserControl>

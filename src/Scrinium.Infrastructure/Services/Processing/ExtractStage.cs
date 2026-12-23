@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -109,7 +110,8 @@ public sealed partial class ExtractStage
       await _sourceFiles.ReplaceMetadataAsync(file.Id, rows, ct);
       // Replaced even when empty, so a retried stage never keeps the texts of an earlier attempt.
       await _sourceFiles.ReplacePageTextsAsync(pagesFile.Id, pageTexts, ct);
-      if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStages.Next(IngestionStage.Extract), _options.LeaseDuration, ct))
+      string detail = ExtractDetail(readsPageTexts, pageTexts, pagesFile.PageCount);
+      if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStage.Extract, detail, _options.LeaseDuration, ct))
       {
         await transaction.RollbackAsync(CancellationToken.None);
         return StageOutcome.LeaseLost;
@@ -190,4 +192,23 @@ public sealed partial class ExtractStage
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "The extractor found {TextCount} pages in source file {SourceFileId}, which has {PageCount}; it is stored without page texts")]
   private static partial void LogPageCountMismatch(ILogger logger, Guid sourceFileId, int textCount, int? pageCount);
+
+  // The timeline's note: how many pages of a PDF had a text layer worth keeping.
+  private string ExtractDetail(bool readsPageTexts, List<PageText> pageTexts, int? pageCount)
+  {
+    if (!readsPageTexts)
+    {
+      return "Metadata read";
+    }
+
+    int withText = pageTexts.Count(t => t.Text.Length >= _options.Ocr.MinTextLayerChars);
+    if (withText == 0)
+    {
+      return "No text layer";
+    }
+
+    return pageCount is { } total
+      ? string.Create(CultureInfo.InvariantCulture, $"Text layer on {withText} of {total} pages")
+      : string.Create(CultureInfo.InvariantCulture, $"Text layer on {withText} pages");
+  }
 }

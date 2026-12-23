@@ -9,15 +9,15 @@ using Scrinium.Client.ViewModels;
 namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
-/// ARCH-3b: a file uploaded through the window's upload list shows "Processing..." after the API's
-/// <c>202 Accepted</c>, then "Done" once the processing worker has made its sheets, and a search
-/// then finds it.
+/// ARCH-3b: a file uploaded through the window is processing after the API's <c>202 Accepted</c> and
+/// listed on the Processing screen (UI-20), then done once the processing worker has made its sheets,
+/// and a search then finds it.
 /// </summary>
 public sealed class UploadProcessingCheck : ILiveCheck
 {
   public string Name => "upload-processing";
 
-  public string Description => "an upload through the window goes Processing... then Done in the upload list, then search finds it";
+  public string Description => "an upload through the window goes Processing then Done, listed on the Processing screen, then search finds it";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -26,7 +26,7 @@ public sealed class UploadProcessingCheck : ILiveCheck
     string runId = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
     string fileName = LiveUpload.FileNameFor(runId);
     int before = uploads.Uploads.Count;
-    uploads.IsPaneOpen = true;
+    session.ViewModel.ShowProcessingCommand.Execute(null);
 
     Task sending = uploads.UploadFilesCommand.ExecuteAsync(new IUploadSource[] { new LiveUploadSource(fileName, LiveUpload.SyntheticPdf(runId)) });
     await session.WaitForAsync(() => uploads.Uploads.Count > before, "the file in the upload list", ct);
@@ -36,22 +36,23 @@ public sealed class UploadProcessingCheck : ILiveCheck
 
     // The first status check is a second after the 202, so the item is still processing here.
     LiveSession.Expect(item.State == UploadState.Processing, $"After the 202 the file is Processing (got {item.State}: {item.Message}).");
-    LiveSession.Expect(UploadListTexts(session).Contains(UploadItem.Describe(UploadState.Processing)), "The upload list shows \"Processing...\".");
+    await session.WaitForAsync(() => session.ViewModel.Processing.Rows.Any(r => r.FileName == fileName), "the Processing screen to list the file", ct);
+    LiveSession.Expect(UploadRowsTexts(session).Contains(fileName), "The Processing screen shows the file.");
     session.SaveScreenshot("upload-processing");
 
     await session.WaitForAsync(() => item.State != UploadState.Processing, "processing to finish. Is the processing worker running?", ct);
     LiveSession.Expect(item.State == UploadState.Done, $"The file is Done after processing (got {item.State}: {item.Message}).");
-    LiveSession.Expect(UploadListTexts(session).Contains(UploadViewModel.UploadedMessage), "The upload list shows the uploaded message.");
     session.SaveScreenshot("upload-done");
+    session.ViewModel.ShowSearchCommand.Execute(null);
 
     await SearchUntilFoundAsync(session, runId, ct);
     session.SaveScreenshot("upload-found");
   }
 
-  private static List<string?> UploadListTexts(LiveSession session)
+  private static List<string?> UploadRowsTexts(LiveSession session)
   {
     Dispatcher.UIThread.RunJobs();
-    return session.Find<ListBox>("UploadsList").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+    return session.Find<ListBox>("UploadRows").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
   }
 
   // The Worker indexes the new sheets a moment after they are made; search again until it is done.

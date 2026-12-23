@@ -54,7 +54,23 @@ public static class ClientServiceCollectionExtensions
     services.AddTransient<SearchViewModel>();
     services.AddTransient<UploadViewModel>();
     services.AddTransient<DocumentWorkspaceViewModel>();
-    services.AddTransient<MainWindowViewModel>();
+    services.AddTransient<SystemStatusViewModel>();
+    // The Processing screen shows the same uploads as the main window's upload button and drop.
+    services.AddTransient(provider =>
+    {
+      IScriniumApiClient apiClient = provider.GetRequiredService<IScriniumApiClient>();
+      IAuthenticationService authentication = provider.GetRequiredService<IAuthenticationService>();
+      UploadViewModel upload = provider.GetRequiredService<UploadViewModel>();
+      return new MainWindowViewModel(
+        apiClient,
+        authentication,
+        provider.GetRequiredService<IOptions<ScriniumClientOptions>>(),
+        provider.GetRequiredService<SearchViewModel>(),
+        upload,
+        provider.GetRequiredService<DocumentWorkspaceViewModel>(),
+        provider.GetRequiredService<SystemStatusViewModel>(),
+        new ProcessingViewModel(apiClient, authentication, upload, provider.GetRequiredService<TimeProvider>()));
+    });
     return services;
   }
 }

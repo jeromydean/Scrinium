@@ -272,7 +272,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public void SearchControls_SignedOut_AreDisabledAndNoDropHint()
+  public void SearchControls_SignedOut_AreDisabledAndProcessingCannotBeOpened()
   {
     (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
     try
@@ -280,7 +280,7 @@ public sealed partial class MainWindowTests
       Assert.False(Find<TextBox>(window, "SearchBox").IsEffectivelyEnabled);
       Assert.False(Find<Button>(window, "SearchButton").IsEffectivelyEnabled);
       Assert.False(Find<Button>(window, "UploadButton").IsEffectivelyEnabled);
-      Assert.False(Find<TextBlock>(window, "DropHint").IsVisible);
+      Assert.False(Find<Button>(window, "RailProcessing").IsEffectivelyEnabled);
       Assert.Null(window.FindControl<TextBlock>("ComeNextText"));
     }
     finally
@@ -290,7 +290,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task SearchControls_SignedIn_AreEnabledAndShowTheDropHint()
+  public async Task SearchControls_SignedIn_AreEnabledAndProcessingCanBeOpened()
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
@@ -303,7 +303,8 @@ public sealed partial class MainWindowTests
       Assert.True(Find<TextBox>(window, "SearchBox").IsEffectivelyEnabled);
       Assert.True(Find<Button>(window, "SearchButton").IsEffectivelyEnabled);
       Assert.True(Find<Button>(window, "UploadButton").IsEffectivelyEnabled);
-      Assert.True(Find<TextBlock>(window, "DropHint").IsVisible);
+      // The drop zone is on the Processing screen (UI-20), which the rail opens once signed in.
+      Assert.True(Find<Button>(window, "RailProcessing").IsEffectivelyEnabled);
       Assert.Equal("No documents found.", Find<TextBlock>(window, "ResultSummaryText").Text);
     }
     finally
@@ -420,82 +421,12 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task UploadButton_Clicked_ListsThePickedFilesWithTheirFinalStates()
-  {
-    Mock<IScriniumApiClient> apiClient = new();
-    AnswerSearches(apiClient, total: 0, count: 0);
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), "Invoice.pdf", "application/pdf", It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
-    apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Ready, null));
-    Mock<IFilePicker> picker = new();
-    picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>()))
-      .ReturnsAsync([UploadSource("Invoice.pdf"), UploadSource("notes.xyz")]);
-    FakeTimeProvider uploadClock = new();
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object, uploadClock);
-    try
-    {
-      await viewModel.SignInCommand.ExecuteAsync(null);
-
-      Click(window, Find<Button>(window, "UploadButton"));
-      await WaitForAsync(() => viewModel.Upload.Uploads.Count == 2 && !viewModel.Upload.IsUploading);
-      uploadClock.Advance(UploadViewModel.FastPollInterval);
-      await WaitForAsync(() => viewModel.Upload.Uploads[0].State == UploadState.Done);
-
-      ListBox uploads = Find<ListBox>(window, "UploadsList");
-      Assert.Equal(2, uploads.ItemCount);
-      List<string?> texts = TextsIn(uploads);
-      Assert.Contains("Invoice.pdf", texts);
-      Assert.Contains("Done", texts);
-      Assert.Contains("Uploaded. It appears in search once it has been indexed.", texts);
-      Assert.Contains("notes.xyz", texts);
-      Assert.Contains("Failed", texts);
-      Assert.Contains("Scrinium accepts PDF, JPEG, PNG, TIFF, DOC, DOCX, RTF, ODT, TXT, XLS, XLSX, ODS, PPT, PPTX and ODP files.", texts);
-      Assert.False(Find<TextBlock>(window, "DropHint").IsVisible);
-      picker.Verify(p => p.PickFilesAsync(It.IsAny<CancellationToken>()), Times.Once);
-    }
-    finally
-    {
-      window.Close();
-    }
-  }
-
-  [AvaloniaFact]
-  public async Task UploadsList_FileBeingProcessed_ShowsProcessing()
-  {
-    Mock<IScriniumApiClient> apiClient = new();
-    AnswerSearches(apiClient, total: 0, count: 0);
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
-    apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Processing, null));
-    Mock<IFilePicker> picker = new();
-    picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([UploadSource("Invoice.pdf")]);
-    FakeTimeProvider uploadClock = new();
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object, uploadClock);
-    try
-    {
-      await viewModel.SignInCommand.ExecuteAsync(null);
-
-      Click(window, Find<Button>(window, "UploadButton"));
-      await WaitForAsync(() => viewModel.Upload.Uploads.Count == 1 && !viewModel.Upload.IsUploading);
-      uploadClock.Advance(UploadViewModel.FastPollInterval);
-      Dispatcher.UIThread.RunJobs();
-
-      List<string?> texts = TextsIn(Find<ListBox>(window, "UploadsList"));
-      Assert.Contains("Invoice.pdf", texts);
-      Assert.Contains("Processing...", texts);
-      Assert.DoesNotContain("Done", texts);
-      ViewCapture.SavePng(window, "main-window-upload-processing");
-    }
-    finally
-    {
-      window.Close();
-    }
-  }
-
-  [AvaloniaFact]
   public async Task Window_FilesDropped_UploadsTheFilesAndSkipsFolders()
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
+    AnswerUploads(apiClient, UploadEntryOf("scan.png", "image/png", UploadEntry.ProcessingState, "Split"), UploadEntryOf("fax.tiff", "image/tiff", UploadEntry.ProcessingState, "Split"));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -510,7 +441,11 @@ public sealed partial class MainWindowTests
       Assert.All(viewModel.Upload.Uploads, u => Assert.Equal(UploadState.Processing, u.State));
       apiClient.Verify(c => c.UploadAsync(It.IsAny<Stream>(), "scan.png", "image/png", It.IsAny<CancellationToken>()), Times.Once);
       apiClient.Verify(c => c.UploadAsync(It.IsAny<Stream>(), "fax.tiff", "image/tiff", It.IsAny<CancellationToken>()), Times.Once);
-      Assert.Equal(2, Find<ListBox>(window, "UploadsList").ItemCount);
+
+      // The Processing screen lists them as the API does (UI-20).
+      Click(window, Find<Button>(window, "RailProcessing"));
+      await WaitForAsync(() => Find<ListBox>(window, "UploadRows").ItemCount == 2);
+      Assert.Equal(["scan.png", "fax.tiff"], viewModel.Processing.Rows.Select(r => r.FileName));
     }
     finally
     {
@@ -1295,7 +1230,6 @@ public sealed partial class MainWindowTests
 
   [AvaloniaTheory]
   [InlineData("SignOutButton", "Sign out")]
-  [InlineData("UploadsPaneButton", "Uploads pane")]
   [InlineData("SearchButton", "Search")]
   public void IconButtons_Always_HaveAnAccessibleNameAndTooltip(string name, string accessibleName)
   {
@@ -1306,32 +1240,6 @@ public sealed partial class MainWindowTests
 
       Assert.Equal(accessibleName, AutomationProperties.GetName(button));
       Assert.NotNull(ToolTip.GetTip(button));
-    }
-    finally
-    {
-      window.Close();
-    }
-  }
-
-  [AvaloniaFact]
-  public async Task UploadsPaneButton_Clicked_CollapsesAndReopensThePane()
-  {
-    Mock<IScriniumApiClient> apiClient = new();
-    AnswerSearches(apiClient, total: 0, count: 0);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
-    try
-    {
-      await viewModel.SignInCommand.ExecuteAsync(null);
-      Border pane = Find<Border>(window, "UploadsPane");
-      ToggleButton toggle = Find<ToggleButton>(window, "UploadsPaneButton");
-      Assert.True(pane.IsVisible);
-
-      Click(window, toggle);
-      Assert.False(pane.IsVisible);
-      Assert.False(viewModel.Upload.IsPaneOpen);
-
-      Click(window, toggle);
-      Assert.True(pane.IsVisible);
     }
     finally
     {
@@ -1466,7 +1374,6 @@ public sealed partial class MainWindowTests
   [InlineData("RailSaved", "Saved", "SEARCH-18")]
   [InlineData("RailTags", "Tags", "LATER-1, UI-22")]
   [InlineData("RailInbox", "Inbox", "INBOX-1")]
-  [InlineData("RailProcessing", "Processing", "UI-20")]
   [InlineData("RailAudit", "Audit", "AUDIT-2")]
   [InlineData("RailAdmin", "Admin", "UI-22")]
   public void RailEntry_NotBuiltYet_IsDisabledAndNamesItsPlanItems(string name, string label, string planIds)
@@ -1645,7 +1552,7 @@ public sealed partial class MainWindowTests
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      StackPanel panel = Find<StackPanel>(window, "ActiveUploadsPanel");
+      Button panel = Find<Button>(window, "ActiveUploadsButton");
       Assert.False(panel.IsVisible);
 
       Click(window, Find<Button>(window, "UploadButton"));
@@ -1844,7 +1751,9 @@ public sealed partial class MainWindowTests
     IFilePicker? filePicker = null,
     TimeProvider? uploadClock = null,
     FakeTimeProvider? searchClock = null,
-    IOptions<ScriniumClientOptions>? options = null)
+    IOptions<ScriniumClientOptions>? options = null,
+    TimeProvider? statusClock = null,
+    TimeProvider? processingClock = null)
   {
     AuthenticationService authentication = new(
       signInFlow ?? new Mock<ISignInFlow>().Object,
@@ -1852,13 +1761,16 @@ public sealed partial class MainWindowTests
       new Mock<ITokenClient>().Object,
       TimeProvider.System,
       NullLogger<AuthenticationService>.Instance);
+    UploadViewModel upload = new(apiClient, filePicker ?? new Mock<IFilePicker>().Object, uploadClock ?? new FakeTimeProvider());
     MainWindowViewModel viewModel = new(
       apiClient,
       authentication,
       options ?? ClientOptions,
       new SearchViewModel(apiClient, searchClock ?? LocalClock()),
-      new UploadViewModel(apiClient, filePicker ?? new Mock<IFilePicker>().Object, uploadClock ?? new FakeTimeProvider()),
-      new DocumentWorkspaceViewModel(apiClient));
+      upload,
+      new DocumentWorkspaceViewModel(apiClient),
+      new SystemStatusViewModel(apiClient, authentication, statusClock ?? new FakeTimeProvider()),
+      new ProcessingViewModel(apiClient, authentication, upload, processingClock ?? new FakeTimeProvider()));
     MainWindow window = new() { DataContext = viewModel };
 
     // WebView2 can't start on the headless platform's thread; the page areas show a placeholder.

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using Scrinium.Core.Constants;
@@ -117,7 +118,8 @@ public sealed class AttachStage
       bundle.Touch(_timeProvider.GetUtcNow());
       await _bundles.UpdateAsync(bundle, ct);
 
-      if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStages.Next(IngestionStage.Attach), _options.LeaseDuration, ct))
+      string detail = string.Create(CultureInfo.InvariantCulture, $"{pageCount} {(pageCount == 1 ? "sheet" : "sheets")} in document {bundle.DocumentNumber}");
+      if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStage.Attach, detail, _options.LeaseDuration, ct))
       {
         await transaction.RollbackAsync(CancellationToken.None);
         return StageOutcome.LeaseLost;

@@ -171,9 +171,6 @@ public sealed class DocumentIngestionTests
       context,
       jobs,
       sourceFiles,
-      bundles,
-      sheets,
-      outbox,
       // Only PDF and images are uploaded here: nothing reaches the converter.
       new ConvertStage(context, _storage, sourceFiles, jobs, new PassThroughConversionInputPreparer(), new Mock<IDocumentConverter>(MockBehavior.Strict).Object, ids, options, NullLogger<ConvertStage>.Instance),
       new SplitStage(context, _storage, sourceFiles, jobs, new TwoPageSplitter(), options),
@@ -181,7 +178,6 @@ public sealed class DocumentIngestionTests
       // OCR is TikaOcrTests' job; here it reads nothing, so a sparse text layer is kept.
       new OcrStage(context, _storage, sourceFiles, jobs, NoOcrText(), new TwoPageSplitter(), new OcrTextLayerWriter(), _time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, _time, options),
-      ids,
       _time,
       options,
       NullLogger<IngestionPipeline>.Instance);

@@ -80,4 +80,11 @@ public interface ISourceFileRepository
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="fileIds"/> is null.</exception>
   Task<IReadOnlyDictionary<Identity, IReadOnlyList<SourceFileMetadata>>> GetMetadataForFilesAsync(IReadOnlyCollection<Identity> fileIds, CancellationToken ct = default);
+
+  /// <summary>
+  /// Sets a <see cref="SourceFileStatus.Failed"/> file back to <see cref="SourceFileStatus.Pending"/> (a retried
+  /// upload, API-2) in one guarded update, so of two retries at once only one reopens it.
+  /// </summary>
+  /// <returns><c>true</c> when this call reopened it; <c>false</c> when it wasn't failed.</returns>
+  Task<bool> ReopenIfFailedAsync(Identity sourceFileId, CancellationToken ct = default);
 }

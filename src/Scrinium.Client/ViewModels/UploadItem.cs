@@ -16,6 +16,10 @@ public sealed partial class UploadItem : ObservableObject
   /// <summary>The file's name.</summary>
   public string FileName { get; }
 
+  /// <summary>The upload's ingestion job once the API accepted the file; <c>null</c> before (UI-20).</summary>
+  [ObservableProperty]
+  public partial Guid? JobId { get; set; }
+
   /// <summary>Where the file is in the upload.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(StateText), nameof(IsActive), nameof(IsDone), nameof(IsFailed))]

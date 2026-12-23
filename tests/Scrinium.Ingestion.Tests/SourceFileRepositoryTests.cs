@@ -366,6 +366,30 @@ public sealed class SourceFileRepositoryTests : IDisposable
       file.Id, [PageText.Create(file.Id, 0, "a", PageTextSource.Ocr), PageText.Create(file.Id, 0, "b", PageTextSource.Ocr)], TestContext.Current.CancellationToken));
   }
 
+  [Fact]
+  public async Task ReopenIfFailedAsync_FailedFile_SetsItPending()
+  {
+    SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, HashA);
+    file.MarkFailed();
+    await _repository.AddAsync(file, TestContext.Current.CancellationToken);
+
+    Assert.True(await _repository.ReopenIfFailedAsync(file.Id, TestContext.Current.CancellationToken));
+
+    _database.Context.ChangeTracker.Clear();
+    Assert.Equal(SourceFileStatus.Pending, (await _repository.GetByIdAsync(file.Id, TestContext.Current.CancellationToken))?.Status);
+  }
+
+  [Fact]
+  public async Task ReopenIfFailedAsync_FileNotFailed_ReturnsFalseAndKeepsIt()
+  {
+    SourceFile file = await AddPdfAsync(HashA);
+
+    Assert.False(await _repository.ReopenIfFailedAsync(file.Id, TestContext.Current.CancellationToken));
+
+    _database.Context.ChangeTracker.Clear();
+    Assert.Equal(SourceFileStatus.Ready, (await _repository.GetByIdAsync(file.Id, TestContext.Current.CancellationToken))?.Status);
+  }
+
   private async Task<SourceFile> AddPdfAsync(string hash)
   {
     SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-" + hash[0], "a.pdf", ContentTypes.Pdf, 10, hash, 3);

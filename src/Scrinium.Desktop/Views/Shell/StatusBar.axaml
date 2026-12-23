@@ -1,15 +1,27 @@
-<!-- UI-16: the status bar. The connection dot and the API host (or the problem), the uploads still
-     running, and a reminder that results are filtered by the user's access. UI-28: the index status
-     and the session timer are planned parts; they name themselves, never a made-up state. -->
+<!-- UI-16: the status bar. The connection dot and the API host (or the problem), the search index's
+     status (UI-29), the uploads still running (a click shows the Processing screen, UI-20), the session timer (UI-29) and a reminder that results
+     are filtered by the user's access. The index status and the timer are hidden while unknown. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              xmlns:vm="using:Scrinium.Client.ViewModels"
-             xmlns:views="using:Scrinium.Desktop.Views"
-             xmlns:planned="using:Scrinium.Client.Planned"
              x:Class="Scrinium.Desktop.Views.Shell.StatusBar"
              x:DataType="vm:MainWindowViewModel"
              Height="26">
+  <UserControl.Styles>
+    <Style Selector="mi|MaterialIcon.indexStatus">
+      <Setter Property="Kind" Value="DatabaseCheckOutline" />
+      <Setter Property="Foreground" Value="{DynamicResource ScMutedForegroundBrush}" />
+    </Style>
+    <Style Selector="mi|MaterialIcon.indexStatus.indexing">
+      <Setter Property="Kind" Value="DatabaseSyncOutline" />
+      <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+    </Style>
+    <Style Selector="mi|MaterialIcon.indexStatus.failed">
+      <Setter Property="Kind" Value="DatabaseAlertOutline" />
+      <Setter Property="Foreground" Value="{DynamicResource ScErrorBrush}" />
+    </Style>
+  </UserControl.Styles>
   <Border Background="{DynamicResource ScStatusBarBrush}"
           BorderBrush="{DynamicResource ScCardBorderBrush}"
           BorderThickness="0,1,0,0"
@@ -38,35 +50,42 @@
         <StackPanel x:Name="IndexStatusPanel"
                     Orientation="Horizontal"
                     Spacing="5"
-                    Background="Transparent"
-                    views:Planned.Feature="{x:Static planned:PlannedFeatures.IndexStatus}">
-          <mi:MaterialIcon Kind="DatabaseSearchOutline" Width="13" Height="13" VerticalAlignment="Center"
-                           Foreground="{DynamicResource ScFaintForegroundBrush}" />
-          <TextBlock Classes="tiny faint" VerticalAlignment="Center" Text="Search index status" />
-        </StackPanel>
-        <StackPanel x:Name="ActiveUploadsPanel"
-                    Orientation="Horizontal"
-                    Spacing="5"
-                    IsVisible="{Binding Upload.HasActiveUploads}">
-          <mi:MaterialIcon Kind="ProgressUpload" Width="13" Height="13" VerticalAlignment="Center"
-                           Foreground="{DynamicResource ScAccentBrush}" />
-          <TextBlock x:Name="ActiveUploadsText"
+                    IsVisible="{Binding SystemStatus.IsIndexStatusVisible}">
+          <mi:MaterialIcon x:Name="IndexStatusIcon"
+                           Classes="indexStatus"
+                           Classes.indexing="{Binding SystemStatus.IsIndexing}"
+                           Classes.failed="{Binding SystemStatus.HasIndexFailures}"
+                           Width="13" Height="13" VerticalAlignment="Center" />
+          <TextBlock x:Name="IndexStatusText"
                      Classes="tiny muted"
                      VerticalAlignment="Center"
-                     Text="{Binding Upload.ActiveText}" />
+                     Text="{Binding SystemStatus.IndexText}" />
         </StackPanel>
+        <Button x:Name="ActiveUploadsButton"
+                Classes="subtle"
+                Padding="0"
+                MinHeight="0"
+                IsVisible="{Binding Upload.HasActiveUploads}"
+                Command="{Binding ShowProcessingCommand}"
+                ToolTip.Tip="Show the Processing screen"
+                AutomationProperties.Name="Show the uploads on the Processing screen">
+          <StackPanel x:Name="ActiveUploadsPanel" Orientation="Horizontal" Spacing="5">
+            <mi:MaterialIcon Kind="ProgressUpload" Width="13" Height="13" VerticalAlignment="Center"
+                             Foreground="{DynamicResource ScAccentBrush}" />
+            <TextBlock x:Name="ActiveUploadsText"
+                       Classes="tiny muted"
+                       VerticalAlignment="Center"
+                       Text="{Binding Upload.ActiveText}" />
+          </StackPanel>
+        </Button>
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
-        <StackPanel x:Name="SessionTimerPanel"
-                    Orientation="Horizontal"
-                    Spacing="5"
-                    Margin="0,0,16,0"
-                    Background="Transparent"
-                    views:Planned.Feature="{x:Static planned:PlannedFeatures.SessionTimer}">
-          <mi:MaterialIcon Kind="TimerOutline" Width="13" Height="13" VerticalAlignment="Center"
-                           Foreground="{DynamicResource ScFaintForegroundBrush}" />
-          <TextBlock Classes="tiny faint" VerticalAlignment="Center" Text="Session timer" />
-        </StackPanel>
+        <TextBlock x:Name="SessionTimerText"
+                   Classes="tiny muted"
+                   Margin="0,0,16,0"
+                   VerticalAlignment="Center"
+                   IsVisible="{Binding SystemStatus.IsSessionTimerVisible}"
+                   Text="{Binding SystemStatus.SessionText}" />
         <mi:MaterialIcon Kind="ShieldLockOutline" Width="13" Height="13" VerticalAlignment="Center"
                          Foreground="{DynamicResource ScMutedForegroundBrush}" />
         <TextBlock x:Name="AccessNoteText"

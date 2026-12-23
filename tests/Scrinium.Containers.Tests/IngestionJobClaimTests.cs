@@ -94,8 +94,8 @@ public sealed class IngestionJobClaimTests
     await using (ScriniumDbContext context = database.CreateContext())
     {
       IngestionJobRepository repository = new(context, _time);
-      Assert.False(await repository.AdvanceAsync(job.Id, WorkerA, IngestionStage.Extract, Lease, ct));
-      Assert.True(await repository.AdvanceAsync(job.Id, WorkerB, IngestionStage.Extract, Lease, ct));
+      Assert.False(await repository.AdvanceAsync(job.Id, WorkerA, IngestionStage.Split, null, Lease, ct));
+      Assert.True(await repository.AdvanceAsync(job.Id, WorkerB, IngestionStage.Split, null, Lease, ct));
     }
   }
 
@@ -137,7 +137,7 @@ public sealed class IngestionJobClaimTests
       // The oldest goes to Extract; the next is finished and no longer counted.
       IngestionJobRepository repository = new(context, _time);
       Assert.Equal(jobs[0].Id, (await repository.ClaimAsync(WorkerA, Lease, ct))?.Id);
-      Assert.True(await repository.AdvanceAsync(jobs[0].Id, WorkerA, IngestionStage.Extract, Lease, ct));
+      Assert.True(await repository.AdvanceAsync(jobs[0].Id, WorkerA, IngestionStage.Split, null, Lease, ct));
       Assert.Equal(jobs[1].Id, (await repository.ClaimAsync(WorkerB, Lease, ct))?.Id);
       Assert.True(await repository.FailAsync(jobs[1].Id, WorkerB, "broken", null, ct));
     }

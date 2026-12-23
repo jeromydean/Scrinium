@@ -1,0 +1,11 @@
+namespace Scrinium.Client.ViewModels;
+
+/// <summary>What the main window shows right of the rail (UI-20).</summary>
+public enum AppArea
+{
+  /// <summary>The dock: the search tab and the open documents.</summary>
+  Search,
+
+  /// <summary>The Processing screen.</summary>
+  Processing,
+}

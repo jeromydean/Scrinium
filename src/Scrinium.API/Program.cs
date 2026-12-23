@@ -5,10 +5,12 @@ using Scrinium.API.Endpoints;
 using Scrinium.Core.Interfaces;
 using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Ids;
+using Scrinium.Infrastructure.Outbox;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Search.OpenSearch;
 using Scrinium.Infrastructure.Services;
+using Scrinium.Infrastructure.Services.Uploads;
 using Scrinium.Infrastructure.Storage.SeaweedFS;
 
 namespace Scrinium.API
@@ -42,6 +44,9 @@ namespace Scrinium.API
       builder.Services.AddScoped<IAclRepository, AclRepository>();
       builder.Services.AddScoped<IDocumentNumberAllocator, PostgresDocumentNumberAllocator>();
       builder.Services.AddScoped<IIngestionJobRepository, IngestionJobRepository>();
+      builder.Services.AddScoped<IUploadRetryService, UploadRetryService>();
+      builder.Services.AddSingleton<IndexStatusCache>();
+      builder.Services.AddScoped<IIndexStatusService, IndexStatusService>();
 
       // 3. Storage - SeaweedFS
       builder.Services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>
@@ -80,6 +85,8 @@ namespace Scrinium.API
       app.UseAuthorization();
 
       app.MapDocumentEndpoints();
+      app.MapUploadEndpoints();
+      app.MapStatusEndpoints();
       app.MapSearchEndpoints();
       app.MapBundleEndpoints();
 

@@ -77,13 +77,7 @@ public class MainWindowViewModelTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     IOptions<ScriniumClientOptions> options = Microsoft.Extensions.Options.Options.Create(new ScriniumClientOptions { ApiBaseUrl = new Uri(baseUrl) });
-    MainWindowViewModel viewModel = new(
-      apiClient.Object,
-      CreateAuthentication(new Mock<ISignInFlow>()),
-      options,
-      new SearchViewModel(apiClient.Object, TimeProvider.System),
-      new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System),
-      new DocumentWorkspaceViewModel(apiClient.Object));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, CreateAuthentication(new Mock<ISignInFlow>()), options);
 
     Assert.Equal(expected, viewModel.ApiHost);
   }
@@ -95,13 +89,7 @@ public class MainWindowViewModelTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     IOptions<ScriniumClientOptions> options = Microsoft.Extensions.Options.Options.Create(new ScriniumClientOptions { HidePlanned = hidePlanned });
-    MainWindowViewModel viewModel = new(
-      apiClient.Object,
-      CreateAuthentication(new Mock<ISignInFlow>()),
-      options,
-      new SearchViewModel(apiClient.Object, TimeProvider.System),
-      new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System),
-      new DocumentWorkspaceViewModel(apiClient.Object));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, CreateAuthentication(new Mock<ISignInFlow>()), options);
 
     Assert.Equal(hidePlanned, viewModel.HidePlanned);
   }
@@ -155,12 +143,28 @@ public class MainWindowViewModelTests
     SearchViewModel search = new(api, TimeProvider.System);
     UploadViewModel upload = new(api, new Mock<IFilePicker>().Object, TimeProvider.System);
     DocumentWorkspaceViewModel documents = new(api);
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!)); // null! tests the guard.
+    SystemStatusViewModel status = new(api, auth, TimeProvider.System);
+    ProcessingViewModel processing = new(api, auth, upload, TimeProvider.System);
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents, status, processing)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents, status, processing)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents, status, processing)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents, status, processing)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents, status, processing)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!, status, processing)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, null!, processing)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, null!)); // null! tests the guard.
+  }
+
+  [Fact]
+  public void Constructor_ProcessingOverOtherUploads_ThrowsArgumentException()
+  {
+    IScriniumApiClient api = new Mock<IScriniumApiClient>().Object;
+    AuthenticationService auth = CreateAuthentication(new Mock<ISignInFlow>());
+    UploadViewModel upload = new(api, new Mock<IFilePicker>().Object, TimeProvider.System);
+    ProcessingViewModel processing = new(api, auth, new UploadViewModel(api, new Mock<IFilePicker>().Object, TimeProvider.System), TimeProvider.System);
+
+    Assert.Throws<ArgumentException>(() => new MainWindowViewModel(
+      api, auth, Options, new SearchViewModel(api, TimeProvider.System), upload, new DocumentWorkspaceViewModel(api), new SystemStatusViewModel(api, auth, TimeProvider.System), processing));
   }
 
   [Fact]
@@ -723,6 +727,198 @@ public class MainWindowViewModelTests
     Assert.Null(viewModel.UserInitials);
   }
 
+  [Fact]
+  public async Task SignInCommand_Succeeds_StartsTheIndexStatus()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetIndexStatusAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new IndexStatus(3, 0, false));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    Assert.False(viewModel.SystemStatus.IsIndexStatusVisible);
+
+    await viewModel.SignInCommand.ExecuteAsync(null);
+
+    await WaitUntilAsync(() => viewModel.SystemStatus.IsIndexing);
+    Assert.Equal("Indexing 3 changes", viewModel.SystemStatus.IndexText);
+  }
+
+  [Fact]
+  public async Task SignOutCommand_AfterSignIn_HidesTheIndexStatus()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetIndexStatusAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new IndexStatus(0, 0, true));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await WaitUntilAsync(() => viewModel.SystemStatus.IsIndexStatusVisible);
+
+    await viewModel.SignOutCommand.ExecuteAsync(null);
+
+    Assert.False(viewModel.SystemStatus.IsIndexStatusVisible);
+    Assert.False(viewModel.SystemStatus.IsSessionTimerVisible);
+  }
+
+  [Fact]
+  public async Task UploadFinished_SignedIn_AsksForTheIndexStatusAgain()
+  {
+    Guid jobId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetIndexStatusAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new IndexStatus(0, 0, true));
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new UploadAccepted(jobId, Guid.NewGuid(), 10423));
+    apiClient.Setup(c => c.GetUploadStatusAsync(jobId, It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Ready, null));
+    FakeTimeProvider uploadClock = new();
+    AuthenticationService authentication = CreateAuthentication(SignedInFlow());
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, authentication, new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, uploadClock));
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await WaitUntilAsync(() => viewModel.SystemStatus.IsIndexStatusVisible);
+    apiClient.Setup(c => c.GetIndexStatusAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new IndexStatus(5, 0, false));
+
+    await viewModel.Upload.UploadFilesCommand.ExecuteAsync(new IUploadSource[] { new InMemoryUploadSource("a.pdf", [0x25, 0x50, 0x44, 0x46]) });
+    uploadClock.Advance(UploadViewModel.FastPollInterval);
+
+    await WaitUntilAsync(() => viewModel.SystemStatus.IsIndexing);
+  }
+
+  [Fact]
+  public async Task ShowProcessingCommand_SignedIn_ShowsTheScreenAndStartsItsList()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.ListUploadsAsync(It.IsAny<UploadListFilter>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new UploadList([], null, new UploadCounts(0, 0, 0, 0)));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+
+    viewModel.ShowProcessingCommand.Execute(null);
+
+    Assert.Equal(AppArea.Processing, viewModel.ActiveArea);
+    Assert.Equal((true, false, false, false), (viewModel.IsProcessingShown, viewModel.IsDockShown, viewModel.IsRailSearchActive, viewModel.IsRailOpenActive));
+    Assert.True(viewModel.Processing.IsShown);
+    await WaitUntilAsync(() => apiClient.Invocations.Any(i => i.Method.Name == nameof(IScriniumApiClient.ListUploadsAsync)));
+  }
+
+  [Fact]
+  public void ShowProcessingCommand_SignedOut_StaysOnTheDock()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), new Mock<ISignInFlow>());
+
+    viewModel.ShowProcessingCommand.Execute(null);
+
+    Assert.Equal(AppArea.Search, viewModel.ActiveArea);
+    Assert.False(viewModel.Processing.IsShown);
+  }
+
+  [Fact]
+  public async Task LeaveProcessing_ProcessingShown_GoesBackToTheDockAndStopsTheList()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.ShowProcessingCommand.Execute(null);
+
+    Assert.True(viewModel.LeaveProcessing());
+
+    Assert.True(viewModel.IsDockShown);
+    Assert.True(viewModel.IsRailSearchActive);
+    Assert.False(viewModel.Processing.IsShown);
+    Assert.False(viewModel.LeaveProcessing());
+  }
+
+  [Fact]
+  public async Task ShowSearchCommand_FromProcessing_ShowsTheSearchTab()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.ShowProcessingCommand.Execute(null);
+
+    viewModel.ShowSearchCommand.Execute(null);
+
+    Assert.True(viewModel.IsRailSearchActive);
+    Assert.True(viewModel.Documents.IsSearchActive);
+  }
+
+  [Fact]
+  public async Task SignOutCommand_WhileProcessingShows_GoesBackToTheDockAndClearsTheList()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.ListUploadsAsync(It.IsAny<UploadListFilter>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new UploadList([], null, new UploadCounts(3, 1, 0, 3)));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.ShowProcessingCommand.Execute(null);
+    await WaitUntilAsync(() => viewModel.Processing.Counts.All == 3);
+
+    await viewModel.SignOutCommand.ExecuteAsync(null);
+
+    Assert.True(viewModel.IsDockShown);
+    Assert.False(viewModel.Processing.IsShown);
+    Assert.Equal(0, viewModel.Processing.Counts.All);
+  }
+
+  [Fact]
+  public async Task SearchAnswered_WhileProcessingShows_ShowsTheResults()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.ShowProcessingCommand.Execute(null);
+
+    viewModel.Search.Query = "invoice";
+    await viewModel.Search.SearchCommand.ExecuteAsync(null);
+
+    Assert.True(viewModel.IsRailSearchActive);
+  }
+
+  [Fact]
+  public async Task ProcessingOpenRequested_SignedIn_OpensTheBundleInTheDock()
+  {
+    Guid bundleId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetBundleSheetsAsync(bundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new BundleSheets(bundleId, 10452, [new BundleSheet(bundleId, 1)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
+    UploadEntry ready = new(
+      Guid.NewGuid(), bundleId, 10452, "a.pdf", "application/pdf", 10, 1, false, DateTimeOffset.UnixEpoch, UploadEntry.You,
+      UploadEntry.ReadyState, null, [], null, null, true, false);
+    apiClient.Setup(c => c.ListUploadsAsync(It.IsAny<UploadListFilter>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new UploadList([ready], null, new UploadCounts(1, 0, 0, 1)));
+    apiClient.Setup(c => c.GetUploadAsync(ready.JobId, It.IsAny<CancellationToken>())).ReturnsAsync(new UploadDetails(ready, []));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.ShowProcessingCommand.Execute(null);
+    await WaitUntilAsync(() => viewModel.Processing.Rows.Count == 1);
+    viewModel.Processing.SelectedRow = viewModel.Processing.Rows[0];
+    await WaitUntilAsync(() => viewModel.Processing.Timeline.CanOpen);
+
+    viewModel.Processing.OpenSelectedCommand.Execute(null);
+
+    Assert.True(viewModel.IsDockShown);
+    DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
+    Assert.Equal(bundleId, document.BundleId);
+    Assert.True(viewModel.IsRailOpenActive);
+  }
+
+  [Theory]
+  [InlineData(false, false, false)]
+  [InlineData(true, false, true)]
+  [InlineData(false, true, true)]
+  [InlineData(true, true, true)]
+  public void IsPreviewSuppressed_NarrowOrCrowded_KeepsThePreviewClosed(bool narrow, bool crowded, bool expected)
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), new Mock<ISignInFlow>());
+
+    viewModel.IsSearchNarrow = narrow;
+    viewModel.IsPreviewCrowded = crowded;
+
+    Assert.Equal(expected, viewModel.Search.IsPreviewSuppressed);
+  }
+
+  private static async Task WaitUntilAsync(Func<bool> condition)
+  {
+    for (int i = 0; i < 10_000 && !condition(); i++)
+    {
+      await Task.Yield();
+    }
+
+    Assert.True(condition(), "The condition did not become true.");
+  }
+
   private static AuthenticationService CreateAuthentication(Mock<ISignInFlow> flow) =>
     CreateAuthentication(flow, new Mock<ITokenClient>(), new FakeTimeProvider());
 
@@ -741,16 +937,29 @@ public class MainWindowViewModelTests
   private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, Mock<ISignInFlow> flow) =>
     CreateViewModel(apiClient, CreateAuthentication(flow));
 
-  private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, AuthenticationService authentication)
+  private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, AuthenticationService authentication) =>
+    CreateViewModel(apiClient, authentication, new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System));
+
+  private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, AuthenticationService authentication, IOptions<ScriniumClientOptions> options) =>
+    CreateViewModel(apiClient, authentication, new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System), options);
+
+  private static MainWindowViewModel CreateViewModel(
+    Mock<IScriniumApiClient> apiClient,
+    AuthenticationService authentication,
+    UploadViewModel upload,
+    IOptions<ScriniumClientOptions>? options = null,
+    TimeProvider? processingClock = null)
   {
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(1, 0, SearchViewModel.PageSize, [new SearchHit(Guid.NewGuid(), Guid.NewGuid(), 1, 7)]));
     return new(
       apiClient.Object,
       authentication,
-      Options,
+      options ?? Options,
       new SearchViewModel(apiClient.Object, TimeProvider.System),
-      new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System),
-      new DocumentWorkspaceViewModel(apiClient.Object));
+      upload,
+      new DocumentWorkspaceViewModel(apiClient.Object),
+      new SystemStatusViewModel(apiClient.Object, authentication, new FakeTimeProvider()),
+      new ProcessingViewModel(apiClient.Object, authentication, upload, processingClock ?? new FakeTimeProvider()));
   }
 }
