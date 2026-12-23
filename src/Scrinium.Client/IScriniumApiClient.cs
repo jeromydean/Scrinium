@@ -238,6 +238,50 @@ public interface IScriniumApiClient
   /// <exception cref="ScriniumApiException">The call failed, e.g. the entry is in use (409).</exception>
   Task DeleteAdminListEntryAsync(MetadataListKind kind, Guid id, CancellationToken ct = default);
 
+  /// <summary>Finds groups by name (<c>GET /api/principals?kinds=group</c>), for Access tag grants and delegation (POC-5b).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<IReadOnlyList<PrincipalSummary>> SearchGroupsAsync(string query, int limit, CancellationToken ct = default);
+
+  /// <summary>Gets every Access tag, archived ones included (<c>GET /api/admin/access-tags</c>, POC-5b; needs <c>access-tags.manage</c>).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<IReadOnlyList<AdminAccessTag>> GetAdminAccessTagsAsync(CancellationToken ct = default);
+
+  /// <summary>Creates an Access tag (<c>POST /api/admin/access-tags</c>, POC-5b).</summary>
+  /// <exception cref="ScriniumApiException">The call failed, e.g. a name another tag has (409) or an invalid grant (400).</exception>
+  Task<AdminAccessTag> CreateAccessTagAsync(AccessTagCreate tag, CancellationToken ct = default);
+
+  /// <summary>Changes an Access tag's name, colour or description (<c>PATCH /api/admin/access-tags/{id}</c>, POC-5b).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<AdminAccessTag> ChangeAccessTagAsync(Guid id, ListEntryChange change, CancellationToken ct = default);
+
+  /// <summary>Replaces an Access tag's grants (<c>PUT …/{id}/grants</c>, POC-5b); the documents carrying it follow in the background.</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<AdminAccessTag> ReplaceAccessTagGrantsAsync(Guid id, IReadOnlyList<AccessTagGrantChange> grants, CancellationToken ct = default);
+
+  /// <summary>Replaces an Access tag's delegation (<c>PUT …/{id}/delegates</c>, POC-5b).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<AdminAccessTag> ReplaceAccessTagDelegatesAsync(Guid id, IReadOnlyList<Guid> addedBy, IReadOnlyList<Guid> removedBy, CancellationToken ct = default);
+
+  /// <summary>Archives an Access tag (<c>POST …/{id}/archive</c>, POC-5b): it can't be added, but keeps granting where it is.</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<AdminAccessTag> ArchiveAccessTagAsync(Guid id, CancellationToken ct = default);
+
+  /// <summary>Restores an archived Access tag (<c>POST …/{id}/restore</c>, POC-5b).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<AdminAccessTag> RestoreAccessTagAsync(Guid id, CancellationToken ct = default);
+
+  /// <summary>Deletes an unused Access tag (<c>DELETE …/{id}</c>, POC-5b).</summary>
+  /// <exception cref="ScriniumApiException">The call failed, e.g. the tag is in use (409).</exception>
+  Task DeleteAccessTagAsync(Guid id, CancellationToken ct = default);
+
+  /// <summary>How many documents carry an Access tag (<c>GET …/{id}/impact</c>, POC-5b), asked before a grant change is saved.</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<int> GetAccessTagImpactAsync(Guid id, CancellationToken ct = default);
+
+  /// <summary>Gets the routing map (<c>GET /api/admin/access-tags/routing-map</c>, POC-5b).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<RoutingMap> GetRoutingMapAsync(CancellationToken ct = default);
+
   /// <summary>The System status page's snapshot (<c>GET /api/admin/health</c>, ADMIN-1; needs <c>system.health</c>).</summary>
   /// <exception cref="ScriniumApiException">The call failed.</exception>
   Task<HealthReport> GetHealthAsync(CancellationToken ct = default);

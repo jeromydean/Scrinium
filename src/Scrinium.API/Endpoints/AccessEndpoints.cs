@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Microsoft.Extensions.Options;
 using Scrinium.API.Authentication;
 using Scrinium.Core.Access;
@@ -40,6 +42,9 @@ public static class AccessEndpoints
   /// <summary>The 409 detail for removing the last Manage entry.</summary>
   public const string LastManageDetail = "Someone must keep Manage on the document.";
 
+  /// <summary>The 409 detail format for changing a row an Access tag gives; <c>{0}</c> is the tag's name.</summary>
+  public const string FromTagDetailFormat = "This access comes from the tag '{0}'. Remove the tag '{0}' instead.";
+
   /// <summary>The 400 detail for bad picker parameters.</summary>
   public const string BadPickerDetail = "kinds must list user and/or group, and limit must be 1 to 50.";
 
@@ -47,6 +52,8 @@ public static class AccessEndpoints
   public const string BadGroupDetail = "provider must name a configured provider (it may be left out when there is one), and groupId must be set.";
 
   private const int MaxPickerLimit = 50;
+
+  private static readonly CompositeFormat FromTagDetail = CompositeFormat.Parse(FromTagDetailFormat);
 
   /// <summary>Maps the endpoints.</summary>
   public static void MapAccessEndpoints(this IEndpointRouteBuilder app)
@@ -57,7 +64,7 @@ public static class AccessEndpoints
     app.MapPost("/api/principals/groups", RegisterGroupAsync).RequireAuthorization();
   }
 
-  private static async Task<IResult> GetAsync(HttpContext context, ICurrentPrincipal caller, IBundleAccessService access, IPrincipalRepository principals, Guid bundleId)
+  private static async Task<IResult> GetAsync(HttpContext context, ICurrentPrincipal caller, IBundleAccessService access, IPrincipalRepository principals, ITagRepository tags, Guid bundleId)
   {
     if (caller.Kind == PrincipalKind.Service)
     {
@@ -65,10 +72,10 @@ public static class AccessEndpoints
     }
 
     BundleAccessResult result = await access.GetAsync(Identity.FromGuid(bundleId), CallerOf(caller), context.RequestAborted);
-    return await ToResultAsync(result, principals, context.RequestAborted);
+    return await ToResultAsync(result, principals, tags, context.RequestAborted);
   }
 
-  private static async Task<IResult> PutAsync(HttpContext context, ICurrentPrincipal caller, IBundleAccessService access, IPrincipalRepository principals, Guid bundleId, AccessUpdateRequest request)
+  private static async Task<IResult> PutAsync(HttpContext context, ICurrentPrincipal caller, IBundleAccessService access, IPrincipalRepository principals, ITagRepository tags, Guid bundleId, AccessUpdateRequest request)
   {
     CancellationToken ct = context.RequestAborted;
     if (caller.Kind == PrincipalKind.Service)
@@ -101,8 +108,9 @@ public static class AccessEndpoints
       .ToList();
     List<string> removed = removeIds.Select(id => PrincipalTokens.For(known[id].Kind, known[id].Id) ?? string.Empty).ToList();
 
-    BundleAccessResult result = await access.ReplaceAsync(Identity.FromGuid(bundleId), CallerOf(caller), requested, removed, ct);
-    return await ToResultAsync(result, principals, ct);
+    List<Identity> removedRows = (request.RemoveRows ?? []).Select(Identity.FromGuid).ToList();
+    BundleAccessResult result = await access.ReplaceAsync(Identity.FromGuid(bundleId), CallerOf(caller), requested, removed, removedRows, ct);
+    return await ToResultAsync(result, principals, tags, ct);
   }
 
   private static async Task<IResult> SearchPrincipalsAsync(HttpContext context, ICurrentPrincipal caller, IAclRepository acls, IPrincipalRepository principals, string? query, string? kinds, int? limit)
@@ -177,8 +185,15 @@ public static class AccessEndpoints
   private static AccessCaller CallerOf(ICurrentPrincipal caller) =>
     new(caller.PrincipalId, caller.Tokens, caller.Permissions.Contains(Permissions.AccessManageAny));
 
-  private static async Task<IResult> ToResultAsync(BundleAccessResult result, IPrincipalRepository principals, CancellationToken ct)
+  private static async Task<IResult> ToResultAsync(BundleAccessResult result, IPrincipalRepository principals, ITagRepository tags, CancellationToken ct)
   {
+    if (result is { Status: BundleAccessStatus.Refused, EditError: AclEditError.FromTag })
+    {
+      Tag? tag = result.EditTagId is { } tagId ? await tags.GetAsync(tagId, ct) : null;
+      string detail = string.Format(CultureInfo.InvariantCulture, FromTagDetail, tag?.Name ?? "?");
+      return Results.Problem(detail, statusCode: StatusCodes.Status409Conflict);
+    }
+
     switch (result.Status)
     {
       case BundleAccessStatus.NotFound:
@@ -205,11 +220,14 @@ public static class AccessEndpoints
     }
 
     Dictionary<Identity, Principal> names = (await principals.GetByIdsAsync(ids, ct)).ToDictionary(p => p.Id);
+    List<Identity> tagIds = result.Entries.Select(e => e.SourceTagId).OfType<Identity>().Distinct().ToList();
+    Dictionary<Identity, Tag> tagsById = (await tags.GetManyAsync(tagIds, ct)).ToDictionary(t => t.Id);
     List<AccessEntryResponse> entries = [];
     foreach (Acl entry in result.Entries)
     {
       Principal? principal = PrincipalTokens.TryParse(entry.PrincipalToken, out _, out Identity id) ? names.GetValueOrDefault(id) : null;
-      if (AccessEntryResponse.From(entry, principal) is { } response)
+      Tag? tag = entry.SourceTagId is { } tagId ? tagsById.GetValueOrDefault(tagId) : null;
+      if (AccessEntryResponse.From(entry, principal, tag) is { } response)
       {
         entries.Add(response);
       }

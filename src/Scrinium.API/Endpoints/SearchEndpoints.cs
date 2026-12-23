@@ -137,7 +137,7 @@ public static class SearchEndpoints
       .Select(id => names.Tags.GetValueOrDefault(id))
       .OfType<Tag>()
       .OrderBy(t => t.NameKey, StringComparer.Ordinal)
-      .Select(t => new SearchHitTagResponse(t.Id.Value, t.Name, TagRules.ColorName(t.Color)))
+      .Select(t => new SearchHitTagResponse(t.Id.Value, t.Name, TagRules.ColorName(t.Color), TagRules.KindName(t.Kind)))
       .ToList();
     return new(
       hit.SheetId.Value,

@@ -37,7 +37,7 @@ public sealed class BundleRepository : IBundleRepository
       bundle.SetAccess(await _context.Acls
         .AsNoTracking()
         .Where(a => a.ResourceId == id)
-        .Select(a => new AccessEntry(a.PrincipalToken, a.Level, a.Source))
+        .Select(a => new AccessEntry(a.PrincipalToken, a.Level, a.Source, a.SourceRuleId, a.SourceTagId))
         .ToListAsync(ct));
       bundle.SetTags(await _context.BundleTags.AsNoTracking().Where(t => t.BundleId == id).Select(t => t.TagId).ToListAsync(ct));
     }
@@ -66,10 +66,10 @@ public sealed class BundleRepository : IBundleRepository
     Dictionary<Identity, List<AccessEntry>> entriesByBundle = (await _context.Acls
         .AsNoTracking()
         .Where(a => found.Contains(a.ResourceId))
-        .Select(a => new AclRow(a.ResourceId, a.PrincipalToken, a.Level, a.Source))
+        .Select(a => new AclRow(a.ResourceId, new AccessEntry(a.PrincipalToken, a.Level, a.Source, a.SourceRuleId, a.SourceTagId)))
         .ToListAsync(ct))
       .GroupBy(a => a.ResourceId)
-      .ToDictionary(g => g.Key, g => g.Select(a => new AccessEntry(a.Token, a.Level, a.Source)).ToList());
+      .ToDictionary(g => g.Key, g => g.Select(a => a.Entry).ToList());
 
     Dictionary<Identity, List<Identity>> tagsByBundle = (await _context.BundleTags
         .AsNoTracking()
@@ -149,5 +149,5 @@ public sealed class BundleRepository : IBundleRepository
     return SheetPositions.Next(last);
   }
 
-  private sealed record AclRow(Identity ResourceId, string Token, AccessLevel Level, AclSource Source);
+  private sealed record AclRow(Identity ResourceId, AccessEntry Entry);
 }

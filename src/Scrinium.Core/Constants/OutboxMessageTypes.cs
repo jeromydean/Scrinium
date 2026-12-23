@@ -88,4 +88,11 @@ public static class OutboxMessageTypes
 
   /// <summary>A person removed a tag from a bundle (POC-5). Like <see cref="BundleTagged"/>.</summary>
   public const string BundleUntagged = "BundleUntagged";
+
+  /// <summary>
+  /// An Access administrator created an Access tag or changed its grants or delegation (POC-5b). Audited; a grant change
+  /// is re-applied to the documents carrying the tag by slice 4's consumer. The payload is
+  /// <see cref="Outbox.OutboxPayload.For{T}"/> with a <see cref="Metadata.AccessTagRuleChange"/>.
+  /// </summary>
+  public const string AccessTagRuleChanged = "AccessTagRuleChanged";
 }

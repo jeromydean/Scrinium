@@ -20,7 +20,7 @@ public sealed class DefaultRolesTests
       new[] { Permissions.SystemHealth, Permissions.SystemMaintain, Permissions.UploadsRetryAll, Permissions.UploadsViewAll }.Order(StringComparer.Ordinal),
       DefaultRoles.SystemAdministrator.Permissions.Order(StringComparer.Ordinal));
     Assert.Equal(
-      new[] { Permissions.AccessManageAny, Permissions.RolesManage }.Order(StringComparer.Ordinal),
+      new[] { Permissions.AccessManageAny, Permissions.AccessTagsManage, Permissions.RolesManage }.Order(StringComparer.Ordinal),
       DefaultRoles.AccessAdministrator.Permissions.Order(StringComparer.Ordinal));
     Assert.Equal([Permissions.UploadsService], DefaultRoles.ImportService.Permissions.Order(StringComparer.Ordinal));
     Assert.Equal([Permissions.MetadataManage], DefaultRoles.RecordsManager.Permissions.Order(StringComparer.Ordinal));
@@ -30,6 +30,13 @@ public sealed class DefaultRolesTests
   public void All_MetadataManage_IsHeldByTheRecordsManagerOnly()
   {
     Assert.Equal([DefaultRoles.RecordsManager], DefaultRoles.All.Where(r => r.Permissions.Contains(Permissions.MetadataManage)));
+  }
+
+  [Fact]
+  public void All_AccessTagsManage_IsHeldByTheAccessAdministratorOnly()
+  {
+    Assert.Equal([DefaultRoles.AccessAdministrator], DefaultRoles.All.Where(r => r.Permissions.Contains(Permissions.AccessTagsManage)));
+    Assert.DoesNotContain(Permissions.MetadataManage, DefaultRoles.AccessAdministrator.Permissions);
   }
 
   [Theory]
@@ -56,7 +63,7 @@ public sealed class DefaultRolesTests
     IReadOnlySet<string> permissions = DefaultRoles.PermissionsOf(["user", "contributor", "system-admin", "access-admin", "contributor"]);
 
     Assert.Equal(
-      new[] { Permissions.AccessManageAny, Permissions.DocumentsUpload, Permissions.RolesManage, Permissions.SystemHealth, Permissions.SystemMaintain, Permissions.UploadsRetryAll, Permissions.UploadsViewAll }.Order(StringComparer.Ordinal),
+      new[] { Permissions.AccessManageAny, Permissions.AccessTagsManage, Permissions.DocumentsUpload, Permissions.RolesManage, Permissions.SystemHealth, Permissions.SystemMaintain, Permissions.UploadsRetryAll, Permissions.UploadsViewAll }.Order(StringComparer.Ordinal),
       permissions.Order(StringComparer.Ordinal));
   }
 

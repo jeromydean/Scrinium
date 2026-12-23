@@ -30,7 +30,8 @@ public static class AccessLevelNames
   {
     AclSource.Person => "person",
     AclSource.UploadDefault => "upload_default",
-    AclSource.Rule => "rule",
+    AclSource.TagGrant => "tag_grant",
+    AclSource.TagHandOff => "tag_hand_off",
     _ => throw new ArgumentOutOfRangeException(nameof(source), source, "Unknown ACL source."),
   };
 

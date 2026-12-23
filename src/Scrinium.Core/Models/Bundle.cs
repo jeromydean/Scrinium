@@ -48,7 +48,7 @@ public sealed class Bundle
   /// <summary>The ids of the bundle's tags. Not stored on the row; loaded by the repository from <c>BundleTags</c>.</summary>
   public IReadOnlyList<Identity> TagIds { get; private set; } = [];
 
-  /// <summary>The principal tokens of the bundle's ACL rows. Not stored on the row; loaded by the repository.</summary>
+  /// <summary>The principal tokens of the bundle's ACL rows, each once. Not stored on the row; loaded by the repository.</summary>
   public IReadOnlyList<string> AllowedAccessTokens { get; private set; } = [];
 
   /// <summary>The bundle's ACL entries with their levels. Not stored on the row; loaded by the repository.</summary>
@@ -145,6 +145,6 @@ public sealed class Bundle
   {
     ArgumentNullException.ThrowIfNull(entries);
     AccessEntries = entries.ToList().AsReadOnly();
-    AllowedAccessTokens = AccessEntries.Select(e => e.Token).ToList().AsReadOnly();
+    AllowedAccessTokens = AccessEntries.Select(e => e.Token).Distinct(StringComparer.Ordinal).ToList().AsReadOnly();
   }
 }

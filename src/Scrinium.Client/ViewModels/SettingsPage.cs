@@ -14,4 +14,7 @@ public enum SettingsPage
 
   /// <summary>Document types (POC-5).</summary>
   DocumentTypes,
+
+  /// <summary>Access tags (POC-5b).</summary>
+  AccessTags,
 }

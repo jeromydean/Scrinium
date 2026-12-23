@@ -135,6 +135,66 @@ public sealed class AccessEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
+  public async Task Get_TagRows_CarryTheirSourceTagAndWhetherEditable()
+  {
+    (string owner, Guid ownerId, Guid bundleId) = await UploadAsOwnerAsync();
+    (Guid tagId, Guid grantRowId, Guid handOffRowId) = await AddTagRowsAsync(bundleId, ownerId);
+
+    (HttpStatusCode status, JsonElement body) = await SendAsync(HttpMethod.Get, AccessPath(bundleId), owner);
+
+    Assert.Equal(HttpStatusCode.OK, status);
+    JsonElement[] entries = body.GetProperty("entries").EnumerateArray().ToArray();
+    Assert.Equal(4, entries.Length);
+    JsonElement grant = entries.Single(e => e.GetProperty("id").GetGuid() == grantRowId);
+    JsonElement handOff = entries.Single(e => e.GetProperty("id").GetGuid() == handOffRowId);
+    JsonElement direct = entries.Single(e => e.GetProperty("principalId").GetGuid() == _factory.StaffGroupId.Value && e.GetProperty("source").GetString() == "upload_default");
+    Assert.Equal(("tag_grant", "write", tagId, "Coding access", false), (grant.GetProperty("source").GetString(), grant.GetProperty("level").GetString(), grant.GetProperty("tagId").GetGuid(), grant.GetProperty("tagName").GetString(), grant.GetProperty("editable").GetBoolean()));
+    Assert.Equal(("tag_hand_off", "Coding access", true), (handOff.GetProperty("source").GetString(), handOff.GetProperty("tagName").GetString(), handOff.GetProperty("editable").GetBoolean()));
+    Assert.Equal((JsonValueKind.Null, JsonValueKind.Null, true), (direct.GetProperty("tagId").ValueKind, direct.GetProperty("tagName").ValueKind, direct.GetProperty("editable").GetBoolean()));
+  }
+
+  [Fact]
+  public async Task Put_RemovingATagGrantRow_Returns409NamingTheTag()
+  {
+    (string owner, Guid ownerId, Guid bundleId) = await UploadAsOwnerAsync();
+    (_, Guid grantRowId, _) = await AddTagRowsAsync(bundleId, ownerId);
+
+    (HttpStatusCode status, JsonElement body) = await SendAsync(HttpMethod.Put, AccessPath(bundleId), owner, new AccessUpdateRequest([new AccessEntryRequest(ownerId, "manage")], null, [grantRowId]));
+
+    Assert.Equal(HttpStatusCode.Conflict, status);
+    Assert.Equal("This access comes from the tag 'Coding access'. Remove the tag 'Coding access' instead.", body.GetProperty("detail").GetString());
+  }
+
+  [Fact]
+  public async Task Put_RemovingTheGroupsDirectRow_KeepsItsTagRows()
+  {
+    (string owner, Guid ownerId, Guid bundleId) = await UploadAsOwnerAsync();
+    (_, Guid grantRowId, Guid handOffRowId) = await AddTagRowsAsync(bundleId, ownerId);
+
+    (HttpStatusCode status, JsonElement body) = await SendAsync(HttpMethod.Put, AccessPath(bundleId), owner, new AccessUpdateRequest([new AccessEntryRequest(ownerId, "manage")], [_factory.StaffGroupId.Value]));
+
+    Assert.Equal(HttpStatusCode.OK, status);
+    Assert.Equal(
+      new[] { grantRowId, handOffRowId }.Order(),
+      body.GetProperty("entries").EnumerateArray().Where(e => e.GetProperty("principalId").GetGuid() == _factory.StaffGroupId.Value).Select(e => e.GetProperty("id").GetGuid()).Order());
+  }
+
+  [Fact]
+  public async Task Put_RemovingAHandOffRowById_RemovesOnlyIt()
+  {
+    (string owner, Guid ownerId, Guid bundleId) = await UploadAsOwnerAsync();
+    (_, Guid grantRowId, Guid handOffRowId) = await AddTagRowsAsync(bundleId, ownerId);
+
+    (HttpStatusCode status, JsonElement body) = await SendAsync(HttpMethod.Put, AccessPath(bundleId), owner, new AccessUpdateRequest([new AccessEntryRequest(ownerId, "manage")], null, [handOffRowId]));
+
+    Assert.Equal(HttpStatusCode.OK, status);
+    Guid[] ids = body.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToArray();
+    Assert.Equal(3, ids.Length);
+    Assert.Contains(grantRowId, ids);
+    Assert.DoesNotContain(handOffRowId, ids);
+  }
+
+  [Fact]
   public async Task Put_UnknownPrincipal_Returns400()
   {
     (string owner, Guid ownerId, Guid bundleId) = await UploadAsOwnerAsync();
@@ -295,6 +355,35 @@ public sealed class AccessEndpointTests : IClassFixture<ScriniumApiFactory>
         }
       }
     }
+  }
+
+  // An Access tag with a grant row (staff gets Write) and a hand-off row (another grant's kept Read) on the bundle.
+  private async Task<(Guid TagId, Guid GrantRowId, Guid HandOffRowId)> AddTagRowsAsync(Guid bundleId, Guid creatorId)
+  {
+    Identity tagId = Identity.FromGuid(Guid.NewGuid());
+    Identity bundle = Identity.FromGuid(bundleId);
+    string staff = PrincipalTokens.ForGroup(_factory.StaffGroupId);
+    Acl grant = new(Identity.FromGuid(Guid.NewGuid()), bundle, new AccessEntry(staff, AccessLevel.Write, AclSource.TagGrant, Identity.FromGuid(Guid.NewGuid()), tagId), DateTimeOffset.UnixEpoch, null);
+    Acl handOff = new(Identity.FromGuid(Guid.NewGuid()), bundle, new AccessEntry(staff, AccessLevel.Read, AclSource.TagHandOff, Identity.FromGuid(Guid.NewGuid()), tagId), DateTimeOffset.UnixEpoch, null);
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      if (!await db.Tags.AnyAsync(t => t.NameKey == "CODING ACCESS", TestContext.Current.CancellationToken))
+      {
+        db.Tags.Add(Tag.Create(tagId, "Coding access", TagColor.Teal, null, DateTimeOffset.UnixEpoch, Identity.FromGuid(creatorId), TagKind.Access));
+      }
+      else
+      {
+        Tag existing = await db.Tags.SingleAsync(t => t.NameKey == "CODING ACCESS", TestContext.Current.CancellationToken);
+        tagId = existing.Id;
+        grant = new(grant.Id, bundle, grant.ToEntry() with { TagId = tagId }, DateTimeOffset.UnixEpoch, null);
+        handOff = new(handOff.Id, bundle, handOff.ToEntry() with { TagId = tagId }, DateTimeOffset.UnixEpoch, null);
+      }
+
+      db.Acls.AddRange(grant, handOff);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    return (tagId.Value, grant.Id.Value, handOff.Id.Value);
   }
 
   private async Task<Guid> PrincipalIdAsync(string subject)

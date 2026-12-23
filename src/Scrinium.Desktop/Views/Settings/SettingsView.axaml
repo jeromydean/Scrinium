@@ -87,6 +87,12 @@
                   AutomationProperties.Name="Document types">
             <StackPanel Orientation="Horizontal" Spacing="8"><mi:MaterialIcon Kind="FileCabinet" /><TextBlock Text="Document types" /></StackPanel>
           </Button>
+          <Button x:Name="NavAccessTags" Classes="nav" Classes.selected="{Binding IsAccessTagsSelected}"
+                  Command="{Binding SelectCommand}" CommandParameter="{x:Static vm:SettingsPage.AccessTags}"
+                  IsEnabled="{Binding CanManageAccessTags}" ToolTip.Tip="{x:Static vm:SettingsViewModel.NeedsAccessTagsManage}" ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="Access tags">
+            <StackPanel Orientation="Horizontal" Spacing="8"><mi:MaterialIcon Kind="ShieldLockOutline" /><TextBlock Text="Access tags" /></StackPanel>
+          </Button>
           <Button x:Name="NavFields" Classes="nav" views:Planned.Feature="{x:Static planned:PlannedFeatures.SettingsFields}">
             <StackPanel Orientation="Horizontal" Spacing="8"><mi:MaterialIcon Kind="FormTextbox" /><TextBlock Text="Fields" /></StackPanel>
           </Button>
@@ -126,6 +132,7 @@
       <settings:SearchIndexView x:Name="SearchIndexPage" DataContext="{Binding SearchIndex}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).IsSearchIndexSelected, FallbackValue=False}" />
       <settings:TagsView x:Name="TagsPage" DataContext="{Binding Tags}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).IsTagsSelected, FallbackValue=False}" />
       <settings:DocumentTypesView x:Name="DocumentTypesPage" DataContext="{Binding DocumentTypes}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).IsDocumentTypesSelected, FallbackValue=False}" />
+      <settings:AccessTagsView x:Name="AccessTagsPage" DataContext="{Binding AccessTags}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).IsAccessTagsSelected, FallbackValue=False}" />
     </Panel>
   </DockPanel>
 </UserControl>

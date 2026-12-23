@@ -22,6 +22,12 @@ public sealed class Tag : IListDefinition
   /// <inheritdoc />
   public string NameKey { get; private set; } = string.Empty;
 
+  /// <summary>The tag's kind, fixed at creation (POC-5b).</summary>
+  public TagKind Kind { get; private set; } = TagKind.Tag;
+
+  /// <summary>Whether this is an Access tag.</summary>
+  public bool IsAccess => Kind == TagKind.Access;
+
   /// <summary>The tag's colour from the fixed palette.</summary>
   public TagColor Color { get; private set; }
 
@@ -40,14 +46,19 @@ public sealed class Tag : IListDefinition
   /// <inheritdoc />
   public bool IsArchived => ArchivedAt is not null;
 
-  /// <summary>Creates an active tag; the name and description are trimmed.</summary>
+  /// <summary>Creates an active tag of <paramref name="kind"/>; the name and description are trimmed. The kind never changes afterwards.</summary>
   /// <exception cref="ArgumentNullException">An id is null.</exception>
-  /// <exception cref="ArgumentException">The name or description breaks <see cref="TagRules"/>, or the colour isn't in the palette.</exception>
-  public static Tag Create(Identity id, string name, TagColor color, string? description, DateTimeOffset at, Identity createdBy)
+  /// <exception cref="ArgumentException">The name or description breaks <see cref="TagRules"/>, the colour isn't in the palette, or the kind is unknown.</exception>
+  public static Tag Create(Identity id, string name, TagColor color, string? description, DateTimeOffset at, Identity createdBy, TagKind kind = TagKind.Tag)
   {
     ArgumentNullException.ThrowIfNull(id);
     ArgumentNullException.ThrowIfNull(createdBy);
-    Tag tag = new() { Id = id, CreatedAt = at, CreatedBy = createdBy };
+    if (!Enum.IsDefined(kind))
+    {
+      throw new ArgumentException("Unknown tag kind.", nameof(kind));
+    }
+
+    Tag tag = new() { Id = id, CreatedAt = at, CreatedBy = createdBy, Kind = kind };
     tag.Change(name, color, description);
     return tag;
   }

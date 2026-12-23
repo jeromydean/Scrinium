@@ -148,7 +148,7 @@ public class MainWindowViewModelTests
     SystemStatusViewModel status = new(api, auth, TimeProvider.System);
     ProcessingViewModel processing = new(api, auth, upload, TimeProvider.System);
     MetadataLists lists = new(api, TimeProvider.System);
-    SettingsViewModel settings = new(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, lists, TimeProvider.System), new DocumentTypeListViewModel(api, lists, TimeProvider.System));
+    SettingsViewModel settings = new(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, lists, TimeProvider.System), new DocumentTypeListViewModel(api, lists, TimeProvider.System), new AccessTagListViewModel(api, lists, TimeProvider.System));
     HelpViewModel help = Help();
     Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents, status, processing, settings, help)); // null! tests the guard.
     Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents, status, processing, settings, help)); // null! tests the guard.
@@ -172,7 +172,7 @@ public class MainWindowViewModelTests
 
     Assert.Throws<ArgumentException>(() => new MainWindowViewModel(
       api, auth, Options, new SearchViewModel(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System)), upload, new DocumentWorkspaceViewModel(api), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
-      new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new DocumentTypeListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System)), Help()));
+      new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new DocumentTypeListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new AccessTagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System)), Help()));
   }
 
   [Fact]
@@ -893,6 +893,24 @@ public class MainWindowViewModelTests
   }
 
   [Fact]
+  public async Task Profile_AccessTagsManageOnly_OpensSettingsAtAccessTags()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.AccessTagsManage);
+    apiClient.Setup(c => c.GetAdminAccessTagsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+    apiClient.Setup(c => c.GetRoutingMapAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new RoutingMap([], [], []));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await WaitUntilAsync(() => viewModel.CanUseAdmin);
+
+    viewModel.ShowSettingsCommand.Execute(null);
+    await viewModel.Settings.AccessTags.PendingLoad;
+
+    Assert.Equal((true, false, false), (viewModel.CanManageAccessTags, viewModel.CanManageMetadata, viewModel.CanViewSystemHealth));
+    Assert.Equal((AppArea.Settings, true, true), (viewModel.ActiveArea, viewModel.Settings.IsAccessTagsSelected, viewModel.Settings.AccessTags.IsShown));
+    apiClient.Verify(c => c.GetAdminAccessTagsAsync(It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
   public async Task ShowSettingsCommand_Admin_ShowsSettingsAndPollsTheSelectedPage()
   {
     Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.SystemHealth, UserProfile.SystemMaintain);
@@ -1148,7 +1166,7 @@ public class MainWindowViewModelTests
       new DocumentWorkspaceViewModel(apiClient.Object),
       new SystemStatusViewModel(apiClient.Object, authentication, new FakeTimeProvider()),
       new ProcessingViewModel(apiClient.Object, authentication, upload, processingClock ?? new FakeTimeProvider()),
-      new SettingsViewModel(new SystemHealthViewModel(apiClient.Object, new FakeTimeProvider()), new SearchIndexViewModel(apiClient.Object, new FakeTimeProvider()), new TagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new DocumentTypeListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider())),
+      new SettingsViewModel(new SystemHealthViewModel(apiClient.Object, new FakeTimeProvider()), new SearchIndexViewModel(apiClient.Object, new FakeTimeProvider()), new TagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new DocumentTypeListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new AccessTagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider())),
       Help());
   }
 

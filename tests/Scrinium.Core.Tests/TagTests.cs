@@ -16,6 +16,28 @@ public sealed class TagTests
     Assert.Equal(("Finance", "FINANCE", TagColor.Teal, "Money matters", At, TestPrincipals.Alice, false), (tag.Name, tag.NameKey, tag.Color, tag.Description, tag.CreatedAt, tag.CreatedBy, tag.IsArchived));
   }
 
+  [Theory]
+  [InlineData(TagKind.Tag, false)]
+  [InlineData(TagKind.Access, true)]
+  public void Create_Kind_IsKept(TagKind kind, bool isAccess)
+  {
+    Tag tag = Tag.Create(TagId, "Coding", TagColor.Teal, null, At, TestPrincipals.Alice, kind);
+
+    Assert.Equal((kind, isAccess), (tag.Kind, tag.IsAccess));
+  }
+
+  [Fact]
+  public void Create_NoKind_IsATag()
+  {
+    Assert.Equal(TagKind.Tag, Tag.Create(TagId, "Finance", TagColor.Blue, null, At, TestPrincipals.Alice).Kind);
+  }
+
+  [Fact]
+  public void Create_UnknownKind_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(() => Tag.Create(TagId, "Finance", TagColor.Blue, null, At, TestPrincipals.Alice, (TagKind)9));
+  }
+
   [Fact]
   public void Create_BlankDescription_StoresNull()
   {

@@ -11,4 +11,7 @@ public enum AclEditError
 
   /// <summary>The edit would remove the bundle's last Manage entry.</summary>
   LastManage = 3,
+
+  /// <summary>The edit would change or remove a row an Access tag gives; removing the tag takes it back (POC-5b).</summary>
+  FromTag = 4,
 }

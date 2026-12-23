@@ -7,22 +7,25 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// The Settings area (ADMIN-1, the rail's Admin): a left navigation with System status and Search index (for
-/// <c>system.health</c>), Tags and Document types (for <c>metadata.manage</c>, POC-5) built and the rest planned
+/// <c>system.health</c>), Tags and Document types (for <c>metadata.manage</c>, POC-5) and Access tags (for
+/// <c>access-tags.manage</c>, POC-5b) built and the rest planned
 /// (UI-22). Each page is enabled for its own permission. Only the selected page loads or polls, and only while the area
 /// is shown (<see cref="IsShown"/>).
 /// </summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
-  public SettingsViewModel(SystemHealthViewModel systemHealth, SearchIndexViewModel searchIndex, TagListViewModel tags, DocumentTypeListViewModel documentTypes)
+  public SettingsViewModel(SystemHealthViewModel systemHealth, SearchIndexViewModel searchIndex, TagListViewModel tags, DocumentTypeListViewModel documentTypes, AccessTagListViewModel accessTags)
   {
     ArgumentNullException.ThrowIfNull(systemHealth);
     ArgumentNullException.ThrowIfNull(searchIndex);
     ArgumentNullException.ThrowIfNull(tags);
     ArgumentNullException.ThrowIfNull(documentTypes);
+    ArgumentNullException.ThrowIfNull(accessTags);
     SystemHealth = systemHealth;
     SearchIndex = searchIndex;
     Tags = tags;
     DocumentTypes = documentTypes;
+    AccessTags = accessTags;
     SystemHealth.NavigationRequested += OnNavigationRequested;
   }
 
@@ -44,9 +47,12 @@ public sealed partial class SettingsViewModel : ObservableObject
   /// <summary>The Document types page (POC-5).</summary>
   public DocumentTypeListViewModel DocumentTypes { get; }
 
+  /// <summary>The Access tags page (POC-5b).</summary>
+  public AccessTagListViewModel AccessTags { get; }
+
   /// <summary>The page shown.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(IsSystemStatusSelected), nameof(IsSearchIndexSelected), nameof(IsTagsSelected), nameof(IsDocumentTypesSelected))]
+  [NotifyPropertyChangedFor(nameof(IsSystemStatusSelected), nameof(IsSearchIndexSelected), nameof(IsTagsSelected), nameof(IsDocumentTypesSelected), nameof(IsAccessTagsSelected))]
   public partial SettingsPage SelectedPage { get; private set; }
 
   partial void OnSelectedPageChanged(SettingsPage value) => UpdateShown();
@@ -63,6 +69,9 @@ public sealed partial class SettingsViewModel : ObservableObject
   /// <summary><c>true</c> while Document types is shown.</summary>
   public bool IsDocumentTypesSelected => SelectedPage == SettingsPage.DocumentTypes;
 
+  /// <summary><c>true</c> while Access tags is shown.</summary>
+  public bool IsAccessTagsSelected => SelectedPage == SettingsPage.AccessTags;
+
   /// <summary><c>true</c> when the caller has <c>system.health</c>: System status and Search index are enabled (set by the shell).</summary>
   [ObservableProperty]
   public partial bool CanViewSystem { get; set; }
@@ -75,11 +84,20 @@ public sealed partial class SettingsViewModel : ObservableObject
 
   partial void OnCanManageMetadataChanged(bool value) => SelectAllowedPage();
 
+  /// <summary><c>true</c> when the caller has <c>access-tags.manage</c>: Access tags is enabled (set by the shell).</summary>
+  [ObservableProperty]
+  public partial bool CanManageAccessTags { get; set; }
+
+  partial void OnCanManageAccessTagsChanged(bool value) => SelectAllowedPage();
+
   /// <summary>The tooltip of System status and Search index while the caller lacks <c>system.health</c>.</summary>
   public const string NeedsSystemHealth = "Needs the System administrator role.";
 
   /// <summary>The tooltip of Tags and Document types while the caller lacks <c>metadata.manage</c>.</summary>
   public const string NeedsMetadataManage = "Needs the Records manager role.";
+
+  /// <summary>The tooltip of Access tags while the caller lacks <c>access-tags.manage</c>.</summary>
+  public const string NeedsAccessTagsManage = "Needs the Access administrator role.";
 
   /// <summary><c>true</c> while the area is shown to a caller with <c>system.health</c> (set by the shell).</summary>
   [ObservableProperty]
@@ -112,6 +130,7 @@ public sealed partial class SettingsViewModel : ObservableObject
   {
     SettingsPage.SystemStatus or SettingsPage.SearchIndex => CanViewSystem,
     SettingsPage.Tags or SettingsPage.DocumentTypes => CanManageMetadata,
+    SettingsPage.AccessTags => CanManageAccessTags,
     _ => false,
   };
 
@@ -123,17 +142,22 @@ public sealed partial class SettingsViewModel : ObservableObject
     SearchIndex.Clear();
     Tags.Clear();
     DocumentTypes.Clear();
+    AccessTags.Clear();
     CanViewSystem = false;
     CanManageMetadata = false;
+    CanManageAccessTags = false;
     SelectedPage = SettingsPage.SystemStatus;
   }
 
-  // Keeps the selection on a page the caller may use: System status first, else Tags.
+  // Keeps the selection on a page the caller may use: System status first, else Tags, else Access tags.
   private void SelectAllowedPage()
   {
     if (!IsAllowed(SelectedPage))
     {
-      SelectedPage = CanViewSystem || !CanManageMetadata ? SettingsPage.SystemStatus : SettingsPage.Tags;
+      SelectedPage = CanViewSystem ? SettingsPage.SystemStatus
+        : CanManageMetadata ? SettingsPage.Tags
+        : CanManageAccessTags ? SettingsPage.AccessTags
+        : SettingsPage.SystemStatus;
     }
 
     UpdateShown();
@@ -146,6 +170,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     SearchIndex.IsShown = shown && IsSearchIndexSelected;
     Tags.IsShown = shown && IsTagsSelected;
     DocumentTypes.IsShown = shown && IsDocumentTypesSelected;
+    AccessTags.IsShown = shown && IsAccessTagsSelected;
   }
 
   private void OnNavigationRequested(object? sender, HealthNavigation where)

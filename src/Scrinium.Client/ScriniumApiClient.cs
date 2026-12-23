@@ -38,6 +38,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string DocumentTypesPath = "api/document-types?includeArchived=true";
   private const string AdminTagsPath = "api/admin/tags";
   private const string AdminDocumentTypesPath = "api/admin/document-types";
+  private const string AdminAccessTagsPath = "api/admin/access-tags";
   private const string HealthPath = "api/admin/health";
   private const string HealthSummaryPath = "api/admin/health/summary";
   private const string OutboxPath = "api/admin/outbox";
@@ -598,6 +599,76 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     SendWithoutBodyAsync(HttpMethod.Delete, AdminEntryPath(kind, id), ct);
 
   private static bool IsComplete(AdminListEntry entry) => entry is { Name: not null } && entry.Id != Guid.Empty;
+
+  public async Task<IReadOnlyList<PrincipalSummary>> SearchGroupsAsync(string query, int limit, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(query);
+    ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+    List<KeyValuePair<string, string>> parameters = [new("kinds", "group"), new("limit", limit.ToString(CultureInfo.InvariantCulture))];
+    AddIfSet(parameters, "query", query);
+    return await GetJsonAsync<List<PrincipalSummary>>(PrincipalsPath + BuildQueryString(parameters), l => l.All(IsComplete), ct);
+  }
+
+  public async Task<IReadOnlyList<AdminAccessTag>> GetAdminAccessTagsAsync(CancellationToken ct = default) =>
+    await GetJsonAsync<List<AdminAccessTag>>(AdminAccessTagsPath + "?includeArchived=true", tags => tags.All(IsComplete), ct);
+
+  public Task<AdminAccessTag> CreateAccessTagAsync(AccessTagCreate tag, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(tag);
+    object body = new
+    {
+      name = tag.Name,
+      color = tag.Color,
+      description = tag.Description,
+      grants = GrantsBody(tag.Grants),
+      addedBy = tag.AddedBy,
+      removedBy = tag.RemovedBy,
+    };
+    return SendJsonAsync<AdminAccessTag>(HttpMethod.Post, AdminAccessTagsPath, body, IsComplete, ct);
+  }
+
+  public Task<AdminAccessTag> ChangeAccessTagAsync(Guid id, ListEntryChange change, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(change);
+    return SendJsonAsync<AdminAccessTag>(HttpMethod.Patch, AccessTagPath(id), new { name = change.Name, color = change.Color, description = change.Description }, IsComplete, ct);
+  }
+
+  public Task<AdminAccessTag> ReplaceAccessTagGrantsAsync(Guid id, IReadOnlyList<AccessTagGrantChange> grants, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(grants);
+    return SendJsonAsync<AdminAccessTag>(HttpMethod.Put, AccessTagPath(id) + "/grants", new { grants = GrantsBody(grants) }, IsComplete, ct);
+  }
+
+  public Task<AdminAccessTag> ReplaceAccessTagDelegatesAsync(Guid id, IReadOnlyList<Guid> addedBy, IReadOnlyList<Guid> removedBy, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(addedBy);
+    ArgumentNullException.ThrowIfNull(removedBy);
+    return SendJsonAsync<AdminAccessTag>(HttpMethod.Put, AccessTagPath(id) + "/delegates", new { addedBy, removedBy }, IsComplete, ct);
+  }
+
+  public Task<AdminAccessTag> ArchiveAccessTagAsync(Guid id, CancellationToken ct = default) =>
+    SendJsonAsync<AdminAccessTag>(HttpMethod.Post, AccessTagPath(id) + "/archive", null, IsComplete, ct);
+
+  public Task<AdminAccessTag> RestoreAccessTagAsync(Guid id, CancellationToken ct = default) =>
+    SendJsonAsync<AdminAccessTag>(HttpMethod.Post, AccessTagPath(id) + "/restore", null, IsComplete, ct);
+
+  public Task DeleteAccessTagAsync(Guid id, CancellationToken ct = default) =>
+    SendWithoutBodyAsync(HttpMethod.Delete, AccessTagPath(id), ct);
+
+  public async Task<int> GetAccessTagImpactAsync(Guid id, CancellationToken ct = default) =>
+    (await GetJsonAsync<AccessTagImpactWire>(AccessTagPath(id) + "/impact", _ => true, ct)).Documents;
+
+  public Task<RoutingMap> GetRoutingMapAsync(CancellationToken ct = default) =>
+    GetJsonAsync<RoutingMap>(AdminAccessTagsPath + "/routing-map", m => m is { Groups: not null, Tags: not null, Cells: not null }, ct);
+
+  private static string AccessTagPath(Guid id) => AdminAccessTagsPath + "/" + Uri.EscapeDataString(id.ToString());
+
+  private static object[] GrantsBody(IReadOnlyList<AccessTagGrantChange> grants) =>
+    grants.Select(g => (object)new { groupId = g.GroupId, level = g.Level, keepReadAfterHandOff = g.KeepReadAfterHandOff }).ToArray();
+
+  private static bool IsComplete(AdminAccessTag tag) => tag is { Name: not null, Grants: not null, AddedBy: not null, RemovedBy: not null } && tag.Id != Guid.Empty;
+
+  private sealed record AccessTagImpactWire(int Documents);
 
   // A document type has no colour: its body leaves it out.
   private static object Body(MetadataListKind kind, ListEntryChange change) => kind == MetadataListKind.Tags

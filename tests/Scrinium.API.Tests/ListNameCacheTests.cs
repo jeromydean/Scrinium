@@ -67,7 +67,7 @@ public sealed class ListNameCacheTests
     Assert.Equal("Signed lease", response.Title);
     Assert.Equal(new SearchHitDocumentTypeResponse(_contract.Id.Value, "Contract"), response.DocumentType);
     Assert.Equal(
-      [new SearchHitTagResponse(_archive.Id.Value, "archive", "red"), new SearchHitTagResponse(_finance.Id.Value, "Finance", "teal")],
+      [new SearchHitTagResponse(_archive.Id.Value, "archive", "red", "tag"), new SearchHitTagResponse(_finance.Id.Value, "Finance", "teal", "tag")],
       response.Tags);
   }
 

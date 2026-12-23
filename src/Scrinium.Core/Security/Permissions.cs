@@ -33,7 +33,10 @@ public static class Permissions
   /// <summary>Keep the lists of tags and document types (POC-5). Grants no document content and no Write on any document.</summary>
   public const string MetadataManage = "metadata.manage";
 
+  /// <summary>Create Access tags and set their grants and delegation (POC-5b). Grants no document content.</summary>
+  public const string AccessTagsManage = "access-tags.manage";
+
   /// <summary>Every permission.</summary>
   public static IReadOnlyList<string> All { get; } =
-    [DocumentsUpload, UploadsViewAll, UploadsRetryAll, AccessManageAny, RolesManage, SystemHealth, SystemMaintain, UploadsService, MetadataManage];
+    [DocumentsUpload, UploadsViewAll, UploadsRetryAll, AccessManageAny, RolesManage, SystemHealth, SystemMaintain, UploadsService, MetadataManage, AccessTagsManage];
 }

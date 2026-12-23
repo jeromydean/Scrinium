@@ -74,6 +74,54 @@ public sealed class AclRepositoryTests : IDisposable
   }
 
   [Fact]
+  public async Task SaveChanges_TagRowsBesideADirectRow_AreStored()
+  {
+    Identity bundle = await AddBundleAsync();
+    Identity tag = Identity.FromGuid(Guid.NewGuid());
+    Identity grant = Identity.FromGuid(Guid.NewGuid());
+
+    await _repository.AddAsync(
+      bundle,
+      [Read(TestPrincipals.StaffToken), FromTag(AclSource.TagGrant, AccessLevel.Write, grant, tag), FromTag(AclSource.TagGrant, AccessLevel.Read, Identity.FromGuid(Guid.NewGuid()), tag), FromTag(AclSource.TagHandOff, AccessLevel.Read, grant, tag)],
+      CreatedAt,
+      null,
+      TestContext.Current.CancellationToken);
+
+    List<Acl> rows = await _database.Context.Acls.AsNoTracking().Where(a => a.ResourceId == bundle).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(4, rows.Count);
+    Assert.Equal((grant, tag), (rows.Single(r => r.Source == AclSource.TagGrant && r.Level == AccessLevel.Write).SourceRuleId, rows.Single(r => r.Source == AclSource.TagHandOff).SourceTagId));
+  }
+
+  [Fact]
+  public async Task SaveChanges_SameTagRowTwiceOnABundle_IsRefusedByTheUniqueIndex()
+  {
+    Identity bundle = await AddBundleAsync();
+    Identity tag = Identity.FromGuid(Guid.NewGuid());
+    Identity grant = Identity.FromGuid(Guid.NewGuid());
+    await _repository.AddAsync(bundle, [FromTag(AclSource.TagGrant, AccessLevel.Write, grant, tag)], CreatedAt, null, TestContext.Current.CancellationToken);
+
+    _database.Context.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle, FromTag(AclSource.TagGrant, AccessLevel.Read, grant, tag), CreatedAt, null));
+
+    await Assert.ThrowsAsync<DbUpdateException>(() => _database.Context.SaveChangesAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ReplaceAsync_DirectRowChangedBesideATagRow_LeavesTheTagRow()
+  {
+    Identity bundle = await AddBundleAsync();
+    AccessEntry tagRow = FromTag(AclSource.TagGrant, AccessLevel.Write, Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()));
+    await _repository.AddAsync(bundle, [Read(TestPrincipals.StaffToken), tagRow], CreatedAt, null, TestContext.Current.CancellationToken);
+
+    bool changed = await _repository.ReplaceAsync(bundle, [new AccessEntry(TestPrincipals.StaffToken, AccessLevel.Write, AclSource.Person), tagRow], Later, TestPrincipals.Alice, TestContext.Current.CancellationToken);
+
+    Assert.True(changed);
+    List<Acl> rows = await _database.Context.Acls.AsNoTracking().Where(a => a.ResourceId == bundle).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(
+      [(AclSource.Person, AccessLevel.Write, Later), (AclSource.TagGrant, AccessLevel.Write, CreatedAt)],
+      rows.OrderBy(r => r.Source).Select(r => (r.Source, r.Level, r.CreatedAt)));
+  }
+
+  [Fact]
   public async Task GetEntriesAsync_Bundle_ReturnsOnlyItsEntriesOldestFirst()
   {
     Identity bundle = await AddBundleAsync();
@@ -136,6 +184,8 @@ public sealed class AclRepositoryTests : IDisposable
     // null! deliberately violates the contract to test the guard clause.
     Assert.Throws<ArgumentNullException>(() => new AclRepository(_database.Context, null!));
   }
+
+  private static AccessEntry FromTag(AclSource source, AccessLevel level, Identity grant, Identity tag) => new(TestPrincipals.StaffToken, level, source, grant, tag);
 
   private static AccessEntry Manage(string token) => new(token, AccessLevel.Manage, AclSource.UploadDefault);
 

@@ -70,12 +70,13 @@ public sealed class BundleAccessService : IBundleAccessService
   }
 
   /// <inheritdoc />
-  public async Task<BundleAccessResult> ReplaceAsync(Identity bundleId, AccessCaller caller, IReadOnlyList<AclEditRequestEntry> entries, IReadOnlyCollection<string> removed, CancellationToken ct = default)
+  public async Task<BundleAccessResult> ReplaceAsync(Identity bundleId, AccessCaller caller, IReadOnlyList<AclEditRequestEntry> entries, IReadOnlyCollection<string> removed, IReadOnlyCollection<Identity> removedRows, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(bundleId);
     ArgumentNullException.ThrowIfNull(caller);
     ArgumentNullException.ThrowIfNull(entries);
     ArgumentNullException.ThrowIfNull(removed);
+    ArgumentNullException.ThrowIfNull(removedRows);
 
     if (!await AllArePeopleOrGroupsAsync(entries.Select(e => e.Token).ToList(), ct))
     {
@@ -101,10 +102,26 @@ public sealed class BundleAccessService : IBundleAccessService
         return BundleAccessResult.Of(status);
       }
 
-      AclEditResult edit = AclEdit.Apply(current.Select(a => a.ToEntry()).ToList(), entries, removed);
+      // Rows named by id: direct rows go by token, tag rows by their grant (AclEdit refuses a tag grant's).
+      HashSet<Identity> rowIds = [.. removedRows];
+      List<string> removedTokens = [.. removed];
+      List<Identity> removedGrants = [];
+      foreach (Acl row in current.Where(r => rowIds.Contains(r.Id)))
+      {
+        if (row.SourceRuleId is { } ruleId)
+        {
+          removedGrants.Add(ruleId);
+        }
+        else if (!removedTokens.Contains(row.PrincipalToken, StringComparer.Ordinal))
+        {
+          removedTokens.Add(row.PrincipalToken);
+        }
+      }
+
+      AclEditResult edit = AclEdit.Apply(current.Select(a => a.ToEntry()).ToList(), entries, removedTokens, removedGrants);
       if (edit.Error is { } error)
       {
-        return new BundleAccessResult(BundleAccessStatus.Refused, [], error);
+        return new BundleAccessResult(BundleAccessStatus.Refused, [], error, edit.TagId);
       }
 
       DateTimeOffset now = _timeProvider.GetUtcNow();

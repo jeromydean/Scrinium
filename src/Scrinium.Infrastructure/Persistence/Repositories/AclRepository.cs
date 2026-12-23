@@ -38,12 +38,12 @@ public sealed class AclRepository : IAclRepository
     ArgumentNullException.ThrowIfNull(resourceId);
     ArgumentNullException.ThrowIfNull(entries);
 
-    HashSet<string> seen = new(StringComparer.Ordinal);
+    HashSet<RowKey> seen = [];
     foreach (AccessEntry entry in entries)
     {
-      if (seen.Add(entry.Token))
+      if (seen.Add(RowKey.Of(entry)))
       {
-        await _context.Acls.AddAsync(new Acl(_idGenerator.NewId(), resourceId, entry.Token, entry.Level, entry.Source, at, createdBy), ct);
+        await _context.Acls.AddAsync(new Acl(_idGenerator.NewId(), resourceId, entry, at, createdBy), ct);
       }
     }
 
@@ -56,17 +56,17 @@ public sealed class AclRepository : IAclRepository
     ArgumentNullException.ThrowIfNull(resourceId);
     ArgumentNullException.ThrowIfNull(entries);
 
-    Dictionary<string, AccessEntry> wanted = new(StringComparer.Ordinal);
+    Dictionary<RowKey, AccessEntry> wanted = [];
     foreach (AccessEntry entry in entries)
     {
-      wanted.TryAdd(entry.Token, entry);
+      wanted.TryAdd(RowKey.Of(entry), entry);
     }
 
     bool changed = false;
     List<Acl> current = await _context.Acls.Where(a => a.ResourceId == resourceId).ToListAsync(ct);
     foreach (Acl row in current)
     {
-      if (!wanted.Remove(row.PrincipalToken, out AccessEntry? entry))
+      if (!wanted.Remove(RowKey.Of(row.ToEntry()), out AccessEntry? entry))
       {
         _context.Acls.Remove(row);
         changed = true;
@@ -80,12 +80,19 @@ public sealed class AclRepository : IAclRepository
 
     foreach (AccessEntry entry in wanted.Values)
     {
-      await _context.Acls.AddAsync(new Acl(_idGenerator.NewId(), resourceId, entry.Token, entry.Level, entry.Source, at, changedBy), ct);
+      await _context.Acls.AddAsync(new Acl(_idGenerator.NewId(), resourceId, entry, at, changedBy), ct);
       changed = true;
     }
 
     await _context.SaveChangesAsync(ct);
     return changed;
+  }
+
+  // A row's identity under the two unique indexes: a direct row by token; a tag row by token, source and grant.
+  private readonly record struct RowKey(string Token, AclSource? Source, Identity? RuleId)
+  {
+    public static RowKey Of(AccessEntry entry) =>
+      entry.IsDirect ? new RowKey(entry.Token, null, null) : new RowKey(entry.Token, entry.Source, entry.RuleId);
   }
 
   /// <inheritdoc />

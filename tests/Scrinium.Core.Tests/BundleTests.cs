@@ -71,6 +71,23 @@ public class BundleTests
   }
 
   [Fact]
+  public void SetAccess_SeveralRowsForOneToken_ListsTheTokenOnce()
+  {
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, CreatedAt, Creator);
+    Identity grant = Identity.FromGuid(Guid.NewGuid());
+    Identity tag = Identity.FromGuid(Guid.NewGuid());
+
+    bundle.SetAccess([
+      new AccessEntry("group:staff", AccessLevel.Read, AclSource.Person),
+      new AccessEntry("user:alice", AccessLevel.Manage, AclSource.UploadDefault),
+      new AccessEntry("group:staff", AccessLevel.Write, AclSource.TagGrant, grant, tag),
+    ]);
+
+    Assert.Equal(["group:staff", "user:alice"], bundle.AllowedAccessTokens);
+    Assert.Equal(3, bundle.AccessEntries.Count);
+  }
+
+  [Fact]
   public void SetAllowedAccessTokens_Null_ThrowsArgumentNullException()
   {
     Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, CreatedAt, Creator);

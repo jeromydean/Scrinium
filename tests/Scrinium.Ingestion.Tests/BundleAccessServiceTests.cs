@@ -105,6 +105,7 @@ public sealed class BundleAccessServiceTests : IDisposable
       Caller(people.Owner),
       [Set(PrincipalTokens.ForUser(people.Owner), AccessLevel.Manage), Set(PrincipalTokens.ForUser(people.Other), AccessLevel.Write)],
       [],
+      [],
       TestContext.Current.CancellationToken);
 
     Assert.Equal(BundleAccessStatus.Ok, result.Status);
@@ -128,7 +129,7 @@ public sealed class BundleAccessServiceTests : IDisposable
     People people = await SeedPeopleAsync();
     Identity bundle = await AddBundleAsync(Manage(people.Owner));
 
-    BundleAccessResult result = await _service.ReplaceAsync(bundle, Caller(people.Owner), [Set(PrincipalTokens.ForUser(people.Owner), AccessLevel.Manage)], [], TestContext.Current.CancellationToken);
+    BundleAccessResult result = await _service.ReplaceAsync(bundle, Caller(people.Owner), [Set(PrincipalTokens.ForUser(people.Owner), AccessLevel.Manage)], [], [], TestContext.Current.CancellationToken);
 
     Assert.Equal(BundleAccessStatus.Ok, result.Status);
     Assert.Empty(await Db.OutboxMessages.ToListAsync(TestContext.Current.CancellationToken));
@@ -140,7 +141,7 @@ public sealed class BundleAccessServiceTests : IDisposable
     People people = await SeedPeopleAsync();
     Identity bundle = await AddBundleAsync(Manage(people.Owner), Read(people.Staff));
 
-    BundleAccessResult result = await _service.ReplaceAsync(bundle, Caller(people.Owner), [], [PrincipalTokens.ForUser(people.Owner)], TestContext.Current.CancellationToken);
+    BundleAccessResult result = await _service.ReplaceAsync(bundle, Caller(people.Owner), [], [PrincipalTokens.ForUser(people.Owner)], [], TestContext.Current.CancellationToken);
 
     Assert.Equal((BundleAccessStatus.Refused, (AclEditError?)AclEditError.LastManage), (result.Status, result.EditError));
     Db.ChangeTracker.Clear();
@@ -154,7 +155,7 @@ public sealed class BundleAccessServiceTests : IDisposable
     People people = await SeedPeopleAsync();
     Identity bundle = await AddBundleAsync(Manage(people.Owner), Read(people.Staff));
 
-    await _service.ReplaceAsync(bundle, Caller(people.Owner), [Set(PrincipalTokens.ForUser(people.Owner), AccessLevel.Manage)], [], TestContext.Current.CancellationToken);
+    await _service.ReplaceAsync(bundle, Caller(people.Owner), [Set(PrincipalTokens.ForUser(people.Owner), AccessLevel.Manage)], [], [], TestContext.Current.CancellationToken);
 
     Db.ChangeTracker.Clear();
     Assert.True(await Db.Acls.AnyAsync(a => a.ResourceId == bundle && a.PrincipalToken == PrincipalTokens.ForGroup(people.Staff), TestContext.Current.CancellationToken));
@@ -166,7 +167,7 @@ public sealed class BundleAccessServiceTests : IDisposable
     People people = await SeedPeopleAsync();
     Identity bundle = await AddBundleAsync(Manage(people.Owner), new AccessEntry(PrincipalTokens.ForUser(people.Other), AccessLevel.Write, AclSource.Person));
 
-    BundleAccessResult result = await _service.ReplaceAsync(bundle, Caller(people.Other), [Set(PrincipalTokens.ForUser(people.Other), AccessLevel.Manage)], [], TestContext.Current.CancellationToken);
+    BundleAccessResult result = await _service.ReplaceAsync(bundle, Caller(people.Other), [Set(PrincipalTokens.ForUser(people.Other), AccessLevel.Manage)], [], [], TestContext.Current.CancellationToken);
 
     Assert.Equal(BundleAccessStatus.Forbidden, result.Status);
     Db.ChangeTracker.Clear();
@@ -179,7 +180,7 @@ public sealed class BundleAccessServiceTests : IDisposable
     People people = await SeedPeopleAsync();
     Identity bundle = await AddBundleAsync(Read(people.Staff));
 
-    BundleAccessResult result = await _service.ReplaceAsync(bundle, Caller(people.Other, manageAny: true), [Set(PrincipalTokens.ForUser(people.Owner), AccessLevel.Manage)], [], TestContext.Current.CancellationToken);
+    BundleAccessResult result = await _service.ReplaceAsync(bundle, Caller(people.Other, manageAny: true), [Set(PrincipalTokens.ForUser(people.Owner), AccessLevel.Manage)], [], [], TestContext.Current.CancellationToken);
 
     Assert.Equal(BundleAccessStatus.Ok, result.Status);
     Assert.Contains(result.Entries, e => e.PrincipalToken == PrincipalTokens.ForUser(people.Owner) && e.Level == AccessLevel.Manage);
@@ -191,7 +192,7 @@ public sealed class BundleAccessServiceTests : IDisposable
     People people = await SeedPeopleAsync();
     Identity bundle = await AddBundleAsync(Manage(people.Owner));
 
-    BundleAccessResult result = await _service.ReplaceAsync(bundle, Caller(people.Owner), [Set(PrincipalTokens.ForUser(people.Owner), AccessLevel.Manage), Set(PrincipalTokens.ForUser(Identity.FromGuid(Guid.NewGuid())), AccessLevel.Read)], [], TestContext.Current.CancellationToken);
+    BundleAccessResult result = await _service.ReplaceAsync(bundle, Caller(people.Owner), [Set(PrincipalTokens.ForUser(people.Owner), AccessLevel.Manage), Set(PrincipalTokens.ForUser(Identity.FromGuid(Guid.NewGuid())), AccessLevel.Read)], [], [], TestContext.Current.CancellationToken);
 
     Assert.Equal(BundleAccessStatus.UnknownPrincipal, result.Status);
   }
@@ -203,7 +204,7 @@ public sealed class BundleAccessServiceTests : IDisposable
     Identity bundle = await AddBundleAsync(Manage(people.Owner));
     Identity role = (await _principals.ResolveRoleAsync(DefaultRoles.Contributor.Key, DefaultRoles.Contributor.DisplayName, TestContext.Current.CancellationToken)).Id;
 
-    BundleAccessResult result = await _service.ReplaceAsync(bundle, Caller(people.Owner), [Set(PrincipalTokens.ForUser(people.Owner), AccessLevel.Manage), Set(PrincipalTokens.ForRole(role), AccessLevel.Read)], [], TestContext.Current.CancellationToken);
+    BundleAccessResult result = await _service.ReplaceAsync(bundle, Caller(people.Owner), [Set(PrincipalTokens.ForUser(people.Owner), AccessLevel.Manage), Set(PrincipalTokens.ForRole(role), AccessLevel.Read)], [], [], TestContext.Current.CancellationToken);
 
     Assert.Equal(BundleAccessStatus.UnknownPrincipal, result.Status);
   }
@@ -213,7 +214,7 @@ public sealed class BundleAccessServiceTests : IDisposable
   {
     People people = await SeedPeopleAsync();
 
-    BundleAccessResult result = await _service.ReplaceAsync(Identity.FromGuid(Guid.NewGuid()), Caller(people.Owner, manageAny: true), [], [], TestContext.Current.CancellationToken);
+    BundleAccessResult result = await _service.ReplaceAsync(Identity.FromGuid(Guid.NewGuid()), Caller(people.Owner, manageAny: true), [], [], [], TestContext.Current.CancellationToken);
 
     Assert.Equal(BundleAccessStatus.NotFound, result.Status);
   }

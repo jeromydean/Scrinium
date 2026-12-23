@@ -10,7 +10,8 @@ namespace Scrinium.API.Endpoints;
 /// <summary>
 /// Maps the tag list (POC-5): <c>GET /api/tags</c> for any signed-in caller, <c>POST /api/tags</c> for any signed-in
 /// person (decision 11: Tags are created while tagging), and <c>/api/admin/tags</c> for a Records manager
-/// (<c>metadata.manage</c>): list with use counts, create, change, archive, restore and delete.
+/// (<c>metadata.manage</c>): list with use counts, create, change, archive, restore and delete. Both create Tags only;
+/// the admin endpoints see Tags only (an Access tag's id answers 404): Access administrators keep Access tags (POC-5b).
 /// </summary>
 public static class TagEndpoints
 {
@@ -99,13 +100,13 @@ public static class TagEndpoints
   private static async Task<IResult> AdminListAsync(HttpContext context, ITagRepository tags, IPrincipalRepository principals, bool? includeArchived)
   {
     IReadOnlyList<Tag> all = await tags.ListAsync(includeArchived == true, context.RequestAborted);
-    return Results.Ok(await ToAdminAsync(all, tags, principals, context.RequestAborted));
+    return Results.Ok(await ToAdminAsync(all.Where(t => t.Kind == TagKind.Tag).ToList(), tags, principals, context.RequestAborted));
   }
 
   private static async Task<IResult> AdminGetAsync(HttpContext context, ITagRepository tags, IPrincipalRepository principals, Guid id)
   {
     Tag? tag = await tags.GetAsync(Identity.FromGuid(id), context.RequestAborted);
-    return tag is null ? ListEndpointSupport.Problem(ListSaveStatus.NotFound) : Results.Ok(await ToAdminAsync(tag, tags, principals, context.RequestAborted));
+    return tag is not { Kind: TagKind.Tag } ? ListEndpointSupport.Problem(ListSaveStatus.NotFound) : Results.Ok(await ToAdminAsync(tag, tags, principals, context.RequestAborted));
   }
 
   private static async Task<IResult> CreateAsync(HttpContext context, TagRequest request, ICurrentPrincipal caller, ITagRepository tags, IPrincipalRepository principals, IIdGenerator ids, TimeProvider time)
@@ -155,6 +156,11 @@ public static class TagEndpoints
   private static async Task<IResult> DeleteAsync(HttpContext context, ITagRepository tags, Guid id)
   {
     Identity tagId = Identity.FromGuid(id);
+    if (!await IsTagAsync(tags, tagId, context.RequestAborted))
+    {
+      return ListEndpointSupport.Problem(ListSaveStatus.NotFound);
+    }
+
     ListSaveStatus status = await tags.DeleteAsync(tagId, context.RequestAborted);
     return status switch
     {
@@ -167,11 +173,20 @@ public static class TagEndpoints
   private static async Task<IResult> SaveAsync(HttpContext context, ITagRepository tags, IPrincipalRepository principals, Guid id, ListChangeAction action, Action<Tag> change)
   {
     CancellationToken ct = context.RequestAborted;
+    if (!await IsTagAsync(tags, Identity.FromGuid(id), ct))
+    {
+      return ListEndpointSupport.Problem(ListSaveStatus.NotFound);
+    }
+
     (ListSaveStatus status, Tag? tag) = await tags.ChangeAsync(Identity.FromGuid(id), action, change, ct);
     return tag is not null && status is ListSaveStatus.Saved or ListSaveStatus.Unchanged
       ? Results.Ok(await ToAdminAsync(tag, tags, principals, ct))
       : ListEndpointSupport.Problem(status);
   }
+
+  // The Records manager's endpoints see Tags only; an Access tag is as unknown to them as a missing one.
+  private static async Task<bool> IsTagAsync(ITagRepository tags, Identity id, CancellationToken ct) =>
+    await tags.GetAsync(id, ct) is { Kind: TagKind.Tag };
 
   private static async Task<AdminTagResponse> ToAdminAsync(Tag tag, ITagRepository tags, IPrincipalRepository principals, CancellationToken ct) =>
     (await ToAdminAsync([tag], tags, principals, ct))[0];

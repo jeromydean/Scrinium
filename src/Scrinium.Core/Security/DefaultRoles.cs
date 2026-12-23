@@ -13,9 +13,9 @@ public static class DefaultRoles
   public static RoleDefinition SystemAdministrator { get; } =
     new("system-admin", "System administrator", Set(Permissions.UploadsViewAll, Permissions.UploadsRetryAll, Permissions.SystemHealth, Permissions.SystemMaintain));
 
-  /// <summary>Manages access: repairs any bundle's ACL and manages role mappings.</summary>
+  /// <summary>Manages access: repairs any bundle's ACL, manages role mappings and keeps the Access tags (POC-5b).</summary>
   public static RoleDefinition AccessAdministrator { get; } =
-    new("access-admin", "Access administrator", Set(Permissions.AccessManageAny, Permissions.RolesManage));
+    new("access-admin", "Access administrator", Set(Permissions.AccessManageAny, Permissions.RolesManage, Permissions.AccessTagsManage));
 
   /// <summary>Keeps the lists of tags and document types (POC-5); reads and changes documents only through their ACLs.</summary>
   public static RoleDefinition RecordsManager { get; } = new("records-manager", "Records manager", Set(Permissions.MetadataManage));

@@ -54,7 +54,7 @@ public sealed class BundlePropertiesEndpointTests : IClassFixture<ScriniumApiFac
 
     Assert.False(body.GetProperty("canEdit").GetBoolean());
     JsonElement only = Assert.Single(body.GetProperty("tags").EnumerateArray());
-    Assert.Equal((tag.Value, "teal", false), (only.GetProperty("id").GetGuid(), only.GetProperty("color").GetString(), only.GetProperty("canRemove").GetBoolean()));
+    Assert.Equal((tag.Value, "teal", false, "tag"), (only.GetProperty("id").GetGuid(), only.GetProperty("color").GetString(), only.GetProperty("canRemove").GetBoolean(), only.GetProperty("kind").GetString()));
   }
 
   [Fact]
@@ -233,6 +233,7 @@ public sealed class BundlePropertiesEndpointTests : IClassFixture<ScriniumApiFac
     Assert.Equal(HttpStatusCode.OK, status);
     List<Guid> ids = body.GetProperty("tags").EnumerateArray().Select(t => t.GetProperty("id").GetGuid()).ToList();
     Assert.Contains(off.Value, ids);
+    Assert.Equal("tag", body.GetProperty("tags").EnumerateArray().Single(t => t.GetProperty("id").GetGuid() == off.Value).GetProperty("kind").GetString());
     Assert.DoesNotContain(on.Value, ids);
     Assert.DoesNotContain(archived.Value, ids);
     Assert.Equal(JsonValueKind.Null, body.GetProperty("reason").ValueKind);

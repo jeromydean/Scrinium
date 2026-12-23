@@ -31,6 +31,7 @@ public sealed class OutboxSubscriptions
     [OutboxMessageTypes.BundlePropertiesChanged] = [],
     [OutboxMessageTypes.BundleTagged] = [],
     [OutboxMessageTypes.BundleUntagged] = [],
+    [OutboxMessageTypes.AccessTagRuleChanged] = [],
   });
 
   private readonly FrozenDictionary<string, IReadOnlyList<string>> _consumersByType;

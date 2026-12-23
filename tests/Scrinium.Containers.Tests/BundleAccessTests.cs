@@ -13,7 +13,7 @@ using Scrinium.Infrastructure.Services;
 
 namespace Scrinium.Containers.Tests;
 
-// SEC-1 on PostgreSQL: the Acls table's levels, sources and unique pair, the level index query and the
+// SEC-1 on PostgreSQL: the Acls table's levels, sources and filtered unique indexes (rows per source, POC-5b), the level index query and the
 // bundle access service (with its row lock) storing the change and its outbox events. Each test makes its
 // own principals and bundles in the class's shared database.
 public sealed class BundleAccessTests
@@ -41,6 +41,41 @@ public sealed class BundleAccessTests
       context.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle, PrincipalTokens.ForUser(people.Owner), AccessLevel.Read, AclSource.Person, Now, null));
 
       await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(ct));
+    }
+  }
+
+  [ContainerFact]
+  public async Task SaveChanges_RowsPerSource_FollowBothFilteredUniqueIndexes()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
+    People people = await SeedPeopleAsync(database, ct);
+    Identity bundle = await AddBundleAsync(database, [Manage(people.Owner), Read(people.Staff)], ct);
+    string staff = PrincipalTokens.ForGroup(people.Staff);
+    Identity tag = Identity.FromGuid(Guid.NewGuid());
+    Identity grant = Identity.FromGuid(Guid.NewGuid());
+    Identity otherGrant = Identity.FromGuid(Guid.NewGuid());
+
+    // Beside the group's direct row: a grant row, a second tag's grant row and a hand-off row of the first grant.
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      context.Acls.Add(TagRow(bundle, new AccessEntry(staff, AccessLevel.Write, AclSource.TagGrant, grant, tag)));
+      context.Acls.Add(TagRow(bundle, new AccessEntry(staff, AccessLevel.Read, AclSource.TagGrant, otherGrant, tag)));
+      context.Acls.Add(TagRow(bundle, new AccessEntry(staff, AccessLevel.Read, AclSource.TagHandOff, grant, tag)));
+      await context.SaveChangesAsync(ct);
+    }
+
+    // The same grant row twice is refused.
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      context.Acls.Add(TagRow(bundle, new AccessEntry(staff, AccessLevel.Read, AclSource.TagGrant, grant, tag)));
+
+      await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(ct));
+    }
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      Assert.Equal(4, await context.Acls.CountAsync(a => a.ResourceId == bundle && a.PrincipalToken == staff, ct));
     }
   }
 
@@ -81,7 +116,7 @@ public sealed class BundleAccessTests
     await using (ScriniumDbContext context = database.CreateContext())
     {
       result = await Service(context).ReplaceAsync(
-        bundle, new AccessCaller(people.Owner, [owner], false), [new(owner, AccessLevel.Manage), new(other, AccessLevel.Read)], [staff], ct);
+        bundle, new AccessCaller(people.Owner, [owner], false), [new(owner, AccessLevel.Manage), new(other, AccessLevel.Read)], [staff], [], ct);
     }
 
     Assert.Equal(BundleAccessStatus.Ok, result.Status);
@@ -115,7 +150,7 @@ public sealed class BundleAccessTests
     {
       await using (ScriniumDbContext context = database.CreateContext())
       {
-        return (await Service(context).ReplaceAsync(bundle, new AccessCaller(caller, [PrincipalTokens.ForUser(caller)], false), [new(keep, AccessLevel.Manage)], [], ct)).Status;
+        return (await Service(context).ReplaceAsync(bundle, new AccessCaller(caller, [PrincipalTokens.ForUser(caller)], false), [new(keep, AccessLevel.Manage)], [], [], ct)).Status;
       }
     }
 
@@ -139,6 +174,8 @@ public sealed class BundleAccessTests
     return new BundleAccessService(
       context, new BundleRepository(context), new AclRepository(context, ids), new PrincipalRepository(context, ids, _time), new OutboxRepository(context, ids, _time), ids, TestActors.PersonOrigin, _time);
   }
+
+  private static Acl TagRow(Identity bundle, AccessEntry entry) => new(Identity.FromGuid(Guid.NewGuid()), bundle, entry, Now, null);
 
   private static AccessEntry Manage(Identity user) => new(PrincipalTokens.ForUser(user), AccessLevel.Manage, AclSource.UploadDefault);
 

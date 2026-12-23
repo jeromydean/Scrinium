@@ -61,6 +61,7 @@ namespace Scrinium.API
       builder.Services.AddScoped<IPrincipalRepository, PrincipalRepository>();
       builder.Services.AddScoped<IRoleMappingRepository, RoleMappingRepository>();
       builder.Services.AddScoped<ITagRepository, TagRepository>();
+      builder.Services.AddScoped<IAccessTagRepository, AccessTagRepository>();
       builder.Services.AddScoped<IDocumentTypeRepository, DocumentTypeRepository>();
       builder.Services.AddSingleton<ListNameCache>();
       builder.Services.AddScoped<IBundlePropertiesService, BundlePropertiesService>();
@@ -150,6 +151,7 @@ namespace Scrinium.API
       app.MapRoleMappingEndpoints();
       app.MapAccessEndpoints();
       app.MapTagEndpoints();
+      app.MapAccessTagEndpoints();
       app.MapDocumentTypeEndpoints();
       app.MapBundlePropertiesEndpoints();
       app.MapBundleBulkEndpoints();

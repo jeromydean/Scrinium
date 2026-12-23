@@ -28,6 +28,9 @@ public static class TagRules
     return name is not null && name.All(char.IsAsciiLetter) && Enum.TryParse(name, ignoreCase: true, out color);
   }
 
+  /// <summary>Returns the kind's name as sent (POC-5b): <c>tag</c> or <c>access</c>.</summary>
+  public static string KindName(TagKind kind) => kind == TagKind.Access ? "access" : "tag";
+
   /// <summary>Returns the colour's name as stored and sent: lower case.</summary>
   public static string ColorName(TagColor color) => color.ToString().ToLowerInvariant();
 }

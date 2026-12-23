@@ -75,7 +75,7 @@ public static class BundleEndpoints
     IReadOnlyList<Tag> bundleTags = await tags.GetManyAsync(details.TagIds ?? [], ct);
     List<BundleTagResponse> tagResponses = bundleTags
       .OrderBy(t => t.NameKey, StringComparer.Ordinal)
-      .Select(t => new BundleTagResponse(t.Id.Value, t.Name, TagRules.ColorName(t.Color), t.IsArchived, TagChangePolicy.Allows(t, TagChange.Remove, details.CallerLevel, tokens).Allowed))
+      .Select(t => new BundleTagResponse(t.Id.Value, t.Name, TagRules.ColorName(t.Color), t.IsArchived, TagChangePolicy.Allows(t, TagChange.Remove, details.CallerLevel, tokens).Allowed, TagRules.KindName(t.Kind)))
       .ToList();
     BundleDocumentTypeResponse? type = await BundlePropertiesEndpoints.DocumentTypeAsync(details.DocumentTypeId, documentTypes, ct);
     string? changedBy = await BundlePropertiesEndpoints.ChangedByAsync(details.PropertiesChangedBy, caller.PrincipalId, principals, ct);

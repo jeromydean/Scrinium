@@ -1,0 +1,357 @@
+<!-- POC-5b slice 2: Settings → Access tags for the Access administrator. The list (shield chip, grants, who may add and
+     remove, documents, "Updating N" while the background re-apply runs; archived only with "Show archived"), New
+     Access tag, a side panel (name, colour, description, grants with a group search, "Who may add" and "Who may
+     remove", impact confirmation before a grant change on a used tag; archive, restore, delete while unused), and the
+     routing map (groups × Access tags, each cell with icons and text, never colour alone), switched from the header.
+     Its data context is AccessTagListViewModel. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:api="using:Scrinium.Client.Api"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:metadata="using:Scrinium.Client.Metadata"
+             x:Class="Scrinium.Desktop.Views.Settings.AccessTagsView"
+             x:DataType="vm:AccessTagListViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button.listRow">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="14,8" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+    </Style>
+    <Style Selector="Border.mapCell">
+      <Setter Property="Width" Value="170" />
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="BorderThickness" Value="1,0,0,0" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+    </Style>
+    <Style Selector="mi|MaterialIcon.cellIcon">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <!-- Side panel -->
+    <Border x:Name="AccessTagEditor"
+            DockPanel.Dock="Right"
+            Width="380"
+            IsVisible="{Binding IsEditorOpen}"
+            Background="{DynamicResource ScCardBackgroundBrush}"
+            BorderBrush="{DynamicResource ScCardBorderBrush}"
+            BorderThickness="1,0,0,0">
+      <ScrollViewer>
+        <StackPanel Margin="18,18" Spacing="10">
+          <TextBlock x:Name="AccessTagEditorTitle" Classes="h2" Text="{Binding EditorTitle}" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Classes="small muted" Text="Preview" VerticalAlignment="Center" />
+            <views:TagChipBorder x:Name="AccessTagEditorChip" Classes="chip" Swatch="{Binding EditColor}">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <mi:MaterialIcon Kind="ShieldLockOutline" Width="12" Height="12" />
+                <TextBlock Text="{Binding EditName}" />
+              </StackPanel>
+            </views:TagChipBorder>
+          </StackPanel>
+          <TextBlock Classes="label" Text="NAME" />
+          <TextBox x:Name="AccessTagNameBox" Text="{Binding EditName}" MaxLength="50" AutomationProperties.Name="Access tag name" />
+          <TextBlock Classes="label" Text="COLOUR" />
+          <ItemsControl x:Name="AccessTagSwatches" ItemsSource="{Binding Swatches}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel ItemSpacing="4" LineSpacing="4" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="metadata:TagSwatch">
+                <Button x:Name="AccessTagSwatch"
+                        Classes="ghost"
+                        Padding="2"
+                        MinWidth="0"
+                        MinHeight="0"
+                        Command="{Binding $parent[ItemsControl].((vm:AccessTagListViewModel)DataContext).ChooseColorCommand}"
+                        CommandParameter="{Binding}"
+                        ToolTip.Tip="{Binding Name}"
+                        AutomationProperties.Name="{Binding Name, StringFormat='Colour {0}'}">
+                  <views:TagChipBorder Swatch="{Binding}" Width="20" Height="20" CornerRadius="10" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="label" Text="DESCRIPTION" />
+          <TextBox x:Name="AccessTagDescriptionBox" Text="{Binding EditDescription}" MaxLength="200" TextWrapping="Wrap" MinHeight="60" AcceptsReturn="False"
+                   PlaceholderText="What the tag routes (optional)" AutomationProperties.Name="Access tag description" />
+
+          <TextBlock Classes="label" Text="FIND A GROUP" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox x:Name="AccessTagGroupSearchBox" Text="{Binding GroupSearchText}" PlaceholderText="Group name" AutomationProperties.Name="Find a group">
+              <TextBox.KeyBindings>
+                <KeyBinding Gesture="Enter" Command="{Binding SearchGroupsCommand}" />
+              </TextBox.KeyBindings>
+            </TextBox>
+            <Button x:Name="AccessTagGroupSearchButton" Grid.Column="1" Classes="outline" Margin="6,0,0,0" Content="Search" Command="{Binding SearchGroupsCommand}" />
+          </Grid>
+          <ItemsControl x:Name="AccessTagGroupResults" ItemsSource="{Binding GroupResults}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="api:PrincipalSummary">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <mi:MaterialIcon Kind="AccountGroupOutline" Width="14" Height="14" />
+                    <TextBlock Classes="small" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                    <Button x:Name="AccessTagGrantGroupButton" Classes="outline" Padding="6,2" Content="Grant"
+                            Command="{Binding $parent[UserControl].((vm:AccessTagListViewModel)DataContext).AddGrantCommand}" CommandParameter="{Binding}"
+                            IsEnabled="{Binding $parent[UserControl].((vm:AccessTagListViewModel)DataContext).CanAddGrant}"
+                            AutomationProperties.Name="{Binding DisplayName, StringFormat='Grant to {0}'}" />
+                    <Button x:Name="AccessTagAdderGroupButton" Classes="outline" Padding="6,2" Content="May add"
+                            Command="{Binding $parent[UserControl].((vm:AccessTagListViewModel)DataContext).AddAdderCommand}" CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding DisplayName, StringFormat='{}{0} may add'}" />
+                    <Button x:Name="AccessTagRemoverGroupButton" Classes="outline" Padding="6,2" Content="May remove"
+                            Command="{Binding $parent[UserControl].((vm:AccessTagListViewModel)DataContext).AddRemoverCommand}" CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding DisplayName, StringFormat='{}{0} may remove'}" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Classes="label" Text="GRANTS" />
+          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Each group gets this level on every document with the tag. Keep Read: the group still reads a document after the tag is taken off." />
+          <ItemsControl x:Name="AccessTagGrants" ItemsSource="{Binding EditGrants}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:AccessTagGrantItem">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,2">
+                  <TextBlock Classes="small" Text="{Binding GroupName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <ComboBox x:Name="AccessTagGrantLevel" Grid.Column="1" Margin="6,0" MinWidth="84" ItemsSource="{x:Static vm:AccessTagGrantItem.Levels}" SelectedItem="{Binding Level}"
+                            AutomationProperties.Name="{Binding GroupName, StringFormat='Level for {0}'}" />
+                  <CheckBox x:Name="AccessTagGrantKeepRead" Grid.Column="2" Content="Keep Read" IsChecked="{Binding KeepReadAfterHandOff}"
+                            AutomationProperties.Name="{Binding GroupName, StringFormat='{}{0} keeps Read after the tag is taken off'}" />
+                  <Button x:Name="AccessTagRemoveGrantButton" Grid.Column="3" Classes="ghost" Padding="4" Margin="4,0,0,0"
+                          Command="{Binding $parent[UserControl].((vm:AccessTagListViewModel)DataContext).RemoveGrantCommand}" CommandParameter="{Binding}"
+                          ToolTip.Tip="Remove this grant" AutomationProperties.Name="{Binding GroupName, StringFormat='Remove the grant to {0}'}">
+                    <mi:MaterialIcon Kind="Close" Width="14" Height="14" />
+                  </Button>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Classes="label" Text="WHO MAY ADD" />
+          <TextBlock x:Name="AccessTagNoAdders" Classes="small muted" Text="{x:Static vm:AccessTagRow.OnlyManageText}" IsVisible="{Binding HasNoAdders}" />
+          <ItemsControl x:Name="AccessTagAdders" ItemsSource="{Binding EditAdders}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="api:GroupRef">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                  <TextBlock Classes="small" Text="{Binding Name}" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Classes="ghost" Padding="4"
+                          Command="{Binding $parent[UserControl].((vm:AccessTagListViewModel)DataContext).RemoveAdderCommand}" CommandParameter="{Binding}"
+                          ToolTip.Tip="Take this group off" AutomationProperties.Name="{Binding Name, StringFormat='{}{0} may no longer add'}">
+                    <mi:MaterialIcon Kind="Close" Width="14" Height="14" />
+                  </Button>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Classes="label" Text="WHO MAY REMOVE" />
+          <TextBlock x:Name="AccessTagNoRemovers" Classes="small muted" Text="{x:Static vm:AccessTagRow.OnlyManageText}" IsVisible="{Binding HasNoRemovers}" />
+          <ItemsControl x:Name="AccessTagRemovers" ItemsSource="{Binding EditRemovers}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="api:GroupRef">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                  <TextBlock Classes="small" Text="{Binding Name}" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Classes="ghost" Padding="4"
+                          Command="{Binding $parent[UserControl].((vm:AccessTagListViewModel)DataContext).RemoveRemoverCommand}" CommandParameter="{Binding}"
+                          ToolTip.Tip="Take this group off" AutomationProperties.Name="{Binding Name, StringFormat='{}{0} may no longer remove'}">
+                    <mi:MaterialIcon Kind="Close" Width="14" Height="14" />
+                  </Button>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Access tag names are visible to everyone. Adding the tag gives its groups access; taking it off takes that access back at once." />
+          <TextBlock x:Name="AccessTagEditorError" Classes="small error" TextWrapping="Wrap" Text="{Binding EditorError}" IsVisible="{Binding HasEditorError}"
+                     AutomationProperties.LiveSetting="Assertive" />
+
+          <Border x:Name="AccessTagImpact" Classes="card" Padding="12" IsVisible="{Binding IsConfirmingImpact}">
+            <StackPanel Spacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <mi:MaterialIcon Kind="AlertOutline" Width="16" Height="16" />
+                <TextBlock Classes="small" FontWeight="SemiBold" Text="Confirm the grant change" />
+              </StackPanel>
+              <TextBlock x:Name="AccessTagImpactText" Classes="small" TextWrapping="Wrap" Text="{Binding ImpactText}" AutomationProperties.LiveSetting="Assertive" />
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                <Button x:Name="AccessTagImpactCancelButton" Classes="outline" Content="Back" Command="{Binding CancelImpactCommand}" />
+                <Button x:Name="AccessTagImpactConfirmButton" Classes="accent" Content="Change grants" Command="{Binding ConfirmImpactCommand}" IsEnabled="{Binding !IsBusy}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" IsVisible="{Binding !IsConfirmingImpact}">
+            <Button x:Name="AccessTagCancelButton" Classes="outline" Content="Cancel" Command="{Binding CancelEditCommand}" />
+            <Button x:Name="AccessTagSaveButton" Classes="accent" Content="Save" Command="{Binding SaveCommand}" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Save the Access tag" />
+          </StackPanel>
+          <Separator IsVisible="{Binding IsEditingExisting}" Margin="0,6" />
+          <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsEditingExisting}">
+            <Button x:Name="AccessTagArchiveButton" Classes="outline" Content="Archive" Command="{Binding ArchiveCommand}" IsVisible="{Binding CanArchive}"
+                    ToolTip.Tip="Hide it from pickers; it stays on its documents and keeps its grants" />
+            <Button x:Name="AccessTagRestoreButton" Classes="outline" Content="Restore" Command="{Binding RestoreCommand}" IsVisible="{Binding CanRestore}"
+                    ToolTip.Tip="Offer it in pickers again" />
+            <Button x:Name="AccessTagDeleteButton" Classes="outline" Content="Delete" Command="{Binding DeleteCommand}" IsEnabled="{Binding CanDelete}"
+                    ToolTip.Tip="{Binding DeleteToolTip}" ToolTip.ShowOnDisabled="True" AutomationProperties.HelpText="{Binding DeleteToolTip}" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <ScrollViewer>
+      <StackPanel Margin="24,18" Spacing="12" MaxWidth="1180">
+        <Grid ColumnDefinitions="*,Auto,Auto">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="h1" Text="Access tags" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Access tags route documents: adding one gives its groups access, taking it off takes that access back. Here you set who gets access and who may add or remove each tag." />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="12,0,6,0" VerticalAlignment="Top">
+            <Button x:Name="AccessTagListViewButton" Classes="withIcon" Classes.accent="{Binding IsListShown}" Classes.outline="{Binding IsRoutingMapShown}"
+                    views:ButtonIcon.Kind="FormatListBulleted" Content="List" Command="{Binding ShowListCommand}" AutomationProperties.Name="Show the list" />
+            <Button x:Name="AccessTagMapViewButton" Classes="withIcon" Classes.accent="{Binding IsRoutingMapShown}" Classes.outline="{Binding IsListShown}"
+                    views:ButtonIcon.Kind="TableLarge" Content="Routing map" Command="{Binding ShowRoutingMapCommand}" AutomationProperties.Name="Show the routing map" />
+          </StackPanel>
+          <Button x:Name="NewAccessTagButton" Grid.Column="2" Classes="accent withIcon" views:ButtonIcon.Kind="Plus" VerticalAlignment="Top"
+                  Content="New Access tag" Command="{Binding NewEntryCommand}" />
+        </Grid>
+        <TextBlock x:Name="AccessTagListError" Classes="error" TextWrapping="Wrap" IsVisible="{Binding HasError}" Text="{Binding Error}" />
+
+        <!-- The list -->
+        <StackPanel Spacing="12" IsVisible="{Binding IsListShown}">
+          <CheckBox x:Name="AccessTagShowArchived" Content="Show archived" IsChecked="{Binding ShowArchived}" AutomationProperties.Name="Show archived Access tags" />
+          <Border Classes="card" Padding="0">
+            <StackPanel>
+              <Grid ColumnDefinitions="190,2*,*,*,120" Margin="14,10">
+                <TextBlock Classes="label" Text="ACCESS TAG" />
+                <TextBlock Grid.Column="1" Classes="label" Text="GRANTS" />
+                <TextBlock Grid.Column="2" Classes="label" Text="ADDED BY" />
+                <TextBlock Grid.Column="3" Classes="label" Text="REMOVED BY" />
+                <TextBlock Grid.Column="4" Classes="label" Text="DOCUMENTS" />
+              </Grid>
+              <Border Height="1" Background="{DynamicResource ScCardBorderBrush}" />
+              <TextBlock x:Name="AccessTagListEmpty" Classes="muted" Margin="14,12" TextWrapping="Wrap" Text="No Access tags yet. Choose New Access tag to route documents to groups." IsVisible="{Binding IsEmpty}" />
+              <ItemsControl x:Name="AccessTagRows" ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AccessTagRow">
+                    <Button x:Name="AccessTagRow" Classes="listRow"
+                            Command="{Binding $parent[ItemsControl].((vm:AccessTagListViewModel)DataContext).EditCommand}"
+                            CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding AccessibleName}">
+                      <Grid ColumnDefinitions="190,2*,*,*,120">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                              <mi:MaterialIcon Kind="ShieldLockOutline" Width="12" Height="12" />
+                              <TextBlock Text="{Binding Name}" />
+                            </StackPanel>
+                          </views:TagChipBorder>
+                          <TextBlock Classes="small muted" Text="archived" VerticalAlignment="Center" IsVisible="{Binding IsArchived}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Classes="small" Margin="0,0,8,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding GrantsText}" />
+                        <TextBlock Grid.Column="2" Classes="small" Margin="0,0,8,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding AddedByText}" />
+                        <TextBlock Grid.Column="3" Classes="small" Margin="0,0,8,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding RemovedByText}" />
+                        <StackPanel Grid.Column="4" VerticalAlignment="Center" Spacing="2">
+                          <TextBlock Classes="small" Text="{Binding DocumentsText}" />
+                          <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsUpdating}">
+                            <mi:MaterialIcon Kind="Autorenew" Width="12" Height="12" />
+                            <TextBlock Classes="small muted" Text="{Binding UpdatingText}" />
+                          </StackPanel>
+                        </StackPanel>
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- The routing map -->
+        <StackPanel x:Name="RoutingMap" Spacing="8" IsVisible="{Binding IsRoutingMapShown}">
+          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Each row is a group named in a grant or in who may add or remove; each column an active Access tag." />
+          <TextBlock x:Name="RoutingMapEmpty" Classes="muted" Text="No group is named in any Access tag yet." IsVisible="{Binding IsMapEmpty}" />
+          <ScrollViewer x:Name="RoutingMapScroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding !IsMapEmpty}">
+          <Border Classes="card" Padding="0" HorizontalAlignment="Left">
+            <StackPanel>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Classes="label" Width="180" Margin="14,10" Text="GROUP" />
+                <ItemsControl x:Name="RoutingMapColumns" ItemsSource="{Binding MapColumns}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <Border Classes="mapCell">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                          <mi:MaterialIcon Classes="cellIcon" Kind="ShieldLockOutline" />
+                          <TextBlock Classes="label" Text="{Binding}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+              <ItemsControl x:Name="RoutingMapRows" ItemsSource="{Binding MapRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:RoutingMapRow">
+                    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ScCardBorderBrush}">
+                      <StackPanel Orientation="Horizontal">
+                        <StackPanel Orientation="Horizontal" Spacing="6" Width="180" Margin="14,8" VerticalAlignment="Center">
+                          <mi:MaterialIcon Classes="cellIcon" Kind="AccountGroupOutline" />
+                          <TextBlock Classes="small" Text="{Binding GroupName}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <ItemsControl ItemsSource="{Binding Cells}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RoutingMapCellItem">
+                              <Border x:Name="RoutingMapCell" Classes="mapCell" AutomationProperties.Name="{Binding AccessibleName}" ToolTip.Tip="{Binding AccessibleName}">
+                                <StackPanel Spacing="2">
+                                  <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding Adds}">
+                                    <mi:MaterialIcon Classes="cellIcon" Kind="PlusCircleOutline" />
+                                    <TextBlock Classes="small" Text="adds" />
+                                  </StackPanel>
+                                  <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding Removes}">
+                                    <mi:MaterialIcon Classes="cellIcon" Kind="MinusCircleOutline" />
+                                    <TextBlock Classes="small" Text="removes" />
+                                  </StackPanel>
+                                  <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasGets}">
+                                    <mi:MaterialIcon Classes="cellIcon" Kind="KeyOutline" />
+                                    <TextBlock Classes="small" Text="{Binding GetsText}" TextWrapping="Wrap" />
+                                  </StackPanel>
+                                  <TextBlock Classes="small muted" Text="—" IsVisible="{Binding IsEmpty}" />
+                                </StackPanel>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          </ScrollViewer>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

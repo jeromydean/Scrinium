@@ -43,6 +43,59 @@ public sealed class TagEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
+  public async Task List_TagsOfBothKinds_CarryTheirKind()
+  {
+    Guid tag = await CreateAsync(UniqueName("Plain"));
+    Guid access = await AddAccessTagAsync();
+
+    (_, JsonElement body, _) = await SendAsync(HttpMethod.Get, "/api/tags", UserToken());
+
+    Assert.Equal("tag", body.EnumerateArray().Single(t => t.GetProperty("id").GetGuid() == tag).GetProperty("kind").GetString());
+    Assert.Equal("access", body.EnumerateArray().Single(t => t.GetProperty("id").GetGuid() == access).GetProperty("kind").GetString());
+  }
+
+  [Fact]
+  public async Task CreateByPerson_AnySignedInPerson_CreatesATag()
+  {
+    (HttpStatusCode status, JsonElement body, _) = await SendAsync(HttpMethod.Post, "/api/tags", UserToken(), new TagRequest(UniqueName("Picker"), "blue", null));
+
+    Assert.Equal(HttpStatusCode.Created, status);
+    Assert.Equal("tag", body.GetProperty("kind").GetString());
+  }
+
+  [Fact]
+  public async Task AdminList_RecordsManager_DoesNotSeeAccessTags()
+  {
+    Guid tag = await CreateAsync(UniqueName("Kept"));
+    Guid access = await AddAccessTagAsync();
+
+    (_, JsonElement body, _) = await SendAsync(HttpMethod.Get, AdminPath + "?includeArchived=true", AdminToken());
+
+    Assert.Contains(body.EnumerateArray(), t => t.GetProperty("id").GetGuid() == tag);
+    Assert.DoesNotContain(body.EnumerateArray(), t => t.GetProperty("id").GetGuid() == access);
+  }
+
+  [Theory]
+  [InlineData("GET", "")]
+  [InlineData("PATCH", "")]
+  [InlineData("POST", "/archive")]
+  [InlineData("POST", "/restore")]
+  [InlineData("DELETE", "")]
+  public async Task AdminEndpoints_AccessTagId_Return404(string method, string suffix)
+  {
+    Guid access = await AddAccessTagAsync();
+
+    (HttpStatusCode status, _, _) = await SendAsync(new HttpMethod(method), AdminPath + "/" + access + suffix, AdminToken(), method == "PATCH" ? new TagRequest("Renamed " + Guid.NewGuid().ToString("N")[..6], null, null) : null);
+
+    Assert.Equal(HttpStatusCode.NotFound, status);
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      Tag stored = await db.Tags.AsNoTracking().SingleAsync(t => t.Id == Identity.FromGuid(access), TestContext.Current.CancellationToken);
+      Assert.Equal((TagKind.Access, false), (stored.Kind, stored.IsArchived));
+    }
+  }
+
+  [Fact]
   public async Task List_IfNoneMatchHoldsTheETag_Returns304UntilTheListChanges()
   {
     await CreateAsync(UniqueName("Cached"));
@@ -204,6 +257,19 @@ public sealed class TagEndpointTests : IClassFixture<ScriniumApiFactory>
     (HttpStatusCode status, JsonElement body, _) = await SendAsync(HttpMethod.Post, AdminPath, AdminToken(), new TagRequest(name, "teal", description));
     Assert.Equal(HttpStatusCode.Created, status);
     return body.GetProperty("id").GetGuid();
+  }
+
+  // Access administrators create Access tags from slice 2; until then the test stores one.
+  private async Task<Guid> AddAccessTagAsync()
+  {
+    Tag tag = Tag.Create(Identity.FromGuid(Guid.NewGuid()), UniqueName("Access"), TagColor.Red, null, DateTimeOffset.UtcNow, _factory.DevUserId, TagKind.Access);
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      db.Tags.Add(tag);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    return tag.Id.Value;
   }
 
   private async Task TagNewBundleAsync(Identity tagId)

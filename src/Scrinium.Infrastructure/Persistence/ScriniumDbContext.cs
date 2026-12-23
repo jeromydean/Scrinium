@@ -20,6 +20,8 @@ public class ScriniumDbContext : DbContext
   public DbSet<Tag> Tags => Set<Tag>();
   public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
   public DbSet<BundleTag> BundleTags => Set<BundleTag>();
+  public DbSet<AccessTagGrant> AccessTagGrants => Set<AccessTagGrant>();
+  public DbSet<AccessTagDelegationEntry> AccessTagDelegations => Set<AccessTagDelegationEntry>();
   public DbSet<Principal> Principals => Set<Principal>();
   public DbSet<Membership> Memberships => Set<Membership>();
   public DbSet<RoleMapping> RoleMappings => Set<RoleMapping>();
@@ -55,6 +57,14 @@ public class ScriniumDbContext : DbContext
     """;
 
   // Same SQL on PostgreSQL and SQLite. Only conversions point at an original.
+  private const string DirectAclFilter = """
+    "SourceRuleId" IS NULL
+    """;
+
+  private const string TagAclFilter = """
+    "SourceRuleId" IS NOT NULL
+    """;
+
   private const string ConversionFilter = """
     "ConvertedFromId" IS NOT NULL
     """;
@@ -168,10 +178,39 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.NameKey).IsRequired().HasMaxLength(TagRules.MaxNameLength);
       entity.Property(e => e.Color).HasConversion(c => TagRules.ColorName(c), value => Enum.Parse<TagColor>(value, true)).HasMaxLength(StateNameLength);
       entity.Property(e => e.Description).HasMaxLength(TagRules.MaxDescriptionLength);
+      entity.Property(e => e.Kind).HasConversion<int>();
       entity.Ignore(e => e.IsArchived);
+      entity.Ignore(e => e.IsAccess);
 
-      // Names are unique ignoring case, archived tags included.
+      // Names are unique ignoring case across both kinds, archived tags included.
       entity.HasIndex(e => e.NameKey).IsUnique();
+    });
+
+    modelBuilder.Entity<AccessTagGrant>(entity =>
+    {
+      entity.HasKey(e => e.Id);
+      entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.TagId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.GroupToken).IsRequired().HasMaxLength(255);
+      entity.Property(e => e.Level).HasConversion<int>();
+      entity.Property(e => e.CreatedBy).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.ChangedBy).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+
+      // One grant per tag and group; grants go with their tag.
+      entity.HasIndex(e => new { e.TagId, e.GroupToken }).IsUnique();
+      entity.HasOne<Tag>().WithMany().HasForeignKey(e => e.TagId).OnDelete(DeleteBehavior.Cascade);
+    });
+
+    modelBuilder.Entity<AccessTagDelegationEntry>(entity =>
+    {
+      entity.HasKey(e => new { e.TagId, e.GroupToken, e.Right });
+      entity.Property(e => e.TagId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.GroupToken).IsRequired().HasMaxLength(255);
+      entity.Property(e => e.Right).HasConversion<int>();
+
+      // "Which tags may my groups remove" ("Routed to me", slice 3).
+      entity.HasIndex(e => new { e.GroupToken, e.Right });
+      entity.HasOne<Tag>().WithMany().HasForeignKey(e => e.TagId).OnDelete(DeleteBehavior.Cascade);
     });
 
     modelBuilder.Entity<DocumentType>(entity =>
@@ -256,10 +295,17 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Level).HasConversion<int>();
       entity.Property(e => e.Source).HasConversion<int>();
       entity.Property(e => e.SourceRuleId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+      entity.Property(e => e.SourceTagId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
       entity.Property(e => e.CreatedBy).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+      entity.Ignore(e => e.IsDirect);
 
-      // One entry per bundle and token; the index also serves "a bundle's entries".
-      entity.HasIndex(e => new { e.ResourceId, e.PrincipalToken }).IsUnique();
+      // Rows per source (POC-5b): at most one direct row per bundle and token (this index also serves "a bundle's
+      // entries"), and at most one row per bundle, token, source and grant.
+      entity.HasIndex(e => new { e.ResourceId, e.PrincipalToken }).IsUnique().HasFilter(DirectAclFilter).HasDatabaseName("IX_Acls_Direct");
+      entity.HasIndex(e => new { e.ResourceId, e.PrincipalToken, e.Source, e.SourceRuleId }).IsUnique().HasFilter(TagAclFilter).HasDatabaseName("IX_Acls_FromTag");
+
+      // "Which bundles carry this tag's rows" (the re-apply and its pending count).
+      entity.HasIndex(e => e.SourceTagId).HasFilter(TagAclFilter);
 
       // "Does this caller hold Manage anywhere" (the principal picker).
       entity.HasIndex(e => new { e.PrincipalToken, e.Level });

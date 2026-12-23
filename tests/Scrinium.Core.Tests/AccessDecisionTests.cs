@@ -1,4 +1,5 @@
 using Scrinium.Core.Security;
+using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Tests;
 
@@ -21,6 +22,30 @@ public sealed class AccessDecisionTests
   public void LevelFor_OneMatchingToken_ReturnsItsLevel()
   {
     Assert.Equal(AccessLevel.Read, AccessDecision.LevelFor(Entries, [TestPrincipals.CarolToken, TestPrincipals.StaffToken]));
+  }
+
+  [Fact]
+  public void LevelFor_DirectReadAndTagWrite_ReturnsWrite()
+  {
+    AccessEntry[] rows =
+    [
+      new(TestPrincipals.StaffToken, AccessLevel.Read, AclSource.Person),
+      new(TestPrincipals.StaffToken, AccessLevel.Write, AclSource.TagGrant, Id(1), Id(2)),
+    ];
+
+    Assert.Equal(AccessLevel.Write, AccessDecision.LevelFor(rows, [TestPrincipals.StaffToken]));
+  }
+
+  [Fact]
+  public void LevelFor_TwoTagRowsForOneToken_ReturnsTheHigher()
+  {
+    AccessEntry[] rows =
+    [
+      new(TestPrincipals.StaffToken, AccessLevel.Read, AclSource.TagGrant, Id(1), Id(2)),
+      new(TestPrincipals.StaffToken, AccessLevel.Write, AclSource.TagGrant, Id(3), Id(4)),
+    ];
+
+    Assert.Equal(AccessLevel.Write, AccessDecision.LevelFor(rows, [TestPrincipals.StaffToken]));
   }
 
   [Fact]
@@ -68,4 +93,6 @@ public sealed class AccessDecisionTests
     Assert.Throws<ArgumentNullException>(() => AccessDecision.LevelFor(null!, []));
     Assert.Throws<ArgumentNullException>(() => AccessDecision.LevelFor([], null!));
   }
+
+  private static Identity Id(int n) => Identity.FromGuid(new Guid(n, 0, 0, new byte[8]));
 }

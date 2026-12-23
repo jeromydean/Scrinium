@@ -74,6 +74,67 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.ToTable("ServiceHeartbeats");
                 });
 
+            modelBuilder.Entity("Scrinium.Core.Models.AccessTagDelegationEntry", b =>
+                {
+                    b.Property<Guid>("TagId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GroupToken")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<int>("Right")
+                        .HasColumnType("integer");
+
+                    b.HasKey("TagId", "GroupToken", "Right");
+
+                    b.HasIndex("GroupToken", "Right");
+
+                    b.ToTable("AccessTagDelegations");
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.AccessTagGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ChangedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GroupToken")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<bool>("KeepReadAfterHandOff")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TagId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TagId", "GroupToken")
+                        .IsUnique();
+
+                    b.ToTable("AccessTagGrants");
+                });
+
             modelBuilder.Entity("Scrinium.Core.Models.Acl", b =>
                 {
                     b.Property<Guid>("Id")
@@ -102,12 +163,25 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("SourceRuleId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SourceTagId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("SourceTagId")
+                        .HasFilter("\"SourceRuleId\" IS NOT NULL");
 
                     b.HasIndex("PrincipalToken", "Level");
 
                     b.HasIndex("ResourceId", "PrincipalToken")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasDatabaseName("IX_Acls_Direct")
+                        .HasFilter("\"SourceRuleId\" IS NULL");
+
+                    b.HasIndex("ResourceId", "PrincipalToken", "Source", "SourceRuleId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Acls_FromTag")
+                        .HasFilter("\"SourceRuleId\" IS NOT NULL");
 
                     b.ToTable("Acls");
                 });
@@ -696,6 +770,9 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -779,6 +856,24 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.HasIndex("RequestedAt");
 
                     b.ToTable("SearchIndexRebuilds");
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.AccessTagDelegationEntry", b =>
+                {
+                    b.HasOne("Scrinium.Core.Models.Tag", null)
+                        .WithMany()
+                        .HasForeignKey("TagId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.AccessTagGrant", b =>
+                {
+                    b.HasOne("Scrinium.Core.Models.Tag", null)
+                        .WithMany()
+                        .HasForeignKey("TagId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Scrinium.Core.Models.Acl", b =>

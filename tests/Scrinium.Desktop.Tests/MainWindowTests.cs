@@ -1780,7 +1780,8 @@ public sealed partial class MainWindowTests
         new SystemHealthViewModel(apiClient, settingsClock ?? new FakeTimeProvider()),
         new SearchIndexViewModel(apiClient, settingsClock ?? new FakeTimeProvider()),
         new TagListViewModel(apiClient, lists, settingsClock ?? new FakeTimeProvider()),
-        new DocumentTypeListViewModel(apiClient, lists, settingsClock ?? new FakeTimeProvider())),
+        new DocumentTypeListViewModel(apiClient, lists, settingsClock ?? new FakeTimeProvider()),
+        new AccessTagListViewModel(apiClient, lists, settingsClock ?? new FakeTimeProvider())),
       new HelpViewModel((options ?? ClientOptions).Value.UserGuideUrl, notices ?? new Mock<IThirdPartyNotices>().Object, "1.0.0 (abc1234)"));
     MainWindow window = new() { DataContext = viewModel };
 

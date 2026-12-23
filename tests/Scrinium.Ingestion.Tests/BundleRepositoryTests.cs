@@ -40,6 +40,26 @@ public sealed class BundleRepositoryTests : IDisposable
   }
 
   [Fact]
+  public async Task GetByIdAsync_RowsPerSource_LoadsEachRowAndEachTokenOnce()
+  {
+    Bundle bundle = await AddBundleAsync();
+    Identity grant = Identity.FromGuid(Guid.NewGuid());
+    Identity tag = Identity.FromGuid(Guid.NewGuid());
+    AccessEntry direct = new("group_staff", AccessLevel.Read, AclSource.Person);
+    AccessEntry fromTag = new("group_staff", AccessLevel.Write, AclSource.TagGrant, grant, tag);
+    await _aclRepository.AddAsync(bundle.Id, [direct, fromTag], DateTimeOffset.UnixEpoch, null, TestContext.Current.CancellationToken);
+    _database.Context.ChangeTracker.Clear();
+
+    Bundle? loaded = await _repository.GetByIdAsync(bundle.Id, TestContext.Current.CancellationToken);
+    Bundle many = Assert.Single(await _repository.GetByIdsAsync([bundle.Id], TestContext.Current.CancellationToken));
+
+    Assert.NotNull(loaded);
+    Assert.Equal([direct, fromTag], loaded.AccessEntries.OrderBy(e => e.Source));
+    Assert.Equal([direct, fromTag], many.AccessEntries.OrderBy(e => e.Source));
+    Assert.Equal(["group_staff"], loaded.AllowedAccessTokens);
+  }
+
+  [Fact]
   public async Task GetByIdAsync_Unknown_ReturnsNull()
   {
     Assert.Null(await _repository.GetByIdAsync(Identity.FromGuid(Guid.NewGuid()), TestContext.Current.CancellationToken));

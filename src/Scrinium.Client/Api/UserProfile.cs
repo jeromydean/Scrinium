@@ -15,6 +15,9 @@ public sealed record UserProfile(Guid PrincipalId, string DisplayName, IReadOnly
   /// <summary>Keeping the tag and document type lists in Settings (POC-5, the Records manager).</summary>
   public const string MetadataManage = "metadata.manage";
 
+  /// <summary>Keeping the Access tags in Settings (POC-5b, the Access administrator).</summary>
+  public const string AccessTagsManage = "access-tags.manage";
+
   /// <summary><c>true</c> when the caller has <paramref name="permission"/>.</summary>
   public bool Has(string permission) => Permissions.Contains(permission, StringComparer.Ordinal);
 }
