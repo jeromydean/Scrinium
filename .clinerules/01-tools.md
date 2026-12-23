@@ -37,8 +37,9 @@ Don't use `fetch_web_content` or `skills` unless the user asks. No MCP servers a
 
 ### Quotes and backslashes
 
-Lines containing `\"`, `\\` or regex are where `old_text` most often fails to match.
+Lines containing `\"`, `\\`, `\n`, `\t`, regex, PowerShell backticks (`` ` ``) or ANSI codes (`\e[`, `\x1b[`) are where `old_text` most often fails to match.
 
+- **Copy escapes as written.** If `read_files` shows `\n`, `old_text` has the two characters `\` and `n`, not a line break. Never double or drop backslashes, and never turn `\t` into a tab.
 - **Anchor around them.** Choose `old_text` from nearby lines that contain no quotes or backslashes, and include the tricky line in `new_text` only.
 - **Avoid creating them.** Don't hand-write escaped JSON or query strings in C#. Use `JsonSerializer` or a raw string literal (`"""..."""`) instead (see AGENTS.md). In YAML, leave values unquoted unless they need quotes, and never end a line with `\`.
 - For a small file (under ~150 lines) that keeps failing, replace the whole file: `editor` with `path` and the full `new_text`, and no `old_text`.
