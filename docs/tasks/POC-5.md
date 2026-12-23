@@ -1,8 +1,8 @@
 # POC-5: Document properties (title, type, tags)
 
-**PLAN item:** Roadmap §0, milestone POC-5: ING-2 (narrowed to the document type), TITLE-1, LATER-1, UI-26 (the result checkboxes and selection bar, which come with the first bulk action) and UI-21's tag and set type actions (both added by the user 2026-12-23) (one spec for the milestone). **Status:** reviewed by the user 2026-12-23; slices 1 to 4 built (slice checks passed), stopped for the user's review before slice 5. Written 2026-12-23 while POC-4 was being built; the user answered the open questions the same day and, after an end-user review of the draft, added type and tags at upload, bulk tagging and the visibility fixes (**Decided at review**). Choices this spec makes on its own are in **Choices to review**. Anything settled during the build goes in **Decided during build**.
+**PLAN item:** Roadmap §0, milestone POC-5: ING-2 (narrowed to the document type), TITLE-1, LATER-1, UI-26 (the result checkboxes and selection bar, which come with the first bulk action) and UI-21's tag and set type actions (both added by the user 2026-12-23) (one spec for the milestone). **Status:** reviewed by the user 2026-12-23; slices 1 to 4 built (slice checks passed), stopped for the user's review before slice 5. A second end-user review the same day added decision 11 (two kinds of tag; Tags created by anyone with Write while tagging), built in slices 5 and 6, with Access tags left to POC-5b. Written 2026-12-23 while POC-4 was being built; the user answered the open questions the same day and, after an end-user review of the draft, added type and tags at upload, bulk tagging and the visibility fixes (**Decided at review**). Choices this spec makes on its own are in **Choices to review**. Anything settled during the build goes in **Decided during build**.
 
-**Goal:** A person with Write on a document gives it a title, a document type and tags in the inspector, picks a type and tags as they upload, or tags and types many selected search results at once. Each field saves on its own, and the inspector tells them when someone else changed the same document. Search finds documents by title, filters by type and tags, and shows them on every result. A Records manager keeps the lists of tags and document types in Settings. Every change is an outbox event with AUDIT-0's who, when and from where.
+**Goal:** A person with Write on a document gives it a title, a document type and tags in the inspector, picks a type and tags as they upload, or tags and types many selected search results at once. Each field saves on its own, and the inspector tells them when someone else changed the same document. Search finds documents by title, filters by type and tags, and shows them on every result. People with Write create tags as they tag; a Records manager curates the tags and keeps the document-type list in Settings. Every change is an outbox event with AUDIT-0's who, when and from where.
 
 **Needs:** POC-3 (permissions, `ICurrentPrincipal`, AUDIT-0's actor) and **POC-4** (the Settings area and its navigation, `GET /api/me` with the caller's permissions, the index behind an alias with `EnsureSchemaAsync` adding new fields). If POC-4 changed a name this spec uses, follow POC-4's code and note it in **Decided during build**.
 
@@ -21,6 +21,8 @@ Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev st
 5. **Type and tags at upload, and bulk tagging** (UI-26's selection).
 6. **Settings pages** for tags and document types, and the live check.
 
+Slice 5 also builds creating Tags from the "+ Add" picker (decision 11).
+
 ## What exists (read before writing code)
 
 - **Bundle** (`Core/Models/Bundle.cs`): id, document number, created, updated, ACL entries loaded by the repository. No title, type or tags.
@@ -37,7 +39,7 @@ Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev st
 
 1. **No document date.** The bundle gets no date of its own. Upload date and the file's created and modified dates already exist; the date a document is about comes from FIELD-1's typed date fields (POC-7), and UI-24 settles which date its timeline uses. ING-2 is narrowed to the document type. Correspondent stays a record type (REC-1).
 2. **Document types are a flat list.** A bundle has at most one type, stored as the type's id, so a hierarchy could come later without changing stored data.
-3. **The lists are kept by admins only:** a new permission `metadata.manage` in a new default role, **Records manager**. People with Write on a document pick from the lists; they can't add to them. The dev stack maps `scrinium-admins` to the role in configuration; the bootstrap group (Access and System administrator) is unchanged.
+3. **The lists are kept by admins only:** a new permission `metadata.manage` in a new default role, **Records manager**. People with Write on a document pick from the lists; they can't add to them. The dev stack maps `scrinium-admins` to the role in configuration; the bootstrap group (Access and System administrator) is unchanged. *(Changed for tags by decision 11: anyone with Write creates Tags while tagging; the Records manager curates them and still keeps the document-type list alone.)*
 4. **Removing a tag or type: archive, or delete when unused.** Archived ones disappear from pickers but stay on their documents and in filters, and can be restored. Delete is refused while any document uses it. Merging tags is a later item (TAG-1, new).
 5. **Filters now, counts in POC-6.** POC-5 adds type and tag filters to the API and the filter panel without counts; POC-6 adds counts to them.
 6. **Each field saves on its own.** Picking a type saves it; adding or removing a tag saves it; the title saves on Enter or when focus leaves the field; Esc cancels. One event per change.
@@ -49,12 +51,18 @@ Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev st
    - network or server error: the text stays and the notice offers Retry.
 
    Notices are announced to screen readers. Nothing polls: the inspector reloads the document's properties when its tab is opened or activated and when an edit starts.
-9. **Tags will route documents between departments; POC-5 prepares for it, a new milestone builds it.** The user's use: a department hands a document to the next one by tagging it, and two departments may work it at once (two tags). That needs tags that grant access, so a new milestone after POC-5, **POC-5b: routing tags** (item SEC-5a, split out of SEC-5), builds: a rule per tag set by an Access administrator (the tag grants a fixed group a fixed level while present), per-tag delegation of who may add and who may remove it, removal taking back exactly what the tag granted (`AclSource.TagRule` with the rule id, POC-3), and audit. In POC-5 tags grant nothing, but every tag change asks one policy whether this caller may **add** or **remove** this tag, and the client shows only what the policy allows, so POC-5b plugs in without changing POC-5's code paths.
+9. **Tags will route documents between departments; POC-5 prepares for it, a new milestone builds it.** The user's use: a department hands a document to the next one by tagging it, and two departments may work it at once (two tags). That needs tags that grant access, so a new milestone after POC-5, **POC-5b: routing tags** (item SEC-5a, split out of SEC-5), builds: a rule per tag set by an Access administrator (the tag grants a fixed group a fixed level while present), per-tag delegation of who may add and who may remove it, removal taking back exactly what the tag granted (`AclSource.TagRule` with the rule id, POC-3), and audit. In POC-5 tags grant nothing, but every tag change asks one policy whether this caller may **add** or **remove** this tag, and the client shows only what the policy allows, so POC-5b plugs in without changing POC-5's code paths. *(Refined by decision 11: only Access tags, a separate kind, route documents and grant access.)*
 10. **From the end-user review (the user, 2026-12-23):**
     - **Visible, not hidden:** controls a person can't use are shown disabled with a tooltip that says why ("No tags yet; a Records manager adds them in Settings → Tags", "You can view this document but not change it"), never hidden. Every save shows **"Saved · Undo"** for a few seconds; Undo saves the previous value (through the same version check). The title is edited with the pencil or F2 only, never by clicking the title, so selecting and copying it stays safe.
     - **Filter clarity:** the Tags filter is labelled "Any of these tags"; a tag chip anywhere (result row, preview, inspector) filters search by that tag when clicked; the filter panel has "Show archived" for tags and types.
     - **Type and tags at upload** for people (Import services stay IMPORT-1, was IMPORT-2), checked by the same `TagChangePolicy`.
     - **Bulk tagging:** select search results and add or remove tags or set the type on all of them at once. This builds UI-26's checkboxes and selection bar.
+11. **Two kinds of tag, and Tags created while tagging** (second end-user review, the user, 2026-12-23):
+    - **Tags and Access tags.** A tag's kind is set when it is created and never changes. A **Tag** classifies documents and filters search, nothing else: it never grants or restricts access and never drives retention, whatever rules are added later. An **Access tag** is the only kind that rules (SEC-5a, SEC-5) and retention (RET-1) can attach to. Access administrators create Access tags; they show with a shield icon wherever tags show, and adding or removing one first says what will change ("Coding gets Write while this tag is on"). To give the documents carrying a Tag an access effect, an admin creates an Access tag and applies it to those documents, explicitly and audited (SEC-5). Why: people can see what a tag does before they use it, and a Tag used casually on thousands of documents can never start granting access.
+    - **POC-5 builds Tags only.** Every tag POC-5 creates is a Tag. The kind, Access tags and their admin page come with POC-5b, where they first do something. `TagChangePolicy` stays the one place that decides: Write for Tags; per-tag delegation for Access tags (POC-5b).
+    - **Anyone with Write creates Tags while tagging** (changes decision 3 for tags). The "+ Add" picker (inspector, upload strip, bulk Tag) shows matching tags as you type, with **Create "…"** as the last entry, never the first. A Records manager still renames, recolours, archives and deletes them, and later merges them (TAG-1).
+    - **Tag names are visible to everyone** (every signed-in user gets the list), so the create entry says so.
+    - **Shared tags only;** personal tags are a later item (TAG-3).
 
 ## Slice 1: Lists and permissions
 
@@ -139,8 +147,16 @@ Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev st
 
 **Done when (slice 4):** view model tests (Moq `IScriniumApiClient`): save on Enter and on focus loss, Esc cancels, clearing; type picked and cleared; tag added and removed; ✕ hidden where `canRemove` is false; "+ Add" and the pencil disabled with the right tooltip for each reason; "Saved · Undo" after each save and Undo restoring the old value (title, type, tag); F2 starts editing and clicking the title doesn't; a chip click opens Search with the tag filter; reload on activation and on edit start and not otherwise; 412 with the same field (notice; Use mine sends the new version; Keep theirs drops the text), 412 with another field (silent resave, note), a second 412 (notice), 404, 403 and a network error; read-only without Write. Headless `MainWindowTests`-style tests with real clicks and keys and screenshots (editing, the conflict notice, read-only), light and dark. Definition of done passes.
 
-## Slice 5: Type and tags at upload, and bulk tagging
+## Slice 5: Type and tags at upload, bulk tagging, and creating tags
 
+0. **Docs first** (decision 11):
+   - In `docs/ARCHITECTURE.md`:
+     - Add to D7 that a tag's kind is fixed at creation, that rules and retention attach only to Access tags, and that Tags never affect access.
+     - Reword the row "Tags on the bundle; changing access-relevant tags needs more than Write" to: Tags need Write; Access tags need Manage or that tag's delegation.
+     - Reword "Lists kept by Records managers" so that Tags are created by anyone with Write and curated by a Records manager.
+     - Make the reason "because tags can grant access" (source metadata row) about Access tags.
+     - Reword the Tag glossary entry (created by anyone with Write, curated by a Records manager, never affects access) and add an Access tag entry beside it.
+   - Make sure `PLAN.md` already says the same in SEC-5a, SEC-5, RET-1 and IMPORT-1 (updated at the review).
 1. **At upload (API):** the upload form (`DocumentEndpoints`) takes optional `documentTypeId` and repeated `tag` fields.
    - Only for a new document: with `bundleId` (appending to a document) they're refused with 400. An Import service caller sending them gets 403 (IMPORT-1, was IMPORT-2).
    - Checked before the file is stored: unknown or archived ids → 400; each tag through `TagChangePolicy` with the level the uploader gets on the new bundle (Manage for a person), refused → 403 with the reason.
@@ -151,32 +167,52 @@ Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev st
    - `POST /api/bundles/tags` with `bundleIds` (1 to 100), `add` and `remove` (tag ids) → per document: `changed` (the tags actually added and removed), `unchanged`, `forbidden` (with the reason) or `notFound` (missing or not visible, the same answer as for one document).
    - `POST /api/bundles/document-type` with `bundleIds` and `documentTypeId` (or null) → per document: `changed` (with the old type), `unchanged`, `forbidden`, `notFound`. No `If-Match`: choosing a type for a selection is an explicit choice for all of them (see **Choices to review** 11). It bumps each version, so an inspector open on one of them gets a 412 on its next type save and shows who changed it.
 5. **Bulk in the desktop:** **Tag** opens the tag list with add and remove (a tag already on some selected documents shows as partly applied); **Set type** opens the type picker. The result shows in the selection bar: "Tagged 38 documents · 2 couldn't be changed · Undo". Clicking "2 couldn't be changed" lists them by title with the reason. Undo reverses exactly what changed (the tags in `changed`; each document back to its old type, grouped by type). The result rows update in place.
+6. **Creating Tags while tagging** (decision 11):
+   - **API:** `POST /api/tags` (name and colour; description optional) for any signed-in person. An Import service caller gets 403.
+     - Same validation as the admin create (400). A duplicate name is 409, with the existing tag (id, name, colour, archived) in the body.
+     - Writes `TagDefinitionChanged` (`Created`) with the actor and drops the name cache, like the admin writes.
+     - It doesn't check Write on a document, because the upload strip has none yet. A Tag nobody applies changes nothing, and a Records manager can delete unused ones.
+   - **`tags/addable`** adds `canCreate`: Write on the document, and the caller isn't an Import service. When it is true, `NoTags` no longer disables "+ Add"; the picker opens with only the create entry. `NotAllowed` stays as it is.
+   - **The picker** (inspector, upload strip, bulk Tag):
+     - Matches names as you type, ignoring case.
+     - Its last entry is **Create "<text>"**, offered only when no tag has that exact name ignoring case. Enter on a match adds the match and never creates.
+     - Creating offers the palette as swatches, with the colour that the fewest active tags use chosen by default, and shows the line "Tag names are visible to everyone".
+     - The new tag is then applied: added in the inspector, kept in the upload strip, put in the add list for bulk. `MetadataLists` refreshes.
+     - A 409 with an active tag adds that tag. With an archived one, it says "A tag with this name is archived; a Records manager can restore it in Settings → Tags".
 
 **Done when (slice 5):**
 - Service and endpoint tests: upload with type and tags (set on the new bundle with events and the uploader's actor; refused when appending, from an Import service, with unknown or archived ids, or refused by the policy; nothing stored on a refusal); bulk tags and bulk type (per-document results for changed, unchanged, forbidden and not found; one event set per changed document; limits 1 to 100; a document not visible answers `notFound`, never `forbidden`).
 - A container test that an upload with a type and tags is indexed with them once its sheets arrive.
 - View model tests: the upload strip (applies to dropped and picked files, stays until cleared, shown on rows and in the timeline); selection (toggle, range, the 100 limit, cleared on a new query); bulk Tag and Set type with partial results, the failure list and Undo.
 - Headless tests with real clicks and keys and screenshots (the upload strip, the selection bar with a partial result), light and dark.
+- Creating tags:
+  - Endpoint tests: a person creates a tag (201, event with the actor); an Import service gets 403; validation errors give 400; a duplicate name gives 409 with the existing tag; `canCreate` on `tags/addable`.
+  - View model tests: Create is offered last and never first; an exact name match hides it; Enter adds the match; the default colour; a 409 with an active or an archived tag; not offered with `NotAllowed`.
+  - A headless screenshot of the picker showing the create entry.
+- `docs/ARCHITECTURE.md` updated as in step 0.
 - `SelectResult` planned part removed. Definition of done passes, container tests included.
 
 ## Slice 6: Settings pages and live check
 
 1. **Admin rail:** enabled for callers with `system.health` **or** `metadata.manage`; the Settings navigation enables each page for its own permission (System status and Search index for `system.health`, Tags and Document types for `metadata.manage`); the rest stay planned.
 2. **Tags page** (`TagListViewModel`, `Views/Settings/TagsView.axaml`), as in the concept but with only what POC-5 builds:
-   - The list: tag chip, description, documents (the use count), archived shown as such (a "Show archived" switch, off by default).
+   - The list: tag chip, description, documents (the use count), created by (people create tags as they tag, decision 11), archived shown as such (a "Show archived" switch, off by default).
    - **New tag** and a side panel: name, colour (the palette as swatches), description, Save and Cancel; Archive or Restore; Delete (only with no documents; otherwise disabled with "Used by 12 documents; archive it instead").
-   - The concept's Access rules (SEC-5a) and Retention (RET-1) sections show as planned sections; **Merge** is a planned button naming TAG-1. The concept's "Add automatically" is left out (no PLAN item behind it).
+   - **Merge** is a planned button naming TAG-1.
+   - The concept's Access rules and Retention sections are left off this page. They belong to Access tags (decision 11), which POC-5b adds with their own page.
+   - The concept's "Add automatically" is left out. Tag suggestions are TAG-2, after the POC.
 3. **Document types page** (`DocumentTypeListViewModel`, `Views/Settings/DocumentTypesView.axaml`): the same without colour.
 4. Retarget planned parts: the rail's `Tags` names only UI-22 (see **Choices to review** 7); Settings Tags and Document types entries are enabled; callers with neither permission have no Admin entry on the rail (hidden, not planned; decided by the user 2026-12-23).
 5. **Live check `document-properties`** (copy `ThumbnailStripCheck`; register in `Program.Checks`):
    - `admin` (Records manager in dev) opens Admin → Tags and creates a tag named with the run's id, then a document type the same way.
    - Chooses the type and the tag in the upload strip and uploads two documents: both rows show them. Clears the strip and uploads a third.
    - Opens the third, sets a title, the type and the tag in the inspector; "Saved · Undo" shows; Undo on the title restores the fallback, and the title is set again.
+   - Creates a second tag from the inspector's "+ Add" by typing a new name and choosing **Create "…"**. The tag is on the document and appears in Settings → Tags with its creator. Typing the first tag's name in a different case offers no Create entry.
    - Searches for a word of the title: the document is found and shows the title, type and tag on its row; clicking the tag chip filters by it, and all three documents are found; filters by another type: none found.
    - Selects the three results and removes the tag with **Tag**: "Untagged 3 documents"; Undo puts it back.
    - Changes the title through the API with the current version (a second writer), then edits the title in the UI: the conflict notice shows; **Keep theirs** shows the other title.
    - `user` (Read through the default group) opens the same document: the pencil and "+ Add" are disabled with "You can view this document but not change it"; selecting it and choosing **Tag** reports it as couldn't be changed; Admin disabled.
-   - At the end it archives its tag and type, so repeated runs don't fill the pickers.
+   - At the end it archives its tags and type, so repeated runs don't fill the pickers.
    - Screenshots of the inspector (editing, "Saved · Undo", conflict, read-only), the result row, the upload strip, the selection bar and both Settings pages, looked at.
 
 **Done when (slice 6):** view model tests for both pages (create, rename, archive, restore, delete disabled while used, duplicate name error); headless tests with real clicks and screenshots, light and dark; the live check passes on the dev stack with its screenshots looked at; the planned parts of ING-2, TITLE-1, LATER-1 and UI-26 enabled or retargeted and their `PlannedFeatures` entries removed (the live-check script fails otherwise); Definition of done passes, container tests included.
@@ -186,9 +222,10 @@ Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev st
 - A document date (decision 1); typed fields (FIELD-1); correspondent and records (REC-1).
 - Facet counts (POC-6); a tags browser on the rail (UI-22).
 - Hierarchical types or tags; merging tags (TAG-1).
-- Tags that grant access, tag rules and per-tag delegation (POC-5b, SEC-5a; only `TagChangePolicy`'s hook is built); restricting tags and the rest of SEC-5; retention by tag (RET-1).
+- Access tags (decision 11): the kind, tag rules, per-tag delegation and their admin page (POC-5b, SEC-5a; only `TagChangePolicy`'s hook is built); restricting tags and the rest of SEC-5; retention by Access tag (RET-1).
+- Personal tags (TAG-3); "All of these" and "None of these" tag filters and "No tags" (SEARCH-23); tagging from the keyboard in the result list (UI-31); "pick one" tag groups (TAG-4).
 - Edit locks, check-out, presence and pushed updates (NOTIFY-1).
-- Type or tags from Import services (IMPORT-1, was IMPORT-2); selecting every result of a search beyond the loaded ones; UI-21's other bulk actions (change access, download, merge and move); tag suggestions (the concept's "Suggested: tag Finance" has no PLAN item).
+- Type or tags from Import services (IMPORT-1, was IMPORT-2); selecting every result of a search beyond the loaded ones; UI-21's other bulk actions (change access, download, merge and move); tag suggestions (the concept's "Suggested: tag Finance", TAG-2 after the POC).
 - The rest of the Settings area (UI-22); a web client view.
 
 ## Choices to review
