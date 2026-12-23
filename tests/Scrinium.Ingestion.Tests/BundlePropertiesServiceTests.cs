@@ -225,6 +225,76 @@ public sealed class BundlePropertiesServiceTests : IDisposable
     Assert.False(await Db.BundleTags.AnyAsync(TestContext.Current.CancellationToken));
   }
 
+  [Fact]
+  public async Task ChangeTagsAsync_AddAndRemove_ReportsOnlyRealChangesWithOneEventEachAndOneReindex()
+  {
+    Identity bundle = await AddBundleAsync(AccessLevel.Write);
+    Identity kept = await AddTagAsync("Kept");
+    Identity gone = await AddTagAsync("Gone");
+    Identity added = await AddTagAsync("Added");
+    Identity absent = await AddTagAsync("Absent");
+    await _service.AddTagAsync(bundle, Alice(), kept, TestContext.Current.CancellationToken);
+    await _service.AddTagAsync(bundle, Alice(), gone, TestContext.Current.CancellationToken);
+
+    BundleTagsResult result = await _service.ChangeTagsAsync(bundle, Alice(), [kept, added], [gone, absent], TestContext.Current.CancellationToken);
+
+    Assert.Equal((BundleEditStatus.Ok, true), (result.Status, result.Changed));
+    Assert.Equal([added], result.Added);
+    Assert.Equal([gone], result.Removed);
+    List<Identity> stored = await Db.BundleTags.AsNoTracking().Select(t => t.TagId).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(new[] { added, kept }.OrderBy(id => id.Value), stored.OrderBy(id => id.Value));
+    Assert.Equal(3, (await EventsAsync(OutboxMessageTypes.BundleTagged)).Count);
+    Assert.Single(await EventsAsync(OutboxMessageTypes.BundleUntagged));
+    Assert.Equal(3, (await EventsAsync(OutboxMessageTypes.BundleIndexed)).Count);
+  }
+
+  [Fact]
+  public async Task ChangeTagsAsync_NothingToDo_IsOkUnchangedWithoutEvents()
+  {
+    Identity bundle = await AddBundleAsync(AccessLevel.Write);
+    Identity tag = await AddTagAsync("Absent");
+
+    BundleTagsResult result = await _service.ChangeTagsAsync(bundle, Alice(), [], [tag], TestContext.Current.CancellationToken);
+
+    Assert.Equal((BundleEditStatus.Ok, false), (result.Status, result.Changed));
+    Assert.Empty(await EventsAsync(OutboxMessageTypes.BundleIndexed));
+  }
+
+  [Fact]
+  public async Task ChangeTagsAsync_OneArchivedTagToAdd_ChangesNothing()
+  {
+    Identity bundle = await AddBundleAsync(AccessLevel.Write);
+    Identity fine = await AddTagAsync("Fine");
+    Identity archived = await AddTagAsync("Old", archived: true);
+
+    BundleTagsResult result = await _service.ChangeTagsAsync(bundle, Alice(), [fine, archived], [], TestContext.Current.CancellationToken);
+
+    Assert.Equal(BundleEditStatus.Invalid, result.Status);
+    Assert.False(await Db.BundleTags.AnyAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task ChangeTagsAsync_ReadOnlyAndInvisible_AreForbiddenAndNotFound()
+  {
+    Identity bundle = await AddBundleAsync(AccessLevel.Read);
+    Identity tag = await AddTagAsync("Finance");
+
+    BundleTagsResult readOnly = await _service.ChangeTagsAsync(bundle, Alice(), [tag], [], TestContext.Current.CancellationToken);
+    BundleTagsResult invisible = await _service.ChangeTagsAsync(bundle, new AccessCaller(TestPrincipals.Bob, [TestPrincipals.BobToken], false), [tag], [], TestContext.Current.CancellationToken);
+
+    Assert.Equal((BundleEditStatus.Forbidden, TagChangePolicy.ReadOnlyReason), (readOnly.Status, readOnly.Message));
+    Assert.Equal(BundleEditStatus.NotFound, invisible.Status);
+  }
+
+  [Fact]
+  public async Task ChangeTagsAsync_SameTagAddedAndRemoved_ThrowsArgumentException()
+  {
+    Identity bundle = await AddBundleAsync(AccessLevel.Write);
+    Identity tag = await AddTagAsync("Finance");
+
+    await Assert.ThrowsAsync<ArgumentException>(() => _service.ChangeTagsAsync(bundle, Alice(), [tag], [tag], TestContext.Current.CancellationToken));
+  }
+
   private static AccessCaller Alice() => new(TestPrincipals.Alice, [TestPrincipals.AliceToken], ManageAny: false);
 
   private async Task<Identity> AddBundleAsync(AccessLevel aliceLevel)

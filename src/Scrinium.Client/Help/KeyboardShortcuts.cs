@@ -24,6 +24,7 @@ public static class KeyboardShortcuts
       new("Enter", "Open the selected result"),
       new("Ctrl+Enter or middle click", "Open the result beside the search"),
       new("Esc", "Close the preview"),
+      new("Space, Shift+Space", "Select the result, select the range from the last selected"),
     ]),
     new("Document",
     [

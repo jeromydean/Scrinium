@@ -2,6 +2,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Client.Api;
 using Scrinium.Client.Authentication;
+using Scrinium.Client.Metadata;
 using Scrinium.Client.Processing;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
@@ -23,7 +24,7 @@ public sealed class ProcessingViewModelTests : IDisposable
       .ReturnsAsync(UploadTestData.List());
     _api.Setup(a => a.GetUploadAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((Guid jobId, CancellationToken _) => new UploadDetails(UploadTestData.Entry(jobId: jobId), []));
-    _upload = new UploadViewModel(_api.Object, new Mock<IFilePicker>().Object, new FakeTimeProvider());
+    _upload = new UploadViewModel(_api.Object, new Mock<IFilePicker>().Object, new FakeTimeProvider(), new UploadChoiceViewModel(_api.Object, new MetadataLists(_api.Object, TimeProvider.System)));
     _viewModel = new ProcessingViewModel(_api.Object, _authentication.Object, _upload, _time);
   }
 
@@ -299,7 +300,7 @@ public sealed class ProcessingViewModelTests : IDisposable
   [Fact]
   public async Task UploadAccepted_WhileHidden_RefreshesAtOnce()
   {
-    _api.Setup(a => a.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+    _api.Setup(a => a.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
     _api.Setup(a => a.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Processing, null));
 
@@ -309,10 +310,57 @@ public sealed class ProcessingViewModelTests : IDisposable
   }
 
   [Fact]
+  public async Task Rows_UploadGivenATagHere_ShowItOnTheRowAndTheTimeline()
+  {
+    Guid jobId = Guid.NewGuid();
+    TagSummary finance = new(Guid.NewGuid(), "Finance", "blue", null, false);
+    _api.Setup(a => a.GetTagsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new MetadataList<TagSummary>([finance], "t1"));
+    _api.Setup(a => a.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new UploadAccepted(jobId, Guid.NewGuid(), 1));
+    _api.Setup(a => a.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Processing, null));
+    await _upload.Choice.OpenTagPickerCommand.ExecuteAsync(null);
+    await _upload.Choice.TagPicker.PickCommand.ExecuteAsync(finance);
+    await _upload.UploadFilesCommand.ExecuteAsync(new IUploadSource[] { new InMemoryUploadSource("a.pdf", [0x25, 0x50, 0x44, 0x46]) });
+    Answer(UploadListFilter.All, UploadTestData.List(UploadTestData.Entry("a.pdf", jobId: jobId), UploadTestData.Entry("other.pdf")));
+
+    _viewModel.IsShown = true;
+    await WaitUntilAsync(() => _viewModel.Rows.Count == 2);
+    _viewModel.SelectedRow = _viewModel.Rows.Single(r => r.JobId == jobId);
+
+    Assert.True(_viewModel.Rows.Single(r => r.JobId == jobId).HasGiven);
+    Assert.False(_viewModel.Rows.Single(r => r.JobId != jobId).HasGiven);
+    Assert.Equal("Finance", _viewModel.Timeline.Given?.Text);
+    Assert.True(_viewModel.Timeline.HasGiven);
+  }
+
+  [Fact]
+  public async Task Rows_ListedBeforeTheUploadWasAccepted_PickUpWhatItWasGivenOnTheNextRefresh()
+  {
+    Guid jobId = Guid.NewGuid();
+    TagSummary finance = new(Guid.NewGuid(), "Finance", "blue", null, false);
+    _api.Setup(a => a.GetTagsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new MetadataList<TagSummary>([finance], "t1"));
+    _api.Setup(a => a.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new UploadAccepted(jobId, Guid.NewGuid(), 1));
+    _api.Setup(a => a.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Processing, null));
+    Answer(UploadListFilter.All, UploadTestData.List(UploadTestData.Entry("a.pdf", jobId: jobId)));
+    _viewModel.IsShown = true;
+    await WaitUntilAsync(() => _viewModel.Rows.Count == 1);
+    _viewModel.SelectedRow = _viewModel.Rows[0];
+    Assert.False(_viewModel.Rows[0].HasGiven);
+    await _upload.Choice.OpenTagPickerCommand.ExecuteAsync(null);
+    await _upload.Choice.TagPicker.PickCommand.ExecuteAsync(finance);
+
+    await _upload.UploadFilesCommand.ExecuteAsync(new IUploadSource[] { new InMemoryUploadSource("a.pdf", [0x25, 0x50, 0x44, 0x46]) });
+    await WaitUntilAsync(() => _viewModel.Rows[0].HasGiven);
+
+    Assert.Equal("Finance", _viewModel.Timeline.Given?.Text);
+  }
+
+  [Fact]
   public async Task LocalUploads_FilesWithoutAJob_ShowUntilTheyAreAccepted()
   {
     TaskCompletionSource<UploadAccepted> accepted = new();
-    _api.Setup(a => a.UploadAsync(It.IsAny<Stream>(), "a.pdf", It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(accepted.Task);
+    _api.Setup(a => a.UploadAsync(It.IsAny<Stream>(), "a.pdf", It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>())).Returns(accepted.Task);
     _api.Setup(a => a.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Processing, null));
 
     Task uploading = _upload.UploadFilesCommand.ExecuteAsync(new IUploadSource[]

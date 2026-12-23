@@ -69,6 +69,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Upload.Finished += OnUploadFinished;
     Documents.PropertyChanged += OnDocumentsPropertyChanged;
     Documents.TagFilterRequested += OnDocumentTagFilterRequested;
+    Documents.TagCreated += (_, _) => _ = Search.Lists.LoadAsync();
     Processing.OpenRequested += OnProcessingOpenRequested;
     Settings.ProcessingRequested += OnSettingsProcessingRequested;
     RefreshSignedIn();

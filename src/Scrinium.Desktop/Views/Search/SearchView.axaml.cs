@@ -15,7 +15,7 @@ namespace Scrinium.Desktop.Views.Search;
 /// thumbnails load only then, UI-10), opens the selected result on a double-click or Enter (beside
 /// the open documents on Ctrl+Enter or a middle click, UI-19), and closes the preview on Escape. In a
 /// narrow pane, or while a document is beside it, it hides the preview and moves the filter panel over
-/// the results (UI-19).
+/// the results (UI-19). A click on a row's check box or Space ticks the row (UI-26), Shift for a range.
 /// </summary>
 public sealed partial class SearchView : UserControl
 {
@@ -236,19 +236,38 @@ public sealed partial class SearchView : UserControl
     OpenSelectedResult();
   }
 
-  // A middle click on a row opens it beside (UI-19), like Ctrl+Enter.
+  // A middle click on a row opens it beside (UI-19), like Ctrl+Enter. A click on a row's check box ticks it
+  // (UI-26), with Shift the range from the last ticked row, without selecting the row: the view model decides,
+  // so a tick past the limit is refused and the box stays as it was.
   private void OnResultPointerPressed(object? sender, PointerPressedEventArgs e)
   {
-    if (!e.GetCurrentPoint(ResultsList).Properties.IsMiddleButtonPressed
-      || e.Source is not Visual source
+    if (e.Source is not Visual source
       || source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext is not SearchResultItem item
       || ViewModel is not { } viewModel)
     {
       return;
     }
 
-    viewModel.OpenResultBesideCommand.Execute(item);
-    e.Handled = true;
+    PointerPointProperties pointer = e.GetCurrentPoint(ResultsList).Properties;
+    if (pointer.IsMiddleButtonPressed)
+    {
+      viewModel.OpenResultBesideCommand.Execute(item);
+      e.Handled = true;
+    }
+    else if (pointer.IsLeftButtonPressed && source.FindAncestorOfType<CheckBox>(includeSelf: true) is { Name: "ResultSelectBox" })
+    {
+      viewModel.Search.ToggleSelection(item, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+      e.Handled = true;
+    }
+  }
+
+  // Cancel in bulk Tag's list: closes it without changing anything.
+  private void OnBulkTagCancel(object? sender, RoutedEventArgs e)
+  {
+    if (ViewModel is { } viewModel)
+    {
+      viewModel.Search.Bulk.IsTagPopupOpen = false;
+    }
   }
 
   private void OnResultsKeyDown(object? sender, KeyEventArgs e)
@@ -261,6 +280,13 @@ public sealed partial class SearchView : UserControl
     }
     else if (e.Key == Key.Enter && OpenSelectedResult())
     {
+      e.Handled = true;
+    }
+    else if (e.Key == Key.Space && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift
+      && ResultsList.SelectedItem is SearchResultItem focused && ViewModel is { } selectViewModel)
+    {
+      // UI-26: Space ticks the focused row (Shift+Space the range from the last ticked row).
+      selectViewModel.Search.ToggleSelection(focused, e.KeyModifiers == KeyModifiers.Shift);
       e.Handled = true;
     }
     else if (e.Key == Key.Escape && ViewModel is { Search.Preview.IsOpen: true } viewModel)

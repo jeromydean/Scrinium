@@ -211,7 +211,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     Guid jobId = Guid.NewGuid();
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), "Invoice.pdf", "application/pdf", It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(jobId, Guid.NewGuid(), 1));
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), "Invoice.pdf", "application/pdf", It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(jobId, Guid.NewGuid(), 1));
     apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Ready, null));
     AnswerUploads(apiClient, UploadEntryOf("Invoice.pdf", "application/pdf", UploadEntry.ReadyState, null, indexed: true) with { JobId = jobId });
     Mock<IFilePicker> picker = new();
@@ -276,7 +276,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     AnswerUploads(apiClient);
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(new TaskCompletionSource<UploadAccepted>().Task);
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>())).Returns(new TaskCompletionSource<UploadAccepted>().Task);
     Mock<IFilePicker> picker = new();
     picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([UploadSource("a.pdf")]);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object);

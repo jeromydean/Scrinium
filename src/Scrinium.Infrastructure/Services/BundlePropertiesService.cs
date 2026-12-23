@@ -125,60 +125,89 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
 
   private async Task<BundleEditResult> ChangeTagAsync(Identity bundleId, AccessCaller caller, Identity tagId, TagChange change, CancellationToken ct)
   {
+    ArgumentNullException.ThrowIfNull(tagId);
+    BundleTagsResult result = change == TagChange.Add
+      ? await ChangeTagsAsync(bundleId, caller, [tagId], [], ct)
+      : await ChangeTagsAsync(bundleId, caller, [], [tagId], ct);
+    return result.Status == BundleEditStatus.Ok
+      ? new BundleEditResult(BundleEditStatus.Ok, null, [], result.Changed, null)
+      : BundleEditResult.Refused(result.Status, result.Message);
+  }
+
+  /// <inheritdoc />
+  public async Task<BundleTagsResult> ChangeTagsAsync(Identity bundleId, AccessCaller caller, IReadOnlyCollection<Identity> add, IReadOnlyCollection<Identity> remove, CancellationToken ct = default)
+  {
     ArgumentNullException.ThrowIfNull(bundleId);
     ArgumentNullException.ThrowIfNull(caller);
-    ArgumentNullException.ThrowIfNull(tagId);
+    ArgumentNullException.ThrowIfNull(add);
+    ArgumentNullException.ThrowIfNull(remove);
+    if (add.Intersect(remove).Any())
+    {
+      throw new ArgumentException("A tag can't be both added and removed.", nameof(remove));
+    }
 
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
     {
       (Bundle? bundle, BundleEditResult? refused) = await LockForWriteAsync(bundleId, caller, ct, checkWrite: false);
       if (bundle is null)
       {
-        return refused ?? BundleEditResult.Refused(BundleEditStatus.NotFound);
+        return BundleTagsResult.Refused(refused?.Status ?? BundleEditStatus.NotFound, refused?.Message);
       }
 
-      Tag? tag = await _tagRepository.GetAsync(tagId, ct);
-      if (tag is null)
+      List<Identity> wanted = add.Concat(remove).Distinct().ToList();
+      Dictionary<Identity, Tag> tags = (await _tagRepository.GetManyAsync(wanted, ct)).ToDictionary(t => t.Id);
+      if (tags.Count != wanted.Count)
       {
-        return BundleEditResult.Refused(BundleEditStatus.TagNotFound);
+        return BundleTagsResult.Refused(BundleEditStatus.TagNotFound);
       }
 
-      // The policy owns the rule (Write in POC-5; per-tag delegation in POC-5b).
-      TagChangeDecision decision = TagChangePolicy.Allows(tag, change, AccessDecision.LevelFor(bundle.AccessEntries, caller.Tokens), caller.Tokens);
-      if (!decision.Allowed)
+      // Every change is checked before any is made, so a refusal leaves the bundle as it was.
+      AccessLevel? level = AccessDecision.LevelFor(bundle.AccessEntries, caller.Tokens);
+      List<Identity> added = add.Distinct().Where(id => !bundle.TagIds.Contains(id)).ToList();
+      List<Identity> removed = remove.Distinct().Where(bundle.TagIds.Contains).ToList();
+      foreach ((Identity id, TagChange change) in add.Distinct().Select(id => (id, TagChange.Add)).Concat(remove.Distinct().Select(id => (id, TagChange.Remove))))
       {
-        return BundleEditResult.Refused(BundleEditStatus.Forbidden, decision.Reason);
+        // The policy owns the rule (Write in POC-5; per-tag delegation in POC-5b).
+        TagChangeDecision decision = TagChangePolicy.Allows(tags[id], change, level, caller.Tokens);
+        if (!decision.Allowed)
+        {
+          return BundleTagsResult.Refused(BundleEditStatus.Forbidden, decision.Reason);
+        }
       }
 
-      bool present = bundle.TagIds.Contains(tagId);
-      if (change == TagChange.Add && tag.IsArchived && !present)
+      if (added.Any(id => tags[id].IsArchived))
       {
-        return BundleEditResult.Refused(BundleEditStatus.Invalid, ArchivedTagMessage);
+        return BundleTagsResult.Refused(BundleEditStatus.Invalid, ArchivedTagMessage);
       }
 
-      bool changed = change == TagChange.Add ? !present : present;
-      if (changed)
+      if (added.Count > 0 || removed.Count > 0)
       {
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        if (change == TagChange.Add)
+        await _dbContext.BundleTags.AddRangeAsync(added.Select(id => BundleTag.Create(bundleId, id, now, caller.PrincipalId)), ct);
+        foreach (Identity id in removed)
         {
-          await _dbContext.BundleTags.AddAsync(BundleTag.Create(bundleId, tagId, now, caller.PrincipalId), ct);
-          bundle.SetTags(bundle.TagIds.Append(tagId));
-        }
-        else
-        {
-          await _dbContext.BundleTags.Where(t => t.BundleId == bundleId && t.TagId == tagId).ExecuteDeleteAsync(ct);
-          bundle.SetTags(bundle.TagIds.Where(id => id != tagId));
+          await _dbContext.BundleTags.Where(t => t.BundleId == bundleId && t.TagId == id).ExecuteDeleteAsync(ct);
         }
 
+        await _dbContext.SaveChangesAsync(ct);
+        bundle.SetTags(bundle.TagIds.Except(removed).Concat(added));
+
         Actor actor = await _origin.GetActorAsync(ct);
-        string type = change == TagChange.Add ? OutboxMessageTypes.BundleTagged : OutboxMessageTypes.BundleUntagged;
-        await AddAsync(type, OutboxPayload.For(new BundleTagChanged(bundleId.Value, tagId.Value)), actor, now, ct);
+        foreach (Identity id in added)
+        {
+          await AddAsync(OutboxMessageTypes.BundleTagged, OutboxPayload.For(new BundleTagChanged(bundleId.Value, id.Value)), actor, now, ct);
+        }
+
+        foreach (Identity id in removed)
+        {
+          await AddAsync(OutboxMessageTypes.BundleUntagged, OutboxPayload.For(new BundleTagChanged(bundleId.Value, id.Value)), actor, now, ct);
+        }
+
         await AddAsync(OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(bundleId), actor, now, ct);
       }
 
       await transaction.CommitAsync(ct);
-      return new BundleEditResult(BundleEditStatus.Ok, BundleProperties.Of(bundle), [], changed, null);
+      return new BundleTagsResult(BundleEditStatus.Ok, added, removed, null);
     }
   }
 

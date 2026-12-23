@@ -6,9 +6,13 @@ namespace Scrinium.API.Endpoints;
 /// </summary>
 /// <param name="Tags">The tags, by name.</param>
 /// <param name="Reason"><c>null</c> when <paramref name="Tags"/> isn't empty; else <c>NoTags</c>, <c>NotAllowed</c> or <c>AllApplied</c>.</param>
-public sealed record AddableTagsResponse(IReadOnlyList<TagResponse> Tags, string? Reason)
+/// <param name="CanCreate">
+/// Whether the caller may create a Tag from the picker (decision 11): Write on the document, and not an Import service.
+/// With it, <c>NoTags</c> doesn't disable "+ Add": the picker opens with only its create entry.
+/// </param>
+public sealed record AddableTagsResponse(IReadOnlyList<TagResponse> Tags, string? Reason, bool CanCreate)
 {
-  /// <summary>The tag list is empty: a Records manager adds tags in Settings → Tags.</summary>
+  /// <summary>The tag list is empty (with <c>CanCreate</c>, the caller can create the first one).</summary>
   public const string NoTags = "NoTags";
 
   /// <summary>The caller may add none of the tags (e.g. Read only).</summary>
@@ -18,16 +22,17 @@ public sealed record AddableTagsResponse(IReadOnlyList<TagResponse> Tags, string
   public const string AllApplied = "AllApplied";
 
   /// <summary>
-  /// Returns why nothing can be added, or <c>null</c> when something can: <see cref="NoTags"/> without active tags,
-  /// <see cref="NotAllowed"/> when the caller may add none of them, else <see cref="AllApplied"/> when all allowed ones are on.
+  /// Returns why nothing can be added, or <c>null</c> when something can: without active tags <see cref="NoTags"/> for a
+  /// caller who may create one, else <see cref="NotAllowed"/>; <see cref="NotAllowed"/> when the caller may add none of
+  /// them, else <see cref="AllApplied"/> when all allowed ones are on.
   /// </summary>
   /// <exception cref="ArgumentOutOfRangeException">A count is negative or larger than the one before it.</exception>
-  public static string? ReasonFor(int activeCount, int allowedCount, int addableCount)
+  public static string? ReasonFor(int activeCount, int allowedCount, int addableCount, bool canCreate)
   {
     ArgumentOutOfRangeException.ThrowIfNegative(addableCount);
     ArgumentOutOfRangeException.ThrowIfGreaterThan(addableCount, allowedCount);
     ArgumentOutOfRangeException.ThrowIfGreaterThan(allowedCount, activeCount);
-    return activeCount == 0 ? NoTags
+    return activeCount == 0 ? (canCreate ? NoTags : NotAllowed)
       : allowedCount == 0 ? NotAllowed
       : addableCount == 0 ? AllApplied
       : null;

@@ -47,6 +47,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   private long _documentNumber;
   private List<DocumentTypeSummary> _types = [];
   private List<TagSummary> _addable = [];
+  private bool _canCreateTag;
   private Func<Task>? _undo;
   private Func<Task>? _retry;
   private CancellationTokenSource? _savedNoticeTimer;
@@ -68,7 +69,11 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     _timeProvider = timeProvider;
     _zone = zone;
     BundleId = bundleId;
+    TagPicker = new TagPickerViewModel(apiClient, tag => AddTagCommand.ExecuteAsync(tag), OnTagCreatedAsync);
   }
+
+  /// <summary>Raised after the user created a tag from "+ Add" (decision 11): the app's tag lists should reload.</summary>
+  public event EventHandler? TagCreated;
 
   /// <summary>Raised when the stored title changed (a save, a reload); the inspector's header and the tab follow.</summary>
   public event EventHandler? TitleChanged;
@@ -155,12 +160,8 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   /// <summary><c>true</c> when the document has tags.</summary>
   public bool HasTags => Tags.Count > 0;
 
-  /// <summary>The tags "+ Add" offers that match <see cref="TagFilterText"/>.</summary>
-  public ObservableCollection<TagSummary> AddableTags { get; } = [];
-
-  /// <summary>"+ Add"'s search text.</summary>
-  [ObservableProperty]
-  public partial string TagFilterText { get; set; } = string.Empty;
+  /// <summary>"+ Add"'s list: the tags the user may add, matching what they type, and Create "…" (decision 11).</summary>
+  public TagPickerViewModel TagPicker { get; }
 
   /// <summary><c>true</c> while the "+ Add" list is open.</summary>
   [ObservableProperty]
@@ -171,13 +172,13 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   [NotifyPropertyChangedFor(nameof(CanAddTag), nameof(AddTagTooltip))]
   public partial string? AddableReason { get; private set; }
 
-  /// <summary>Whether "+ Add" is enabled.</summary>
-  public bool CanAddTag => CanChange && AddableReason is null;
+  /// <summary>Whether "+ Add" is enabled: something to add, or no tags yet but the user may create one.</summary>
+  public bool CanAddTag => CanChange && (AddableReason is null || (AddableReason == Api.AddableTags.NoTags && _canCreateTag));
 
   /// <summary>"+ Add"'s tooltip: why it's disabled, or what it does.</summary>
   public string AddTagTooltip => IsLocked ? LostAccessMessage : AddableReason switch
   {
-    Api.AddableTags.NoTags => NoTagsReason,
+    Api.AddableTags.NoTags when !_canCreateTag => NoTagsReason,
     Api.AddableTags.NotAllowed => ReadOnlyReason,
     Api.AddableTags.AllApplied => AllAppliedReason,
     _ => CanEdit ? "Add a tag" : ReadOnlyReason,
@@ -386,7 +387,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     }
 
     await RefreshAddableTagsAsync();
-    IsTagPickerOpen = AddableReason is null && CanChange;
+    IsTagPickerOpen = CanAddTag;
   }
 
   /// <summary>Loads the tags "+ Add" offers; its enabled state and tooltip follow the answer. Never throws.</summary>
@@ -402,8 +403,10 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
       }
 
       _addable = answer.Tags.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+      _canCreateTag = answer.CanCreate;
       AddableReason = answer.Reason;
-      TagFilterText = string.Empty;
+      OnPropertyChanged(nameof(CanAddTag));
+      OnPropertyChanged(nameof(AddTagTooltip));
       RefreshAddableChoices();
     }
     catch (ScriniumApiException ex) when (IsLostAccess(ex))
@@ -503,8 +506,6 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
 
   partial void OnTypeFilterTextChanged(string value) => RefreshTypeChoices();
 
-  partial void OnTagFilterTextChanged(string value) => RefreshAddableChoices();
-
   private static bool IsLostAccess(ScriniumApiException ex) =>
     ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden;
 
@@ -532,14 +533,17 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     }
   }
 
-  private void RefreshAddableChoices()
+  // The tags on the document count as known, so their names are never offered for creating.
+  private void RefreshAddableChoices() =>
+    TagPicker.Reset(
+      _addable.Where(t => Tags.All(on => on.Id != t.Id)),
+      Tags.Select(t => new TagSummary(t.Id, t.Name, t.Swatch.Name, null, t.Archived)),
+      _canCreateTag && CanChange);
+
+  private Task OnTagCreatedAsync()
   {
-    string filter = TagFilterText.Trim();
-    AddableTags.Clear();
-    foreach (TagSummary tag in _addable.Where(t => Tags.All(on => on.Id != t.Id) && t.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase)))
-    {
-      AddableTags.Add(tag);
-    }
+    TagCreated?.Invoke(this, EventArgs.Empty);
+    return Task.CompletedTask;
   }
 
   // One save of the title or the type. silentResave: when the server's value of this field is unchanged, save once
@@ -610,6 +614,11 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
         await _apiClient.RemoveBundleTagAsync(BundleId, tag.Id, _cancellation.Token);
         Tags.Remove(Tags.First(t => t.Id == tag.Id));
         OnPropertyChanged(nameof(HasTags));
+        if (!tag.Archived && _addable.All(t => t.Id != tag.Id))
+        {
+          _addable.Add(new TagSummary(tag.Id, tag.Name, tag.Swatch.Name, null, false));
+        }
+
         if (AddableReason == Api.AddableTags.AllApplied)
         {
           AddableReason = null;

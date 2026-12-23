@@ -101,6 +101,8 @@ public sealed class RealSplitterStorageTests
         new AclRepository(context, ids),
         new IngestionJobRepository(context, _time),
         new PostgresDocumentNumberAllocator(context),
+        new TagRepository(context, ids, TestActors.PersonOrigin, _time),
+        new DocumentTypeRepository(context, ids, TestActors.PersonOrigin, _time),
         ids,
         TestActors.PersonOrigin,
         _time,

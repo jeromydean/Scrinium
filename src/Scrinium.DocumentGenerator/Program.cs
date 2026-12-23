@@ -82,6 +82,8 @@ internal static class Program
     services.AddScoped<ISheetRepository, SheetRepository>();
     services.AddScoped<ISourceFileRepository, SourceFileRepository>();
     services.AddScoped<IOutboxRepository, OutboxRepository>();
+    services.AddScoped<ITagRepository, TagRepository>();
+    services.AddScoped<IDocumentTypeRepository, DocumentTypeRepository>();
     services.AddScoped<IDocumentNumberAllocator, PostgresDocumentNumberAllocator>();
     services.AddSingleton(TimeProvider.System);
     services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();

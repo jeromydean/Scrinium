@@ -1,4 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Scrinium.Client.Api;
+using Scrinium.Client.Processing;
 using Scrinium.Client.Uploads;
 
 namespace Scrinium.Client.ViewModels;
@@ -15,6 +17,12 @@ public sealed partial class UploadItem : ObservableObject
 
   /// <summary>The file's name.</summary>
   public string FileName { get; }
+
+  /// <summary>The type and tags the upload is sent with (POC-5).</summary>
+  public UploadChoice Choice { get; init; } = UploadChoice.None;
+
+  /// <summary>Their names, shown on the row (POC-5).</summary>
+  public UploadGiven Given { get; init; } = UploadGiven.None;
 
   /// <summary>The upload's ingestion job once the API accepted the file; <c>null</c> before (UI-20).</summary>
   [ObservableProperty]

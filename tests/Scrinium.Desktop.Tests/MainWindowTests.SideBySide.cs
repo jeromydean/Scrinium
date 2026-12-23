@@ -641,12 +641,12 @@ public sealed partial class MainWindowTests
     Dispatcher.UIThread.RunJobs();
     return window.GetVisualDescendants().OfType<DocumentTabStripItem>().Single(t => t.DataContext is DocumentTab tab && ReferenceEquals(tab.Document, document));
   }
-
+  // A real click near the control's left edge (on a result row, its thumbnail, past the check box).
   // A real click near the control's left edge.
   private static void ClickNearLeft(Window window, Control control)
   {
     Dispatcher.UIThread.RunJobs();
-    Point point = control.TranslatePoint(new Point(Math.Min(24, control.Bounds.Width / 2), control.Bounds.Height / 2), window)
+    Point point = control.TranslatePoint(new Point(Math.Min(80, control.Bounds.Width / 2), control.Bounds.Height / 2), window)
       ?? throw new InvalidOperationException("The control is not in the window.");
     window.MouseDown(point, MouseButton.Left);
     window.MouseUp(point, MouseButton.Left);

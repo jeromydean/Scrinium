@@ -40,11 +40,12 @@ public interface IScriniumApiClient
   /// <param name="content">The file's bytes.</param>
   /// <param name="fileName">The file's name, e.g. <c>Invoice.pdf</c>.</param>
   /// <param name="contentType">The file's media type, e.g. <c>application/pdf</c>.</param>
+  /// <param name="choice">The document type and tags the new document gets (POC-5); <see cref="UploadChoice.None"/> for none.</param>
   /// <param name="ct">Cancels the call.</param>
   /// <returns>The upload's job, the new bundle and its document number.</returns>
   /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
-  Task<UploadAccepted> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default);
+  Task<UploadAccepted> UploadAsync(Stream content, string fileName, string contentType, UploadChoice choice, CancellationToken ct = default);
 
   /// <summary>Returns how far the server is with an accepted upload.</summary>
   /// <param name="jobId">The upload's job, from <see cref="UploadAccepted.JobId"/>.</param>
@@ -180,6 +181,24 @@ public interface IScriniumApiClient
   /// <summary>The tags the user may add to a document, and why none (<c>GET /api/bundles/{id}/tags/addable</c>, POC-5).</summary>
   /// <exception cref="ScriniumApiException">The call failed.</exception>
   Task<AddableTags> GetAddableTagsAsync(Guid bundleId, CancellationToken ct = default);
+
+  /// <summary>
+  /// Creates a tag from a picker (<c>POST /api/tags</c>, POC-5 decision 11). A name another tag has (case ignored)
+  /// is not an error: the answer then carries that tag, which may be archived.
+  /// </summary>
+  /// <param name="name">The name, 1 to 50 characters.</param>
+  /// <param name="color">The palette colour's name, e.g. <c>teal</c>.</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <exception cref="ScriniumApiException">The call failed, e.g. an invalid name (400).</exception>
+  Task<TagCreated> CreateTagAsync(string name, string color, CancellationToken ct = default);
+
+  /// <summary>Adds and removes tags on up to 100 documents (<c>POST /api/bundles/tags</c>, POC-5), one result per document.</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<IReadOnlyList<BulkTagsResult>> ChangeTagsAsync(IReadOnlyList<Guid> bundleIds, IReadOnlyList<Guid> add, IReadOnlyList<Guid> remove, CancellationToken ct = default);
+
+  /// <summary>Sets or clears the type of up to 100 documents (<c>POST /api/bundles/document-type</c>, POC-5), one result per document.</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<IReadOnlyList<BulkTypeResult>> SetDocumentTypeAsync(IReadOnlyList<Guid> bundleIds, Guid? documentTypeId, CancellationToken ct = default);
 
   /// <summary>Gets every tag, archived ones included (<c>GET /api/tags</c>, POC-5).</summary>
   /// <param name="ifNoneMatch">The <c>ETag</c> of the copy the caller has, or <c>null</c>.</param>

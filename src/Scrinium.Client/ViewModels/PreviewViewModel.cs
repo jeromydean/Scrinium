@@ -56,6 +56,9 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   /// <summary>Raised when a tag chip in the Details tab was clicked: the search should filter by the tag (POC-5).</summary>
   public event EventHandler<Metadata.TagChipItem>? TagFilterRequested;
 
+  /// <summary>Raised when a tag was created from the Details tab (POC-5): the app's tag lists should reload.</summary>
+  public event EventHandler? TagCreated;
+
   /// <summary>The previewed result, or <c>null</c> while the pane is closed.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(IsOpen), nameof(Title))]
@@ -174,6 +177,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     Item = item;
     Details = new InspectorViewModel(_apiClient, item.BundleId);
     Details.Properties.TagFilterRequested += OnDetailsTagFilterRequested;
+    Details.Properties.TagCreated += (_, _) => TagCreated?.Invoke(this, EventArgs.Empty);
     Placeholder = placeholder ?? item.Image;
     Facts = DescribeFacts(item, -1, 0);
     foreach (MatchingPage hit in item.MatchingPages)

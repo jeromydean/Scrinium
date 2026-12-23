@@ -236,6 +236,7 @@ public sealed class BundlePropertiesEndpointTests : IClassFixture<ScriniumApiFac
     Assert.DoesNotContain(on.Value, ids);
     Assert.DoesNotContain(archived.Value, ids);
     Assert.Equal(JsonValueKind.Null, body.GetProperty("reason").ValueKind);
+    Assert.True(body.GetProperty("canCreate").GetBoolean());
   }
 
   [Fact]
@@ -248,6 +249,7 @@ public sealed class BundlePropertiesEndpointTests : IClassFixture<ScriniumApiFac
 
     Assert.Empty(body.GetProperty("tags").EnumerateArray());
     Assert.Equal(AddableTagsResponse.NotAllowed, body.GetProperty("reason").GetString());
+    Assert.False(body.GetProperty("canCreate").GetBoolean());
   }
 
   [Fact]
@@ -261,13 +263,14 @@ public sealed class BundlePropertiesEndpointTests : IClassFixture<ScriniumApiFac
   }
 
   [Theory]
-  [InlineData(0, 0, 0, AddableTagsResponse.NoTags)]
-  [InlineData(3, 0, 0, AddableTagsResponse.NotAllowed)]
-  [InlineData(3, 3, 0, AddableTagsResponse.AllApplied)]
-  [InlineData(3, 3, 1, null)]
-  public void ReasonFor_Counts_ReturnsTheReason(int active, int allowed, int addable, string? expected)
+  [InlineData(0, 0, 0, true, AddableTagsResponse.NoTags)]
+  [InlineData(0, 0, 0, false, AddableTagsResponse.NotAllowed)]
+  [InlineData(3, 0, 0, false, AddableTagsResponse.NotAllowed)]
+  [InlineData(3, 3, 0, true, AddableTagsResponse.AllApplied)]
+  [InlineData(3, 3, 1, true, null)]
+  public void ReasonFor_Counts_ReturnsTheReason(int active, int allowed, int addable, bool canCreate, string? expected)
   {
-    Assert.Equal(expected, AddableTagsResponse.ReasonFor(active, allowed, addable));
+    Assert.Equal(expected, AddableTagsResponse.ReasonFor(active, allowed, addable, canCreate));
   }
 
   [Theory]
@@ -276,7 +279,7 @@ public sealed class BundlePropertiesEndpointTests : IClassFixture<ScriniumApiFac
   [InlineData(0, 1, 0)]
   public void ReasonFor_InconsistentCounts_Throws(int active, int allowed, int addable)
   {
-    Assert.Throws<ArgumentOutOfRangeException>(() => AddableTagsResponse.ReasonFor(active, allowed, addable));
+    Assert.Throws<ArgumentOutOfRangeException>(() => AddableTagsResponse.ReasonFor(active, allowed, addable, canCreate: true));
   }
 
   private static string DetailsPath(Identity bundle) => "/api/bundles/" + Uri.EscapeDataString(bundle.ToString());

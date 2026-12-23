@@ -427,7 +427,7 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
     AnswerUploads(apiClient, UploadEntryOf("scan.png", "image/png", UploadEntry.ProcessingState, "Split"), UploadEntryOf("fax.tiff", "image/tiff", UploadEntry.ProcessingState, "Split"));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
@@ -441,8 +441,8 @@ public sealed partial class MainWindowTests
 
       Assert.Equal(["scan.png", "fax.tiff"], viewModel.Upload.Uploads.Select(u => u.FileName));
       Assert.All(viewModel.Upload.Uploads, u => Assert.Equal(UploadState.Processing, u.State));
-      apiClient.Verify(c => c.UploadAsync(It.IsAny<Stream>(), "scan.png", "image/png", It.IsAny<CancellationToken>()), Times.Once);
-      apiClient.Verify(c => c.UploadAsync(It.IsAny<Stream>(), "fax.tiff", "image/tiff", It.IsAny<CancellationToken>()), Times.Once);
+      apiClient.Verify(c => c.UploadAsync(It.IsAny<Stream>(), "scan.png", "image/png", It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>()), Times.Once);
+      apiClient.Verify(c => c.UploadAsync(It.IsAny<Stream>(), "fax.tiff", "image/tiff", It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>()), Times.Once);
 
       // The Processing screen lists them as the API does (UI-20).
       Click(window, Find<Button>(window, "RailProcessing"));
@@ -466,7 +466,7 @@ public sealed partial class MainWindowTests
       Dispatcher.UIThread.RunJobs();
 
       Assert.Empty(viewModel.Upload.Uploads);
-      apiClient.Verify(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+      apiClient.Verify(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>()), Times.Never);
     }
     finally
     {
@@ -683,7 +683,7 @@ public sealed partial class MainWindowTests
       ]));
     byte[] thumbnail = TestImages.Png(Colors.LightSteelBlue, 30, 42);
     apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(thumbnail);
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
     Mock<IFilePicker> picker = new();
     picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([UploadSource("Scan-0001.png")]);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object);
@@ -1282,7 +1282,7 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -1544,7 +1544,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     TaskCompletionSource<UploadAccepted> accepted = new();
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(accepted.Task);
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>())).Returns(accepted.Task);
     apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Ready, null));
     Mock<IFilePicker> picker = new();
     picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([UploadSource("a.pdf"), UploadSource("b.pdf")]);
@@ -1663,11 +1663,11 @@ public sealed partial class MainWindowTests
 
   // Two real clicks on the same spot, close enough in time for a double-click.
   // Near the left edge: the first click opens the preview, which narrows the results column, so a
-  // row's centre can end up under the preview while its left part (the title) stays put.
+  // row's centre can end up under the preview while its left part (the thumbnail, past the check box) stays put.
   private static void DoubleClick(Window window, Control control)
   {
     Dispatcher.UIThread.RunJobs();
-    Point center = control.TranslatePoint(new Point(Math.Min(24, control.Bounds.Width / 2), control.Bounds.Height / 2), window)
+    Point center = control.TranslatePoint(new Point(Math.Min(80, control.Bounds.Width / 2), control.Bounds.Height / 2), window)
       ?? throw new InvalidOperationException("The control is not in the window.");
     window.MouseDown(center, MouseButton.Left);
     window.MouseUp(center, MouseButton.Left);
@@ -1764,12 +1764,14 @@ public sealed partial class MainWindowTests
       new Mock<ITokenClient>().Object,
       TimeProvider.System,
       NullLogger<AuthenticationService>.Instance);
-    UploadViewModel upload = new(apiClient, filePicker ?? new Mock<IFilePicker>().Object, uploadClock ?? new FakeTimeProvider());
+    // One copy of the lists, as the app registers them (a singleton).
+    MetadataLists lists = new(apiClient, TimeProvider.System);
+    UploadViewModel upload = new(apiClient, filePicker ?? new Mock<IFilePicker>().Object, uploadClock ?? new FakeTimeProvider(), new UploadChoiceViewModel(apiClient, lists));
     MainWindowViewModel viewModel = new(
       apiClient,
       authentication,
       options ?? ClientOptions,
-      new SearchViewModel(apiClient, searchClock ?? LocalClock(), new MetadataLists(apiClient, TimeProvider.System)),
+      new SearchViewModel(apiClient, searchClock ?? LocalClock(), lists),
       upload,
       new DocumentWorkspaceViewModel(apiClient),
       new SystemStatusViewModel(apiClient, authentication, statusClock ?? new FakeTimeProvider()),

@@ -56,6 +56,11 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
 
   private void OnTagFilterRequested(object? sender, Metadata.TagChipItem tag) => TagFilterRequested?.Invoke(this, tag);
 
+  private void OnTagCreated(object? sender, EventArgs e) => TagCreated?.Invoke(this, EventArgs.Empty);
+
+  /// <summary>Raised when a tag was created from a document's inspector (POC-5): the app's tag lists should reload.</summary>
+  public event EventHandler? TagCreated;
+
   /// <summary><c>true</c> while at least one document is open.</summary>
   public bool HasDocuments => Documents.Count > 0;
 
@@ -167,6 +172,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     document.PageFlipped += OnPageFlipped;
     document.PropertyChanged += OnDocumentPropertyChanged;
     document.Inspector.Properties.TagFilterRequested += OnTagFilterRequested;
+    document.Inspector.Properties.TagCreated += OnTagCreated;
     Documents.Add(document);
     OnPropertyChanged(nameof(HasDocuments));
     OnPropertyChanged(nameof(DocumentCount));
@@ -290,6 +296,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     document.PageFlipped -= OnPageFlipped;
     document.PropertyChanged -= OnDocumentPropertyChanged;
     document.Inspector.Properties.TagFilterRequested -= OnTagFilterRequested;
+    document.Inspector.Properties.TagCreated -= OnTagCreated;
     Documents.RemoveAt(index);
     document.Dispose();
     RefreshCanLinkPages();

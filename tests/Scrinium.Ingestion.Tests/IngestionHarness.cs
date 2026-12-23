@@ -69,6 +69,8 @@ public sealed class IngestionHarness : IDisposable
       new AclRepository(Db, Ids),
       Jobs,
       numbers ?? Numbers,
+      new TagRepository(Db, Ids, TestActors.PersonOrigin, Time),
+      new DocumentTypeRepository(Db, Ids, TestActors.PersonOrigin, Time),
       Ids,
       TestActors.PersonOrigin,
       Time,

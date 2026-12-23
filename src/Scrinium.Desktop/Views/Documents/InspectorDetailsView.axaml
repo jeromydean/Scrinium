@@ -160,24 +160,7 @@
              IsLightDismissEnabled="True"
              IsOpen="{Binding IsTagPickerOpen, Mode=TwoWay}">
         <Border Width="240" Padding="6" Background="{DynamicResource ScCardBackgroundBrush}" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="1" CornerRadius="6">
-          <StackPanel Spacing="4">
-            <TextBox x:Name="AddTagFilterBox" Text="{Binding TagFilterText}" PlaceholderText="Find a tag" AutomationProperties.Name="Find a tag" />
-            <ScrollViewer MaxHeight="240">
-              <ItemsControl x:Name="AddableTagChoices" ItemsSource="{Binding AddableTags}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="api:TagSummary">
-                    <Button Classes="ghost"
-                            HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left"
-                            Content="{Binding Name}"
-                            Command="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).AddTagCommand}"
-                            CommandParameter="{Binding}"
-                            AutomationProperties.Name="{Binding Name, StringFormat='Add the tag {0}'}" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-          </StackPanel>
+          <views:TagPickerPanel x:Name="AddTagPicker" DataContext="{Binding TagPicker}" />
         </Border>
       </Popup>
     </StackPanel>

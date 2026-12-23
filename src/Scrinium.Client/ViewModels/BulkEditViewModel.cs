@@ -1,0 +1,383 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Scrinium.Client.Api;
+using Scrinium.Client.Metadata;
+
+namespace Scrinium.Client.ViewModels;
+
+/// <summary>
+/// The selection bar's <b>Tag</b> and <b>Set type</b> (POC-5, UI-26) over the selected search results. Each document
+/// is changed on its own by the server, so the result says how many changed and how many couldn't be changed (listed
+/// by title with the reason); Undo reverses exactly what changed. The result rows show the new type and tags at once.
+/// </summary>
+public sealed partial class BulkEditViewModel : ObservableObject
+{
+  /// <summary>The reason shown for a document that is gone or no longer visible.</summary>
+  public const string NotFoundReason = "The document is gone or you can no longer see it";
+
+  private readonly IScriniumApiClient _apiClient;
+  private readonly MetadataLists _lists;
+  private readonly Func<IReadOnlyList<SearchResultItem>> _selection;
+  private List<BulkTagOption> _allOptions = [];
+  private Func<Task>? _undo;
+
+  /// <summary>Creates the bulk actions over <paramref name="selection"/>.</summary>
+  /// <param name="apiClient">The API client.</param>
+  /// <param name="lists">The tag and type lists.</param>
+  /// <param name="selection">Returns the selected rows.</param>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  public BulkEditViewModel(IScriniumApiClient apiClient, MetadataLists lists, Func<IReadOnlyList<SearchResultItem>> selection)
+  {
+    ArgumentNullException.ThrowIfNull(apiClient);
+    ArgumentNullException.ThrowIfNull(lists);
+    ArgumentNullException.ThrowIfNull(selection);
+    _apiClient = apiClient;
+    _lists = lists;
+    _selection = selection;
+    TagPicker = new TagPickerViewModel(apiClient, MarkAddAsync, () => _lists.LoadAsync());
+    TagPicker.FilterChanged += (_, _) => RefreshOptions();
+  }
+
+  /// <summary><c>true</c> while bulk Tag's list is open.</summary>
+  [ObservableProperty]
+  public partial bool IsTagPopupOpen { get; set; }
+
+  /// <summary>Bulk Tag's tags matching the typed text: ticked, partly ticked or not.</summary>
+  public ObservableCollection<BulkTagOption> TagOptions { get; } = [];
+
+  /// <summary>The text box and Create "…" of bulk Tag (a created tag is ticked to be added).</summary>
+  public TagPickerViewModel TagPicker { get; }
+
+  /// <summary><c>true</c> while Set type's list is open.</summary>
+  [ObservableProperty]
+  public partial bool IsTypePopupOpen { get; set; }
+
+  /// <summary>Set type's entries: "No type" and the active types.</summary>
+  public ObservableCollection<DocumentTypeChoice> TypeChoices { get; } = [];
+
+  /// <summary><c>true</c> while a change or Undo is being sent.</summary>
+  [ObservableProperty]
+  public partial bool IsBusy { get; private set; }
+
+  /// <summary>What the last change did, e.g. "Tagged 38 documents"; <c>null</c> before one. Announced to screen readers.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasResult))]
+  public partial string? ResultText { get; private set; }
+
+  /// <summary><c>true</c> when <see cref="ResultText"/> is set.</summary>
+  public bool HasResult => ResultText is not null;
+
+  /// <summary>The documents the last change couldn't change.</summary>
+  public ObservableCollection<BulkFailure> Failures { get; } = [];
+
+  /// <summary><c>true</c> when the last change couldn't change some documents.</summary>
+  public bool HasFailures => Failures.Count > 0;
+
+  /// <summary>"2 couldn't be changed".</summary>
+  public string FailureText => Failures.Count == 1 ? "1 couldn't be changed" : string.Format(CultureInfo.InvariantCulture, "{0} couldn't be changed", Failures.Count);
+
+  /// <summary><c>true</c> while the list of documents that couldn't be changed is open.</summary>
+  [ObservableProperty]
+  public partial bool IsFailureListOpen { get; set; }
+
+  /// <summary><c>true</c> when Undo is offered.</summary>
+  [ObservableProperty]
+  public partial bool CanUndo { get; private set; }
+
+  /// <summary>Why the last request failed (network, server), or <c>null</c>.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasError))]
+  public partial string? ErrorText { get; private set; }
+
+  /// <summary><c>true</c> when <see cref="ErrorText"/> is set.</summary>
+  public bool HasError => ErrorText is not null;
+
+  /// <summary>The result line when no document changed.</summary>
+  public const string NothingChangedText = "Nothing changed";
+
+  /// <summary>
+  /// Returns the result line of a tag change: "Tagged 3 documents", "Untagged 1 document", "Changed the tags of 2
+  /// documents", or <see cref="NothingChangedText"/>.
+  /// </summary>
+  public static string DescribeTagResult(bool added, bool removed, int changed) =>
+    changed == 0 ? NothingChangedText : (added, removed) switch
+    {
+      (true, false) => "Tagged " + Documents(changed),
+      (false, true) => "Untagged " + Documents(changed),
+      _ => "Changed the tags of " + Documents(changed),
+    };
+
+  /// <summary>Returns the result line of a type change: "Set the type of 3 documents", "Cleared the type of 1 document" or <see cref="NothingChangedText"/>.</summary>
+  public static string DescribeTypeResult(bool cleared, int changed) =>
+    changed == 0 ? NothingChangedText : (cleared ? "Cleared the type of " : "Set the type of ") + Documents(changed);
+
+  /// <summary>Forgets the last result (a new search or a cleared selection).</summary>
+  public void Reset()
+  {
+    ResultText = null;
+    ErrorText = null;
+    CanUndo = false;
+    _undo = null;
+    Failures.Clear();
+    IsFailureListOpen = false;
+    IsTagPopupOpen = false;
+    IsTypePopupOpen = false;
+    NotifyFailures();
+  }
+
+  /// <summary>Tag: opens the list of active tags (and archived ones on a selected document), each ticked as applied.</summary>
+  [RelayCommand]
+  private async Task OpenTagPopupAsync()
+  {
+    IReadOnlyList<SearchResultItem> selected = _selection();
+    if (selected.Count == 0)
+    {
+      return;
+    }
+
+    await _lists.RefreshAsync();
+    Dictionary<Guid, int> counts = selected.SelectMany(r => r.Tags).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.Count());
+    IEnumerable<TagSummary> onSelected = selected.SelectMany(r => r.Tags)
+      .DistinctBy(t => t.Id)
+      .Where(t => _lists.ActiveTags.All(a => a.Id != t.Id))
+      .Select(t => _lists.FindTag(t.Id) ?? new TagSummary(t.Id, t.Name, t.Swatch.Name, null, true));
+    _allOptions = _lists.ActiveTags.Concat(onSelected)
+      .OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
+      .Select(t => new BulkTagOption(t, counts.GetValueOrDefault(t.Id), selected.Count))
+      .ToList();
+    TagPicker.Reset(_lists.ActiveTags, _lists.Tags, canCreate: true);
+    RefreshOptions();
+    IsTypePopupOpen = false;
+    IsTagPopupOpen = true;
+  }
+
+  /// <summary>Apply in bulk Tag: adds the ticked tags and removes the unticked ones on every selected document.</summary>
+  [RelayCommand]
+  private async Task ApplyTagsAsync()
+  {
+    IsTagPopupOpen = false;
+    List<Guid> add = _allOptions.Where(o => o.Adds).Select(o => o.Tag.Id).ToList();
+    List<Guid> remove = _allOptions.Where(o => o.Removes).Select(o => o.Tag.Id).ToList();
+    IReadOnlyList<SearchResultItem> selected = _selection();
+    if ((add.Count == 0 && remove.Count == 0) || selected.Count == 0)
+    {
+      return;
+    }
+
+    Dictionary<Guid, TagSummary> names = _allOptions.ToDictionary(o => o.Tag.Id, o => o.Tag);
+    await RunAsync(async () =>
+    {
+      IReadOnlyList<BulkTagsResult> results = await _apiClient.ChangeTagsAsync(selected.Select(r => r.BundleId).ToList(), add, remove);
+      List<BulkTagsResult> changed = results.Where(r => r.Outcome == BulkOutcome.Changed).ToList();
+      ApplyTags(selected, changed, names, undo: false);
+      ShowResult(DescribeTagResult(add.Count > 0, remove.Count > 0, changed.Count), selected, results.Select(r => (r.BundleId, r.Outcome, r.Reason)));
+      _undo = changed.Count == 0 ? null : () => UndoTagsAsync(selected, changed, names);
+      CanUndo = _undo is not null;
+    });
+  }
+
+  /// <summary>Set type: opens the list of active types.</summary>
+  [RelayCommand]
+  private async Task OpenTypePopupAsync()
+  {
+    if (_selection().Count == 0)
+    {
+      return;
+    }
+
+    await _lists.RefreshAsync();
+    TypeChoices.Clear();
+    TypeChoices.Add(DocumentTypeChoice.None);
+    foreach (DocumentTypeSummary type in _lists.ActiveDocumentTypes)
+    {
+      TypeChoices.Add(new DocumentTypeChoice(type.Id, type.Name));
+    }
+
+    IsTagPopupOpen = false;
+    IsTypePopupOpen = true;
+  }
+
+  /// <summary>Sets the chosen type ("No type" clears it) on every selected document.</summary>
+  [RelayCommand]
+  private async Task ChooseTypeAsync(DocumentTypeChoice? choice)
+  {
+    IsTypePopupOpen = false;
+    IReadOnlyList<SearchResultItem> selected = _selection();
+    if (choice is null || selected.Count == 0)
+    {
+      return;
+    }
+
+    await RunAsync(async () =>
+    {
+      IReadOnlyList<BulkTypeResult> results = await _apiClient.SetDocumentTypeAsync(selected.Select(r => r.BundleId).ToList(), choice.Id);
+      List<BulkTypeResult> changed = results.Where(r => r.Outcome == BulkOutcome.Changed).ToList();
+      HitDocumentType? type = choice.Id is Guid id ? new HitDocumentType(id, choice.Name) : null;
+      foreach (SearchResultItem row in Rows(selected, changed.Select(r => r.BundleId)))
+      {
+        row.ApplyProperties(type, HitTags(row));
+      }
+
+      ShowResult(DescribeTypeResult(choice.Id is null, changed.Count), selected, results.Select(r => (r.BundleId, r.Outcome, r.Reason)));
+      _undo = changed.Count == 0 ? null : () => UndoTypeAsync(selected, changed);
+      CanUndo = _undo is not null;
+    });
+  }
+
+  /// <summary>Undo: reverses exactly what the last change changed.</summary>
+  [RelayCommand]
+  private async Task UndoAsync()
+  {
+    Func<Task>? undo = _undo;
+    if (undo is null)
+    {
+      return;
+    }
+
+    _undo = null;
+    CanUndo = false;
+    await RunAsync(undo);
+  }
+
+  /// <summary>"2 couldn't be changed": opens the list of those documents.</summary>
+  [RelayCommand]
+  private void ShowFailures() => IsFailureListOpen = HasFailures;
+
+  private static string Documents(int count) =>
+    count == 1 ? "1 document" : string.Format(CultureInfo.InvariantCulture, "{0:N0} documents", count);
+
+  private static IEnumerable<SearchResultItem> Rows(IReadOnlyList<SearchResultItem> selected, IEnumerable<Guid> bundleIds)
+  {
+    HashSet<Guid> ids = bundleIds.ToHashSet();
+    return selected.Where(r => ids.Contains(r.BundleId));
+  }
+
+  private static List<HitTag> HitTags(SearchResultItem row) => row.Tags.Select(t => new HitTag(t.Id, t.Name, t.Swatch.Name)).ToList();
+
+  private static HitDocumentType? HitType(SearchResultItem row) =>
+    row.DocumentTypeId is Guid id && row.DocumentTypeName is { } name ? new HitDocumentType(id, name) : null;
+
+  // Shows each changed row's tags after adding and removing (swapped for an undo).
+  private static void ApplyTags(IReadOnlyList<SearchResultItem> selected, IReadOnlyList<BulkTagsResult> changed, IReadOnlyDictionary<Guid, TagSummary> names, bool undo)
+  {
+    foreach (BulkTagsResult result in changed)
+    {
+      IReadOnlyList<Guid> added = undo ? result.Removed : result.Added;
+      IReadOnlyList<Guid> removed = undo ? result.Added : result.Removed;
+      foreach (SearchResultItem row in selected.Where(r => r.BundleId == result.BundleId))
+      {
+        List<HitTag> tags = HitTags(row).Where(t => !removed.Contains(t.Id)).ToList();
+        tags.AddRange(added.Where(id => tags.All(t => t.Id != id) && names.ContainsKey(id)).Select(id => new HitTag(id, names[id].Name, names[id].Color)));
+        row.ApplyProperties(HitType(row), tags);
+      }
+    }
+  }
+
+  private async Task UndoTagsAsync(IReadOnlyList<SearchResultItem> selected, IReadOnlyList<BulkTagsResult> changed, IReadOnlyDictionary<Guid, TagSummary> names)
+  {
+    // Documents that changed the same way are undone in one request.
+    int undone = 0;
+    foreach (IGrouping<string, BulkTagsResult> group in changed.GroupBy(r => string.Join(",", r.Added.Order()) + "|" + string.Join(",", r.Removed.Order())))
+    {
+      BulkTagsResult first = group.First();
+      IReadOnlyList<BulkTagsResult> results = await _apiClient.ChangeTagsAsync(group.Select(r => r.BundleId).ToList(), first.Removed, first.Added);
+      List<BulkTagsResult> back = results.Where(r => r.Outcome == BulkOutcome.Changed).ToList();
+      undone += back.Count;
+      ApplyTags(selected, group.Where(r => back.Any(b => b.BundleId == r.BundleId)).ToList(), names, undo: true);
+    }
+
+    ShowUndone(undone);
+  }
+
+  private async Task UndoTypeAsync(IReadOnlyList<SearchResultItem> selected, IReadOnlyList<BulkTypeResult> changed)
+  {
+    // Each document goes back to its own old type, grouped by type.
+    int undone = 0;
+    foreach (IGrouping<Guid?, BulkTypeResult> group in changed.GroupBy(r => r.PreviousDocumentTypeId))
+    {
+      IReadOnlyList<BulkTypeResult> results = await _apiClient.SetDocumentTypeAsync(group.Select(r => r.BundleId).ToList(), group.Key);
+      List<Guid> back = results.Where(r => r.Outcome == BulkOutcome.Changed).Select(r => r.BundleId).ToList();
+      undone += back.Count;
+      HitDocumentType? type = group.Key is Guid id ? new HitDocumentType(id, _lists.FindDocumentType(id)?.Name ?? string.Empty) : null;
+      foreach (SearchResultItem row in Rows(selected, back))
+      {
+        row.ApplyProperties(type is { Name.Length: > 0 } ? type : null, HitTags(row));
+      }
+    }
+
+    ShowUndone(undone);
+  }
+
+  private void ShowUndone(int undone)
+  {
+    ResultText = "Undid the change to " + Documents(undone);
+    Failures.Clear();
+    NotifyFailures();
+  }
+
+  private void ShowResult(string text, IReadOnlyList<SearchResultItem> selected, IEnumerable<(Guid BundleId, BulkOutcome Outcome, string? Reason)> results)
+  {
+    Failures.Clear();
+    foreach ((Guid bundleId, BulkOutcome outcome, string? reason) in results.Where(r => r.Outcome is BulkOutcome.Forbidden or BulkOutcome.NotFound))
+    {
+      string title = selected.FirstOrDefault(r => r.BundleId == bundleId)?.Title ?? bundleId.ToString();
+      Failures.Add(new BulkFailure(title, outcome == BulkOutcome.NotFound ? NotFoundReason : reason ?? DocumentPropertiesViewModel.ReadOnlyReason));
+    }
+
+    ResultText = text;
+    NotifyFailures();
+  }
+
+  private void NotifyFailures()
+  {
+    OnPropertyChanged(nameof(HasFailures));
+    OnPropertyChanged(nameof(FailureText));
+  }
+
+  private async Task RunAsync(Func<Task> action)
+  {
+    IsBusy = true;
+    ErrorText = null;
+    try
+    {
+      await action();
+    }
+    catch (ScriniumApiException ex)
+    {
+      ErrorText = ex.Message;
+    }
+    finally
+    {
+      IsBusy = false;
+    }
+  }
+
+  // A tag picked or created in the text box is ticked to be added (a new one joins the list).
+  private Task MarkAddAsync(TagSummary tag)
+  {
+    BulkTagOption? option = _allOptions.FirstOrDefault(o => o.Tag.Id == tag.Id);
+    if (option is null)
+    {
+      option = new BulkTagOption(tag, 0, Math.Max(_selection().Count, 1));
+      _allOptions.Add(option);
+      _allOptions = _allOptions.OrderBy(o => o.Tag.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    option.MarkAdd();
+    TagPicker.FilterText = string.Empty;
+    RefreshOptions();
+    return Task.CompletedTask;
+  }
+
+  private void RefreshOptions()
+  {
+    string filter = TagPicker.NewTagName;
+    TagOptions.Clear();
+    foreach (BulkTagOption option in _allOptions.Where(o => o.Tag.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase)))
+    {
+      TagOptions.Add(option);
+    }
+  }
+}

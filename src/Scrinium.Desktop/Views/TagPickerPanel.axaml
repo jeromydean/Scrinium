@@ -1,0 +1,95 @@
+<!-- POC-5 decision 11: the tag picker shared by the inspector's "+ Add", the upload strip's "+ Add" and bulk Tag.
+     A text box that filters the list (Enter picks the first match, never creates), the list (or the host's
+     ListContent in its place), and last a Create "…" entry while no known tag has the name typed. The entry
+     opens a colour choice with the least used colour chosen and says tag names are visible to everyone.
+     Its data context is a TagPickerViewModel. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:metadata="using:Scrinium.Client.Metadata"
+             xmlns:api="using:Scrinium.Client.Api"
+             x:Class="Scrinium.Desktop.Views.TagPickerPanel"
+             x:DataType="vm:TagPickerViewModel">
+  <StackPanel Spacing="4">
+    <TextBox x:Name="TagPickerFilterBox"
+             Text="{Binding FilterText}"
+             PlaceholderText="Find or create a tag"
+             AutomationProperties.Name="Find or create a tag"
+             IsEnabled="{Binding !IsCreating}">
+      <TextBox.KeyBindings>
+        <KeyBinding Gesture="Enter" Command="{Binding CommitCommand}" />
+      </TextBox.KeyBindings>
+    </TextBox>
+    <ContentControl x:Name="TagPickerListHost"
+                    Content="{Binding $parent[views:TagPickerPanel].ListContent}"
+                    IsVisible="{Binding $parent[views:TagPickerPanel].ListContent, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    <ScrollViewer MaxHeight="240"
+                  IsVisible="{Binding $parent[views:TagPickerPanel].ListContent, Converter={x:Static ObjectConverters.IsNull}}">
+      <ItemsControl x:Name="TagPickerMatches" ItemsSource="{Binding Matches}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="api:TagSummary">
+            <Button x:Name="TagPickerMatch"
+                    Classes="ghost"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Left"
+                    Content="{Binding Name}"
+                    Command="{Binding $parent[ItemsControl].((vm:TagPickerViewModel)DataContext).PickCommand}"
+                    CommandParameter="{Binding}"
+                    AutomationProperties.Name="{Binding Name, StringFormat='Add the tag {0}'}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <TextBlock x:Name="TagPickerNothing" Classes="small faint" Text="No tags match." IsVisible="{Binding HasNothingToShow}" Margin="4,2" />
+    <Button x:Name="TagPickerCreateButton"
+            Classes="ghost"
+            HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Left"
+            Command="{Binding BeginCreateCommand}"
+            IsVisible="{Binding IsCreateOffered}"
+            AutomationProperties.Name="{Binding CreateEntryText}">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <mi:MaterialIcon Kind="Plus" Width="13" Height="13" />
+        <TextBlock Text="{Binding CreateEntryText}" />
+      </StackPanel>
+    </Button>
+    <StackPanel x:Name="TagPickerCreatePanel" Spacing="6" IsVisible="{Binding IsCreating}" Margin="2,4,2,2">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <TextBlock Classes="small muted" Text="New tag" VerticalAlignment="Center" />
+        <views:TagChipBorder x:Name="TagPickerNewChip" Classes="chip" Swatch="{Binding NewTagColor}">
+          <TextBlock Text="{Binding NewTagName}" />
+        </views:TagChipBorder>
+      </StackPanel>
+      <ItemsControl x:Name="TagPickerSwatches" ItemsSource="{Binding Swatches}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel ItemSpacing="4" LineSpacing="4" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="metadata:TagSwatch">
+            <Button x:Name="TagPickerSwatch"
+                    Classes="ghost"
+                    Padding="2"
+                    MinWidth="0"
+                    MinHeight="0"
+                    Command="{Binding $parent[ItemsControl].((vm:TagPickerViewModel)DataContext).ChooseColorCommand}"
+                    CommandParameter="{Binding}"
+                    ToolTip.Tip="{Binding Name}"
+                    AutomationProperties.Name="{Binding Name, StringFormat='Colour {0}'}">
+              <views:TagChipBorder Swatch="{Binding}" Width="18" Height="18" CornerRadius="9" />
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock x:Name="TagPickerVisibleNote" Classes="small muted" Text="{x:Static vm:TagPickerViewModel.VisibleToEveryoneNote}" TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+        <Button x:Name="TagPickerCancelCreate" Classes="ghost" Content="Cancel" Command="{Binding CancelCreateCommand}" />
+        <Button x:Name="TagPickerConfirmCreate" Classes="accent" Content="Create" Command="{Binding ConfirmCreateCommand}" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Create the tag" />
+      </StackPanel>
+    </StackPanel>
+    <TextBlock x:Name="TagPickerMessage" Classes="small error" Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+  </StackPanel>
+</UserControl>

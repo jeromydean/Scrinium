@@ -1,7 +1,8 @@
 <!-- UI-20: the Processing screen, as in design/ui-revamp/06-processing-light.png: the drop zone, the
      uploads in tabs with their stage chips, status and Retry, and the selected upload's timeline on the
      right. Its data context is the main window's view model. Folder upload, import sources and the
-     access and tags new uploads get are planned parts (UI-28). -->
+     access and tags new uploads get are planned parts (UI-28). POC-5: the "These uploads get" strip under the
+     drop zone (type and tags for every file uploaded while set), shown on each upload row and timeline. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
@@ -10,6 +11,7 @@
              xmlns:api="using:Scrinium.Client.Api"
              xmlns:views="using:Scrinium.Desktop.Views"
              xmlns:planned="using:Scrinium.Client.Planned"
+             xmlns:metadata="using:Scrinium.Client.Metadata"
              x:Class="Scrinium.Desktop.Views.Processing.ProcessingView"
              x:DataType="vm:MainWindowViewModel">
   <UserControl.Styles>
@@ -163,6 +165,27 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
             <Border Height="1" Background="{DynamicResource ScCardBorderBrush}" />
+            <StackPanel x:Name="TimelineGiven" Spacing="6" IsVisible="{Binding Processing.Timeline.HasGiven}">
+              <TextBlock Classes="label" Text="GIVEN AT UPLOAD" />
+              <TextBlock x:Name="TimelineGivenType"
+                         Classes="small"
+                         Text="{Binding Processing.Timeline.Given.TypeName, StringFormat='Type: {0}'}"
+                         IsVisible="{Binding Processing.Timeline.Given.HasType, FallbackValue=False}" />
+              <ItemsControl x:Name="TimelineGivenTags" ItemsSource="{Binding Processing.Timeline.Given.Tags}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel ItemSpacing="4" LineSpacing="4" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="metadata:TagChipItem">
+                    <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
+                      <TextBlock Text="{Binding Name}" />
+                    </views:TagChipBorder>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
             <views:PlannedSection x:Name="PlannedAppliedAtUpload" Feature="{x:Static planned:PlannedFeatures.AppliedAtUpload}" />
             <StackPanel Orientation="Horizontal" Spacing="6">
               <Button x:Name="TimelineOpenButton"
@@ -201,7 +224,7 @@
       <!-- A click picks files; files dropped anywhere in the window upload too. -->
       <Button x:Name="DropZone"
               DockPanel.Dock="Top"
-              Height="78"
+              MinHeight="78"
               Margin="0,0,0,14"
               Command="{Binding Upload.PickAndUploadCommand}"
               ToolTip.Tip="Choose files to upload"
@@ -211,6 +234,13 @@
           <StackPanel Grid.Column="1" Margin="14,0" Spacing="2" VerticalAlignment="Center">
             <TextBlock Classes="h3" Text="Drop files anywhere to upload, or click to choose" />
             <TextBlock Classes="small muted" Text="PDF, Word, Excel, PowerPoint, OpenDocument, RTF, text, TIFF, PNG, JPEG · up to 50 MB per file" />
+            <TextBlock x:Name="DropZoneChoiceText"
+                       Classes="small"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource ScAccentBrush}"
+                       TextTrimming="CharacterEllipsis"
+                       Text="{Binding Upload.Choice.Summary}"
+                       IsVisible="{Binding Upload.Choice.HasChoice}" />
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
             <TextBlock Classes="small muted" Text="New uploads get:" VerticalAlignment="Center" />
@@ -220,6 +250,116 @@
           </StackPanel>
         </Grid>
       </Button>
+      <!-- POC-5: "These uploads get": the type and tags every file dropped or picked gets while they are set.
+           They stay until cleared, and the drop zone repeats them so nobody uploads with a forgotten tag. -->
+      <Border x:Name="UploadChoiceStrip"
+              DockPanel.Dock="Top"
+              Margin="0,-6,0,14"
+              Padding="12,8"
+              CornerRadius="6"
+              BorderThickness="1"
+              BorderBrush="{DynamicResource ScCardBorderBrush}"
+              Background="{DynamicResource ScCardBackgroundBrush}">
+        <WrapPanel ItemSpacing="6" LineSpacing="6">
+          <TextBlock Classes="small" FontWeight="SemiBold" Text="These uploads get" VerticalAlignment="Center" Margin="0,0,6,0" />
+          <TextBlock Classes="small muted" Text="Type" VerticalAlignment="Center" />
+          <Button x:Name="UploadTypeButton"
+                  Classes="outline"
+                  Padding="8,1"
+                  MinHeight="0"
+                  FontSize="12"
+                  Content="{Binding Upload.Choice.TypeButtonText}"
+                  Command="{Binding Upload.Choice.OpenTypePickerCommand}"
+                  IsEnabled="{Binding Upload.Choice.IsTypePickerEnabled}"
+                  ToolTip.Tip="{Binding Upload.Choice.TypePickerTooltip}"
+                  ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="The type new uploads get" />
+          <Button x:Name="UploadTypeClear"
+                  Classes="iconOnly"
+                  Padding="2"
+                  IsVisible="{Binding Upload.Choice.HasDocumentType}"
+                  Command="{Binding Upload.Choice.ClearTypeCommand}"
+                  ToolTip.Tip="No type"
+                  AutomationProperties.Name="Upload without a type">
+            <mi:MaterialIcon Kind="Close" Width="12" Height="12" />
+          </Button>
+          <TextBlock Classes="small muted" Text="Tags" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <ItemsControl x:Name="UploadChoiceTags" ItemsSource="{Binding Upload.Choice.Tags}" VerticalAlignment="Center">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel ItemSpacing="4" LineSpacing="4" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PropertyTagItem">
+                <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}" Padding="6,0,2,0">
+                  <StackPanel Orientation="Horizontal" Spacing="2">
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                    <Button x:Name="UploadChoiceTagRemove"
+                            Classes="tagChip"
+                            Padding="2,1,2,1"
+                            Foreground="{Binding $parent[views:TagChipBorder].(TextElement.Foreground)}"
+                            Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Upload.Choice.RemoveTagCommand}"
+                            CommandParameter="{Binding}"
+                            ToolTip.Tip="{Binding RemoveName}"
+                            AutomationProperties.Name="{Binding RemoveName}">
+                      <mi:MaterialIcon Kind="Close" Width="11" Height="11" />
+                    </Button>
+                  </StackPanel>
+                </views:TagChipBorder>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button x:Name="UploadAddTagButton"
+                  Classes="outline"
+                  Padding="8,1"
+                  MinHeight="0"
+                  FontSize="12"
+                  Content="+ Add"
+                  Command="{Binding Upload.Choice.OpenTagPickerCommand}"
+                  ToolTip.Tip="Add a tag new uploads get"
+                  AutomationProperties.Name="Add a tag new uploads get" />
+          <Button x:Name="UploadChoiceClear"
+                  Classes="link"
+                  Content="Clear"
+                  Margin="8,0,0,0"
+                  IsVisible="{Binding Upload.Choice.HasChoice}"
+                  Command="{Binding Upload.Choice.ClearCommand}"
+                  AutomationProperties.Name="Clear the type and tags new uploads get" />
+          <Popup x:Name="UploadTypePopup"
+                 PlacementTarget="{Binding #UploadTypeButton}"
+                 Placement="BottomEdgeAlignedLeft"
+                 IsLightDismissEnabled="True"
+                 IsOpen="{Binding Upload.Choice.IsTypePickerOpen, Mode=TwoWay}">
+            <Border Width="240" Padding="6" Background="{DynamicResource ScCardBackgroundBrush}" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="1" CornerRadius="6">
+              <ScrollViewer MaxHeight="300">
+                <ItemsControl x:Name="UploadTypeChoices" ItemsSource="{Binding Upload.Choice.TypeChoices}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:DocumentTypeChoice">
+                      <Button x:Name="UploadTypeChoice"
+                              Classes="ghost"
+                              HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Left"
+                              Content="{Binding Label}"
+                              Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Upload.Choice.ChooseTypeCommand}"
+                              CommandParameter="{Binding}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Border>
+          </Popup>
+          <Popup x:Name="UploadTagPopup"
+                 PlacementTarget="{Binding #UploadAddTagButton}"
+                 Placement="BottomEdgeAlignedLeft"
+                 IsLightDismissEnabled="True"
+                 IsOpen="{Binding Upload.Choice.IsTagPickerOpen, Mode=TwoWay}">
+            <Border Width="260" Padding="6" Background="{DynamicResource ScCardBackgroundBrush}" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="1" CornerRadius="6">
+              <views:TagPickerPanel x:Name="UploadTagPicker" DataContext="{Binding Upload.Choice.TagPicker}" />
+            </Border>
+          </Popup>
+        </WrapPanel>
+      </Border>
 
       <StackPanel x:Name="UploadTabs" DockPanel.Dock="Top" Orientation="Horizontal" Spacing="4" Margin="0,0,0,8">
         <Button x:Name="TabAll" Classes="tab" Classes.selected="{Binding Processing.IsAllSelected}"
@@ -255,7 +395,10 @@
               <DataTemplate x:DataType="vm:UploadItem">
                 <Border Padding="14,10" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="0,0,0,1">
                   <Grid ColumnDefinitions="2*,96,3*,180">
-                    <TextBlock Classes="small" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding FileName}" VerticalAlignment="Center" />
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Classes="small" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding FileName}" />
+                      <TextBlock x:Name="LocalUploadGiven" Classes="tiny muted" TextTrimming="CharacterEllipsis" Text="{Binding Given.Text}" ToolTip.Tip="{Binding Given.Text}" IsVisible="{Binding !Given.IsEmpty}" />
+                    </StackPanel>
                     <TextBlock Grid.Column="1" Classes="small" Text="You" VerticalAlignment="Center" />
                     <ProgressBar Grid.Column="2" IsIndeterminate="True" IsVisible="{Binding IsActive}" Width="120" MinWidth="120" HorizontalAlignment="Left" VerticalAlignment="Center" />
                     <StackPanel Grid.Column="3" Spacing="2" VerticalAlignment="Center">
@@ -284,6 +427,7 @@
                       <StackPanel Grid.Column="1">
                         <TextBlock Classes="small" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding FileName}" ToolTip.Tip="{Binding FileName}" />
                         <TextBlock Classes="tiny muted" Text="{Binding SizeText}" />
+                        <TextBlock x:Name="UploadRowGiven" Classes="tiny muted" TextTrimming="CharacterEllipsis" Text="{Binding Given.Text}" ToolTip.Tip="{Binding Given.Text}" IsVisible="{Binding HasGiven}" />
                       </StackPanel>
                     </Grid>
                     <TextBlock Grid.Column="1" Classes="small" Text="{Binding UploadedByText}" VerticalAlignment="Center" />

@@ -18,8 +18,8 @@ public sealed class LiveUploadTests
 
   public LiveUploadTests()
   {
-    _apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-      .Callback<Stream, string, string, CancellationToken>((content, name, type, _) =>
+    _apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>()))
+      .Callback<Stream, string, string, UploadChoice, CancellationToken>((content, name, type, _, _) =>
       {
         using (StreamReader reader = new(content, Encoding.ASCII, leaveOpen: true))
         {
@@ -172,7 +172,7 @@ public sealed class LiveUploadTests
   [Fact]
   public async Task CreateAsync_UploadFails_PassesTheApiErrorOn()
   {
-    _apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+    _apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("The API cannot be reached.", (HttpStatusCode?)null));
 
     await Assert.ThrowsAsync<ScriniumApiException>(

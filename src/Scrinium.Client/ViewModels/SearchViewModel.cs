@@ -24,6 +24,12 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   /// <summary>The largest <c>offset</c> the API accepts.</summary>
   public const int MaxOffset = 10_000;
 
+  /// <summary>The most results that can be selected at once (UI-26; the bulk API's limit).</summary>
+  public const int MaxSelection = 100;
+
+  /// <summary>Shown when a selection would go past <see cref="MaxSelection"/>.</summary>
+  public const string SelectionLimitMessage = "You can select up to 100 documents at once.";
+
   private readonly IScriniumApiClient _apiClient;
   private readonly TimeProvider _timeProvider;
 
@@ -37,6 +43,9 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   // Set while a command changes several filters itself, so their changes don't schedule a search.
   private bool _suppressFilterApply;
   private CancellationTokenSource? _filterDebounce;
+
+  // Where a Shift+click range starts (UI-26).
+  private SearchResultItem? _selectionAnchor;
 
   public SearchViewModel(IScriniumApiClient apiClient, TimeProvider timeProvider, MetadataLists lists)
   {
@@ -52,6 +61,8 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Thumbnails = new ResultThumbnailLoader(apiClient);
     Preview = new PreviewViewModel(apiClient, timeProvider);
     Preview.TagFilterRequested += (_, tag) => _ = FilterByTagCommand.ExecuteAsync(tag);
+    Preview.TagCreated += (_, _) => _ = Lists.LoadAsync();
+    Bulk = new BulkEditViewModel(apiClient, lists, () => SelectedItems);
     SelectedSort = SearchSortOption.All[0];
     Results.CollectionChanged += (_, _) => NotifyResultState();
     Filters.AppliesAtOnceChanged += OnFiltersAppliesAtOnce;
@@ -91,6 +102,103 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
 
   /// <summary>The preview pane.</summary>
   public PreviewViewModel Preview { get; }
+
+  /// <summary>The selection bar's Tag and Set type (POC-5).</summary>
+  public BulkEditViewModel Bulk { get; }
+
+  /// <summary>The ticked results (UI-26), in list order.</summary>
+  public IReadOnlyList<SearchResultItem> SelectedItems => Results.Where(r => r.IsSelected).ToList();
+
+  /// <summary>How many results are ticked.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasSelection), nameof(SelectionText))]
+  public partial int SelectionCount { get; private set; }
+
+  /// <summary><c>true</c> while any result is ticked: the selection bar shows.</summary>
+  public bool HasSelection => SelectionCount > 0;
+
+  /// <summary>"3 selected".</summary>
+  public string SelectionText => string.Format(CultureInfo.InvariantCulture, "{0} selected", SelectionCount);
+
+  /// <summary>Why the last tick was refused (<see cref="SelectionLimitMessage"/>), or <c>null</c>.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasSelectionNote))]
+  public partial string? SelectionNote { get; private set; }
+
+  /// <summary><c>true</c> when <see cref="SelectionNote"/> is set.</summary>
+  public bool HasSelectionNote => SelectionNote is not null;
+
+  /// <summary>
+  /// Ticks or unticks a result (its check box, or Space on the focused row). With <paramref name="extendRange"/>
+  /// (Shift+click) every result from the last one clicked to this one gets this one's new state. Never more than
+  /// <see cref="MaxSelection"/> are ticked: a tick past it is refused with <see cref="SelectionLimitMessage"/>.
+  /// </summary>
+  /// <param name="item">The result.</param>
+  /// <param name="extendRange">Whether to tick the range from the last clicked result.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="item"/> is null.</exception>
+  public void ToggleSelection(SearchResultItem item, bool extendRange)
+  {
+    ArgumentNullException.ThrowIfNull(item);
+    int index = Results.IndexOf(item);
+    if (index < 0)
+    {
+      return;
+    }
+
+    bool select = !item.IsSelected;
+    int anchor = extendRange && _selectionAnchor is not null ? Results.IndexOf(_selectionAnchor) : -1;
+    List<SearchResultItem> range = anchor < 0
+      ? [item]
+      : Results.Skip(Math.Min(anchor, index)).Take(Math.Abs(index - anchor) + 1).ToList();
+    if (anchor >= 0)
+    {
+      select = _selectionAnchor?.IsSelected ?? select;
+    }
+
+    SelectionNote = null;
+    if (select && SelectionCount + range.Count(r => !r.IsSelected) > MaxSelection)
+    {
+      SelectionNote = SelectionLimitMessage;
+      return;
+    }
+
+    foreach (SearchResultItem row in range)
+    {
+      row.IsSelected = select;
+    }
+
+    _selectionAnchor = item;
+    SelectionCount = Results.Count(r => r.IsSelected);
+    if (SelectionCount == 0)
+    {
+      Bulk.Reset();
+    }
+  }
+
+  /// <summary>A row's check box was clicked.</summary>
+  [RelayCommand]
+  private void ToggleResultSelection(SearchResultItem? item)
+  {
+    if (item is not null)
+    {
+      ToggleSelection(item, extendRange: false);
+    }
+  }
+
+  /// <summary>Clear selection: unticks every result.</summary>
+  [RelayCommand]
+  private void ClearSelection()
+  {
+    foreach (SearchResultItem row in Results.Where(r => r.IsSelected))
+    {
+      row.IsSelected = false;
+    }
+
+    _selectionAnchor = null;
+    SelectionCount = 0;
+    SelectionNote = null;
+    Bulk.Reset();
+  }
 
   /// <summary>Fetches the thumbnails of the rows on screen.</summary>
   public ResultThumbnailLoader Thumbnails { get; }
@@ -228,6 +336,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Thumbnails.ResetAndClearCache();
     SelectedResult = null;
     Preview.Close();
+    ClearSelection();
     Query = string.Empty;
     _currentQuery = string.Empty;
     _currentFilters = SearchFilters.None;
@@ -370,6 +479,9 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Filters.MarkApplied();
     Thumbnails.Reset();
     SelectedResult = null;
+
+    // A new query, filter or sort starts a new list: the selection is cleared (UI-26).
+    ClearSelection();
     Results.Clear();
     _hasResults = false;
     Total = 0;

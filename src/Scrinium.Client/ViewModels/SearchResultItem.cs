@@ -65,11 +65,50 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     Tags = tags ?? [];
   }
 
+  // The hit the row was made from, so a bulk change can redraw its facts (POC-5); null for a row made directly.
+  private SearchHit? _hit;
+  private TimeZoneInfo? _zone;
+
   /// <summary>The document type's name (POC-5), shown in the facts line; <c>null</c> for none.</summary>
-  public string? DocumentTypeName { get; }
+  [ObservableProperty]
+  public partial string? DocumentTypeName { get; private set; }
+
+  /// <summary>The document type's id (POC-5); <c>null</c> for none or when unknown.</summary>
+  public Guid? DocumentTypeId => _hit?.DocumentType?.Id;
 
   /// <summary>The document's tag chips (POC-5), by name; clicking one filters search by it.</summary>
-  public IReadOnlyList<TagChipItem> Tags { get; }
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasTags))]
+  public partial IReadOnlyList<TagChipItem> Tags { get; private set; }
+
+  /// <summary>Whether the row's check box is ticked (UI-26).</summary>
+  [ObservableProperty]
+  public partial bool IsSelected { get; set; }
+
+  /// <summary>The check box's screen reader label, e.g. "Select Lease agreement".</summary>
+  public string SelectName => string.Format(CultureInfo.InvariantCulture, "Select {0}", Title);
+
+  /// <summary>
+  /// Shows a type and tags changed by a bulk action (POC-5) without searching again: the facts line, the chips and
+  /// the screen reader label follow.
+  /// </summary>
+  /// <param name="documentType">The type now, or <c>null</c> for none.</param>
+  /// <param name="tags">The tags now.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="tags"/> is null.</exception>
+  public void ApplyProperties(HitDocumentType? documentType, IReadOnlyList<HitTag> tags)
+  {
+    ArgumentNullException.ThrowIfNull(tags);
+    DocumentTypeName = documentType?.Name;
+    Tags = TagChips(tags);
+    if (_hit is not null && _zone is not null)
+    {
+      _hit = _hit with { DocumentType = documentType, Tags = tags };
+      Detail = DescribeDetail(_hit, _zone);
+      AccessibleName = DescribeAccessibleName(_hit, _zone);
+    }
+
+    OnPropertyChanged(nameof(DocumentTypeId));
+  }
 
   /// <summary><c>true</c> when the document has tags.</summary>
   public bool HasTags => Tags.Count > 0;
@@ -78,7 +117,8 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   public string Title { get; }
 
   /// <summary>The facts: page, file name (unless the title has it), author and upload day.</summary>
-  public string Detail { get; }
+  [ObservableProperty]
+  public partial string Detail { get; private set; }
 
   /// <summary>The matching sheet's id (opened by the viewer, and the thumbnail shown).</summary>
   public Guid SheetId { get; }
@@ -87,7 +127,8 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   public Guid BundleId { get; }
 
   /// <summary>The screen reader label, e.g. "Lease agreement, PDF, document 10423, page 3, Invoice.pdf, Alex Morgan, uploaded 1 December 2026".</summary>
-  public string AccessibleName { get; }
+  [ObservableProperty]
+  public partial string AccessibleName { get; private set; }
 
   /// <summary>The page text around the match, in parts; empty when the page text didn't match.</summary>
   public IReadOnlyList<SnippetPart> Snippet { get; }
@@ -151,7 +192,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     ArgumentNullException.ThrowIfNull(hit);
     ArgumentNullException.ThrowIfNull(zone);
 
-    return new SearchResultItem(
+    SearchResultItem item = new(
       DocumentTitle.ForResult(hit.Title, hit.FileTitle, hit.DocumentNumber, hit.FileName),
       DescribeDetail(hit, zone),
       hit.SheetId,
@@ -164,6 +205,9 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
       showMatchingPages ? hit.MatchingPageCount : null,
       hit.DocumentType?.Name,
       TagChips(hit.Tags));
+    item._hit = hit;
+    item._zone = zone;
+    return item;
   }
 
   /// <summary>Returns a hit's tags as chips, by name; empty for none.</summary>

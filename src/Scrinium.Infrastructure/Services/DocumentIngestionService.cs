@@ -5,6 +5,7 @@ using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Metadata;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
 using Scrinium.Core.Security;
@@ -22,6 +23,12 @@ namespace Scrinium.Infrastructure.Services;
 /// </summary>
 public sealed partial class DocumentIngestionService : IDocumentIngestionService
 {
+  /// <summary>The message for a type or tags sent while appending to a document.</summary>
+  public const string PropertiesWhenAppendingMessage = "A document type and tags can only be set on a new document, not when adding a file to one.";
+
+  /// <summary>The message for an unknown tag sent with an upload.</summary>
+  public const string UnknownTagMessage = "A tag doesn't exist.";
+
   private readonly ScriniumDbContext _dbContext;
   private readonly IStorageService _storageService;
   private readonly IBundleRepository _bundleRepository;
@@ -30,6 +37,8 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
   private readonly IAclRepository _aclRepository;
   private readonly IIngestionJobRepository _jobRepository;
   private readonly IDocumentNumberAllocator _documentNumberAllocator;
+  private readonly ITagRepository _tagRepository;
+  private readonly IDocumentTypeRepository _documentTypeRepository;
   private readonly IIdGenerator _idGenerator;
   private readonly IRequestOrigin _origin;
   private readonly TimeProvider _timeProvider;
@@ -44,6 +53,8 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       IAclRepository aclRepository,
       IIngestionJobRepository jobRepository,
       IDocumentNumberAllocator documentNumberAllocator,
+      ITagRepository tagRepository,
+      IDocumentTypeRepository documentTypeRepository,
       IIdGenerator idGenerator,
       IRequestOrigin origin,
       TimeProvider timeProvider,
@@ -57,6 +68,8 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     ArgumentNullException.ThrowIfNull(aclRepository);
     ArgumentNullException.ThrowIfNull(jobRepository);
     ArgumentNullException.ThrowIfNull(documentNumberAllocator);
+    ArgumentNullException.ThrowIfNull(tagRepository);
+    ArgumentNullException.ThrowIfNull(documentTypeRepository);
     ArgumentNullException.ThrowIfNull(idGenerator);
     ArgumentNullException.ThrowIfNull(origin);
     ArgumentNullException.ThrowIfNull(timeProvider);
@@ -70,15 +83,21 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     _aclRepository = aclRepository;
     _jobRepository = jobRepository;
     _documentNumberAllocator = documentNumberAllocator;
+    _tagRepository = tagRepository;
+    _documentTypeRepository = documentTypeRepository;
     _idGenerator = idGenerator;
     _origin = origin;
     _timeProvider = timeProvider;
     _logger = logger;
   }
 
-  public async Task<IngestionAccepted> IngestDocumentAsync(Stream fileStream, string fileName, string contentType, Identity? bundleId, Uploader uploader, CancellationToken ct = default)
+  public Task<IngestionAccepted> IngestDocumentAsync(Stream fileStream, string fileName, string contentType, Identity? bundleId, Uploader uploader, CancellationToken ct = default) =>
+    IngestDocumentAsync(fileStream, fileName, contentType, bundleId, uploader, UploadProperties.None, ct);
+
+  public async Task<IngestionAccepted> IngestDocumentAsync(Stream fileStream, string fileName, string contentType, Identity? bundleId, Uploader uploader, UploadProperties properties, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(fileStream);
+    ArgumentNullException.ThrowIfNull(properties);
     ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
     ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
     ArgumentNullException.ThrowIfNull(uploader);
@@ -100,6 +119,9 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       throw new ArgumentException("File size exceeds the limit of 50MB.", nameof(fileStream));
     }
 
+    // Checked before anything is stored, so a refused type or tag leaves no blob behind.
+    IReadOnlyList<Identity> tagIds = await CheckPropertiesAsync(bundleId, uploader, newBundleEntries, properties, ct);
+
     // The file is read twice (hash, upload), so it must be seekable.
     Stream content = fileStream.CanSeek ? fileStream : await BufferAsync(fileStream, ct);
     try
@@ -111,7 +133,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
 
       // One timestamp per upload: every sheet of this upload gets the same UploadedAt.
       Upload upload = new(_timeProvider.GetUtcNow(), uploader.PrincipalId, PrincipalTokens.Normalize(uploader.Tokens), newBundleEntries);
-      return await AcceptSeekableAsync(content, fileName, contentType, bundleId, upload, ct);
+      return await AcceptSeekableAsync(content, fileName, contentType, bundleId, upload, properties.DocumentTypeId, tagIds, ct);
     }
     finally
     {
@@ -123,7 +145,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     }
   }
 
-  private async Task<IngestionAccepted> AcceptSeekableAsync(Stream content, string fileName, string contentType, Identity? bundleId, Upload upload, CancellationToken ct)
+  private async Task<IngestionAccepted> AcceptSeekableAsync(Stream content, string fileName, string contentType, Identity? bundleId, Upload upload, Identity? documentTypeId, IReadOnlyList<Identity> tagIds, CancellationToken ct)
   {
     // Checked before anything is stored, so a forbidden append leaves no blob behind.
     Bundle? existingBundle = bundleId is null ? null : await GetWritableBundleAsync(bundleId, upload.Tokens, ct);
@@ -142,7 +164,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     {
       using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
       {
-        Bundle bundle = existingBundle ?? await CreateBundleAsync(upload, ct);
+        Bundle bundle = existingBundle ?? await CreateBundleAsync(upload, documentTypeId, tagIds, ct);
 
         if (newFile is not null)
         {
@@ -192,21 +214,86 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     return bundle;
   }
 
-  private async Task<Bundle> CreateBundleAsync(Upload upload, CancellationToken ct)
+  // The type and tags chosen at upload (POC-5): only for a new document; unknown or archived entries are invalid; each
+  // tag goes through the policy with the level the uploader gets on the new bundle (Manage for a person, none for a
+  // service). Returns the distinct tag ids.
+  private async Task<IReadOnlyList<Identity>> CheckPropertiesAsync(Identity? bundleId, Uploader uploader, IReadOnlyList<AccessEntry> newBundleEntries, UploadProperties properties, CancellationToken ct)
+  {
+    ArgumentNullException.ThrowIfNull(properties.TagIds);
+    List<Identity> tagIds = properties.TagIds.Distinct().ToList();
+    if (properties.DocumentTypeId is null && tagIds.Count == 0)
+    {
+      return [];
+    }
+
+    if (bundleId is not null)
+    {
+      throw new UploadPropertiesRejectedException(PropertiesWhenAppendingMessage, forbidden: false);
+    }
+
+    if (properties.DocumentTypeId is { } typeId && await _documentTypeRepository.GetAsync(typeId, ct) is not { IsArchived: false })
+    {
+      throw new UploadPropertiesRejectedException(BundlePropertiesService.BadDocumentTypeMessage, forbidden: false);
+    }
+
+    IReadOnlyList<Tag> tags = await _tagRepository.GetManyAsync(tagIds, ct);
+    if (tags.Count != tagIds.Count)
+    {
+      throw new UploadPropertiesRejectedException(UnknownTagMessage, forbidden: false);
+    }
+
+    if (tags.Any(t => t.IsArchived))
+    {
+      throw new UploadPropertiesRejectedException(BundlePropertiesService.ArchivedTagMessage, forbidden: false);
+    }
+
+    AccessLevel? level = AccessDecision.LevelFor(newBundleEntries, uploader.Tokens);
+    foreach (Tag tag in tags)
+    {
+      TagChangeDecision decision = TagChangePolicy.Allows(tag, TagChange.Add, level, uploader.Tokens);
+      if (!decision.Allowed)
+      {
+        throw new UploadPropertiesRejectedException(decision.Reason ?? TagChangePolicy.ReadOnlyReason, forbidden: true);
+      }
+    }
+
+    return tagIds;
+  }
+
+  private async Task<Bundle> CreateBundleAsync(Upload upload, Identity? documentTypeId, IReadOnlyList<Identity> tagIds, CancellationToken ct)
   {
     long documentNumber = await _documentNumberAllocator.NextAsync(ct);
     Bundle bundle = Bundle.Create(_idGenerator.NewId(), documentNumber, upload.At, upload.By);
     bundle.SetAccess(upload.NewBundleEntries);
+
+    // The uploader's choice counts as their change (version 2, changed by them); setting nothing changes nothing.
+    IReadOnlyList<PropertyChange> changes = bundle.ChangeProperties(BundlePropertiesChange.OfDocumentType(documentTypeId), upload.At, upload.By);
+    bundle.SetTags(tagIds);
     await _bundleRepository.AddAsync(bundle, ct);
 
     // The bundle's ACL decides access to all of its sheets: these tokens see the whole bundle, or none of it.
     await _aclRepository.AddAsync(bundle.Id, upload.NewBundleEntries, upload.At, upload.By, ct);
+    await _dbContext.BundleTags.AddRangeAsync(tagIds.Select(t => BundleTag.Create(bundle.Id, t, upload.At, upload.By)), ct);
 
-    // The event carries the upload's own instant.
+    // The events carry the upload's own instant. BundleIndexed finds no sheets yet; the indexer reads the
+    // properties when the sheets arrive, so the type and tags need no index message of their own.
     Actor actor = await _origin.GetActorAsync(ct);
-    await _outboxRepository.AddAsync(new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(bundle.Id), upload.At.UtcDateTime, actor, upload.At), ct);
+    await AddEventAsync(OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(bundle.Id), actor, upload.At, ct);
+    if (changes.Count > 0)
+    {
+      await AddEventAsync(OutboxMessageTypes.BundlePropertiesChanged, OutboxPayload.For(new BundlePropertiesChanged(bundle.Id.Value, bundle.PropertiesVersion, changes)), actor, upload.At, ct);
+    }
+
+    foreach (Identity tagId in tagIds)
+    {
+      await AddEventAsync(OutboxMessageTypes.BundleTagged, OutboxPayload.For(new BundleTagChanged(bundle.Id.Value, tagId.Value)), actor, upload.At, ct);
+    }
+
     return bundle;
   }
+
+  private async Task AddEventAsync(string type, string payload, Actor actor, DateTimeOffset at, CancellationToken ct) =>
+    await _outboxRepository.AddAsync(new OutboxMessage(_idGenerator.NewId(), type, payload, at.UtcDateTime, actor, at), ct);
 
   private static async Task<MemoryStream> BufferAsync(Stream stream, CancellationToken ct)
   {

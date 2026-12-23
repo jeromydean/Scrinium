@@ -168,6 +168,7 @@ public sealed partial class ProcessingViewModel : ObservableObject, IDisposable
     Timeline.Clear();
     if (value is not null)
     {
+      Timeline.Given = value.Given;
       // Not awaited: the panel shows its own error.
       _ = RefreshDetailsAsync(value.JobId, CancellationToken.None);
     }
@@ -291,7 +292,7 @@ public sealed partial class ProcessingViewModel : ObservableObject, IDisposable
         }
         else
         {
-          Rows.Add(new UploadRowViewModel(entry));
+          Rows.Add(new UploadRowViewModel(entry) { Given = Upload.GivenFor(entry.JobId) });
         }
       }
 
@@ -373,10 +374,17 @@ public sealed partial class ProcessingViewModel : ObservableObject, IDisposable
       if (existing.TryGetValue(entry.JobId, out UploadRowViewModel? row))
       {
         row.Update(entry);
+
+        // Listed by a refresh that ran while the file was still being sent: what it was given is known now.
+        row.Given ??= Upload.GivenFor(entry.JobId);
+        if (ReferenceEquals(row, SelectedRow))
+        {
+          Timeline.Given ??= row.Given;
+        }
       }
       else
       {
-        row = new UploadRowViewModel(entry);
+        row = new UploadRowViewModel(entry) { Given = Upload.GivenFor(entry.JobId) };
       }
 
       next.Add(row);

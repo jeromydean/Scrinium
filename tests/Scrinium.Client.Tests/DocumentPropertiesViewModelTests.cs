@@ -270,7 +270,7 @@ public sealed class DocumentPropertiesViewModelTests
     _api.Verify(a => a.AddBundleTagAsync(BundleId, Finance.Id, It.IsAny<CancellationToken>()), Times.Once);
     Assert.Equal(["Finance", "Legal"], properties.Tags.Select(t => t.Name));
     Assert.True(properties.Tags[0].CanRemove);
-    Assert.Empty(properties.AddableTags);
+    Assert.Empty(properties.TagPicker.Matches);
     Assert.True(properties.IsTagsSaved);
 
     await properties.UndoCommand.ExecuteAsync(null);
@@ -327,9 +327,43 @@ public sealed class DocumentPropertiesViewModelTests
     AnswerAddable([Finance, Legal], null);
     await properties.RefreshAddableTagsAsync();
 
-    properties.TagFilterText = "leg";
+    properties.TagPicker.FilterText = "leg";
 
-    Assert.Equal([Legal], properties.AddableTags);
+    Assert.Equal([Legal], properties.TagPicker.Matches);
+  }
+
+  [Fact]
+  public async Task RefreshAddableTags_NoTagsButMayCreate_EnablesAddAndOffersCreate()
+  {
+    DocumentPropertiesViewModel properties = Create(Details());
+    _api.Setup(a => a.GetAddableTagsAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new AddableTags([], AddableTags.NoTags, CanCreate: true));
+
+    await properties.OpenTagPickerCommand.ExecuteAsync(null);
+    properties.TagPicker.FilterText = "Intake";
+
+    Assert.True(properties.CanAddTag);
+    Assert.True(properties.IsTagPickerOpen);
+    Assert.True(properties.TagPicker.IsCreateOffered);
+  }
+
+  [Fact]
+  public async Task TagPicker_TagCreated_AddsItToTheDocumentAndRaisesTagCreated()
+  {
+    DocumentPropertiesViewModel properties = Create(Details());
+    TagSummary intake = new(Guid.NewGuid(), "Intake", "teal", null, false);
+    _api.Setup(a => a.GetAddableTagsAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new AddableTags([], AddableTags.NoTags, CanCreate: true));
+    _api.Setup(a => a.CreateTagAsync("Intake", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new TagCreated(intake, AlreadyExisted: false));
+    int created = 0;
+    properties.TagCreated += (_, _) => created++;
+    await properties.OpenTagPickerCommand.ExecuteAsync(null);
+    properties.TagPicker.FilterText = "Intake";
+
+    properties.TagPicker.BeginCreateCommand.Execute(null);
+    await properties.TagPicker.ConfirmCreateCommand.ExecuteAsync(null);
+
+    _api.Verify(a => a.AddBundleTagAsync(BundleId, intake.Id, It.IsAny<CancellationToken>()), Times.Once);
+    Assert.Equal(["Intake"], properties.Tags.Select(t => t.Name));
+    Assert.Equal(1, created);
   }
 
   [Fact]

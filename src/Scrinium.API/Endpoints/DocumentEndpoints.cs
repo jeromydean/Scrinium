@@ -29,6 +29,18 @@ public static class DocumentEndpoints
   /// <summary>The 409 detail when a service uploads but neither it nor the system has a default group.</summary>
   public const string NoServiceDefaultDetail = "No default access is configured for this service.";
 
+  /// <summary>The 403 detail when an Import service sends a document type or tags (IMPORT-1 adds per-service allowlists).</summary>
+  public const string ServicePropertiesDetail = "Import services can't set a document type or tags at upload.";
+
+  /// <summary>The 400 detail for a document type or tag field that isn't an id.</summary>
+  public const string BadPropertyIdDetail = "documentTypeId and each tag must be an id.";
+
+  /// <summary>The upload form's field for the new document's type (POC-5).</summary>
+  public const string DocumentTypeIdField = "documentTypeId";
+
+  /// <summary>The upload form's repeated field for the new document's tags (POC-5).</summary>
+  public const string TagField = "tag";
+
   /// <summary>Maps the upload and upload status endpoints.</summary>
   public static void MapDocumentEndpoints(this IEndpointRouteBuilder app)
   {
@@ -96,6 +108,17 @@ public static class DocumentEndpoints
       bundleId = parsed;
     }
 
+    UploadProperties? properties = ReadProperties(formCollection);
+    if (properties is null)
+    {
+      return Results.Problem(BadPropertyIdDetail, statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (!properties.IsEmpty && caller.Kind == PrincipalKind.Service)
+    {
+      return Results.Problem(ServicePropertiesDetail, statusCode: StatusCodes.Status403Forbidden);
+    }
+
     using (Stream stream = file.OpenReadStream())
     {
       byte[] header = new byte[FileSignature.HeaderLength];
@@ -110,7 +133,7 @@ public static class DocumentEndpoints
 
       try
       {
-        IngestionAccepted accepted = await ingestionService.IngestDocumentAsync(stream, file.FileName, file.ContentType, bundleId, uploader, context.RequestAborted);
+        IngestionAccepted accepted = await ingestionService.IngestDocumentAsync(stream, file.FileName, file.ContentType, bundleId, uploader, properties, context.RequestAborted);
         return Results.AcceptedAtRoute(
           UploadStatusRouteName,
           new { jobId = accepted.JobId.Value },
@@ -124,6 +147,44 @@ public static class DocumentEndpoints
       {
         return Results.Problem("No access to the requested bundle.", statusCode: StatusCodes.Status403Forbidden);
       }
+      catch (UploadPropertiesRejectedException ex)
+      {
+        return Results.Problem(ex.Message, statusCode: ex.Forbidden ? StatusCodes.Status403Forbidden : StatusCodes.Status400BadRequest);
+      }
     }
+  }
+
+  // The new document's type and tags; null when a value isn't an id. Blank fields are ignored.
+  private static UploadProperties? ReadProperties(IFormCollection form)
+  {
+    Identity? typeId = null;
+    string typeText = form[DocumentTypeIdField].ToString();
+    if (!string.IsNullOrWhiteSpace(typeText))
+    {
+      if (!Guid.TryParse(typeText, out Guid parsedType))
+      {
+        return null;
+      }
+
+      typeId = Identity.FromGuid(parsedType);
+    }
+
+    List<Identity> tagIds = [];
+    foreach (string? value in form[TagField])
+    {
+      if (string.IsNullOrWhiteSpace(value))
+      {
+        continue;
+      }
+
+      if (!Guid.TryParse(value, out Guid parsedTag))
+      {
+        return null;
+      }
+
+      tagIds.Add(Identity.FromGuid(parsedTag));
+    }
+
+    return new UploadProperties(typeId, tagIds);
   }
 }

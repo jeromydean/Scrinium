@@ -146,8 +146,10 @@ public static class BundlePropertiesEndpoints
     IReadOnlyList<Tag> active = await tags.ListAsync(includeArchived: false, ct);
     List<Tag> allowed = active.Where(t => TagChangePolicy.Allows(t, TagChange.Add, level, tokens).Allowed).ToList();
     List<Tag> addable = allowed.Where(t => !bundle.TagIds.Contains(t.Id)).ToList();
-    string? reason = AddableTagsResponse.ReasonFor(active.Count, allowed.Count, addable.Count);
-    return Results.Ok(new AddableTagsResponse(addable.Select(TagResponse.From).ToList(), reason));
+    // Services have no tokens and were answered above, so Write decides (decision 11).
+    bool canCreate = caller.Kind != PrincipalKind.Service && AccessDecision.Allows(level, AccessLevel.Write);
+    string? reason = AddableTagsResponse.ReasonFor(active.Count, allowed.Count, addable.Count, canCreate);
+    return Results.Ok(new AddableTagsResponse(addable.Select(TagResponse.From).ToList(), reason, canCreate));
   }
 
   private static AccessCaller CallerOf(ICurrentPrincipal caller) => new(caller.PrincipalId, caller.Tokens, ManageAny: false);

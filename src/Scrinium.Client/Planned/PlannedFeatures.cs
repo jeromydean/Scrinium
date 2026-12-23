@@ -77,8 +77,11 @@ public static class PlannedFeatures
   /// <summary>Exporting the results.</summary>
   public static PlannedFeature ExportResults { get; } = new("Export results", "The results' facts as a CSV file", ["EXPORT-1"]);
 
-  /// <summary>The check box on a result row.</summary>
-  public static PlannedFeature SelectResult { get; } = new("Select this result", "Select results for bulk actions", ["UI-26"]);
+  /// <summary>The selection bar's Access: change access on the selected documents.</summary>
+  public static PlannedFeature BulkAccess { get; } = new("Access", "Change access on the selected documents", ["UI-21"]);
+
+  /// <summary>The selection bar's Merge: merge the selected documents into one.</summary>
+  public static PlannedFeature BulkMerge { get; } = new("Merge", "Merge the selected documents into one", ["UI-21", "API-1"]);
 
   // Viewer
   /// <summary>Downloading the document.</summary>
@@ -128,7 +131,7 @@ public static class PlannedFeatures
     SettingsAuditLog,
     SearchScope, Notifications,
     SavedSearches, UploadedBy,
-    TableView, GridView, SaveSearch, ExportResults, SelectResult,
+    TableView, GridView, SaveSearch, ExportResults, BulkAccess, BulkMerge,
     Download,
     LinkToRecord, VersionsTab, NotesTab, HistoryTab, Correspondent, Fields, Retention,
     UploadFolder, ImportSources, UploadDefaults, AppliedAtUpload,

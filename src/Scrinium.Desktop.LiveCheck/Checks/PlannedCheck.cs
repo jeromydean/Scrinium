@@ -10,7 +10,7 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
 /// UI-28: the concept's planned parts are on screen, disabled, with their catalog tooltip and name, in
-/// every area (rail, top bar, status bar, filter panel, results header and rows, preview, viewer). A
+/// every area (rail, top bar, status bar, filter panel, results header, selection bar, preview, viewer). A
 /// real hover opens a disabled part's tooltip. Saves the search screen in both themes and the viewer,
 /// to compare with design/ui-revamp/02-search-*.png and 03-document-tabs-light.png.
 /// </summary>
@@ -33,13 +33,18 @@ public sealed class PlannedCheck : ILiveCheck
     ExpectPlanned(session.Find<Control>("TableViewButton"), PlannedFeatures.TableView);
     Control row = session.Find<ListBox>("ResultsList").ContainerFromIndex(0)
       ?? throw new LiveCheckFailedException("The result row is not shown.");
+    // UI-26 (POC-5) shipped the row check box: ticking it shows the selection bar, whose Access and Merge are planned.
     CheckBox selectBox = row.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "ResultSelectBox");
-    ExpectPlanned(selectBox, PlannedFeatures.SelectResult);
-
-    // A click on the planned check box selects the row and opens the preview, like a click elsewhere.
     session.Click(selectBox);
+    await session.WaitForAsync(() => session.ViewModel.Search.HasSelection, "the selection bar to show", ct);
+    ExpectPlanned(session.Find<Control>("BulkAccessButton"), PlannedFeatures.BulkAccess);
+    ExpectPlanned(session.Find<Control>("BulkMergeButton"), PlannedFeatures.BulkMerge);
+    session.Click(session.Find<Button>("ClearSelectionButton"));
+    await session.WaitForAsync(() => !session.ViewModel.Search.HasSelection, "the selection to clear", ct);
+
+    // A click elsewhere on the row selects it and opens the preview.
+    session.Click(row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ResultTitle"));
     await session.WaitForAsync(() => session.ViewModel.Search.Preview.IsOpen && !session.ViewModel.Search.Preview.IsLoading, "the preview to open", ct);
-    LiveSession.Expect(selectBox.IsChecked != true, "The planned check box stays unticked.");
     // UI-14 shipped the preview's Details tab, UI-19 Open beside and New window: no longer planned.
     LiveSession.Expect(session.Find<Button>("PreviewTabDetails").IsEffectivelyEnabled, "The Details tab is enabled.");
     // SEARCH-19 shipped the Similar tab, HELP-1 the Help menu: no longer planned.

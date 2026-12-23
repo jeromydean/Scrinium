@@ -67,6 +67,14 @@ public sealed partial class UploadRowViewModel : ObservableObject
   /// <summary><c>true</c> when <see cref="RetryError"/> is set.</summary>
   public bool HasRetryError => RetryError is not null;
 
+  /// <summary>The type and tags this session gave the upload from the strip (POC-5), or <c>null</c>.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasGiven))]
+  public partial UploadGiven? Given { get; set; }
+
+  /// <summary><c>true</c> when <see cref="Given"/> has a type or a tag.</summary>
+  public bool HasGiven => Given is { IsEmpty: false };
+
   /// <summary>Shows what the API now says about the upload.</summary>
   /// <exception cref="ArgumentException"><paramref name="entry"/> is another upload.</exception>
   public void Update(UploadEntry entry)

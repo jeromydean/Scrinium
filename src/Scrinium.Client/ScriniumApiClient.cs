@@ -32,6 +32,9 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string PrincipalsPath = "api/principals";
   private const string MePath = "api/me";
   private const string TagsPath = "api/tags?includeArchived=true";
+  private const string CreateTagPath = "api/tags";
+  private const string BulkTagsPath = "api/bundles/tags";
+  private const string BulkTypePath = "api/bundles/document-type";
   private const string DocumentTypesPath = "api/document-types?includeArchived=true";
   private const string HealthPath = "api/admin/health";
   private const string HealthSummaryPath = "api/admin/health/summary";
@@ -191,9 +194,10 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   };
 
   /// <remarks><paramref name="content"/> is read to its end and disposed with the request.</remarks>
-  public async Task<UploadAccepted> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default)
+  public async Task<UploadAccepted> UploadAsync(Stream content, string fileName, string contentType, UploadChoice choice, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(content);
+    ArgumentNullException.ThrowIfNull(choice);
     ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
     ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
 
@@ -204,6 +208,15 @@ public sealed class ScriniumApiClient : IScriniumApiClient
         StreamContent file = new(content);
         file.Headers.ContentType = new MediaTypeHeaderValue(contentType);
         form.Add(file, "file", fileName);
+        if (choice.DocumentTypeId is { } typeId)
+        {
+          form.Add(new StringContent(typeId.ToString()), "documentTypeId");
+        }
+
+        foreach (Guid tagId in choice.TagIds)
+        {
+          form.Add(new StringContent(tagId.ToString()), "tag");
+        }
 
         // Bounded by the HttpClient's timeout (UploadTimeout), not by ApiTimeout.
         using (HttpResponseMessage response = await _httpClient.PostAsync(UploadPath, form, ct))
@@ -454,6 +467,72 @@ public sealed class ScriniumApiClient : IScriniumApiClient
       BundlesPath + Uri.EscapeDataString(bundleId.ToString()) + "/tags/addable",
       a => a.Tags is not null && a.Tags.All(t => t is { Name: not null, Color: not null }),
       ct);
+
+  public async Task<TagCreated> CreateTagAsync(string name, string color, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(name);
+    ArgumentException.ThrowIfNullOrWhiteSpace(color);
+    try
+    {
+      using (CancellationTokenSource timeout = CreateApiTimeout(ct))
+      using (HttpRequestMessage request = new(HttpMethod.Post, CreateTagPath) { Content = JsonContent.Create(new { name, color }, options: JsonSerializerOptions.Web) })
+      using (HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token))
+      {
+        // 409 carries the tag that already has the name.
+        bool existed = response.StatusCode == HttpStatusCode.Conflict;
+        if (!existed)
+        {
+          await ThrowIfFailedAsync(response, timeout.Token);
+        }
+
+        TagSummary? tag = await ReadJsonAsync<TagSummary>(response, timeout.Token);
+        return tag is { Name: not null, Color: not null } && tag.Id != Guid.Empty
+          ? new TagCreated(tag, existed)
+          : throw new ScriniumApiException(UnreadableMessage, response.StatusCode);
+      }
+    }
+    catch (HttpRequestException ex)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+    catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+  }
+
+  public async Task<IReadOnlyList<BulkTagsResult>> ChangeTagsAsync(IReadOnlyList<Guid> bundleIds, IReadOnlyList<Guid> add, IReadOnlyList<Guid> remove, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(bundleIds);
+    ArgumentNullException.ThrowIfNull(add);
+    ArgumentNullException.ThrowIfNull(remove);
+    BulkAnswer<BulkTagsWire> answer = await SendJsonAsync<BulkAnswer<BulkTagsWire>>(
+      HttpMethod.Post,
+      BulkTagsPath,
+      new { bundleIds, add, remove },
+      a => a.Results is not null && a.Results.All(r => r.Outcome is not null && TryParseOutcome(r.Outcome, out _)),
+      ct);
+    return (answer.Results ?? []).Select(r => new BulkTagsResult(r.BundleId, ParseOutcome(r.Outcome), r.Added ?? [], r.Removed ?? [], r.Reason)).ToList();
+  }
+
+  public async Task<IReadOnlyList<BulkTypeResult>> SetDocumentTypeAsync(IReadOnlyList<Guid> bundleIds, Guid? documentTypeId, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(bundleIds);
+    BulkAnswer<BulkTypeWire> answer = await SendJsonAsync<BulkAnswer<BulkTypeWire>>(
+      HttpMethod.Post,
+      BulkTypePath,
+      new { bundleIds, documentTypeId },
+      a => a.Results is not null && a.Results.All(r => r.Outcome is not null && TryParseOutcome(r.Outcome, out _)),
+      ct);
+    return (answer.Results ?? []).Select(r => new BulkTypeResult(r.BundleId, ParseOutcome(r.Outcome), r.PreviousDocumentTypeId, r.Reason)).ToList();
+  }
+
+  // The API's outcome names: changed, unchanged, forbidden, notFound.
+  private static bool TryParseOutcome(string? value, out BulkOutcome outcome) =>
+    Enum.TryParse(value, ignoreCase: true, out outcome) && Enum.IsDefined(outcome) && !int.TryParse(value, CultureInfo.InvariantCulture, out _);
+
+  private static BulkOutcome ParseOutcome(string? value) =>
+    TryParseOutcome(value, out BulkOutcome outcome) ? outcome : throw new ScriniumApiException(UnreadableMessage);
 
   // An entity tag is the version in quotes, e.g. "7" with its quotes.
   private static string QuotedVersion(long version) =>

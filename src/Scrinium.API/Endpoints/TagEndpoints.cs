@@ -8,15 +8,25 @@ using Scrinium.Core.ValueObjects;
 namespace Scrinium.API.Endpoints;
 
 /// <summary>
-/// Maps the tag list (POC-5): <c>GET /api/tags</c> for any signed-in caller, and <c>/api/admin/tags</c> for a
-/// Records manager (<c>metadata.manage</c>): list with use counts, create, change, archive, restore and delete.
+/// Maps the tag list (POC-5): <c>GET /api/tags</c> for any signed-in caller, <c>POST /api/tags</c> for any signed-in
+/// person (decision 11: Tags are created while tagging), and <c>/api/admin/tags</c> for a Records manager
+/// (<c>metadata.manage</c>): list with use counts, create, change, archive, restore and delete.
 /// </summary>
 public static class TagEndpoints
 {
+  /// <summary>The 403 detail when an Import service tries to create a tag (IMPORT-1).</summary>
+  public const string ServiceCreateDetail = "Import services can't create tags.";
+
   /// <summary>Maps the endpoints.</summary>
   public static void MapTagEndpoints(this IEndpointRouteBuilder app)
   {
     app.MapGet("/api/tags", ListAsync).RequireAuthorization();
+
+    // It doesn't check Write on a document: the upload strip has none yet. A Tag nobody applies changes nothing,
+    // and a Records manager can delete unused ones.
+    app.MapPost("/api/tags", CreateByPersonAsync)
+      .RequireAuthorization()
+      .AddEndpointFilter(ListEndpointSupport.InvalidateNamesAfterWritesAsync);
 
     RouteGroupBuilder admin = app.MapGroup("/api/admin/tags").RequirePermission(Permissions.MetadataManage);
 
@@ -37,6 +47,55 @@ public static class TagEndpoints
     return ListEndpointSupport.Cached(context, all.Select(TagResponse.From).ToList());
   }
 
+  private static async Task<IResult> CreateByPersonAsync(HttpContext context, TagRequest request, ICurrentPrincipal caller, ITagRepository tags, IIdGenerator ids, TimeProvider time)
+  {
+    CancellationToken ct = context.RequestAborted;
+    if (caller.Kind == PrincipalKind.Service)
+    {
+      return Results.Problem(ServiceCreateDetail, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    (Tag? tag, IResult? refused) = Validate(request, caller, ids, time);
+    if (tag is null)
+    {
+      return refused ?? ListEndpointSupport.BadRequest(TagRules.BadColorMessage);
+    }
+
+    ListSaveStatus status = await tags.AddAsync(tag, ct);
+    if (status == ListSaveStatus.Saved)
+    {
+      return Results.Created("/api/tags/" + Uri.EscapeDataString(tag.Id.ToString()), TagResponse.From(tag));
+    }
+
+    if (status != ListSaveStatus.DuplicateName)
+    {
+      return ListEndpointSupport.Problem(status);
+    }
+
+    // The picker adds an active tag of that name instead, or says that it is archived.
+    Tag? existing = (await tags.ListAsync(includeArchived: true, ct)).FirstOrDefault(t => t.NameKey == tag.NameKey);
+    return existing is null
+      ? ListEndpointSupport.Problem(status)
+      : Results.Json(TagResponse.From(existing), statusCode: StatusCodes.Status409Conflict);
+  }
+
+  // A new tag from a create request, or the 400 for the first invalid value.
+  private static (Tag? Tag, IResult? Refused) Validate(TagRequest request, ICurrentPrincipal caller, IIdGenerator ids, TimeProvider time)
+  {
+    string? error = TagRules.ValidateName(request.Name) ?? TagRules.ValidateDescription(request.Description);
+    if (error is not null)
+    {
+      return (null, ListEndpointSupport.BadRequest(error));
+    }
+
+    if (!TagRules.TryParseColor(request.Color, out TagColor color))
+    {
+      return (null, ListEndpointSupport.BadRequest(TagRules.BadColorMessage));
+    }
+
+    return (Tag.Create(ids.NewId(), request.Name ?? string.Empty, color, request.Description, time.GetUtcNow(), caller.PrincipalId), null);
+  }
+
   private static async Task<IResult> AdminListAsync(HttpContext context, ITagRepository tags, IPrincipalRepository principals, bool? includeArchived)
   {
     IReadOnlyList<Tag> all = await tags.ListAsync(includeArchived == true, context.RequestAborted);
@@ -52,18 +111,12 @@ public static class TagEndpoints
   private static async Task<IResult> CreateAsync(HttpContext context, TagRequest request, ICurrentPrincipal caller, ITagRepository tags, IPrincipalRepository principals, IIdGenerator ids, TimeProvider time)
   {
     CancellationToken ct = context.RequestAborted;
-    string? error = TagRules.ValidateName(request.Name) ?? TagRules.ValidateDescription(request.Description);
-    if (error is not null)
+    (Tag? created, IResult? refused) = Validate(request, caller, ids, time);
+    if (created is not { } tag)
     {
-      return ListEndpointSupport.BadRequest(error);
+      return refused ?? ListEndpointSupport.BadRequest(TagRules.BadColorMessage);
     }
 
-    if (!TagRules.TryParseColor(request.Color, out TagColor color))
-    {
-      return ListEndpointSupport.BadRequest(TagRules.BadColorMessage);
-    }
-
-    Tag tag = Tag.Create(ids.NewId(), request.Name ?? string.Empty, color, request.Description, time.GetUtcNow(), caller.PrincipalId);
     ListSaveStatus status = await tags.AddAsync(tag, ct);
     return status == ListSaveStatus.Saved
       ? Results.Created("/api/admin/tags/" + Uri.EscapeDataString(tag.Id.ToString()), await ToAdminAsync(tag, tags, principals, ct))

@@ -169,7 +169,7 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
     UploadAccepted accepted;
     using (MemoryStream ms = new(content))
     {
-      accepted = await apiClient.UploadAsync(ms, fileName, mimeType, ct);
+      accepted = await apiClient.UploadAsync(ms, fileName, mimeType, UploadChoice.None, ct);
     }
 
     Guid bundleId = accepted.BundleId;

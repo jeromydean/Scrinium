@@ -22,6 +22,14 @@ public sealed partial class UploadTimelineViewModel : ObservableObject
     nameof(Entries), nameof(CanOpen), nameof(CanRetry), nameof(IsFailed), nameof(ErrorText))]
   public partial UploadDetails? Details { get; private set; }
 
+  /// <summary>The type and tags this session gave the upload (POC-5), or <c>null</c>.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasGiven))]
+  public partial UploadGiven? Given { get; set; }
+
+  /// <summary><c>true</c> when <see cref="Given"/> has a type or a tag.</summary>
+  public bool HasGiven => Given is { IsEmpty: false };
+
   /// <summary>Why the details could not be loaded, or <c>null</c>.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(HasLoadError))]
@@ -86,5 +94,6 @@ public sealed partial class UploadTimelineViewModel : ObservableObject
   {
     Details = null;
     LoadError = null;
+    Given = null;
   }
 }

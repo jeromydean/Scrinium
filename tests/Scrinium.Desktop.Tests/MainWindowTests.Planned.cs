@@ -129,49 +129,13 @@ public sealed partial class MainWindowTests
         Find<Control>(window, "PlannedSavedSearches"),
         Find<Control>(window, "SaveSearchButton"),
         Find<Control>(window, "ExportResultsButton"),
-        RowSelectBox(window, 0),
+        Find<Control>(window, "BulkAccessButton"),
+        Find<Control>(window, "BulkMergeButton"),
       ];
 
       Assert.All(planned, part => Assert.Equal(!hidePlanned, part.IsVisible));
       Assert.True(Find<TextBox>(window, "SearchBox").IsVisible);
       Assert.True(Find<Button>(window, "RailSearch").IsVisible);
-    }
-    finally
-    {
-      window.Close();
-    }
-  }
-
-  [AvaloniaFact]
-  public async Task RowSelectBox_Clicked_IsDisabledAndSelectsTheRowLikeAClickElsewhere()
-  {
-    Mock<IScriniumApiClient> apiClient = new();
-    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
-    AnswerSearchWith(apiClient, FactsHit(10423, 1, "Invoice.pdf", null) with { BundleId = bundleId, SheetId = bundleId });
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
-    try
-    {
-      await viewModel.SignInCommand.ExecuteAsync(null);
-      await WaitForAsync(() => viewModel.Search.Results.Count == 1);
-      CheckBox box = RowSelectBox(window, 0);
-      Assert.False(box.IsEffectivelyEnabled);
-      Assert.Equal(PlannedFeatures.SelectResult.ToolTip, ToolTip.GetTip(box));
-      Assert.Equal(PlannedFeatures.SelectResult.AccessibleName, AutomationProperties.GetName(box));
-
-      Click(window, box);
-      await WaitForAsync(() => viewModel.Search.Preview.IsOpen && !viewModel.Search.Preview.IsLoading);
-
-      Assert.NotEqual(true, box.IsChecked);
-      Assert.Equal(0, Find<ListBox>(window, "ResultsList").SelectedIndex);
-      Assert.Contains("selected", Find<Button>(window, "PreviewTabPreview").Classes);
-      Assert.DoesNotContain("selected", Find<Button>(window, "PreviewTabHits").Classes);
-      Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PreviewPageText").Text);
-
-      window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-      window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-      await WaitForAsync(() => IsDocumentShown(viewModel));
-
-      Assert.Equal(PdfOf(bundleId), Find<PdfPageView>(window, "PageView").Pdf);
     }
     finally
     {
@@ -272,7 +236,4 @@ public sealed partial class MainWindowTests
   private static PlannedFeature Feature(string name) =>
     typeof(PlannedFeatures).GetProperty(name)?.GetValue(null) as PlannedFeature
       ?? throw new ArgumentException($"No planned feature {name}.", nameof(name));
-
-  private static CheckBox RowSelectBox(Window window, int index) =>
-    ResultRow(window, index).GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "ResultSelectBox");
 }

@@ -56,6 +56,7 @@ public static class ClientServiceCollectionExtensions
       .AddHttpMessageHandler<BearerTokenHandler>();
     services.AddSingleton<Metadata.MetadataLists>();
     services.AddTransient<SearchViewModel>();
+    services.AddTransient<UploadChoiceViewModel>();
     services.AddTransient<UploadViewModel>();
     services.AddTransient<DocumentWorkspaceViewModel>();
     services.AddTransient<SystemStatusViewModel>();

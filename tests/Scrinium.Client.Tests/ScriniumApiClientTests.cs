@@ -327,7 +327,7 @@ public class ScriniumApiClientTests
     RecordingHttpMessageHandler handler = new(AcceptedJson);
     using (MemoryStream content = new("%PDF-1.4 synthetic"u8.ToArray()))
     {
-      await CreateClient(handler).UploadAsync(content, "Invoice.pdf", "application/pdf", TestContext.Current.CancellationToken);
+      await CreateClient(handler).UploadAsync(content, "Invoice.pdf", "application/pdf", UploadChoice.None, TestContext.Current.CancellationToken);
     }
 
     (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
@@ -342,13 +342,30 @@ public class ScriniumApiClientTests
   }
 
   [Fact]
+  public async Task UploadAsync_WithTypeAndTags_AddsAFormFieldForTheTypeAndEachTag()
+  {
+    Guid typeId = Guid.Parse("0198a3b4-0000-7000-8000-0000000000b1");
+    Guid finance = Guid.Parse("0198a3b4-0000-7000-8000-0000000000a1");
+    Guid urgent = Guid.Parse("0198a3b4-0000-7000-8000-0000000000a2");
+    RecordingHttpMessageHandler handler = new(AcceptedJson);
+    using (MemoryStream content = new("%PDF-1.4 synthetic"u8.ToArray()))
+    {
+      await CreateClient(handler).UploadAsync(content, "Invoice.pdf", "application/pdf", new UploadChoice(typeId, [finance, urgent]), TestContext.Current.CancellationToken);
+    }
+
+    IReadOnlyList<RecordedPart> parts = Assert.Single(handler.MultipartRequests);
+    Assert.Equal(["file", "documentTypeId", "tag", "tag"], parts.Select(p => p.Headers.ContentDisposition?.Name?.Trim('"')));
+    Assert.Equal([typeId.ToString(), finance.ToString(), urgent.ToString()], parts.Skip(1).Select(p => p.Body));
+  }
+
+  [Fact]
   public async Task UploadAsync_AcceptedAnswer_ReturnsTheJobBundleAndDocumentNumber()
   {
     using (MemoryStream content = new([1, 2, 3]))
     {
       RecordingHttpMessageHandler handler = new(AcceptedJson, HttpStatusCode.Accepted);
 
-      UploadAccepted accepted = await CreateClient(handler).UploadAsync(content, "a.png", "image/png", TestContext.Current.CancellationToken);
+      UploadAccepted accepted = await CreateClient(handler).UploadAsync(content, "a.png", "image/png", UploadChoice.None, TestContext.Current.CancellationToken);
 
       Assert.Equal(
         new UploadAccepted(Guid.Parse("33333333-3333-3333-3333-333333333333"), Guid.Parse("44444444-4444-4444-4444-444444444444"), 10423),
@@ -666,7 +683,7 @@ public class ScriniumApiClientTests
     {
       ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler("{}"));
 
-      ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.UploadAsync(content, "a.png", "image/png", TestContext.Current.CancellationToken));
+      ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.UploadAsync(content, "a.png", "image/png", UploadChoice.None, TestContext.Current.CancellationToken));
 
       Assert.Equal("The API's answer could not be read.", ex.Message);
     }
@@ -687,7 +704,7 @@ public class ScriniumApiClientTests
     ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler(body, statusCode));
     using (MemoryStream content = new([1]))
     {
-      ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.UploadAsync(content, "a.png", "image/png", TestContext.Current.CancellationToken));
+      ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.UploadAsync(content, "a.png", "image/png", UploadChoice.None, TestContext.Current.CancellationToken));
 
       Assert.Equal(expected, ex.Message);
       Assert.Equal(statusCode, ex.StatusCode);
@@ -745,7 +762,7 @@ public class ScriniumApiClientTests
     ScriniumApiClient client = CreateClient(new ThrowingHttpMessageHandler(new HttpRequestException("connection refused")));
     using (MemoryStream content = new([1]))
     {
-      ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.UploadAsync(content, "a.png", "image/png", TestContext.Current.CancellationToken));
+      ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.UploadAsync(content, "a.png", "image/png", UploadChoice.None, TestContext.Current.CancellationToken));
 
       Assert.Equal("The API cannot be reached.", ex.Message);
     }
@@ -757,7 +774,7 @@ public class ScriniumApiClientTests
     ScriniumApiClient client = CreateClient(new ThrowingHttpMessageHandler(new TaskCanceledException("timed out")));
     using (MemoryStream content = new([1]))
     {
-      ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.UploadAsync(content, "a.png", "image/png", TestContext.Current.CancellationToken));
+      ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.UploadAsync(content, "a.png", "image/png", UploadChoice.None, TestContext.Current.CancellationToken));
 
       Assert.Equal("The API cannot be reached.", ex.Message);
     }
@@ -784,7 +801,7 @@ public class ScriniumApiClientTests
     {
       await cts.CancelAsync();
 
-      await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.UploadAsync(content, "a.png", "image/png", cts.Token));
+      await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.UploadAsync(content, "a.png", "image/png", UploadChoice.None, cts.Token));
     }
   }
 

@@ -41,4 +41,16 @@ public interface IBundlePropertiesService
   /// <summary>Removes a tag (archived ones too); removing one that isn't there succeeds and writes nothing. Like <see cref="AddTagAsync"/>.</summary>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
   Task<BundleEditResult> RemoveTagAsync(Identity bundleId, AccessCaller caller, Identity tagId, CancellationToken ct = default);
+
+  /// <summary>
+  /// Adds and removes several tags on one bundle in one transaction (POC-5's bulk Tag): tags already there or already
+  /// gone are left out of the result. Every change must be allowed: an unknown tag
+  /// (<see cref="BundleEditStatus.TagNotFound"/>), an archived tag to add (<see cref="BundleEditStatus.Invalid"/>) or a
+  /// change <see cref="TagChangePolicy"/> refuses (<see cref="BundleEditStatus.Forbidden"/>) changes nothing on it.
+  /// Each change writes the same events as <see cref="AddTagAsync"/> and <see cref="RemoveTagAsync"/>, with one
+  /// <c>BundleIndexed</c>.
+  /// </summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  /// <exception cref="ArgumentException">A tag is both added and removed.</exception>
+  Task<BundleTagsResult> ChangeTagsAsync(Identity bundleId, AccessCaller caller, IReadOnlyCollection<Identity> add, IReadOnlyCollection<Identity> remove, CancellationToken ct = default);
 }

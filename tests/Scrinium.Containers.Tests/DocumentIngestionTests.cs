@@ -15,6 +15,8 @@ using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
+using Scrinium.Infrastructure.Search;
+using Scrinium.Infrastructure.Search.OpenSearch;
 using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Services.Processing;
 using Scrinium.Ingestion;
@@ -35,13 +37,70 @@ public sealed class DocumentIngestionTests
     SELECT last_value FROM "DocumentNumbers"
     """;
 
+  private static readonly TimeSpan CommitWait = TimeSpan.FromSeconds(10);
+
   private readonly PostgresFixture _postgres;
+  private readonly OpenSearchFixture _openSearch;
   private readonly FakeTimeProvider _time = new(Now);
   private readonly InMemoryStorage _storage = new();
 
-  public DocumentIngestionTests(PostgresFixture postgres)
+  public DocumentIngestionTests(PostgresFixture postgres, OpenSearchFixture openSearch)
   {
     _postgres = postgres;
+    _openSearch = openSearch;
+  }
+
+  // POC-5 slice 5: the type and tags chosen at upload get no index message of their own; the indexer reads them
+  // from the bundle when the sheets arrive.
+  [ContainerFact]
+  public async Task IngestDocumentAsync_TypeAndTags_AreIndexedWithTheSheetsOnceTheyArrive()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
+    Identity type = Identity.FromGuid(Guid.NewGuid());
+    Identity tag = Identity.FromGuid(Guid.NewGuid());
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      context.DocumentTypes.Add(DocumentType.Create(type, "Synthetic type " + type.Value.ToString("N")[..8], null, Now, TestPrincipals.Alice));
+      context.Tags.Add(Tag.Create(tag, "Synthetic tag " + tag.Value.ToString("N")[..8], TagColor.Teal, null, Now, TestPrincipals.Alice));
+      await context.SaveChangesAsync(ct);
+    }
+
+    IngestionAccepted accepted = await UploadAsync(database, null, "Synthetic Typed.pdf", ct, new UploadProperties(type, [tag]));
+    await ProcessAllAsync(database, "worker", ct);
+
+    OpenSearchTestIndex index = await _openSearch.IndexForAsync(GetType(), ct);
+    using (HttpClient client = index.CreateClient())
+    {
+      await new OpenSearchIndexInitializer(client, index.Name, TimeProvider.System).EnsureSchemaAsync(ct);
+      OpenSearchSearchService search = new(client, index.Name);
+      await using (ScriniumDbContext context = database.CreateContext())
+      {
+        // What SearchIndexConsumer does for the sheets' SheetIndexed messages.
+        List<Identity> sheetIds = await context.Sheets.AsNoTracking().Where(s => s.BundleId == accepted.BundleId).Select(s => s.Id).ToListAsync(ct);
+        IReadOnlyList<Sheet> sheets = await new SheetRepository(context).GetByIdsAsync(sheetIds, ct);
+        Dictionary<Identity, Bundle> bundles = (await new BundleRepository(context).GetByIdsAsync([accepted.BundleId], ct)).ToDictionary(b => b.Id);
+        SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context)).BuildAsync([.. sheets], bundles, ct);
+        Assert.Empty(built.Problems);
+        await search.UpdateAsync(new SearchIndexBatch([.. built.Entries.Values], [], []), ct);
+      }
+
+      SheetSearchRequest request = new("synthetic", 0, 20, new SheetSearchFilters { DocumentTypeIds = [type.Value], TagIds = [tag.Value] });
+      SheetSearchResult result = SheetSearchResult.Empty;
+      bool found = await Poll.UntilAsync(
+        async () =>
+        {
+          result = await search.SearchSheetsAsync(request, Tokens, ct);
+          return result.Total == 1;
+        },
+        CommitWait,
+        ct);
+
+      Assert.True(found, "The upload's type and tag filters still find " + result.Total + " documents.");
+      SheetSearchHit hit = Assert.Single(result.Hits);
+      Assert.Equal((accepted.BundleId, (Identity?)type), (hit.BundleId, hit.DocumentTypeId));
+      Assert.Equal([tag], hit.TagIds ?? []);
+    }
   }
 
   [ContainerFact]
@@ -124,7 +183,7 @@ public sealed class DocumentIngestionTests
     return accepted.BundleId;
   }
 
-  private async Task<IngestionAccepted> UploadAsync(PostgresTestDatabase database, Identity? bundleId, string fileName, CancellationToken ct)
+  private async Task<IngestionAccepted> UploadAsync(PostgresTestDatabase database, Identity? bundleId, string fileName, CancellationToken ct, UploadProperties? properties = null)
   {
     await using (ScriniumDbContext context = database.CreateContext())
     using (MemoryStream file = new(Encoding.UTF8.GetBytes("%PDF-1.4 " + fileName + " " + Guid.NewGuid())))
@@ -139,11 +198,13 @@ public sealed class DocumentIngestionTests
         new AclRepository(context, ids),
         new IngestionJobRepository(context, _time),
         new PostgresDocumentNumberAllocator(context),
+        new TagRepository(context, ids, TestActors.PersonOrigin, _time),
+        new DocumentTypeRepository(context, ids, TestActors.PersonOrigin, _time),
         ids,
         TestActors.PersonOrigin,
         _time,
         NullLogger<DocumentIngestionService>.Instance);
-      return await service.IngestDocumentAsync(file, fileName, ContentTypes.Pdf, bundleId, new Uploader(TestPrincipals.Alice, Tokens, AccessEntry.ForTokens(Tokens, AccessLevel.Manage, AclSource.UploadDefault)), ct);
+      return await service.IngestDocumentAsync(file, fileName, ContentTypes.Pdf, bundleId, new Uploader(TestPrincipals.Alice, Tokens, AccessEntry.ForTokens(Tokens, AccessLevel.Manage, AclSource.UploadDefault)), properties ?? UploadProperties.None, ct);
     }
   }
 

@@ -143,7 +143,7 @@ public class MainWindowViewModelTests
     IScriniumApiClient api = new Mock<IScriniumApiClient>().Object;
     AuthenticationService auth = CreateAuthentication(new Mock<ISignInFlow>());
     SearchViewModel search = new(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System));
-    UploadViewModel upload = new(api, new Mock<IFilePicker>().Object, TimeProvider.System);
+    UploadViewModel upload = new(api, new Mock<IFilePicker>().Object, TimeProvider.System, new UploadChoiceViewModel(api, new MetadataLists(api, TimeProvider.System)));
     DocumentWorkspaceViewModel documents = new(api);
     SystemStatusViewModel status = new(api, auth, TimeProvider.System);
     ProcessingViewModel processing = new(api, auth, upload, TimeProvider.System);
@@ -166,8 +166,8 @@ public class MainWindowViewModelTests
   {
     IScriniumApiClient api = new Mock<IScriniumApiClient>().Object;
     AuthenticationService auth = CreateAuthentication(new Mock<ISignInFlow>());
-    UploadViewModel upload = new(api, new Mock<IFilePicker>().Object, TimeProvider.System);
-    ProcessingViewModel processing = new(api, auth, new UploadViewModel(api, new Mock<IFilePicker>().Object, TimeProvider.System), TimeProvider.System);
+    UploadViewModel upload = new(api, new Mock<IFilePicker>().Object, TimeProvider.System, new UploadChoiceViewModel(api, new MetadataLists(api, TimeProvider.System)));
+    ProcessingViewModel processing = new(api, auth, new UploadViewModel(api, new Mock<IFilePicker>().Object, TimeProvider.System, new UploadChoiceViewModel(api, new MetadataLists(api, TimeProvider.System))), TimeProvider.System);
 
     Assert.Throws<ArgumentException>(() => new MainWindowViewModel(
       api, auth, Options, new SearchViewModel(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System)), upload, new DocumentWorkspaceViewModel(api), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
@@ -476,7 +476,7 @@ public class MainWindowViewModelTests
   public async Task SignOutCommand_AfterASearch_ClearsTheResultsAndKeepsTheUploads()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
     apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new UploadStatus(UploadProcessingState.Processing, null));
@@ -497,7 +497,7 @@ public class MainWindowViewModelTests
   public async Task SignOutCommand_FileStillProcessing_StopsPollingIt()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
     apiClient.Setup(c => c.GetUploadStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new UploadStatus(UploadProcessingState.Processing, null));
@@ -827,12 +827,12 @@ public class MainWindowViewModelTests
     Guid jobId = Guid.NewGuid();
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.Setup(c => c.GetIndexStatusAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new IndexStatus(0, 0, true));
-    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new UploadAccepted(jobId, Guid.NewGuid(), 10423));
     apiClient.Setup(c => c.GetUploadStatusAsync(jobId, It.IsAny<CancellationToken>())).ReturnsAsync(new UploadStatus(UploadProcessingState.Ready, null));
     FakeTimeProvider uploadClock = new();
     AuthenticationService authentication = CreateAuthentication(SignedInFlow());
-    MainWindowViewModel viewModel = CreateViewModel(apiClient, authentication, new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, uploadClock));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, authentication, new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, uploadClock, new UploadChoiceViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System))));
     await viewModel.SignInCommand.ExecuteAsync(null);
     await WaitUntilAsync(() => viewModel.SystemStatus.IsIndexStatusVisible);
     apiClient.Setup(c => c.GetIndexStatusAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new IndexStatus(5, 0, false));
@@ -1104,10 +1104,10 @@ public class MainWindowViewModelTests
   }
 
   private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, AuthenticationService authentication) =>
-    CreateViewModel(apiClient, authentication, new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System));
+    CreateViewModel(apiClient, authentication, new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System, new UploadChoiceViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System))));
 
   private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, AuthenticationService authentication, IOptions<ScriniumClientOptions> options) =>
-    CreateViewModel(apiClient, authentication, new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System), options);
+    CreateViewModel(apiClient, authentication, new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System, new UploadChoiceViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System))), options);
 
   private static MainWindowViewModel CreateViewModel(
     Mock<IScriniumApiClient> apiClient,

@@ -5,6 +5,7 @@ using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Scrinium.Client.Api;
+using Scrinium.Client.Processing;
 using Scrinium.Client.Uploads;
 
 namespace Scrinium.Client.ViewModels;
@@ -49,6 +50,9 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
   private readonly IFilePicker _filePicker;
   private readonly TimeProvider _timeProvider;
 
+  // What each accepted upload of this session was given (POC-5), for its row and timeline.
+  private readonly Dictionary<Guid, UploadGiven> _givenByJob = [];
+
   // Cancelled by StopPolling (sign-out); replaced so later uploads poll again.
   private CancellationTokenSource _polling = new();
 
@@ -57,14 +61,16 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
   private Task _lastBatch = Task.CompletedTask;
   private int _runningBatches;
 
-  public UploadViewModel(IScriniumApiClient apiClient, IFilePicker filePicker, TimeProvider timeProvider)
+  public UploadViewModel(IScriniumApiClient apiClient, IFilePicker filePicker, TimeProvider timeProvider, UploadChoiceViewModel choice)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(filePicker);
     ArgumentNullException.ThrowIfNull(timeProvider);
+    ArgumentNullException.ThrowIfNull(choice);
     _apiClient = apiClient;
     _filePicker = filePicker;
     _timeProvider = timeProvider;
+    Choice = choice;
     Uploads.CollectionChanged += (_, _) =>
     {
       OnPropertyChanged(nameof(HasUploads));
@@ -77,6 +83,12 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
 
   /// <summary>Raised on the UI thread when an accepted file's processing finished, ready or failed (UI-29 refreshes the index status).</summary>
   public event EventHandler<UploadItem>? Finished;
+
+  /// <summary>The "These uploads get" strip: the type and tags every file dropped or picked gets while they are set (POC-5).</summary>
+  public UploadChoiceViewModel Choice { get; }
+
+  /// <summary>Returns what this session's upload with <paramref name="jobId"/> was given, or <c>null</c> when it got nothing or isn't this session's.</summary>
+  public UploadGiven? GivenFor(Guid jobId) => _givenByJob.GetValueOrDefault(jobId);
 
   /// <summary>Every file of this session, oldest first.</summary>
   public ObservableCollection<UploadItem> Uploads { get; } = [];
@@ -135,10 +147,13 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
       return Task.CompletedTask;
     }
 
+    // The strip's choice when the files arrive applies to all of them, even if it changes while they upload.
+    UploadChoice choice = Choice.Choice;
+    UploadGiven given = Choice.Given;
     List<(UploadItem Item, IUploadSource Source)> batch = new(files.Count);
     foreach (IUploadSource file in files)
     {
-      UploadItem item = new(file.Name);
+      UploadItem item = new(file.Name) { Choice = choice, Given = given };
       item.PropertyChanged += OnItemPropertyChanged;
       Uploads.Add(item);
       batch.Add((item, file));
@@ -198,7 +213,12 @@ public sealed partial class UploadViewModel : ObservableObject, IDisposable
       UploadAccepted accepted;
       using (Stream content = await source.OpenReadAsync(ct))
       {
-        accepted = await _apiClient.UploadAsync(content, source.Name, check.ContentType, ct);
+        accepted = await _apiClient.UploadAsync(content, source.Name, check.ContentType, item.Choice, ct);
+      }
+
+      if (!item.Given.IsEmpty)
+      {
+        _givenByJob[accepted.JobId] = item.Given;
       }
 
       item.JobId = accepted.JobId;

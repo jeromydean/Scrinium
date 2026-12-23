@@ -152,6 +152,7 @@ namespace Scrinium.API
       app.MapTagEndpoints();
       app.MapDocumentTypeEndpoints();
       app.MapBundlePropertiesEndpoints();
+      app.MapBundleBulkEndpoints();
 
       app.Run();
     }

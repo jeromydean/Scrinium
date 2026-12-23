@@ -2,7 +2,8 @@
      results header (count, sort, filter chips) and result rows in the middle, and the preview of the
      selected result on the right. Its data context is the main window's view model. UI-18: the header
      shows the matching pages and the search time, and each row its matching pages as links. UI-28: the
-     table and grid views, save search, export and the row check boxes are planned parts.
+     table and grid views, save search and export are planned parts. UI-26 (POC-5): a check box on each row
+     (Shift+click a range, Space toggles the focused row) and the selection bar with bulk Tag and Set type.
      UI-19: narrower than 640 px (beside a document), the preview stays closed and the filter panel
      moves into an overlay over the results, opened by the Filters button. -->
 <UserControl xmlns="https://github.com/avaloniaui"
@@ -160,6 +161,198 @@
         <!-- Results, with an empty state in front of the list when there is nothing to show. -->
         <Panel>
           <DockPanel x:Name="ResultsPanel">
+            <!-- UI-26: with any result checked, the concept's selection bar: the count, Tag, Set type (POC-5), the
+                 planned bulk actions with an open PLAN item behind them (UI-21), Clear selection, and the last
+                 bulk change's result with "n couldn't be changed" and Undo. -->
+            <Border x:Name="SelectionBar"
+                    DockPanel.Dock="Top"
+                    Background="{DynamicResource ScAccentSoftBrush}"
+                    Padding="16,6"
+                    IsVisible="{Binding Search.HasSelection}">
+              <StackPanel Spacing="4">
+                <WrapPanel ItemSpacing="4" LineSpacing="4">
+                  <TextBlock x:Name="SelectionCountText"
+                             Text="{Binding Search.SelectionText}"
+                             FontWeight="SemiBold"
+                             VerticalAlignment="Center"
+                             Margin="0,0,10,0"
+                             AutomationProperties.LiveSetting="Polite" />
+                  <Button x:Name="BulkTagButton"
+                          Classes="ghost"
+                          Padding="8,4"
+                          Command="{Binding Search.Bulk.OpenTagPopupCommand}"
+                          IsEnabled="{Binding !Search.Bulk.IsBusy}"
+                          AutomationProperties.Name="Tag the selected documents">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <mi:MaterialIcon Kind="TagPlusOutline" />
+                      <TextBlock Text="Tag" Classes="small" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="BulkTypeButton"
+                          Classes="ghost"
+                          Padding="8,4"
+                          Command="{Binding Search.Bulk.OpenTypePopupCommand}"
+                          IsEnabled="{Binding !Search.Bulk.IsBusy}"
+                          AutomationProperties.Name="Set the type of the selected documents">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <mi:MaterialIcon Kind="FileTreeOutline" />
+                      <TextBlock Text="Set type" Classes="small" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="BulkAccessButton"
+                          Classes="ghost"
+                          Padding="8,4"
+                          views:Planned.Feature="{x:Static planned:PlannedFeatures.BulkAccess}">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <mi:MaterialIcon Kind="AccountKeyOutline" />
+                      <TextBlock Text="Access" Classes="small" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="BulkMergeButton"
+                          Classes="ghost"
+                          Padding="8,4"
+                          views:Planned.Feature="{x:Static planned:PlannedFeatures.BulkMerge}">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <mi:MaterialIcon Kind="CallMerge" />
+                      <TextBlock Text="Merge" Classes="small" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="ClearSelectionButton"
+                          Classes="ghost"
+                          Padding="8,4"
+                          Command="{Binding Search.ClearSelectionCommand}"
+                          AutomationProperties.Name="Clear selection">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <mi:MaterialIcon Kind="Close" />
+                      <TextBlock Text="Clear selection" Classes="small" />
+                    </StackPanel>
+                  </Button>
+                </WrapPanel>
+                <WrapPanel x:Name="BulkResultLine" ItemSpacing="6" LineSpacing="2">
+                  <TextBlock x:Name="BulkBusyText" Classes="small muted" Text="Changing…" IsVisible="{Binding Search.Bulk.IsBusy}" VerticalAlignment="Center" />
+                  <TextBlock x:Name="BulkResultText"
+                             Classes="small"
+                             Text="{Binding Search.Bulk.ResultText}"
+                             IsVisible="{Binding Search.Bulk.HasResult}"
+                             VerticalAlignment="Center"
+                             AutomationProperties.LiveSetting="Polite" />
+                  <TextBlock Classes="small muted" Text="·" IsVisible="{Binding Search.Bulk.HasFailures}" VerticalAlignment="Center" />
+                  <Button x:Name="BulkFailuresButton"
+                          Classes="link"
+                          Content="{Binding Search.Bulk.FailureText}"
+                          Command="{Binding Search.Bulk.ShowFailuresCommand}"
+                          IsVisible="{Binding Search.Bulk.HasFailures}" />
+                  <TextBlock Classes="small muted" Text="·" IsVisible="{Binding Search.Bulk.CanUndo}" VerticalAlignment="Center" />
+                  <Button x:Name="BulkUndoButton"
+                          Classes="link"
+                          Content="Undo"
+                          Command="{Binding Search.Bulk.UndoCommand}"
+                          IsVisible="{Binding Search.Bulk.CanUndo}"
+                          AutomationProperties.Name="Undo the bulk change" />
+                  <TextBlock x:Name="BulkErrorText" Classes="small error" Text="{Binding Search.Bulk.ErrorText}" IsVisible="{Binding Search.Bulk.HasError}" VerticalAlignment="Center" />
+                  <TextBlock x:Name="SelectionNoteText" Classes="small muted" Text="{Binding Search.SelectionNote}" IsVisible="{Binding Search.HasSelectionNote}" VerticalAlignment="Center" />
+                </WrapPanel>
+                <Popup x:Name="BulkTagPopup"
+                       PlacementTarget="{Binding #BulkTagButton}"
+                       Placement="BottomEdgeAlignedLeft"
+                       IsLightDismissEnabled="True"
+                       IsOpen="{Binding Search.Bulk.IsTagPopupOpen, Mode=TwoWay}">
+                  <Border x:Name="BulkTagPopupContent"
+                          DataContext="{Binding Search.Bulk}"
+                          x:DataType="vm:BulkEditViewModel"
+                          Width="280" Padding="6"
+                          Background="{DynamicResource ScCardBackgroundBrush}"
+                          BorderBrush="{DynamicResource ScCardBorderBrush}"
+                          BorderThickness="1" CornerRadius="6">
+                    <StackPanel Spacing="6">
+                      <views:TagPickerPanel x:Name="BulkTagPicker" DataContext="{Binding TagPicker}">
+                        <views:TagPickerPanel.ListContent>
+                          <ScrollViewer MaxHeight="260">
+                            <ItemsControl x:Name="BulkTagOptions" ItemsSource="{Binding #BulkTagPopupContent.((vm:BulkEditViewModel)DataContext).TagOptions}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:BulkTagOption">
+                                  <Button x:Name="BulkTagOption"
+                                          Classes="ghost"
+                                          HorizontalAlignment="Stretch"
+                                          HorizontalContentAlignment="Stretch"
+                                          Padding="4,2"
+                                          Command="{Binding ToggleCommand}"
+                                          AutomationProperties.Name="{Binding AccessibleName}">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                      <CheckBox IsThreeState="True" IsChecked="{Binding IsChecked, Mode=OneWay}" IsHitTestVisible="False" Focusable="False" MinWidth="0" />
+                                      <views:TagChipBorder Grid.Column="1" Classes="chip" Swatch="{Binding Swatch}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Tag.Name}" />
+                                      </views:TagChipBorder>
+                                      <TextBlock Grid.Column="2" Classes="small muted" Text="{Binding StateText}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                    </Grid>
+                                  </Button>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </ScrollViewer>
+                        </views:TagPickerPanel.ListContent>
+                      </views:TagPickerPanel>
+                      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                        <Button x:Name="BulkTagCancel" Classes="ghost" Content="Cancel" Click="OnBulkTagCancel" />
+                        <Button x:Name="BulkTagApply" Classes="accent" Content="Apply" Command="{Binding ApplyTagsCommand}" AutomationProperties.Name="Apply the tag changes" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </Popup>
+                <Popup x:Name="BulkTypePopup"
+                       PlacementTarget="{Binding #BulkTypeButton}"
+                       Placement="BottomEdgeAlignedLeft"
+                       IsLightDismissEnabled="True"
+                       IsOpen="{Binding Search.Bulk.IsTypePopupOpen, Mode=TwoWay}">
+                  <Border Width="240" Padding="6"
+                          Background="{DynamicResource ScCardBackgroundBrush}"
+                          BorderBrush="{DynamicResource ScCardBorderBrush}"
+                          BorderThickness="1" CornerRadius="6">
+                    <ScrollViewer MaxHeight="300">
+                      <ItemsControl x:Name="BulkTypeChoices" ItemsSource="{Binding Search.Bulk.TypeChoices}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DocumentTypeChoice">
+                            <Button x:Name="BulkTypeChoice"
+                                    Classes="ghost"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Left"
+                                    Content="{Binding Label}"
+                                    Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Search.Bulk.ChooseTypeCommand}"
+                                    CommandParameter="{Binding}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </Border>
+                </Popup>
+                <Popup x:Name="BulkFailuresPopup"
+                       PlacementTarget="{Binding #BulkFailuresButton}"
+                       Placement="BottomEdgeAlignedLeft"
+                       IsLightDismissEnabled="True"
+                       IsOpen="{Binding Search.Bulk.IsFailureListOpen, Mode=TwoWay}">
+                  <Border MaxWidth="420" Padding="10"
+                          Background="{DynamicResource ScCardBackgroundBrush}"
+                          BorderBrush="{DynamicResource ScCardBorderBrush}"
+                          BorderThickness="1" CornerRadius="6">
+                    <StackPanel Spacing="6">
+                      <TextBlock Classes="label" Text="COULDN'T BE CHANGED" />
+                      <ScrollViewer MaxHeight="260">
+                        <ItemsControl x:Name="BulkFailureList" ItemsSource="{Binding Search.Bulk.Failures}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:BulkFailure">
+                              <StackPanel Margin="0,2">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Classes="small muted" Text="{Binding Reason}" TextWrapping="Wrap" />
+                              </StackPanel>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </ScrollViewer>
+                    </StackPanel>
+                  </Border>
+                </Popup>
+              </StackPanel>
+            </Border>
             <ListBox x:Name="ResultsList"
                      ItemsSource="{Binding Search.Results}"
                      SelectedItem="{Binding Search.SelectedResult}"
@@ -171,7 +364,10 @@
                               VerticalAlignment="Top"
                               Margin="0,28,10,0"
                               MinWidth="0"
-                              views:Planned.Feature="{x:Static planned:PlannedFeatures.SelectResult}" />
+                              Focusable="False"
+                              IsChecked="{Binding IsSelected, Mode=OneWay}"
+                              ToolTip.Tip="{Binding SelectName}"
+                              AutomationProperties.Name="{Binding SelectName}" />
                     <Panel x:Name="ResultThumbnail" Grid.Column="1" Width="64" Height="84" VerticalAlignment="Top">
                       <Border Classes="thumbnailPlaceholder" />
                       <Image Source="{Binding Image, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}"
