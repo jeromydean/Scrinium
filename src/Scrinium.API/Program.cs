@@ -1,8 +1,12 @@
 using System;
 using Microsoft.EntityFrameworkCore;
+using Scrinium.API.Audit;
 using Scrinium.API.Authentication;
 using Scrinium.API.Endpoints;
+using Scrinium.API.Network;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Interfaces;
+using Scrinium.Infrastructure.Audit;
 using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Outbox;
@@ -26,8 +30,15 @@ namespace Scrinium.API
       builder.Services.AddEndpointsApiExplorer();
       builder.Services.AddSwaggerGen();
 
-      // 0. Authentication - JWT bearer tokens from the OIDC authority (Keycloak in dev)
-      builder.Services.AddScriniumJwtAuthentication(builder.Configuration);
+      // 0. Authentication - JWT bearer tokens from the configured OIDC providers (Keycloak in dev), resolved into principals (SEC-3)
+      builder.Services.AddScriniumAuthentication(builder.Configuration);
+
+      // Who did it and from where (AUDIT-0): the caller, or the API's own system actor outside a request;
+      // X-Forwarded-For only from Network:KnownProxies.
+      builder.Services.AddScriniumNetwork(builder.Configuration);
+      builder.Services.AddHttpContextAccessor();
+      builder.Services.AddSingleton(provider => new SystemRequestOrigin(provider.GetRequiredService<IServiceScopeFactory>(), SystemProcesses.Api, "Scrinium API"));
+      builder.Services.AddScoped<IRequestOrigin, HttpRequestOrigin>();
 
       // 1. Persistence - PostgreSQL
       string connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -42,6 +53,9 @@ namespace Scrinium.API
       builder.Services.AddScoped<ISourceFileRepository, SourceFileRepository>();
       builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
       builder.Services.AddScoped<IAclRepository, AclRepository>();
+      builder.Services.AddScoped<IPrincipalRepository, PrincipalRepository>();
+      builder.Services.AddScoped<IRoleMappingRepository, RoleMappingRepository>();
+      builder.Services.AddScoped<IBundleAccessService, BundleAccessService>();
       builder.Services.AddScoped<IDocumentNumberAllocator, PostgresDocumentNumberAllocator>();
       builder.Services.AddScoped<IIngestionJobRepository, IngestionJobRepository>();
       builder.Services.AddScoped<IUploadRetryService, UploadRetryService>();
@@ -72,7 +86,8 @@ namespace Scrinium.API
 
       WebApplication app = builder.Build();
 
-      // Configure the HTTP request pipeline.
+      // Configure the HTTP request pipeline. Forwarded headers first, so everything after sees the caller's address.
+      app.UseForwardedHeaders();
       if (app.Environment.IsDevelopment())
       {
         app.UseSwagger();
@@ -82,6 +97,7 @@ namespace Scrinium.API
       app.UseHttpsRedirection();
 
       app.UseAuthentication();
+      app.UseScriniumPrincipal();
       app.UseAuthorization();
 
       app.MapDocumentEndpoints();
@@ -89,6 +105,8 @@ namespace Scrinium.API
       app.MapStatusEndpoints();
       app.MapSearchEndpoints();
       app.MapBundleEndpoints();
+      app.MapRoleMappingEndpoints();
+      app.MapAccessEndpoints();
 
       app.Run();
     }

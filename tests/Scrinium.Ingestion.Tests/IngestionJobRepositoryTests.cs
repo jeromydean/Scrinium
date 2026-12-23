@@ -43,7 +43,7 @@ public sealed class IngestionJobRepositoryTests : IDisposable
 
     Assert.NotNull(read);
     Assert.Equal((job.SourceFileId, job.BundleId, true, IngestionStage.Split), (read.SourceFileId, read.BundleId, read.OwnsSourceFile, read.Stage));
-    Assert.Equal((Now, "alice"), (read.UploadedAt, read.UploadedBy));
+    Assert.Equal((Now, TestPrincipals.Alice), (read.UploadedAt, read.UploadedBy));
   }
 
   [Fact]
@@ -391,7 +391,7 @@ public sealed class IngestionJobRepositoryTests : IDisposable
 
   private async Task<IngestionJob> AddJobAsync(DateTimeOffset due, Identity? bundleId = null)
   {
-    IngestionJob job = IngestionJob.Create(Identity.FromGuid(Guid.NewGuid()), _file.Id, bundleId ?? Identity.FromGuid(Guid.NewGuid()), ownsSourceFile: true, ContentTypes.Pdf, due, "alice");
+    IngestionJob job = IngestionJob.Create(Identity.FromGuid(Guid.NewGuid()), _file.Id, bundleId ?? Identity.FromGuid(Guid.NewGuid()), ownsSourceFile: true, ContentTypes.Pdf, due, TestPrincipals.Alice);
     await _repository.AddAsync(job, TestContext.Current.CancellationToken);
     return job;
   }

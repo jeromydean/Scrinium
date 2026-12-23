@@ -35,7 +35,7 @@ public sealed class InspectorViewModelTests
       inspector.DocumentRows);
     Assert.Equal(3, inspector.MetadataRows.Count);
     Assert.False(inspector.CanShowAllMetadata);
-    Assert.Equal("Shared with 2 roles and 1 person", inspector.AccessSentence);
+    Assert.Equal("Shared with 1 person and 2 roles", inspector.AccessSentence);
     Assert.False(inspector.IsLoading);
   }
 
@@ -203,9 +203,62 @@ public sealed class InspectorViewModelTests
   private static List<MetadataPair> Pairs(int count) =>
     Enumerable.Range(0, count).Select(i => new MetadataPair("custom.key" + i, "value " + i)).ToList();
 
+  [Fact]
+  public async Task SelectTab_AccessForSomeoneWithManage_LoadsTheAccessList()
+  {
+    _api.Setup(a => a.GetBundleDetailsAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(Details() with { CanManageAccess = true });
+    AnswerMetadata([]);
+    _api.Setup(a => a.GetBundleAccessAsync(BundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleAccess([new BundleAccessEntry(Guid.NewGuid(), BundleAccessEntry.UserKind, "Ada", AccessLevels.Manage, BundleAccessEntry.UploadDefaultSource, DateTimeOffset.UnixEpoch)]));
+    using InspectorViewModel inspector = Create();
+    await inspector.LoadAsync();
+
+    await inspector.SelectTabCommand.ExecuteAsync(InspectorTab.Access);
+
+    Assert.True(inspector.CanManageAccess);
+    Assert.Equal("Ada", Assert.Single(inspector.AccessList.Entries).DisplayName);
+  }
+
+  [Fact]
+  public async Task AccessListSaved_RemovingTheGroup_UpdatesTheSummarySentence()
+  {
+    Guid owner = Guid.NewGuid();
+    Guid staff = Guid.NewGuid();
+    BundleAccessEntry ownerEntry = new(owner, BundleAccessEntry.UserKind, "Ada", AccessLevels.Manage, BundleAccessEntry.UploadDefaultSource, DateTimeOffset.UnixEpoch);
+    _api.Setup(a => a.GetBundleDetailsAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(Details() with { CanManageAccess = true, Access = new AccessSummary(1, 1, 0, 0) });
+    AnswerMetadata([]);
+    _api.Setup(a => a.GetBundleAccessAsync(BundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleAccess([ownerEntry, new BundleAccessEntry(staff, BundleAccessEntry.GroupKind, "Staff", AccessLevels.Read, BundleAccessEntry.UploadDefaultSource, DateTimeOffset.UnixEpoch)]));
+    _api.Setup(a => a.UpdateBundleAccessAsync(BundleId, It.IsAny<IReadOnlyList<AccessChange>>(), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleAccess([ownerEntry]));
+    using InspectorViewModel inspector = Create();
+    await inspector.LoadAsync();
+    await inspector.SelectTabCommand.ExecuteAsync(InspectorTab.Access);
+    Assert.Equal("Shared with 1 person and 1 group", inspector.AccessSentence);
+
+    await inspector.AccessList.RemoveCommand.ExecuteAsync(inspector.AccessList.Entries[1]);
+
+    Assert.Equal("Shared with 1 person", inspector.AccessSentence);
+  }
+
+  [Fact]
+  public async Task SelectTab_AccessForSomeoneWithoutManage_ShowsOnlyTheSummary()
+  {
+    AnswerDetails();
+    AnswerMetadata([]);
+    using InspectorViewModel inspector = Create();
+    await inspector.LoadAsync();
+
+    await inspector.SelectTabCommand.ExecuteAsync(InspectorTab.Access);
+
+    Assert.False(inspector.CanManageAccess);
+    Assert.False(inspector.AccessList.IsLoaded);
+    _api.Verify(a => a.GetBundleAccessAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
   private static BundleDetails Details(IReadOnlyList<BundleFile>? files = null) =>
     new(BundleId, 10423, "Lease agreement", "Lease agreement", new DateTimeOffset(2026, 12, 19, 9, 0, 0, TimeSpan.Zero), BundleDetails.CreatedByYou, 3,
-      files ?? [new BundleFile(Guid.NewGuid(), "Lease.pdf", "application/pdf", 2048, 3)], new PageTextCounts(2, 1, 0), new AccessSummary(2, 0, 1, 0));
+      files ?? [new BundleFile(Guid.NewGuid(), "Lease.pdf", "application/pdf", 2048, 3)], new PageTextCounts(2, 1, 0), new AccessSummary(1, 0, 2, 0));
 
   private void AnswerDetails(IReadOnlyList<BundleFile>? files = null) =>
     _api.Setup(a => a.GetBundleDetailsAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(Details(files));

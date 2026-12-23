@@ -7,6 +7,7 @@ using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Services;
@@ -18,7 +19,7 @@ namespace Scrinium.Ingestion.Tests;
 public sealed class DocumentIngestionIntegrationTests : IDisposable
 {
   private static readonly string[] CallerTokens = IngestionHarness.CallerTokens;
-  private const string Uploader = IngestionHarness.Uploader;
+  private static readonly Identity Uploader = IngestionHarness.Uploader;
   private static readonly DateTimeOffset Now = IngestionHarness.Start;
 
   private readonly IngestionHarness _harness = new();
@@ -111,7 +112,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_NewBundle_WritesOnlyTheBundleEventAtTheUploadTime()
+  public async Task IngestDocumentAsync_NewBundle_WritesOnlyTheBundleEventAtTheUploadTimeByTheUploader()
   {
     IngestionAccepted accepted = await _harness.UploadAsync("test.pdf");
 
@@ -119,6 +120,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     Assert.Equal(OutboxMessageTypes.BundleIndexed, message.Type);
     Assert.Equal(OutboxPayload.ForEntity(accepted.BundleId), message.Payload);
     Assert.Equal(Now.UtcDateTime, message.CreatedAt);
+    TestActors.AssertRecorded(TestActors.Person, Now, message);
   }
 
   [Fact]
@@ -169,7 +171,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     using (NonSeekableStream stream = new(content))
     {
-      await _harness.Upload.IngestDocumentAsync(stream, "streamed.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken);
+      await _harness.Upload.IngestDocumentAsync(stream, "streamed.pdf", ContentTypes.Pdf, null, new Uploader(Uploader, CallerTokens, AccessEntry.ForTokens(CallerTokens, AccessLevel.Manage, AclSource.UploadDefault)), TestContext.Current.CancellationToken);
     }
 
     SourceFile file = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
@@ -178,16 +180,59 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_ExistingBundleWithoutAccess_ThrowsAndStoresNothing()
+  public async Task IngestDocumentAsync_ExistingBundleTheCallerCannotSee_ThrowsNotFoundAndStoresNothing()
   {
     IngestionAccepted first = await _harness.UploadAsync("first.pdf");
 
-    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _harness.UploadAsync("second.pdf", first.BundleId, ["user_mallory"]));
+    // Not visible answers "not found", as for reading, so the bundle's existence isn't given away.
+    await Assert.ThrowsAsync<KeyNotFoundException>(() => _harness.UploadAsync("second.pdf", first.BundleId, ["user_mallory"]));
 
     Db.ChangeTracker.Clear();
     Assert.Equal(1, await Db.SourceFiles.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(1, await Db.IngestionJobs.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(1, _harness.Storage.Uploads);
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_ExistingBundleWithReadOnly_ThrowsUnauthorizedAndStoresNothing()
+  {
+    IngestionAccepted first = await _harness.UploadAsync("first.pdf");
+    Db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), first.BundleId, "user_reader", AccessLevel.Read, AclSource.Person, DateTimeOffset.UnixEpoch, null));
+    await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _harness.UploadAsync("second.pdf", first.BundleId, ["user_reader"]));
+
+    Db.ChangeTracker.Clear();
+    Assert.Equal(1, await Db.IngestionJobs.CountAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(1, _harness.Storage.Uploads);
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_ExistingBundleWithWrite_IsAccepted()
+  {
+    IngestionAccepted first = await _harness.UploadAsync("first.pdf");
+    Db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), first.BundleId, "user_writer", AccessLevel.Write, AclSource.Person, DateTimeOffset.UnixEpoch, null));
+    await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    IngestionAccepted second = await _harness.UploadAsync("second.pdf", first.BundleId, ["user_writer"]);
+
+    Assert.Equal(first.BundleId, second.BundleId);
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_NewBundle_StoresTheUploadersEntriesWithTheirLevels()
+  {
+    Identity uploader = Identity.FromGuid(Guid.NewGuid());
+    using (MemoryStream stream = new(System.Text.Encoding.ASCII.GetBytes("%PDF-1.4 synthetic levels test " + Guid.NewGuid())))
+    {
+      IngestionAccepted accepted = await _harness.Upload.IngestDocumentAsync(stream, "levels.pdf", ContentTypes.Pdf, null, new Uploader(uploader, [], UploadDefaults.For(uploader, TestPrincipals.Staff)), TestContext.Current.CancellationToken);
+
+      Db.ChangeTracker.Clear();
+      Dictionary<string, Acl> rows = await Db.Acls.Where(a => a.ResourceId == accepted.BundleId).ToDictionaryAsync(a => a.PrincipalToken, TestContext.Current.CancellationToken);
+      Assert.Equal((AccessLevel.Manage, AclSource.UploadDefault, (Identity?)uploader), (rows[PrincipalTokens.ForUser(uploader)].Level, rows[PrincipalTokens.ForUser(uploader)].Source, rows[PrincipalTokens.ForUser(uploader)].CreatedBy));
+      Assert.Equal((AccessLevel.Read, AclSource.UploadDefault), (rows[TestPrincipals.StaffToken].Level, rows[TestPrincipals.StaffToken].Source));
+      Assert.Equal(2, rows.Count);
+    }
   }
 
   [Fact]
@@ -210,37 +255,39 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     await Assert.ThrowsAsync<KeyNotFoundException>(() => _harness.UploadAsync("second.pdf", sheetId));
   }
 
-  [Theory]
-  [InlineData("")]
-  [InlineData(" ")]
-  public async Task IngestDocumentAsync_BlankUploadedBy_ThrowsArgumentExceptionAndStoresNothing(string uploadedBy)
+  [Fact]
+  public async Task IngestDocumentAsync_NullUploader_ThrowsArgumentNullExceptionAndStoresNothing()
   {
-    ArgumentException ex = await Assert.ThrowsAsync<ArgumentException>(() => _harness.UploadAsync("test.pdf", uploadedBy: uploadedBy));
+    using (MemoryStream stream = new(Encoding.UTF8.GetBytes("%PDF-1.4 nobody")))
+    {
+      // null! deliberately violates the contract to test the guard clause.
+      ArgumentNullException ex = await Assert.ThrowsAsync<ArgumentNullException>(() => _harness.Upload.IngestDocumentAsync(stream, "test.pdf", ContentTypes.Pdf, null, null!, TestContext.Current.CancellationToken));
 
-    Assert.Equal("uploadedBy", ex.ParamName);
+      Assert.Equal("uploader", ex.ParamName);
+    }
+
     Assert.Equal(0, _harness.Storage.Uploads);
   }
 
   [Fact]
-  public async Task IngestDocumentAsync_UploadedByTooLong_ThrowsArgumentException()
+  public async Task IngestDocumentAsync_Uploader_IsRecordedOnTheJob()
   {
-    string uploadedBy = new('a', Sheet.MaxUploadedByLength + 1);
+    IngestionAccepted accepted = await _harness.UploadAsync("test.pdf", uploadedBy: TestPrincipals.Bob);
 
-    ArgumentException ex = await Assert.ThrowsAsync<ArgumentException>(() => _harness.UploadAsync("test.pdf", uploadedBy: uploadedBy));
-
-    Assert.Equal("uploadedBy", ex.ParamName);
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(j => j.Id == accepted.JobId, TestContext.Current.CancellationToken);
+    Assert.Equal(TestPrincipals.Bob, job.UploadedBy);
   }
 
   [Theory]
   [InlineData("")]
   [InlineData(" ,  ")]
-  public async Task IngestDocumentAsync_NoUsableTokens_ThrowsArgumentException(string commaSeparatedTokens)
+  public async Task IngestDocumentAsync_NewBundleWithoutUsableTokens_ThrowsArgumentException(string commaSeparatedTokens)
   {
     string[] tokens = commaSeparatedTokens.Length == 0 ? [] : commaSeparatedTokens.Split(',');
 
     ArgumentException ex = await Assert.ThrowsAsync<ArgumentException>(() => _harness.UploadAsync("test.pdf", tokens: tokens));
 
-    Assert.Equal("tokens", ex.ParamName);
+    Assert.Equal("uploader", ex.ParamName);
   }
 
   [Fact]
@@ -248,7 +295,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   {
     using (LengthOnlyStream stream = new(UploadValidator.MaxFileSizeBytes + 1))
     {
-      await Assert.ThrowsAsync<ArgumentException>(() => _harness.Upload.IngestDocumentAsync(stream, "big.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken));
+      await Assert.ThrowsAsync<ArgumentException>(() => _harness.Upload.IngestDocumentAsync(stream, "big.pdf", ContentTypes.Pdf, null, new Uploader(Uploader, CallerTokens, AccessEntry.ForTokens(CallerTokens, AccessLevel.Manage, AclSource.UploadDefault)), TestContext.Current.CancellationToken));
     }
   }
 
@@ -261,7 +308,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     using (MemoryStream stream = new(Encoding.UTF8.GetBytes("%PDF-1.4 rolled back")))
     {
-      await Assert.ThrowsAsync<InvalidOperationException>(() => service.IngestDocumentAsync(stream, "test.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken));
+      await Assert.ThrowsAsync<InvalidOperationException>(() => service.IngestDocumentAsync(stream, "test.pdf", ContentTypes.Pdf, null, new Uploader(Uploader, CallerTokens, AccessEntry.ForTokens(CallerTokens, AccessLevel.Manage, AclSource.UploadDefault)), TestContext.Current.CancellationToken));
     }
 
     Assert.Equal(["blob-1"], _harness.Storage.Deletes);
@@ -283,7 +330,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     using (MemoryStream stream = new(content))
     {
-      await Assert.ThrowsAsync<InvalidOperationException>(() => service.IngestDocumentAsync(stream, "b.pdf", ContentTypes.Pdf, null, CallerTokens, Uploader, TestContext.Current.CancellationToken));
+      await Assert.ThrowsAsync<InvalidOperationException>(() => service.IngestDocumentAsync(stream, "b.pdf", ContentTypes.Pdf, null, new Uploader(Uploader, CallerTokens, AccessEntry.ForTokens(CallerTokens, AccessLevel.Manage, AclSource.UploadDefault)), TestContext.Current.CancellationToken));
     }
 
     Assert.Empty(_harness.Storage.Deletes);

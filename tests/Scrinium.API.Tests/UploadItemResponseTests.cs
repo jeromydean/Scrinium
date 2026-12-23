@@ -14,7 +14,7 @@ namespace Scrinium.API.Tests;
 public sealed class UploadItemResponseTests : IClassFixture<ScriniumApiFactory>
 {
   private const string Worker = "item-worker";
-  private const string Uploader = "uploader";
+  private static readonly Identity Uploader = TestPrincipals.Alice;
   private static readonly TimeSpan Lease = TimeSpan.FromMinutes(10);
 
   private readonly ScriniumApiFactory _factory;
@@ -47,16 +47,48 @@ public sealed class UploadItemResponseTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Theory]
-  [InlineData(Uploader, true, true)]
-  [InlineData("someone-else", true, false)]
-  [InlineData(Uploader, false, false)]
-  public async Task From_Failed_LetsOnlyTheUploaderRetryWhileTheBundleExists(string caller, bool bundleExists, bool expected)
+  [InlineData(true, true, true)]
+  [InlineData(false, true, false)]
+  [InlineData(true, false, false)]
+  public async Task From_Failed_LetsOnlyTheUploaderRetryWhileTheBundleExists(bool callerIsUploader, bool bundleExists, bool expected)
   {
     IngestionJob job = await JobAtAsync(done: false);
 
-    UploadItemResponse item = UploadItemResponse.From(Entry(job, bundleExists ? 7 : null), new IndexStatus(0, 0, null), caller);
+    UploadItemResponse item = UploadItemResponse.From(Entry(job, bundleExists ? 7 : null), new IndexStatus(0, 0, null), callerIsUploader ? Uploader : TestPrincipals.Bob);
 
     Assert.Equal(("failed", expected, UploadStatus.GenericError), (item.State, item.CanRetry, item.Error));
+  }
+
+  [Theory]
+  [InlineData(true, true)]
+  [InlineData(false, false)]
+  public async Task From_FailedSomeoneElsesUpload_LetsACallerWithRetryAllRetry(bool mayRetryAll, bool expected)
+  {
+    IngestionJob job = await JobAtAsync(done: false);
+
+    UploadItemResponse item = UploadItemResponse.From(Entry(job, 7), new IndexStatus(0, 0, null), TestPrincipals.Bob, mayRetryAll);
+
+    Assert.Equal(expected, item.CanRetry);
+  }
+
+  [Fact]
+  public async Task From_CallerCannotReadTheBundle_HidesTheFileNameAndSaysSo()
+  {
+    IngestionJob job = await JobAtAsync(done: true);
+
+    UploadItemResponse item = UploadItemResponse.From(new UploadListEntry(job, "secret.pdf", ContentTypes.Pdf, 100, 2, 7, CallerCanRead: false), new IndexStatus(0, 0, null), TestPrincipals.Bob);
+
+    Assert.Equal(((string?)null, false, ContentTypes.Pdf), (item.FileName, item.CanRead, item.ContentType));
+  }
+
+  [Fact]
+  public async Task From_CallerCanReadTheBundle_ShowsTheFileName()
+  {
+    IngestionJob job = await JobAtAsync(done: true);
+
+    UploadItemResponse item = UploadItemResponse.From(Entry(job, 7), new IndexStatus(0, 0, null), TestPrincipals.Bob);
+
+    Assert.Equal(("a.pdf", true), (item.FileName, item.CanRead));
   }
 
   [Fact]
@@ -64,7 +96,7 @@ public sealed class UploadItemResponseTests : IClassFixture<ScriniumApiFactory>
   {
     IngestionJob job = await JobAtAsync(done: null, progress: (15, 38));
 
-    UploadItemResponse item = UploadItemResponse.From(Entry(job, 7), new IndexStatus(0, 0, null), null);
+    UploadItemResponse item = UploadItemResponse.From(Entry(job, 7), new IndexStatus(0, 0, null), TestPrincipals.Bob);
 
     Assert.Equal(new UploadProgressResponse(15, 38), item.Progress);
     Assert.Equal("someone_else", item.UploadedBy);
@@ -73,7 +105,7 @@ public sealed class UploadItemResponseTests : IClassFixture<ScriniumApiFactory>
   [Fact]
   public void From_NullEntry_ThrowsArgumentNullException()
   {
-    Assert.Throws<ArgumentNullException>(() => UploadItemResponse.From(null!, new IndexStatus(0, 0, null), null));
+    Assert.Throws<ArgumentNullException>(() => UploadItemResponse.From(null!, new IndexStatus(0, 0, null), Uploader));
   }
 
   private static UploadListEntry Entry(IngestionJob job, long? documentNumber) =>

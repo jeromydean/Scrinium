@@ -66,12 +66,12 @@ public static class SearchEndpoints
       .RequireAuthorization();
   }
 
-  private static async Task<IResult> SearchAsync(HttpContext context, ISearchService searchService, IBundleReader bundleReader)
+  private static async Task<IResult> SearchAsync(HttpContext context, ICurrentPrincipal caller, ISearchService searchService, IBundleReader bundleReader)
   {
-    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
+    IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
     {
-      return Results.Problem("An authenticated user with at least one access token is required.", statusCode: StatusCodes.Status403Forbidden);
+      return Results.Problem(DocumentEndpoints.NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
     }
 
     Dictionary<string, StringValues> query = context.Request.Query.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);

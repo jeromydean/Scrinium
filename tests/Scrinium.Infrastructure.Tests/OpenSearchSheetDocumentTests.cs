@@ -13,7 +13,7 @@ public class OpenSearchSheetDocumentTests
   public void From_Sheet_IsFiledUnderItsBundleWithOwnFieldsNumberUploadFactsAndFileFields()
   {
     Identity bundleId = Identity.FromGuid(Guid.NewGuid());
-    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundleId, 2048, Identity.FromGuid(Guid.NewGuid()), 1, UploadedAt, "alice");
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundleId, 2048, Identity.FromGuid(Guid.NewGuid()), 1, UploadedAt, TestPrincipals.Alice);
     SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "Invoice_2024-03.pdf", "application/pdf", 1234, Hash, 3);
 
     Dictionary<string, object> doc = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 10423, file, [], []));
@@ -27,7 +27,7 @@ public class OpenSearchSheetDocumentTests
     Assert.Equal(1, doc["source_index"]);
     Assert.Equal(10423L, doc["doc_number"]);
     Assert.Equal("2026-12-19T09:00:00.000Z", doc["uploaded_at"]);
-    Assert.Equal("alice", doc["uploaded_by"]);
+    Assert.Equal(TestPrincipals.Alice.Value.ToString(), doc["uploaded_by"]);
     Assert.Equal("Invoice_2024-03.pdf", doc["file_name"]);
     Assert.Equal("pdf", doc["file_ext"]);
     Assert.Equal("application/pdf", doc["content_type"]);
@@ -72,7 +72,7 @@ public class OpenSearchSheetDocumentTests
   {
     SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob1", "Report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 5000, Hash, null);
     SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob2", 9000, new string('b', 64), 2);
-    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, conversion.Id, 0, UploadedAt, "alice");
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, conversion.Id, 0, UploadedAt, TestPrincipals.Alice);
 
     Dictionary<string, object> doc = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 1, original, [new("author", "Doe")], []));
 
@@ -222,7 +222,7 @@ public class OpenSearchSheetDocumentTests
     Assert.Throws<ArgumentNullException>(() => OpenSearchSheetDocument.From(null!)); // null! tests the guard.
   }
 
-  private static Sheet CreateSheet() => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
+  private static Sheet CreateSheet() => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, TestPrincipals.Alice);
 
   private static SheetIndexEntry Entry(Sheet sheet, IReadOnlyList<MetadataEntry> metadata, IReadOnlyList<string>? tokens = null) =>
     new(sheet, 1, SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, Hash, 1), metadata, tokens ?? []);

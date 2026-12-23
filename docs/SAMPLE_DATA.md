@@ -25,7 +25,7 @@ addresses come from the Bogus library, so they look real but are made up.
   too, for an OCR load test.
 - **Bundles.** Related documents are uploaded into one bundle (for example a purchase order, its delivery note and its
   invoice): about 0.77 bundles per document (774 at 1,000).
-- **Uploaders.** About 60% are uploaded as `devuser`, 40% as `devadmin`.
+- **Uploaders.** About 60% are uploaded as `user`, 40% as `admin`.
 - **File properties.** Most PDFs and Office files have a title, author and created date (2023-01 to 2026-11); about 10%
   have none, which exercises the title fallback.
 

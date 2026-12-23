@@ -11,6 +11,7 @@ namespace Scrinium.API.Endpoints;
 /// <param name="Files">The original files, in the order of their first page.</param>
 /// <param name="Text">How many pages have text from each source.</param>
 /// <param name="Access">The bundle's ACL entries counted by kind.</param>
+/// <param name="CanManageAccess">Whether the caller may see and change the ACL (Manage on the bundle or <c>access.manage-any</c>).</param>
 public sealed record BundleDetailsResponse(
   Guid BundleId,
   long DocumentNumber,
@@ -21,4 +22,5 @@ public sealed record BundleDetailsResponse(
   int PageCount,
   IReadOnlyList<BundleFileResponse> Files,
   PageTextCountsResponse Text,
-  AccessSummaryResponse Access);
+  AccessSummaryResponse Access,
+  bool CanManageAccess);

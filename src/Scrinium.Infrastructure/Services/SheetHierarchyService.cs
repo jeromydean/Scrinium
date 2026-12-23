@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore.Storage;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
@@ -25,6 +26,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
   private readonly IIngestionJobRepository _jobRepository;
   private readonly IDocumentNumberAllocator _documentNumberAllocator;
   private readonly IIdGenerator _idGenerator;
+  private readonly IRequestOrigin _origin;
   private readonly TimeProvider _timeProvider;
 
   /// <summary>Creates the service.</summary>
@@ -38,6 +40,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
     IIngestionJobRepository jobRepository,
     IDocumentNumberAllocator documentNumberAllocator,
     IIdGenerator idGenerator,
+    IRequestOrigin origin,
     TimeProvider timeProvider)
   {
     ArgumentNullException.ThrowIfNull(dbContext);
@@ -48,6 +51,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
     ArgumentNullException.ThrowIfNull(jobRepository);
     ArgumentNullException.ThrowIfNull(documentNumberAllocator);
     ArgumentNullException.ThrowIfNull(idGenerator);
+    ArgumentNullException.ThrowIfNull(origin);
     ArgumentNullException.ThrowIfNull(timeProvider);
 
     _dbContext = dbContext;
@@ -58,6 +62,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
     _jobRepository = jobRepository;
     _documentNumberAllocator = documentNumberAllocator;
     _idGenerator = idGenerator;
+    _origin = origin;
     _timeProvider = timeProvider;
   }
 
@@ -85,11 +90,11 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
 
       DateTimeOffset now = _timeProvider.GetUtcNow();
       Bundle newBundle = Bundle.Create(_idGenerator.NewId(), await _documentNumberAllocator.NextAsync(ct), now, sheet.UploadedBy);
-      newBundle.SetAllowedAccessTokens(oldBundle.AllowedAccessTokens);
+      newBundle.SetAccess(oldBundle.AccessEntries);
       await _bundleRepository.AddAsync(newBundle, ct);
 
-      // Copy the old bundle's ACL, so the promotion changes nobody's access.
-      await _aclRepository.AddAsync(newBundle.Id, oldBundle.AllowedAccessTokens, ct);
+      // Copy the old bundle's ACL with its levels and sources, so the promotion changes nobody's access.
+      await _aclRepository.AddAsync(newBundle.Id, oldBundle.AccessEntries, now, null, ct);
 
       sheet.MoveTo(newBundle.Id, SheetPositions.First);
       await _sheetRepository.UpdateAsync(sheet, ct);
@@ -132,7 +137,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
       Bundle source = await GetRequiredBundleAsync(sourceBundleId, ct);
       Bundle target = await GetRequiredBundleAsync(targetBundleId, ct);
 
-      // Moving changes which ACL decides the sheet's access, so the caller needs access to both.
+      // Moving changes which ACL decides the sheet's access, so the caller needs Write on both.
       EnsureAccess(source, tokens);
       EnsureAccess(target, tokens);
 
@@ -183,16 +188,18 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
       ?? throw new KeyNotFoundException($"Bundle {id} does not exist.");
   }
 
+  // Promoting and moving change a bundle's sheets: Write on it.
   private static void EnsureAccess(Bundle bundle, IEnumerable<string> tokens)
   {
-    if (!AccessTokens.Grants(bundle.AllowedAccessTokens, tokens))
+    if (!AccessDecision.Allows(AccessDecision.LevelFor(bundle.AccessEntries, tokens), AccessLevel.Write))
     {
-      throw new UnauthorizedAccessException($"No access to bundle {bundle.Id}.");
+      throw new UnauthorizedAccessException($"No Write access to bundle {bundle.Id}.");
     }
   }
 
   private async Task AddMessageAsync(string type, string payload, DateTimeOffset at, CancellationToken ct)
   {
-    await _outboxRepository.AddAsync(new OutboxMessage(_idGenerator.NewId(), type, payload, at.UtcDateTime), ct);
+    Actor actor = await _origin.GetActorAsync(ct);
+    await _outboxRepository.AddAsync(new OutboxMessage(_idGenerator.NewId(), type, payload, at.UtcDateTime, actor, at), ct);
   }
 }

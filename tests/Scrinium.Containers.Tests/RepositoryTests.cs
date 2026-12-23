@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Time.Testing;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
@@ -279,7 +281,7 @@ public sealed class RepositoryTests
     await using (ScriniumDbContext context = database.CreateContext())
     {
       expected = await context.Sheets.CountAsync(ct) + await context.Bundles.CountAsync(ct);
-      queued = await new OutboxRepository(context, new UuidV7IdGenerator(_time), _time).AddIndexMessagesForAllAsync(2, ct);
+      queued = await new OutboxRepository(context, new UuidV7IdGenerator(_time), _time).AddIndexMessagesForAllAsync(2, TestActors.System, ct);
     }
 
     // The class's other tests add bundles and sheets to the same database; every one is queued.
@@ -340,15 +342,15 @@ public sealed class RepositoryTests
       SourceFile file = SourceFile.CreateOriginal(
         Identity.FromGuid(Guid.NewGuid()), "blob-" + Guid.NewGuid().ToString("N"), "Synthetic Document " + number + ".pdf", ContentTypes.Pdf, 100, contentHash, pages);
       context.SourceFiles.Add(file);
-      Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, Now, "test-uploader");
+      Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, Now, TestPrincipals.Alice);
       context.Bundles.Add(bundle);
       List<Sheet> sheets = Enumerable.Range(0, pages)
-        .Select(i => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First + (i * SheetPositions.Step), file.Id, i, Now, "test-uploader"))
+        .Select(i => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First + (i * SheetPositions.Step), file.Id, i, Now, TestPrincipals.Alice))
         .ToList();
       context.Sheets.AddRange(sheets);
       context.PageTexts.AddRange(Enumerable.Range(0, pages).Select(i => PageText.Create(file.Id, i, "Synthetic page " + i, PageTextSource.TextLayer)));
       await context.SaveChangesAsync(ct);
-      await new AclRepository(context, new UuidV7IdGenerator(_time)).AddAsync(bundle.Id, tokens, ct);
+      await new AclRepository(context, new UuidV7IdGenerator(_time)).AddAsync(bundle.Id, AccessEntry.ForTokens(tokens, AccessLevel.Manage, AclSource.Person), DateTimeOffset.UnixEpoch, null, ct);
       return new Seeded(bundle, file, sheets);
     }
   }
@@ -368,6 +370,7 @@ public sealed class RepositoryTests
         new IngestionJobRepository(context, _time),
         new PostgresDocumentNumberAllocator(context),
         ids,
+        TestActors.PersonOrigin,
         _time);
       await service.MoveToBundleAsync(sheetId, targetBundleId, tokens, ct);
     }

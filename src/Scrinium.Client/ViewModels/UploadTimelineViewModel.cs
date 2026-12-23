@@ -34,7 +34,7 @@ public sealed partial class UploadTimelineViewModel : ObservableObject
   public bool HasUpload => Details is not null;
 
   /// <summary>The file's name.</summary>
-  public string? Title => Details?.Upload.FileName;
+  public string? Title => Details?.Upload.DisplayFileName;
 
   /// <summary>"48.2 MB · 38 pages · document 10452 · uploaded by you, 22 Dec 2026 14:06".</summary>
   public string? Summary => Details is { } d ? UploadText.Summary(d.Upload, _zone) : null;
@@ -51,8 +51,8 @@ public sealed partial class UploadTimelineViewModel : ObservableObject
   /// <summary>The timeline's lines.</summary>
   public IReadOnlyList<TimelineEntry> Entries => Details is { } d ? UploadTimeline.For(d, _zone) : [];
 
-  /// <summary><c>true</c> when the document can be opened: it is done and its bundle exists.</summary>
-  public bool CanOpen => Details?.Upload is { State: UploadEntry.ReadyState, DocumentNumber: not null };
+  /// <summary><c>true</c> when the document can be opened: it is done, its bundle exists and the caller may read it.</summary>
+  public bool CanOpen => Details?.Upload is { State: UploadEntry.ReadyState, DocumentNumber: not null, CanRead: true };
 
   /// <summary><c>true</c> when the user may retry it.</summary>
   public bool CanRetry => Details?.Upload.CanRetry == true;

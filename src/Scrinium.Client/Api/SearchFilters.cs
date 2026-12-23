@@ -34,7 +34,7 @@ public sealed record SearchFilters
   /// <summary>The last day the sheet may have been uploaded on (<c>uploadedTo</c>), or <c>null</c>.</summary>
   public DateOnly? UploadedTo { get; init; }
 
-  /// <summary>Uploader subjects (<c>uploadedBy</c>).</summary>
+  /// <summary>Uploader principal ids (<c>uploadedBy</c>).</summary>
   public IReadOnlyList<string> UploadedBy { get; init; } = [];
 
   /// <summary>Exact file metadata pairs (<c>fileMeta</c>, sent as <c>key=value</c>).</summary>

@@ -9,6 +9,7 @@
              xmlns:documents="using:Scrinium.Desktop.Views.Documents"
              xmlns:views="using:Scrinium.Desktop.Views"
              xmlns:planned="using:Scrinium.Client.Planned"
+             xmlns:api="using:Scrinium.Client.Api"
              x:Class="Scrinium.Desktop.Views.Documents.InspectorPanel"
              x:DataType="vm:InspectorViewModel">
   <UserControl.Styles>
@@ -114,7 +115,73 @@
             <TextBlock Classes="label" Text="WHO CAN SEE IT" />
             <TextBlock x:Name="AccessSentenceText" Text="{Binding AccessSentence}" TextWrapping="Wrap" />
           </StackPanel>
-          <views:PlannedSection x:Name="AccessListSection" Feature="{x:Static planned:PlannedFeatures.AccessList}" />
+          <!-- SEC-1: people with Manage see the list and change it; every change is saved at once. -->
+          <StackPanel x:Name="AccessListSection" Spacing="10" DataContext="{Binding AccessList}" x:DataType="vm:AccessListViewModel"
+                      IsVisible="{Binding $parent[UserControl].((vm:InspectorViewModel)DataContext).CanManageAccess}">
+            <TextBlock Classes="label" Text="WHO HAS ACCESS" />
+            <ProgressBar x:Name="AccessLoadingIndicator" IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
+            <TextBlock x:Name="AccessErrorText" Classes="error" Text="{Binding Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap" />
+            <ItemsControl x:Name="AccessEntriesList" ItemsSource="{Binding Entries}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:AccessEntryItem">
+                  <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock x:Name="AccessEntryName" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DisplayName}" />
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Classes="small muted" Text="{Binding KindText}" />
+                        <TextBlock x:Name="AccessEntrySource" Classes="small faint" Text="{Binding SourceText}" IsVisible="{Binding HasSource}" />
+                      </StackPanel>
+                    </StackPanel>
+                    <ComboBox x:Name="AccessEntryLevel" Grid.Column="1" Margin="8,0" MinWidth="96" VerticalAlignment="Center"
+                              SelectedIndex="{Binding LevelIndex}"
+                              AutomationProperties.Name="Access level">
+                      <ComboBoxItem Content="Read" />
+                      <ComboBoxItem Content="Write" />
+                      <ComboBoxItem Content="Delete" />
+                      <ComboBoxItem Content="Manage" />
+                    </ComboBox>
+                    <!-- The tooltip sits on a wrapper: a disabled button shows none. -->
+                    <Border Grid.Column="2" Background="Transparent" ToolTip.Tip="{Binding RemoveToolTip}" VerticalAlignment="Center">
+                      <Button x:Name="AccessEntryRemoveButton"
+                              Classes="outline"
+                              Content="Remove"
+                              IsEnabled="{Binding CanRemove}"
+                              Command="{Binding $parent[ItemsControl].((vm:AccessListViewModel)DataContext).RemoveCommand}"
+                              CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding RemoveToolTip}" />
+                    </Border>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Classes="label" Text="ADD PEOPLE OR GROUPS" Margin="0,6,0,0" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox x:Name="AccessSearchBox" Text="{Binding SearchText}" PlaceholderText="Name of a person or group" AutomationProperties.Name="Search people and groups">
+                <TextBox.KeyBindings>
+                  <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
+                </TextBox.KeyBindings>
+              </TextBox>
+              <Button x:Name="AccessSearchButton" Grid.Column="1" Margin="8,0,0,0" Classes="outline" Content="Search" Command="{Binding SearchCommand}" />
+            </Grid>
+            <ItemsControl x:Name="AccessSearchResultsList" ItemsSource="{Binding SearchResults}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="api:PrincipalSummary">
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <Button x:Name="AccessAddButton" Grid.Column="1" Classes="outline" Content="Add"
+                            Command="{Binding $parent[ItemsControl].((vm:AccessListViewModel)DataContext).AddCommand}"
+                            CommandParameter="{Binding}"
+                            AutomationProperties.Name="Give read access" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox x:Name="AccessGroupIdBox" Text="{Binding GroupIdText}" PlaceholderText="Group id from your identity provider" AutomationProperties.Name="Group id" />
+              <Button x:Name="AccessAddGroupButton" Grid.Column="1" Margin="8,0,0,0" Classes="outline" Content="Add group by id" Command="{Binding AddGroupByIdCommand}" />
+            </Grid>
+          </StackPanel>
         </StackPanel>
       </Panel>
     </DockPanel>

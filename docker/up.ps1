@@ -60,6 +60,17 @@ if (-not $SkipUserSecrets) {
     }
   }
   Write-Host 'User-secrets: ConnectionStrings:DefaultConnection set for Scrinium.API, Scrinium.Worker and Scrinium.Processing.' -ForegroundColor DarkGray
+
+  # The API reads each user's group ids from Keycloak's admin API as the realm's scrinium-membership client.
+  $membershipSecret = $config.SCRINIUM_MEMBERSHIP_CLIENT_SECRET
+  if ([string]::IsNullOrWhiteSpace($membershipSecret)) {
+    throw 'SCRINIUM_MEMBERSHIP_CLIENT_SECRET is missing from .env: copy it from .env.example.'
+  }
+  & dotnet user-secrets set 'Authentication:Providers:0:Keycloak:ClientSecret' $membershipSecret --project (Join-Path $script:RepoRoot 'src\Scrinium.API') | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Setting the membership client secret for Scrinium.API failed.'
+  }
+  Write-Host 'User-secrets: Authentication:Providers:0:Keycloak:ClientSecret set for Scrinium.API.' -ForegroundColor DarkGray
 }
 
 # Give OpenSearch Dashboards an index pattern for the 'scrinium' index and make it the default, so
@@ -84,7 +95,7 @@ Write-Host '  Dashboards  http://localhost:5601/         OpenSearch Dashboards (
 Write-Host '  SeaweedFS   http://localhost:8888/         filer   (master UI: http://localhost:9333)'
 Write-Host '  Gotenberg   http://localhost:3000/         Office/text to PDF (processing worker only)'
 Write-Host '  Tika        http://localhost:9998/         metadata and page text (processing worker only)'
-Write-Host "  Keycloak    http://localhost:8180/admin    admin '$($config.KEYCLOAK_ADMIN)', realm 'scrinium'"
+Write-Host "  Keycloak    http://localhost:8180/admin    admin '$($config.KEYCLOAK_ADMIN)', realm 'scrinium' (users 'admin' and 'user')"
 Write-Host ''
 Write-Host 'Dev token for the API:  .\docker\get-dev-token.ps1' -ForegroundColor Cyan
 Write-Host 'Stop:                   .\docker\down.ps1      (add -Volumes to wipe all data)' -ForegroundColor Cyan

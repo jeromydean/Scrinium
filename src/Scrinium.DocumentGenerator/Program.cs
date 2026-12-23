@@ -2,8 +2,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.DocumentGenerator.Samples;
+using Scrinium.Infrastructure.Audit;
 using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
@@ -35,11 +38,13 @@ internal static class Program
   // Where seed progress is kept, relative to the repository root (git ignores artifacts/).
   private static readonly string ProgressFolder = Path.Combine("artifacts", "seed");
 
-  // Synthetic token so generated documents are visible to administrators in search.
-  private static readonly string[] GeneratorTokens = ["role_admin"];
+  // The generator uploads as its own service principal (a Scrinium process, so no issuer), recorded as
+  // UploadedBy on every sheet it makes.
+  private const string GeneratorClientId = "scrinium-document-generator";
 
-  // Recorded as UploadedBy on every sheet the generator makes.
-  private const string GeneratorUploader = "scrinium-document-generator";
+  // Generated documents are readable by the dev realm's scrinium-users group (docker/keycloak/import).
+  private const string DevIssuer = "http://localhost:8180/realms/scrinium";
+  private const string DevUsersGroupId = "0b1c4d2e-0000-4000-8000-000000000a02";
 
   private const string Usage =
     """
@@ -71,6 +76,7 @@ internal static class Program
     services.AddDbContext<ScriniumDbContext>(options => options.UseNpgsql(connectionString));
 
     services.AddScoped<IAclRepository, AclRepository>();
+    services.AddScoped<IPrincipalRepository, PrincipalRepository>();
     services.AddScoped<IBundleRepository, BundleRepository>();
     services.AddScoped<IIngestionJobRepository, IngestionJobRepository>();
     services.AddScoped<ISheetRepository, SheetRepository>();
@@ -80,6 +86,8 @@ internal static class Program
     services.AddSingleton(TimeProvider.System);
     services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
     services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
+    // The generator's own service principal is the actor of what it writes (AUDIT-0).
+    services.AddSystemRequestOrigin(GeneratorClientId, GeneratorClientId);
 
     services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>
       client.BaseAddress = BaseAddress.Create("http://localhost:8888/"));
@@ -88,11 +96,17 @@ internal static class Program
     using (IServiceScope scope = serviceProvider.CreateScope())
     {
       IDocumentIngestionService ingestionService = scope.ServiceProvider.GetRequiredService<IDocumentIngestionService>();
-      return await RunAsync(ingestionService);
+      IPrincipalRepository principals = scope.ServiceProvider.GetRequiredService<IPrincipalRepository>();
+      Principal generator = await principals.ResolveServiceAsync(null, GeneratorClientId, GeneratorClientId);
+      Principal users = await principals.ResolveGroupAsync(DevIssuer, DevUsersGroupId, "scrinium-users");
+      // A dev tool writing to the database directly: it acts with the group's token and gives the group Write,
+      // so it can append to the bundles it just created (the API never gives a service a token).
+      string usersToken = PrincipalTokens.ForGroup(users.Id);
+      return await RunAsync(ingestionService, new Uploader(generator.Id, [usersToken], [new AccessEntry(usersToken, AccessLevel.Write, AclSource.UploadDefault)]));
     }
   }
 
-  private static async Task<int> RunAsync(IDocumentIngestionService ingestionService)
+  private static async Task<int> RunAsync(IDocumentIngestionService ingestionService, Uploader uploader)
   {
     const int numBundles = 5;
     const int docsPerBundle = 3;
@@ -114,7 +128,7 @@ internal static class Program
           using (MemoryStream stream = new(SamplePdf(fileName)))
           {
             // The first document creates the bundle; the rest are appended to it.
-            bundleId = (await ingestionService.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, GeneratorTokens, GeneratorUploader)).BundleId;
+            bundleId = (await ingestionService.IngestDocumentAsync(stream, fileName, ContentTypes.Pdf, bundleId, uploader)).BundleId;
           }
 
           Console.WriteLine($"  Document {d + 1}/{docsPerBundle} ingested into {bundleId}");

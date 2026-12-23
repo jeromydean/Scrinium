@@ -75,8 +75,8 @@ public interface IIngestionJobRepository
   Task<UploadListPage> ListAsync(UploadListQuery query, CancellationToken ct = default);
 
   /// <summary>Returns one upload with its file and bundle facts if the caller may see it, otherwise <c>null</c>.</summary>
-  Task<UploadListEntry?> FindVisibleAsync(Identity jobId, IReadOnlyList<string> callerTokens, string? callerSubject, CancellationToken ct = default);
+  Task<UploadListEntry?> FindVisibleAsync(Identity jobId, UploadViewer viewer, CancellationToken ct = default);
 
   /// <summary>Counts the uploads the caller may see under each filter.</summary>
-  Task<UploadCounts> CountAsync(IReadOnlyList<string> callerTokens, string? callerSubject, CancellationToken ct = default);
+  Task<UploadCounts> CountAsync(UploadViewer viewer, CancellationToken ct = default);
 }

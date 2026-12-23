@@ -119,4 +119,24 @@ public interface IScriniumApiClient
   /// <returns>The upload, restarted.</returns>
   /// <exception cref="ScriniumApiException">The call failed; the message says why (e.g. it is no longer failed).</exception>
   Task<UploadEntry> RetryUploadAsync(Guid jobId, CancellationToken ct = default);
+
+  /// <summary>Returns a bundle's ACL entries (<c>GET /api/bundles/{id}/access</c>, SEC-1); needs Manage.</summary>
+  /// <exception cref="ScriniumApiException">The call failed (403 without Manage).</exception>
+  Task<BundleAccess> GetBundleAccessAsync(Guid bundleId, CancellationToken ct = default);
+
+  /// <summary>
+  /// Replaces a bundle's ACL (<c>PUT /api/bundles/{id}/access</c>, SEC-1): <paramref name="entries"/> lists every
+  /// entry to keep or add with its level; <paramref name="remove"/> names entries from other sources (upload defaults) to drop.
+  /// </summary>
+  /// <returns>The entries after the change.</returns>
+  /// <exception cref="ScriniumApiException">The call failed; the message says why (e.g. someone must keep Manage).</exception>
+  Task<BundleAccess> UpdateBundleAccessAsync(Guid bundleId, IReadOnlyList<AccessChange> entries, IReadOnlyList<Guid> remove, CancellationToken ct = default);
+
+  /// <summary>Finds people and groups by name (<c>GET /api/principals</c>, SEC-1).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<IReadOnlyList<PrincipalSummary>> SearchPrincipalsAsync(string query, int limit, CancellationToken ct = default);
+
+  /// <summary>Registers a provider group by its id, for a group nobody has signed in with yet (<c>POST /api/principals/groups</c>).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<PrincipalSummary> RegisterGroupAsync(string groupId, CancellationToken ct = default);
 }

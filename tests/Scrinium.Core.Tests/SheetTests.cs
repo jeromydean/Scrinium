@@ -8,7 +8,7 @@ public class SheetTests
   private static readonly Identity BundleId = Identity.FromGuid(Guid.NewGuid());
   private static readonly Identity SourceFileId = Identity.FromGuid(Guid.NewGuid());
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 30, 0, TimeSpan.Zero);
-  private const string Uploader = "alice";
+  private static readonly Identity Uploader = TestPrincipals.Alice;
 
   [Fact]
   public void Create_ValidInputs_SetsEveryField()
@@ -48,32 +48,13 @@ public class SheetTests
     Assert.Throws<ArgumentNullException>(() => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), null!, 1, SourceFileId, 0, UploadedAt, Uploader));
   }
 
-  [Theory]
-  [InlineData("")]
-  [InlineData(" ")]
-  [InlineData(null)]
-  public void Create_BlankUploadedBy_ThrowsArgumentException(string? uploadedBy)
+  [Fact]
+  public void Create_NullUploadedBy_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clause.
-    Assert.Throws<ArgumentException>(() => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), BundleId, 1, SourceFileId, 0, UploadedAt, uploadedBy!));
-  }
+    ArgumentNullException ex = Assert.Throws<ArgumentNullException>(() => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), BundleId, 1, SourceFileId, 0, UploadedAt, null!));
 
-  [Fact]
-  public void Create_UploadedByAtMaxLength_IsAccepted()
-  {
-    string uploadedBy = new('a', Sheet.MaxUploadedByLength);
-
-    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), BundleId, 1, SourceFileId, 0, UploadedAt, uploadedBy);
-
-    Assert.Equal(uploadedBy, sheet.UploadedBy);
-  }
-
-  [Fact]
-  public void Create_UploadedByOverMaxLength_ThrowsArgumentException()
-  {
-    string uploadedBy = new('a', Sheet.MaxUploadedByLength + 1);
-
-    Assert.Throws<ArgumentException>(() => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), BundleId, 1, SourceFileId, 0, UploadedAt, uploadedBy));
+    Assert.Equal("uploadedBy", ex.ParamName);
   }
 
   [Fact]

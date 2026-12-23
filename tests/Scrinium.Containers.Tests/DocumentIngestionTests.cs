@@ -4,11 +4,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
@@ -55,7 +57,7 @@ public sealed class DocumentIngestionTests
       Assert.All(await context.IngestionJobs.AsNoTracking().Where(j => j.BundleId == bundleId).ToListAsync(ct), j => Assert.Equal(IngestionStage.Done, j.Stage));
       Bundle bundle = await context.Bundles.AsNoTracking().SingleAsync(b => b.Id == bundleId, ct);
       Assert.Equal(await PostgresScalar.QueryAsync(database, LastNumberSql, ct), bundle.DocumentNumber);
-      Assert.Equal(("test-uploader", Now), (bundle.CreatedBy, bundle.CreatedAt));
+      Assert.Equal((TestPrincipals.Alice, Now), (bundle.CreatedBy, bundle.CreatedAt));
 
       List<Sheet> sheets = await context.Sheets.AsNoTracking().Where(s => s.BundleId == bundleId).OrderBy(s => s.Position).ToListAsync(ct);
       Assert.Equal(TwoPageSplitter.PageCount, sheets.Count);
@@ -138,9 +140,10 @@ public sealed class DocumentIngestionTests
         new IngestionJobRepository(context, _time),
         new PostgresDocumentNumberAllocator(context),
         ids,
+        TestActors.PersonOrigin,
         _time,
         NullLogger<DocumentIngestionService>.Instance);
-      return await service.IngestDocumentAsync(file, fileName, ContentTypes.Pdf, bundleId, Tokens, "test-uploader", ct);
+      return await service.IngestDocumentAsync(file, fileName, ContentTypes.Pdf, bundleId, new Uploader(TestPrincipals.Alice, Tokens, AccessEntry.ForTokens(Tokens, AccessLevel.Manage, AclSource.UploadDefault)), ct);
     }
   }
 
@@ -177,7 +180,7 @@ public sealed class DocumentIngestionTests
       new ExtractStage(context, _storage, sourceFiles, jobs, new MockFileMetadataExtractor(), new TwoPageTextExtractor(), options, NullLogger<ExtractStage>.Instance),
       // OCR is TikaOcrTests' job; here it reads nothing, so a sparse text layer is kept.
       new OcrStage(context, _storage, sourceFiles, jobs, NoOcrText(), new TwoPageSplitter(), new OcrTextLayerWriter(), _time, options, NullLogger<OcrStage>.Instance),
-      new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, _time, options),
+      new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, new FixedRequestOrigin(TestActors.System), _time, options),
       _time,
       options,
       NullLogger<IngestionPipeline>.Instance);

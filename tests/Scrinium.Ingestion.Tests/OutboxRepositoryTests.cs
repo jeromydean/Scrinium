@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
@@ -187,7 +188,7 @@ public sealed class OutboxRepositoryTests : IDisposable
   {
     (Identity bundleId, List<Identity> sheetIds) = AddBundleWithSheets(4);
 
-    int queued = await _repository.AddIndexMessagesForAllAsync(2, TestContext.Current.CancellationToken);
+    int queued = await _repository.AddIndexMessagesForAllAsync(2, TestActors.System, TestContext.Current.CancellationToken);
 
     Assert.Equal(5, queued);
     List<OutboxMessage> messages = _database.Context.OutboxMessages.ToList();
@@ -202,7 +203,7 @@ public sealed class OutboxRepositoryTests : IDisposable
   {
     AddBundleWithSheets(4);
 
-    await _repository.AddIndexMessagesForAllAsync(2, TestContext.Current.CancellationToken);
+    await _repository.AddIndexMessagesForAllAsync(2, TestActors.System, TestContext.Current.CancellationToken);
 
     List<OutboxDelivery> deliveries = await _database.Context.OutboxDeliveries.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal(5, deliveries.Count);
@@ -211,23 +212,24 @@ public sealed class OutboxRepositoryTests : IDisposable
   }
 
   [Fact]
-  public async Task AddIndexMessagesForAllAsync_AcrossSeveralBatches_TakesIdsFromTheGeneratorAndTimeFromTheClock()
+  public async Task AddIndexMessagesForAllAsync_AcrossSeveralBatches_TakesIdsFromTheGeneratorTimeFromTheClockAndTheGivenActor()
   {
     AddBundleWithSheets(2);
 
-    await _repository.AddIndexMessagesForAllAsync(2, TestContext.Current.CancellationToken);
+    await _repository.AddIndexMessagesForAllAsync(2, TestActors.System, TestContext.Current.CancellationToken);
 
     List<OutboxMessage> messages = await _database.Context.OutboxMessages.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal(
       [SequentialIdGenerator.Expected(1), SequentialIdGenerator.Expected(2), SequentialIdGenerator.Expected(3)],
       messages.Select(m => m.Id).OrderBy(id => id.Value));
     Assert.All(messages, m => Assert.Equal(Now.UtcDateTime, m.CreatedAt));
+    Assert.All(messages, m => TestActors.AssertRecorded(TestActors.System, Now, m));
   }
 
   [Fact]
   public async Task AddIndexMessagesForAllAsync_NothingStored_QueuesNothing()
   {
-    int queued = await _repository.AddIndexMessagesForAllAsync(1000, TestContext.Current.CancellationToken);
+    int queued = await _repository.AddIndexMessagesForAllAsync(1000, TestActors.System, TestContext.Current.CancellationToken);
 
     Assert.Equal(0, queued);
     Assert.Empty(_database.Context.OutboxMessages);
@@ -240,14 +242,14 @@ public sealed class OutboxRepositoryTests : IDisposable
   public async Task AddIndexMessagesForAllAsync_BatchSizeNotPositive_ThrowsArgumentOutOfRangeException(int batchSize)
   {
     await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-      () => _repository.AddIndexMessagesForAllAsync(batchSize, TestContext.Current.CancellationToken));
+      () => _repository.AddIndexMessagesForAllAsync(batchSize, TestActors.System, TestContext.Current.CancellationToken));
   }
 
   public void Dispose() => _database.Dispose();
 
   private async Task<OutboxMessage> AddAsync()
   {
-    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), Now.UtcDateTime);
+    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), Now.UtcDateTime, TestActors.System, Now.UtcDateTime);
     await _repository.AddAsync(message, TestContext.Current.CancellationToken);
     return message;
   }
@@ -269,12 +271,12 @@ public sealed class OutboxRepositoryTests : IDisposable
     SourceFile sourceFile = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), count);
     _database.Context.SourceFiles.Add(sourceFile);
     DateTimeOffset uploadedAt = new(2026, 12, 20, 9, 0, 0, TimeSpan.Zero);
-    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, uploadedAt, "alice");
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, uploadedAt, TestPrincipals.Alice);
     _database.Context.Bundles.Add(bundle);
     long position = SheetPositions.First;
     for (int i = 0; i < count; i++)
     {
-      _database.Context.Sheets.Add(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, sourceFile.Id, i, uploadedAt, "alice"));
+      _database.Context.Sheets.Add(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, sourceFile.Id, i, uploadedAt, TestPrincipals.Alice));
       position = SheetPositions.After(position);
     }
 

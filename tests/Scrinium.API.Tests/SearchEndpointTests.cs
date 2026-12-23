@@ -5,6 +5,7 @@ using Moq;
 using Scrinium.API.Endpoints;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
 
@@ -13,15 +14,6 @@ namespace Scrinium.API.Tests;
 public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
 {
   private const string SearchPath = "/api/search";
-
-  private static readonly string[] DevUserTokens =
-  [
-    "dept_engineering",
-    "role_document:read",
-    "role_document:write",
-    "role_user",
-    "user_" + TestTokens.DevUserSubject,
-  ];
 
   private readonly ScriniumApiFactory _factory;
 
@@ -42,14 +34,9 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
-  public async Task Search_ValidTokenWithoutIdRoleOrDepartmentClaims_Returns403AndDoesNotSearch()
+  public async Task Search_ServiceToken_Returns403AndDoesNotSearch()
   {
-    Dictionary<string, object> claims = new()
-    {
-      ["aud"] = TestTokens.Audience,
-      ["preferred_username"] = "service-without-identity",
-    };
-    string token = TestTokens.Create(_factory.SigningKey, claims);
+    string token = TestTokens.Create(_factory.SigningKey, TestTokens.ServiceClaims(ScriniumApiFactory.ServiceClientId));
 
     HttpResponseMessage response = await GetAsync(SearchPath + "?q=invoice", token);
 
@@ -66,7 +53,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
 
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     Assert.Equal("acme invoice", call.Query);
-    Assert.Equal(DevUserTokens, call.Tokens.Order(StringComparer.Ordinal).ToArray());
+    Assert.Equal(_factory.DevUserCallerTokens().Order(StringComparer.Ordinal), call.Tokens.Order(StringComparer.Ordinal).ToArray());
     Assert.Equal(40, call.Offset);
     Assert.Equal(10, call.Limit);
   }
@@ -185,7 +172,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   public async Task Search_MatchingSheets_ReturnsTheirPageNumbersInPageOrderWithCountTotalAndTook()
   {
     // Sparse positions: 9000 is page 3.
-    (Identity bundleId, Identity[] sheets) = await SeedBundleAsync("user_" + TestTokens.DevUserSubject, 1024, 2048, 9000);
+    (Identity bundleId, Identity[] sheets) = await SeedBundleAsync(_factory.DevUserToken, 1024, 2048, 9000);
     SheetSearchResult result = new(1,
     [
       new SheetSearchHit(sheets[0], bundleId, 1024, 1,
@@ -219,7 +206,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   [Fact]
   public async Task Search_MatchingSheetThatMovedToAnotherBundle_IsLeftOut()
   {
-    string token = "user_" + TestTokens.DevUserSubject;
+    string token = _factory.DevUserToken;
     (Identity bundleId, Identity[] sheets) = await SeedBundleAsync(token, 1024, 2048);
     (_, Identity[] moved) = await SeedBundleAsync(token, 1024);
     SetupSearch(new SheetSearchResult(1,
@@ -254,7 +241,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   [Fact]
   public async Task Search_HitWithoutMatchingSheets_ReturnsNullPagesAndCountAndNoTotal()
   {
-    (Identity bundleId, Identity[] sheets) = await SeedBundleAsync("user_" + TestTokens.DevUserSubject, 1024);
+    (Identity bundleId, Identity[] sheets) = await SeedBundleAsync(_factory.DevUserToken, 1024);
     SetupSearch(new SheetSearchResult(1, [new SheetSearchHit(sheets[0], bundleId, 1024, 1)]));
 
     HttpResponseMessage response = await GetAsync(SearchPath + "?pages=0", DevUserToken());
@@ -390,14 +377,14 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     Identity sourceFileId = Identity.FromGuid(Guid.NewGuid());
     string contentHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
     long documentNumber = await _factory.DocumentNumbers.NextAsync(TestContext.Current.CancellationToken);
-    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), documentNumber, uploadedAt, TestTokens.DevUserSubject);
-    Sheet first = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 1024, sourceFileId, 0, uploadedAt, TestTokens.DevUserSubject);
-    Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 2048, sourceFileId, 1, uploadedAt, TestTokens.DevUserSubject);
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), documentNumber, uploadedAt, _factory.DevUserId);
+    Sheet first = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 1024, sourceFileId, 0, uploadedAt, _factory.DevUserId);
+    Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 2048, sourceFileId, 1, uploadedAt, _factory.DevUserId);
     using (ScriniumDbContext db = _factory.CreateDbContext())
     {
       db.SourceFiles.Add(SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, "Invoice.pdf", ContentTypes.Pdf, 100, contentHash, 2));
       db.Bundles.Add(bundle);
-      db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, "user_" + TestTokens.DevUserSubject));
+      db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, _factory.DevUserToken, AccessLevel.Manage, AclSource.Person, DateTimeOffset.UnixEpoch, null));
       db.Sheets.AddRange(first, second);
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
@@ -412,15 +399,15 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     Identity sourceFileId = Identity.FromGuid(Guid.NewGuid());
     string contentHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
     long documentNumber = await _factory.DocumentNumbers.NextAsync(TestContext.Current.CancellationToken);
-    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), documentNumber, uploadedAt, TestTokens.DevUserSubject);
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), documentNumber, uploadedAt, _factory.DevUserId);
     Sheet[] sheets = positions
-      .Select((position, index) => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, sourceFileId, index, uploadedAt, TestTokens.DevUserSubject))
+      .Select((position, index) => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, sourceFileId, index, uploadedAt, _factory.DevUserId))
       .ToArray();
     using (ScriniumDbContext db = _factory.CreateDbContext())
     {
       db.SourceFiles.Add(SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, "Report.pdf", ContentTypes.Pdf, 100, contentHash, positions.Length));
       db.Bundles.Add(bundle);
-      db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, aclToken));
+      db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, aclToken, AccessLevel.Manage, AclSource.Person, DateTimeOffset.UnixEpoch, null));
       db.Sheets.AddRange(sheets);
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }

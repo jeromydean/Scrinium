@@ -32,7 +32,7 @@ public static class BundleEndpoints
   /// <summary>The 503 detail when the rendition is not stored yet and has been queued for rendering (RENDER-1).</summary>
   public const string RenditionRenderingDetail = "The rendition is being rendered.";
 
-  private const string NoAccessTokensDetail = "An authenticated user with at least one access token is required.";
+  private const string NoAccessTokensDetail = DocumentEndpoints.NoAccessTokensDetail;
 
   private static readonly string UnknownKindDetail = "kind must be one of: " + string.Join(", ", RenditionKeys.KindNames) + ".";
 
@@ -55,9 +55,9 @@ public static class BundleEndpoints
       .RequireAuthorization();
   }
 
-  private static async Task<IResult> GetDetailsAsync(HttpContext context, IBundleReader reader, Guid bundleId)
+  private static async Task<IResult> GetDetailsAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, Guid bundleId)
   {
-    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
+    IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
     {
       return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
@@ -66,12 +66,12 @@ public static class BundleEndpoints
     BundleDetails? details = await reader.GetDetailsAsync(Identity.FromGuid(bundleId), tokens, context.RequestAborted);
     return details is null
       ? Results.Problem(BundleNotFoundDetail, statusCode: StatusCodes.Status404NotFound)
-      : Results.Ok(ToResponse(details, AccessTokens.FindSubject(context.User)));
+      : Results.Ok(ToResponse(details, caller.PrincipalId, caller.Permissions.Contains(Permissions.AccessManageAny)));
   }
 
-  private static async Task<IResult> GetMetadataAsync(HttpContext context, IBundleReader reader, Guid bundleId)
+  private static async Task<IResult> GetMetadataAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, Guid bundleId)
   {
-    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
+    IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
     {
       return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
@@ -89,9 +89,9 @@ public static class BundleEndpoints
     return Results.Ok(new BundleMetadataResponse(bundleId, body));
   }
 
-  private static async Task<IResult> GetSheetTextAsync(HttpContext context, IBundleReader reader, Guid sheetId)
+  private static async Task<IResult> GetSheetTextAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, Guid sheetId)
   {
-    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
+    IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
     {
       return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
@@ -103,7 +103,7 @@ public static class BundleEndpoints
       : Results.Ok(new SheetTextResponse(sheetId, text.Text, PageTextSources.For(text.Source)));
   }
 
-  private static BundleDetailsResponse ToResponse(BundleDetails details, string? callerSubject)
+  private static BundleDetailsResponse ToResponse(BundleDetails details, Identity callerId, bool manageAny)
   {
     List<BundleFileResponse> files = details.Files
       .Select(f => new BundleFileResponse(f.SourceFileId.Value, f.FileName, f.ContentType, f.SizeBytes, f.PageCount))
@@ -114,16 +114,17 @@ public static class BundleEndpoints
       details.FileTitle,
       details.DisplayTitle,
       details.CreatedAt,
-      PersonRelation.For(details.CreatedBy, callerSubject),
+      PersonRelation.For(details.CreatedBy, callerId),
       details.PageCount,
       files,
       new PageTextCountsResponse(details.Text.TextLayer, details.Text.Ocr, details.Text.Pending),
-      new AccessSummaryResponse(details.Access.Roles, details.Access.Departments, details.Access.People, details.Access.Other));
+      new AccessSummaryResponse(details.Access.People, details.Access.Groups, details.Access.Roles, details.Access.Other),
+      details.CallerCanManage || manageAny);
   }
 
-  private static async Task<IResult> GetSheetsAsync(HttpContext context, IBundleReader reader, Guid bundleId)
+  private static async Task<IResult> GetSheetsAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, Guid bundleId)
   {
-    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
+    IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
     {
       return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
@@ -137,9 +138,9 @@ public static class BundleEndpoints
     };
   }
 
-  private static async Task<IResult> GetRenditionAsync(HttpContext context, IBundleReader reader, Guid sheetId, string kind)
+  private static async Task<IResult> GetRenditionAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, Guid sheetId, string kind)
   {
-    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
+    IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
     {
       return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);

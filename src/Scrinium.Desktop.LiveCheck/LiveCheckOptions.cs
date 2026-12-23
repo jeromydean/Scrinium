@@ -10,13 +10,20 @@ namespace Scrinium.Desktop.LiveCheck;
 /// <c>true</c> to run the real-window checks (DOCK-1) on the desktop platform, with real web views,
 /// instead of the headless checks.
 /// </param>
-public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDirectory, string? Only, string? RefreshToken = null, bool RealWindow = false)
+/// <param name="WitnessToken">
+/// An access token of a second dev user (SEC-1: the <c>access</c> check confirms what that person can see),
+/// or <c>null</c> when none was given.
+/// </param>
+public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDirectory, string? Only, string? RefreshToken = null, bool RealWindow = false, string? WitnessToken = null)
 {
   /// <summary>The environment variable holding the access token.</summary>
   public const string TokenVariable = "SCRINIUM_LIVE_TOKEN";
 
   /// <summary>The environment variable holding the refresh token (optional; the renewal check needs it).</summary>
   public const string RefreshTokenVariable = "SCRINIUM_LIVE_REFRESH_TOKEN";
+
+  /// <summary>The environment variable holding a second dev user's access token (optional; the access check needs it).</summary>
+  public const string WitnessTokenVariable = "SCRINIUM_LIVE_WITNESS_TOKEN";
 
   /// <summary>The API's address when <c>--api-url</c> is not given (the API's <c>http</c> launch profile).</summary>
   public static readonly Uri DefaultApiUrl = new("http://localhost:5233/");
@@ -26,15 +33,16 @@ public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDir
     "Usage: Scrinium.Desktop.LiveCheck [--api-url <url>] [--output <directory>] [--only <check>] [--real-window]\n"
     + "--real-window runs the checks that need a real window and real web views (docking-webview) instead of the headless ones.\n"
     + "The access token is read from the " + TokenVariable + " environment variable and its refresh token from "
-    + RefreshTokenVariable + " (docker/ui-live-check.ps1 sets both).";
+    + RefreshTokenVariable + ", and a second dev user's token from " + WitnessTokenVariable + " (docker/ui-live-check.ps1 sets all three).";
 
   /// <summary>Reads the options.</summary>
   /// <param name="args">The command-line arguments.</param>
   /// <param name="token">The value of <see cref="TokenVariable"/>, or <c>null</c> when unset.</param>
   /// <param name="defaultOutputDirectory">Where screenshots go when <c>--output</c> is not given.</param>
   /// <param name="refreshToken">The value of <see cref="RefreshTokenVariable"/>, or <c>null</c> when unset; blank counts as unset.</param>
+  /// <param name="witnessToken">The value of <see cref="WitnessTokenVariable"/>, or <c>null</c> when unset; blank counts as unset.</param>
   /// <exception cref="ArgumentException">An unknown or incomplete argument, a bad URL, or no token; the message says which.</exception>
-  public static LiveCheckOptions Parse(IReadOnlyList<string> args, string? token, string defaultOutputDirectory, string? refreshToken = null)
+  public static LiveCheckOptions Parse(IReadOnlyList<string> args, string? token, string defaultOutputDirectory, string? refreshToken = null, string? witnessToken = null)
   {
     ArgumentNullException.ThrowIfNull(args);
     ArgumentException.ThrowIfNullOrWhiteSpace(defaultOutputDirectory);
@@ -82,7 +90,8 @@ public sealed record LiveCheckOptions(Uri ApiUrl, string Token, string OutputDir
       throw new ArgumentException($"No access token: set {TokenVariable}.");
     }
 
-    return new LiveCheckOptions(apiUrl, token.Trim(), outputDirectory, only, string.IsNullOrWhiteSpace(refreshToken) ? null : refreshToken.Trim(), realWindow);
+    return new LiveCheckOptions(apiUrl, token.Trim(), outputDirectory, only, string.IsNullOrWhiteSpace(refreshToken) ? null : refreshToken.Trim(), realWindow,
+      string.IsNullOrWhiteSpace(witnessToken) ? null : witnessToken.Trim());
   }
 
   private static Uri ParseApiUrl(string value)

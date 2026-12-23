@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence.Repositories;
 
@@ -14,7 +15,7 @@ public sealed class SheetRepositoryTests : IDisposable
   private readonly BundleRepository _bundleRepository;
   private readonly SourceFile _sourceFile;
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 10, 15, 30, TimeSpan.Zero);
-  private const string Uploader = "alice";
+  private static readonly Identity Uploader = TestPrincipals.Alice;
   private static readonly string[] Tokens = ["dept_a"];
   private long _lastNumber;
 
@@ -31,7 +32,7 @@ public sealed class SheetRepositoryTests : IDisposable
   public async Task GetByIdAsync_Sheet_RoundTripsBundlePositionAndUploadFacts()
   {
     Bundle bundle = await AddBundleAsync();
-    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 3072, _sourceFile.Id, 2, UploadedAt, "bob");
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 3072, _sourceFile.Id, 2, UploadedAt, TestPrincipals.Bob);
     await _repository.AddAsync(sheet, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
@@ -39,7 +40,7 @@ public sealed class SheetRepositoryTests : IDisposable
 
     Assert.NotNull(loaded);
     Assert.Equal((bundle.Id, 3072L, _sourceFile.Id, 2), (loaded.BundleId, loaded.Position, loaded.SourceFileId, loaded.SourceIndex));
-    Assert.Equal((UploadedAt, "bob"), (loaded.UploadedAt, loaded.UploadedBy));
+    Assert.Equal((UploadedAt, TestPrincipals.Bob), (loaded.UploadedAt, loaded.UploadedBy));
   }
 
   [Theory]
@@ -382,7 +383,7 @@ public sealed class SheetRepositoryTests : IDisposable
 
   private async Task GrantAsync(Bundle bundle, string token)
   {
-    _database.Context.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, token));
+    _database.Context.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, token, AccessLevel.Manage, AclSource.Person, DateTimeOffset.UnixEpoch, null));
     await _database.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
   }
 

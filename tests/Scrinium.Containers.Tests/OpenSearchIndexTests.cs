@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Search.OpenSearch;
 
@@ -129,7 +130,7 @@ public sealed class OpenSearchIndexTests
 
       await CreateIndexAsync(client, index, fields, ct);
       (Bundle bundle, SheetIndexEntry withText) = CreateBundle("user_x");
-      Sheet bare = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First * 2, withText.OriginalFile.Id, 1, UploadedAt, "test-uploader");
+      Sheet bare = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First * 2, withText.OriginalFile.Id, 1, UploadedAt, TestPrincipals.Alice);
       SheetIndexEntry withoutText = withText with { Sheet = bare };
       OpenSearchSearchService service = new(client, index);
 
@@ -264,10 +265,10 @@ public sealed class OpenSearchIndexTests
 
   private static (Bundle Bundle, SheetIndexEntry Sheet) CreateBundle(string token)
   {
-    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, UploadedAt, "test-uploader");
-    bundle.SetAllowedAccessTokens([token]);
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, UploadedAt, TestPrincipals.Alice);
+    bundle.SetAccess(AccessEntry.ForTokens([token], AccessLevel.Manage, AclSource.Person));
     SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 100, new string('a', SourceFile.ContentHashLength), 1);
-    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First, file.Id, 0, UploadedAt, "test-uploader");
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First, file.Id, 0, UploadedAt, TestPrincipals.Alice);
     sheet.SetPageText("page text", PageTextSource.TextLayer);
     return (bundle, new SheetIndexEntry(sheet, bundle.DocumentNumber, file, [], bundle.AllowedAccessTokens));
   }

@@ -189,7 +189,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
   [ObservableProperty]
   public partial string? SignedInAs { get; private set; }
 
-  /// <summary>The signed-in user's initials for the avatar (e.g. "D" for "devuser", "JD" for "jane.doe"), or <c>null</c> while nobody is signed in.</summary>
+  /// <summary>The signed-in user's initials for the avatar (e.g. "U" for "user", "JD" for "jane.doe"), or <c>null</c> while nobody is signed in.</summary>
   [ObservableProperty]
   public partial string? UserInitials { get; private set; }
 

@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Infrastructure.Persistence;
@@ -13,7 +15,9 @@ public class ScriniumDbContext : DbContext
   public DbSet<PageText> PageTexts => Set<PageText>();
   public DbSet<SourceFileMetadata> SourceFileMetadata => Set<SourceFileMetadata>();
   public DbSet<Tag> Tags => Set<Tag>();
-  public DbSet<User> Users => Set<User>();
+  public DbSet<Principal> Principals => Set<Principal>();
+  public DbSet<Membership> Memberships => Set<Membership>();
+  public DbSet<RoleMapping> RoleMappings => Set<RoleMapping>();
   public DbSet<Acl> Acls => Set<Acl>();
   public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
   public DbSet<OutboxDelivery> OutboxDeliveries => Set<OutboxDelivery>();
@@ -102,10 +106,11 @@ public class ScriniumDbContext : DbContext
     {
       entity.HasKey(e => e.Id);
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
-      entity.Property(e => e.CreatedBy).IsRequired().HasMaxLength(Bundle.MaxCreatedByLength);
+      entity.Property(e => e.CreatedBy).HasConversion(id => id.Value, value => new Identity(value));
 
-      // Tokens are loaded from the Acls table by the repository, not stored on the row.
+      // Entries and their tokens are loaded from the Acls table by the repository, not stored on the row.
       entity.Ignore(e => e.AllowedAccessTokens);
+      entity.Ignore(e => e.AccessEntries);
 
       // A document number belongs to one bundle only, and is never reused.
       entity.HasIndex(e => e.DocumentNumber).IsUnique();
@@ -117,7 +122,7 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.BundleId).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
-      entity.Property(e => e.UploadedBy).IsRequired().HasMaxLength(Sheet.MaxUploadedByLength);
+      entity.Property(e => e.UploadedBy).HasConversion(id => id.Value, value => new Identity(value));
 
       // The page's text and its source are loaded from the PageTexts table by the repository.
       entity.Ignore(e => e.PageText);
@@ -142,12 +147,48 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Label).IsRequired().HasMaxLength(50);
     });
 
-    modelBuilder.Entity<User>(entity =>
+    modelBuilder.Entity<Principal>(entity =>
     {
       entity.HasKey(e => e.Id);
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
-      entity.Property(e => e.Username).IsRequired().HasMaxLength(100);
-      entity.Property(e => e.Email).HasMaxLength(255);
+      entity.Property(e => e.Kind).HasConversion<string>().HasMaxLength(StateNameLength);
+      entity.Property(e => e.Issuer).HasMaxLength(Principal.MaxIssuerLength);
+      entity.Property(e => e.ExternalId).IsRequired().HasMaxLength(Principal.MaxExternalIdLength);
+      entity.Property(e => e.DisplayName).IsRequired().HasMaxLength(Principal.MaxDisplayNameLength);
+      entity.Property(e => e.Email).HasMaxLength(Principal.MaxEmailLength);
+
+      // One principal per provider identity; roles and Scrinium's own services have no issuer, and two
+      // nulls count as equal here, so a role key is unique too.
+      entity.HasIndex(e => new { e.Kind, e.Issuer, e.ExternalId }).IsUnique().AreNullsDistinct(false);
+    });
+
+    modelBuilder.Entity<Membership>(entity =>
+    {
+      entity.HasKey(e => new { e.PrincipalId, e.GroupId });
+      entity.Property(e => e.PrincipalId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.GroupId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.Source).HasConversion<string>().HasMaxLength(StateNameLength);
+
+      // Memberships go with either side.
+      entity.HasOne<Principal>().WithMany().HasForeignKey(e => e.PrincipalId).OnDelete(DeleteBehavior.Cascade);
+      entity.HasOne<Principal>().WithMany().HasForeignKey(e => e.GroupId).OnDelete(DeleteBehavior.Cascade);
+      entity.HasIndex(e => e.GroupId);
+    });
+
+    modelBuilder.Entity<RoleMapping>(entity =>
+    {
+      entity.HasKey(e => e.Id);
+      entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.RoleId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.PrincipalId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.CreatedBy).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+      entity.Property(e => e.Source).HasConversion<string>().HasMaxLength(StateNameLength);
+
+      // A mapping goes with its role or its target; one row per role and target.
+      entity.HasOne<Principal>().WithMany().HasForeignKey(e => e.RoleId).OnDelete(DeleteBehavior.Cascade);
+      entity.HasOne<Principal>().WithMany().HasForeignKey(e => e.PrincipalId).OnDelete(DeleteBehavior.Cascade);
+      entity.HasIndex(e => new { e.RoleId, e.PrincipalId }).IsUnique();
+      entity.HasIndex(e => e.PrincipalId);
     });
 
     modelBuilder.Entity<Acl>(entity =>
@@ -156,7 +197,16 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.ResourceId).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.PrincipalToken).IsRequired().HasMaxLength(255);
-      entity.HasIndex(e => e.ResourceId);
+      entity.Property(e => e.Level).HasConversion<int>();
+      entity.Property(e => e.Source).HasConversion<int>();
+      entity.Property(e => e.SourceRuleId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+      entity.Property(e => e.CreatedBy).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+
+      // One entry per bundle and token; the index also serves "a bundle's entries".
+      entity.HasIndex(e => new { e.ResourceId, e.PrincipalToken }).IsUnique();
+
+      // "Does this caller hold Manage anywhere" (the principal picker).
+      entity.HasIndex(e => new { e.PrincipalToken, e.Level });
 
       // ACL rows belong to a bundle and go with it.
       entity.HasOne<Bundle>().WithMany().HasForeignKey(e => e.ResourceId).OnDelete(DeleteBehavior.Cascade);
@@ -169,6 +219,13 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Type).IsRequired().HasMaxLength(100);
       entity.Property(e => e.Payload).IsRequired();
       entity.Property(e => e.CreatedAt).IsRequired();
+
+      // Who did it and from where (AUDIT-0). No foreign key to Principals: the record outlives the principal.
+      entity.Property(e => e.ActorPrincipalId).IsRequired().HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.ActorKind).IsRequired().HasConversion<int>();
+      entity.Property(e => e.OccurredAt).IsRequired();
+      entity.Property(e => e.ClientId).HasMaxLength(Actor.MaxClientIdLength);
+      entity.Property(e => e.IpAddress).HasMaxLength(Actor.MaxIpAddressLength);
 
       // Deliveries are saved with their event and go with it when it is deleted.
       entity.HasMany(e => e.Deliveries).WithOne().HasForeignKey(d => d.MessageId).OnDelete(DeleteBehavior.Cascade);
@@ -194,7 +251,7 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.BundleId).HasConversion(id => id.Value, value => new Identity(value));
-      entity.Property(e => e.UploadedBy).IsRequired().HasMaxLength(IngestionJob.MaxUploadedByLength);
+      entity.Property(e => e.UploadedBy).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.Stage).HasConversion<string>().HasMaxLength(StateNameLength);
       entity.Property(e => e.FailedStage).HasConversion<string>().HasMaxLength(StateNameLength);
       entity.Property(e => e.LockedBy).HasMaxLength(IngestionJob.MaxLockedByLength);

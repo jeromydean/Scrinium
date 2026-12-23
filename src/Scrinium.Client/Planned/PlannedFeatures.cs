@@ -98,9 +98,6 @@ public static class PlannedFeatures
   /// <summary>The Details tab's Retention section.</summary>
   public static PlannedFeature Retention { get; } = new("Retention", "How long the document is kept, and legal holds", ["RET-1"]);
 
-  /// <summary>The Access tab's list of groups and roles.</summary>
-  public static PlannedFeature AccessList { get; } = new("Groups and roles", "People with Manage see the groups and roles", ["SEC-1"]);
-
   // Processing screen
   /// <summary>The Processing screen's Upload a folder.</summary>
   public static PlannedFeature UploadFolder { get; } = new("Upload a folder", "Upload a folder, large files resumably", ["STOR-3"]);
@@ -123,7 +120,7 @@ public static class PlannedFeatures
     TableView, GridView, SaveSearch, ExportResults, SelectResult,
     SimilarTab,
     Download,
-    EditTitle, LinkToRecord, VersionsTab, NotesTab, HistoryTab, Classification, Fields, Retention, AccessList,
+    EditTitle, LinkToRecord, VersionsTab, NotesTab, HistoryTab, Classification, Fields, Retention,
     UploadFolder, ImportSources, UploadDefaults, AppliedAtUpload,
   ];
 }

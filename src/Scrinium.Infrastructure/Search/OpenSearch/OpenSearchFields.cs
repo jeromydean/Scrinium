@@ -34,7 +34,7 @@ public static class OpenSearchFields
   /// <summary>When the sheet was uploaded.</summary>
   public const string UploadedAtField = "uploaded_at";
 
-  /// <summary>The subject of the user who uploaded the sheet.</summary>
+  /// <summary>The principal id (GUID) of whoever uploaded the sheet.</summary>
   public const string UploadedByField = "uploaded_by";
 
   /// <summary>The original file's name, analyzed by <see cref="OpenSearchMapping.FileNameAnalyzer"/>.</summary>

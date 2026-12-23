@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
@@ -60,7 +61,7 @@ public sealed class OutboxRetentionTests : IDisposable
     {
       [OutboxMessageTypes.SheetIndexed] = [OutboxSubscriptions.SearchIndexer, "audit"],
     });
-    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), Old, subscriptions);
+    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), Old, TestActors.System, Old, subscriptions);
     await SaveAsync(message, Old);
     await _database.Context.OutboxDeliveries
       .Where(d => d.MessageId == message.Id && d.Consumer == OutboxSubscriptions.SearchIndexer)
@@ -98,7 +99,7 @@ public sealed class OutboxRetentionTests : IDisposable
   {
     int count = OutboxRetention.ChunkSize + 5;
     List<OutboxMessage> messages = Enumerable.Range(0, count)
-      .Select(_ => new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), Old))
+      .Select(_ => new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), Old, TestActors.System, Old))
       .ToList();
     _database.Context.OutboxMessages.AddRange(messages);
     await _database.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -126,7 +127,7 @@ public sealed class OutboxRetentionTests : IDisposable
 
   private async Task<Identity> AddAsync(DateTime createdAt, DeliveryState state)
   {
-    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), createdAt);
+    OutboxMessage message = new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), createdAt, TestActors.System, createdAt);
     await SaveAsync(message, createdAt);
 
     IQueryable<OutboxDelivery> deliveries = _database.Context.OutboxDeliveries.Where(d => d.MessageId == message.Id);

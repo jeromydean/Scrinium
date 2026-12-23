@@ -4,11 +4,11 @@ namespace Scrinium.Core.Security;
 /// A bundle's ACL entries counted by kind (UI-14): what someone without Manage may know about who can
 /// see a bundle. No token values and no names.
 /// </summary>
-/// <param name="Roles">Entries for roles (<see cref="AccessTokens.RolePrefix"/>).</param>
-/// <param name="Departments">Entries for departments (<see cref="AccessTokens.DepartmentPrefix"/>).</param>
-/// <param name="People">Entries for single users (<see cref="AccessTokens.UserPrefix"/>).</param>
+/// <param name="People">Entries for single users (<see cref="PrincipalTokens.UserPrefix"/>).</param>
+/// <param name="Groups">Entries for groups (<see cref="PrincipalTokens.GroupPrefix"/>).</param>
+/// <param name="Roles">Entries for roles (<see cref="PrincipalTokens.RolePrefix"/>).</param>
 /// <param name="Other">Entries of any other kind.</param>
-public sealed record AccessSummary(int Roles, int Departments, int People, int Other)
+public sealed record AccessSummary(int People, int Groups, int Roles, int Other)
 {
   /// <summary>Counts distinct tokens by their prefix.</summary>
   /// <exception cref="ArgumentNullException"><paramref name="tokens"/> is null.</exception>
@@ -16,23 +16,23 @@ public sealed record AccessSummary(int Roles, int Departments, int People, int O
   {
     ArgumentNullException.ThrowIfNull(tokens);
 
-    int roles = 0;
-    int departments = 0;
     int people = 0;
+    int groups = 0;
+    int roles = 0;
     int other = 0;
-    foreach (string token in AccessTokens.Normalize(tokens))
+    foreach (string token in PrincipalTokens.Normalize(tokens))
     {
-      if (token.StartsWith(AccessTokens.RolePrefix, StringComparison.Ordinal))
-      {
-        roles++;
-      }
-      else if (token.StartsWith(AccessTokens.DepartmentPrefix, StringComparison.Ordinal))
-      {
-        departments++;
-      }
-      else if (token.StartsWith(AccessTokens.UserPrefix, StringComparison.Ordinal))
+      if (token.StartsWith(PrincipalTokens.UserPrefix, StringComparison.Ordinal))
       {
         people++;
+      }
+      else if (token.StartsWith(PrincipalTokens.GroupPrefix, StringComparison.Ordinal))
+      {
+        groups++;
+      }
+      else if (token.StartsWith(PrincipalTokens.RolePrefix, StringComparison.Ordinal))
+      {
+        roles++;
       }
       else
       {
@@ -40,6 +40,6 @@ public sealed record AccessSummary(int Roles, int Departments, int People, int O
       }
     }
 
-    return new AccessSummary(roles, departments, people, other);
+    return new AccessSummary(people, groups, roles, other);
   }
 }

@@ -28,7 +28,7 @@ public sealed class SessionRenewalCheck : ILiveCheck
     LiveSession.Expect(current.AccessToken != tokens.InitialAccessToken, "The access token was renewed (it differs from the one the run started with).");
     LiveSession.Expect(current.RefreshToken is not null, "The renewed session still has a refresh token.");
     TimeSpan left = (current.ExpiresAt ?? DateTimeOffset.MaxValue) - session.UtcNow;
-    LiveSession.Expect(left > TimeSpan.FromMinutes(5), $"The renewed token lasts the realm's lifetime, not the run's 30 seconds (left: {left:hh\\:mm\\:ss}).");
+    LiveSession.Expect(left > TimeSpan.FromMinutes(2), $"The renewed token lasts the realm's lifetime (5 minutes), not the run's 30 seconds (left: {left:hh\\:mm\\:ss}).");
     LiveSession.Expect(session.ViewModel.IsSignedIn && !session.ViewModel.HasSignInError, "The window still shows the user as signed in, with no error.");
     session.Note($"Access token renewed; it expires in {left:hh\\:mm\\:ss}.");
     session.SaveScreenshot("renewed-session");

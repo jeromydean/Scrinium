@@ -13,15 +13,6 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
 {
   private const string UploadPath = "/api/documents/upload";
 
-  private static readonly string[] DevUserAclTokens =
-  [
-    "dept_engineering",
-    "role_document:read",
-    "role_document:write",
-    "role_user",
-    "user_" + TestTokens.DevUserSubject,
-  ];
-
   private readonly ScriniumApiFactory _factory;
 
   public DocumentUploadAuthenticationTests(ScriniumApiFactory factory)
@@ -38,7 +29,7 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
   }
 
   [Fact]
-  public async Task Upload_DevUserToken_IsAcceptedAndWritesUserRoleAndDepartmentAclRows()
+  public async Task Upload_DevUserToken_IsAcceptedAndGrantsTheUserAndTheDefaultGroupOnly()
   {
     string token = TestTokens.Create(_factory.SigningKey, TestTokens.DevUserClaims());
 
@@ -54,12 +45,12 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
         .Select(a => a.PrincipalToken)
         .Order(StringComparer.Ordinal)
         .ToArray();
-      Assert.Equal(DevUserAclTokens, bundleTokens);
+      Assert.Equal(_factory.DevUserUploadTokens.Order(StringComparer.Ordinal), bundleTokens);
     }
   }
 
   [Fact]
-  public async Task Upload_DevUserToken_RecordsTheSubjectAsUploaderOfTheJobAndCreatorOfTheBundle()
+  public async Task Upload_DevUserToken_RecordsThePrincipalAsUploaderOfTheJobAndCreatorOfTheBundle()
   {
     string token = TestTokens.Create(_factory.SigningKey, TestTokens.DevUserClaims());
 
@@ -71,15 +62,16 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
     {
       // The sheets come later, from the processing worker; they copy the job's uploader.
       IngestionJob job = await db.IngestionJobs.SingleAsync(j => j.BundleId == bundleId, TestContext.Current.CancellationToken);
-      Assert.Equal(TestTokens.DevUserSubject, job.UploadedBy);
+      Assert.Equal(_factory.DevUserId, job.UploadedBy);
       Bundle bundle = await db.Bundles.SingleAsync(b => b.Id == bundleId, TestContext.Current.CancellationToken);
-      Assert.Equal(TestTokens.DevUserSubject, bundle.CreatedBy);
+      Assert.Equal(_factory.DevUserId, bundle.CreatedBy);
     }
   }
 
   [Fact]
-  public async Task Upload_ValidTokenWithRolesButNoSubject_Returns403AndIngestsNothing()
+  public async Task Upload_ValidTokenWithoutSubject_Returns401AndIngestsNothing()
   {
+    // Without its subject claim a token names nobody, so it doesn't authenticate.
     Dictionary<string, object> claims = TestTokens.DevUserClaims();
     claims.Remove("sub");
     string token = TestTokens.Create(_factory.SigningKey, claims);
@@ -87,7 +79,7 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
 
     HttpResponseMessage response = await PostPdfAsync(token);
 
-    Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     Assert.Equal(jobsBefore, await CountJobsAsync());
   }
 
@@ -124,18 +116,15 @@ public sealed class DocumentUploadAuthenticationTests : IClassFixture<ScriniumAp
   }
 
   [Fact]
-  public async Task Upload_ValidTokenWithoutIdRoleOrDepartmentClaims_Returns403()
+  public async Task Upload_PersonWithoutContributor_Returns403AndIngestsNothing()
   {
-    Dictionary<string, object> claims = new()
-    {
-      ["aud"] = TestTokens.Audience,
-      ["preferred_username"] = "service-without-identity",
-    };
-    string token = TestTokens.Create(_factory.SigningKey, claims);
+    int before = await CountJobsAsync();
+    string token = TestTokens.Create(_factory.SigningKey, TestTokens.UserClaims(Guid.NewGuid().ToString(), "reader", [TestTokens.StaffGroupId]));
 
     HttpResponseMessage response = await PostPdfAsync(token);
 
     Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    Assert.Equal(before, await CountJobsAsync());
   }
 
   private async Task<HttpResponseMessage> PostPdfAsync(string? token)

@@ -3,6 +3,7 @@ using Npgsql;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Infrastructure.Persistence.Repositories;
@@ -33,9 +34,10 @@ public sealed class BundleRepository : IBundleRepository
     Bundle? bundle = await _context.Bundles.SingleOrDefaultAsync(b => b.Id == id, ct);
     if (bundle is not null)
     {
-      bundle.SetAllowedAccessTokens(await _context.Acls
+      bundle.SetAccess(await _context.Acls
+        .AsNoTracking()
         .Where(a => a.ResourceId == id)
-        .Select(a => a.PrincipalToken)
+        .Select(a => new AccessEntry(a.PrincipalToken, a.Level, a.Source))
         .ToListAsync(ct));
     }
 
@@ -60,17 +62,17 @@ public sealed class BundleRepository : IBundleRepository
     }
 
     List<Identity> found = bundles.Select(b => b.Id).ToList();
-    Dictionary<Identity, List<string>> tokensByBundle = (await _context.Acls
+    Dictionary<Identity, List<AccessEntry>> entriesByBundle = (await _context.Acls
         .AsNoTracking()
         .Where(a => found.Contains(a.ResourceId))
-        .Select(a => new AclToken(a.ResourceId, a.PrincipalToken))
+        .Select(a => new AclRow(a.ResourceId, a.PrincipalToken, a.Level, a.Source))
         .ToListAsync(ct))
       .GroupBy(a => a.ResourceId)
-      .ToDictionary(g => g.Key, g => g.Select(a => a.Token).ToList());
+      .ToDictionary(g => g.Key, g => g.Select(a => new AccessEntry(a.Token, a.Level, a.Source)).ToList());
 
     foreach (Bundle bundle in bundles)
     {
-      bundle.SetAllowedAccessTokens(tokensByBundle.GetValueOrDefault(bundle.Id) ?? []);
+      bundle.SetAccess(entriesByBundle.GetValueOrDefault(bundle.Id) ?? []);
     }
 
     return bundles;
@@ -138,5 +140,5 @@ public sealed class BundleRepository : IBundleRepository
     return SheetPositions.Next(last);
   }
 
-  private sealed record AclToken(Identity ResourceId, string Token);
+  private sealed record AclRow(Identity ResourceId, string Token, AccessLevel Level, AclSource Source);
 }

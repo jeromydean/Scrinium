@@ -12,7 +12,7 @@ public class OpenSearchMappingTests
   public void Fields_EveryFieldOfAFullSheetDocument_IsMappedOnce()
   {
     // The mapping is strict: a document field it doesn't list makes OpenSearch reject the document.
-    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, DateTimeOffset.UnixEpoch, "alice");
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, DateTimeOffset.UnixEpoch, TestPrincipals.Alice);
     sheet.SetPageText("text", PageTextSource.Ocr);
     SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
     List<MetadataEntry> metadata =

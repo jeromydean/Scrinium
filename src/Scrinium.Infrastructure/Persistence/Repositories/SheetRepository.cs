@@ -109,7 +109,7 @@ public sealed class SheetRepository : ISheetRepository
     ArgumentNullException.ThrowIfNull(sheetIds);
     ArgumentNullException.ThrowIfNull(callerTokens);
 
-    List<string> tokens = AccessTokens.Normalize(callerTokens).ToList();
+    List<string> tokens = PrincipalTokens.Normalize(callerTokens).ToList();
     if (sheetIds.Count == 0 || tokens.Count == 0)
     {
       return [];

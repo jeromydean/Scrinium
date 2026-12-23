@@ -3,10 +3,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
@@ -100,9 +102,10 @@ public sealed class RealSplitterStorageTests
         new IngestionJobRepository(context, _time),
         new PostgresDocumentNumberAllocator(context),
         ids,
+        TestActors.PersonOrigin,
         _time,
         NullLogger<DocumentIngestionService>.Instance);
-      return (await service.IngestDocumentAsync(file, "Synthetic real pages.pdf", ContentTypes.Pdf, null, Tokens, "test-uploader", ct)).BundleId;
+      return (await service.IngestDocumentAsync(file, "Synthetic real pages.pdf", ContentTypes.Pdf, null, new Uploader(TestPrincipals.Alice, Tokens, AccessEntry.ForTokens(Tokens, AccessLevel.Manage, AclSource.UploadDefault)), ct)).BundleId;
     }
   }
 
@@ -146,7 +149,7 @@ public sealed class RealSplitterStorageTests
       new ExtractStage(context, storage, sourceFiles, jobs, new MockFileMetadataExtractor(), NoPageTexts(), options, NullLogger<ExtractStage>.Instance),
       // OCR comes from Tika, which TikaOcrTests covers; here it reads nothing.
       new OcrStage(context, storage, sourceFiles, jobs, NoOcrText(), splitter, new OcrTextLayerWriter(), _time, options, NullLogger<OcrStage>.Instance),
-      new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, _time, options),
+      new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, new FixedRequestOrigin(TestActors.System), _time, options),
       _time,
       options,
       NullLogger<IngestionPipeline>.Instance);

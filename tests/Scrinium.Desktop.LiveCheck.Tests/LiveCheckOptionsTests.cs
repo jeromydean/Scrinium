@@ -54,6 +54,23 @@ public sealed class LiveCheckOptionsTests
   }
 
   [Fact]
+  public void Parse_WitnessToken_ReadsItTrimmed()
+  {
+    LiveCheckOptions options = LiveCheckOptions.Parse([], "token-123", Output, null, " witness-123 ");
+
+    Assert.Equal("witness-123", options.WitnessToken);
+  }
+
+  [Theory]
+  [InlineData(null)]
+  [InlineData("")]
+  [InlineData("   ")]
+  public void Parse_BlankWitnessToken_IsNull(string? witnessToken)
+  {
+    Assert.Null(LiveCheckOptions.Parse([], "token-123", Output, "refresh-123", witnessToken).WitnessToken);
+  }
+
+  [Fact]
   public void Parse_AllArguments_ReadsThem()
   {
     LiveCheckOptions options = LiveCheckOptions.Parse(

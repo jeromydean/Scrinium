@@ -7,17 +7,17 @@ public sealed class AccessSummaryTests
   [Fact]
   public void From_TokensOfEachKind_CountsThemByPrefix()
   {
-    AccessSummary summary = AccessSummary.From(["role_clerk", "dept_finance", "user_alice", "role_audit", "group_x"]);
+    AccessSummary summary = AccessSummary.From(["r_1", "g_finance", "u_alice", "g_audit", "dept_x"]);
 
-    Assert.Equal(new AccessSummary(Roles: 2, Departments: 1, People: 1, Other: 1), summary);
+    Assert.Equal(new AccessSummary(People: 1, Groups: 2, Roles: 1, Other: 1), summary);
   }
 
   [Fact]
   public void From_DuplicateAndBlankTokens_CountsEachTokenOnce()
   {
-    AccessSummary summary = AccessSummary.From(["role_clerk", "role_clerk", " ", ""]);
+    AccessSummary summary = AccessSummary.From(["g_clerk", "g_clerk", " ", ""]);
 
-    Assert.Equal(new AccessSummary(1, 0, 0, 0), summary);
+    Assert.Equal(new AccessSummary(0, 1, 0, 0), summary);
   }
 
   [Fact]

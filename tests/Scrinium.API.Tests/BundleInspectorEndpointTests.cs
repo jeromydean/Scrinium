@@ -4,6 +4,7 @@ using System.Text.Json;
 using Scrinium.API.Endpoints;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
 
@@ -12,10 +13,10 @@ namespace Scrinium.API.Tests;
 // UI-14: GET /api/bundles/{id}, GET /api/bundles/{id}/metadata and GET /api/sheets/{id}/text.
 public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFactory>
 {
-  private static readonly string DevUserToken = "user_" + TestTokens.DevUserSubject;
+  private string DevUserToken => _factory.DevUserToken;
   private static readonly DateTimeOffset CreatedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
-  private static readonly string[] SharedAcl = [DevUserToken, "role_clerk", "role_audit", "dept_finance", "user_someone-else"];
-  private static readonly string[] OwnAcl = [DevUserToken];
+  private string[] SharedAcl => [DevUserToken, "g_clerk", "g_audit", "r_finance", "u_someone-else", "dept_legacy"];
+  private string[] OwnAcl => [DevUserToken];
   private static readonly string[] OtherAcl = ["user_someone-else"];
 
   private readonly ScriniumApiFactory _factory;
@@ -28,7 +29,7 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
   [Fact]
   public async Task GetDetails_OwnBundle_Returns200WithFactsFilesTextCountsAndAccessCounts()
   {
-    Seeded seeded = await SeedAsync(TestTokens.DevUserSubject, SharedAcl, [("title", "Lease agreement"), ("author", "Example Author")]);
+    Seeded seeded = await SeedAsync(_factory.DevUserId, SharedAcl, [("title", "Lease agreement"), ("author", "Example Author")]);
 
     using JsonDocument body = await GetJsonAsync(DetailsPath(seeded.BundleId));
 
@@ -50,30 +51,33 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
     Assert.Equal((1, 1, 1), (text.GetProperty("textLayer").GetInt32(), text.GetProperty("ocr").GetInt32(), text.GetProperty("pending").GetInt32()));
     JsonElement access = root.GetProperty("access");
     Assert.Equal(
-      (2, 1, 2, 0),
-      (access.GetProperty("roles").GetInt32(), access.GetProperty("departments").GetInt32(), access.GetProperty("people").GetInt32(), access.GetProperty("other").GetInt32()));
+      (2, 2, 1, 1),
+      (access.GetProperty("people").GetInt32(), access.GetProperty("groups").GetInt32(), access.GetProperty("roles").GetInt32(), access.GetProperty("other").GetInt32()));
   }
 
   [Fact]
   public async Task GetDetails_AnyBundle_BodyHoldsNoTokenValuesOrSubjects()
   {
-    Seeded seeded = await SeedAsync("creator-subject-xyz", SharedAcl, []);
+    Identity creator = Identity.FromGuid(Guid.NewGuid());
+    Seeded seeded = await SeedAsync(creator, SharedAcl, []);
 
     string body = await GetStringAsync(DetailsPath(seeded.BundleId));
 
-    Assert.DoesNotContain("role_", body, StringComparison.Ordinal);
+    Assert.DoesNotContain("r_", body, StringComparison.Ordinal);
+    Assert.DoesNotContain("g_", body, StringComparison.Ordinal);
+    Assert.DoesNotContain("u_", body, StringComparison.Ordinal);
     Assert.DoesNotContain("dept_", body, StringComparison.Ordinal);
-    Assert.DoesNotContain("user_", body, StringComparison.Ordinal);
     Assert.DoesNotContain("clerk", body, StringComparison.Ordinal);
     Assert.DoesNotContain("finance", body, StringComparison.Ordinal);
-    Assert.DoesNotContain("creator-subject-xyz", body, StringComparison.Ordinal);
+    Assert.DoesNotContain(creator.Value.ToString(), body, StringComparison.Ordinal);
+    Assert.DoesNotContain(_factory.DevUserId.Value.ToString(), body, StringComparison.Ordinal);
     Assert.DoesNotContain(TestTokens.DevUserSubject, body, StringComparison.Ordinal);
   }
 
   [Fact]
   public async Task GetDetails_BundleCreatedBySomeoneElse_SaysSomeoneElse()
   {
-    Seeded seeded = await SeedAsync("another-subject", OwnAcl, []);
+    Seeded seeded = await SeedAsync(_factory.OtherUserId, OwnAcl, []);
 
     using JsonDocument body = await GetJsonAsync(DetailsPath(seeded.BundleId));
 
@@ -83,7 +87,7 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
   [Fact]
   public async Task GetDetails_FileWithoutTitle_DisplaysNumberAndFileName()
   {
-    Seeded seeded = await SeedAsync(TestTokens.DevUserSubject, OwnAcl, [("author", "Example Author")]);
+    Seeded seeded = await SeedAsync(_factory.DevUserId, OwnAcl, [("author", "Example Author")]);
 
     using JsonDocument body = await GetJsonAsync(DetailsPath(seeded.BundleId));
 
@@ -96,7 +100,7 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
   [InlineData("metadata")]
   public async Task BundleReads_BundleWithoutCallerTokens_Return404(string read)
   {
-    Seeded seeded = await SeedAsync("another-subject", OtherAcl, [("title", "Secret")]);
+    Seeded seeded = await SeedAsync(_factory.OtherUserId, OtherAcl, [("title", "Secret")]);
     string path = read == "details" ? DetailsPath(seeded.BundleId) : MetadataPath(seeded.BundleId);
 
     HttpResponseMessage response = await GetAsync(path, DevUserJwt());
@@ -108,7 +112,7 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
   [Fact]
   public async Task GetDetails_NoToken_Returns401()
   {
-    Seeded seeded = await SeedAsync(TestTokens.DevUserSubject, OwnAcl, []);
+    Seeded seeded = await SeedAsync(_factory.DevUserId, OwnAcl, []);
 
     HttpResponseMessage response = await GetAsync(DetailsPath(seeded.BundleId), token: null);
 
@@ -118,7 +122,7 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
   [Fact]
   public async Task GetMetadata_OwnBundle_ReturnsTheFilesPairsInStoredOrder()
   {
-    Seeded seeded = await SeedAsync(TestTokens.DevUserSubject, OwnAcl, [("title", "Lease agreement"), ("keyword", "b"), ("keyword", "a"), ("pdf.producer", "Example Writer")]);
+    Seeded seeded = await SeedAsync(_factory.DevUserId, OwnAcl, [("title", "Lease agreement"), ("keyword", "b"), ("keyword", "a"), ("pdf.producer", "Example Writer")]);
 
     using JsonDocument body = await GetJsonAsync(MetadataPath(seeded.BundleId));
 
@@ -149,7 +153,7 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
   [InlineData(1, "Scanned words", "ocr")]
   public async Task GetSheetText_ExtractedPage_ReturnsTextAndSource(int page, string expectedText, string expectedSource)
   {
-    Seeded seeded = await SeedAsync(TestTokens.DevUserSubject, OwnAcl, []);
+    Seeded seeded = await SeedAsync(_factory.DevUserId, OwnAcl, []);
 
     using JsonDocument body = await GetJsonAsync(TextPath(seeded.SheetIds[page]));
 
@@ -161,7 +165,7 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
   [Fact]
   public async Task GetSheetText_PageNotExtractedYet_ReturnsPendingWithNullText()
   {
-    Seeded seeded = await SeedAsync(TestTokens.DevUserSubject, OwnAcl, []);
+    Seeded seeded = await SeedAsync(_factory.DevUserId, OwnAcl, []);
 
     using JsonDocument body = await GetJsonAsync(TextPath(seeded.SheetIds[2]));
 
@@ -172,7 +176,7 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
   [Fact]
   public async Task GetSheetText_SheetOfABundleWithoutCallerTokens_Returns404()
   {
-    Seeded seeded = await SeedAsync("another-subject", OtherAcl, []);
+    Seeded seeded = await SeedAsync(_factory.OtherUserId, OtherAcl, []);
 
     HttpResponseMessage response = await GetAsync(TextPath(seeded.SheetIds[0]), DevUserJwt());
 
@@ -206,7 +210,7 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
   }
 
   // A bundle of one 3-page PDF: page 1 has text-layer text, page 2 OCR text, page 3 no text yet.
-  private async Task<Seeded> SeedAsync(string createdBy, string[] aclTokens, (string Key, string Value)[] metadata)
+  private async Task<Seeded> SeedAsync(Identity createdBy, string[] aclTokens, (string Key, string Value)[] metadata)
   {
     SourceFile file = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-" + Guid.NewGuid(), "Lease.pdf", ContentTypes.Pdf, 2048, NewHash(), 3);
     Seeded seeded = await SeedBundleAsync(createdBy, aclTokens, file, file, pages: 3, metadata);
@@ -231,10 +235,10 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
-    return await SeedBundleAsync(TestTokens.DevUserSubject, OwnAcl, conversion, original, pages: 1, metadata);
+    return await SeedBundleAsync(_factory.DevUserId, OwnAcl, conversion, original, pages: 1, metadata);
   }
 
-  private async Task<Seeded> SeedBundleAsync(string createdBy, string[] aclTokens, SourceFile pagesFile, SourceFile metadataFile, int pages, (string Key, string Value)[] metadata)
+  private async Task<Seeded> SeedBundleAsync(Identity createdBy, string[] aclTokens, SourceFile pagesFile, SourceFile metadataFile, int pages, (string Key, string Value)[] metadata)
   {
     long documentNumber = await _factory.DocumentNumbers.NextAsync(TestContext.Current.CancellationToken);
     Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), documentNumber, CreatedAt, createdBy);
@@ -249,7 +253,7 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
       db.Sheets.AddRange(sheets);
       foreach (string token in aclTokens)
       {
-        db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, token));
+        db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, token, AccessLevel.Manage, AclSource.Person, DateTimeOffset.UnixEpoch, null));
       }
 
       db.SourceFileMetadata.AddRange(metadata.Select((p, i) => SourceFileMetadata.Create(metadataFile.Id, i, p.Key, p.Value)));

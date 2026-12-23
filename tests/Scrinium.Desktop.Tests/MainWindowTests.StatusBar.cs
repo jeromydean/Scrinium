@@ -47,7 +47,7 @@ public sealed partial class MainWindowTests
   {
     Mock<ISignInFlow> flow = new();
     flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SignInResult("access-123", TimeSpan.FromMinutes(5), IdToken("devuser"), RefreshToken(StatusNow.AddMinutes(112))));
+      .ReturnsAsync(new SignInResult("access-123", TimeSpan.FromMinutes(5), IdToken("user"), RefreshToken(StatusNow.AddMinutes(112))));
     (MainWindow window, MainWindowViewModel viewModel) = Show(StatusApi(new IndexStatus(0, 0, true)).Object, flow.Object, statusClock: new FakeTimeProvider(StatusNow));
     try
     {

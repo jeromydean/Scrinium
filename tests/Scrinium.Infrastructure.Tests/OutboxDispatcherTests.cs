@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
@@ -161,7 +162,7 @@ public class OutboxDispatcherTests
       null!, [], Options.Create(new OutboxOptions()), WorkerId, NullLogger<OutboxDispatcher>.Instance));
   }
 
-  private static OutboxMessage NewMessage() => new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, "{}", new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc));
+  private static OutboxMessage NewMessage() => new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, "{}", new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc), TestActors.System, new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc));
 
   private void SetupClaim(params OutboxMessage[] messages)
   {

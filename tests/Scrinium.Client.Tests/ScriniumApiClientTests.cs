@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Time.Testing;
 using Scrinium.Client.Api;
 
@@ -406,6 +407,111 @@ public class ScriniumApiClientTests
     Assert.Equal([new UploadStage("Received", "done"), new UploadStage("OCR", "active")], entry.Stages);
     Assert.Equal("abc", list.NextCursor);
     Assert.Equal(new UploadCounts(214, 7, 2, 41), list.Counts);
+  }
+
+  private const string AccessJson = """
+    {"entries":[{"principalId":"a11ce000-0000-4000-8000-000000000001","kind":"user","displayName":"Ada","level":"manage","source":"upload_default","createdAt":"2026-12-22T09:00:00Z"}]}
+    """;
+
+  [Fact]
+  public async Task GetBundleAccessAsync_Bundle_GetsItsAccessPathAndParsesTheEntries()
+  {
+    RecordingHttpMessageHandler handler = new(AccessJson);
+
+    BundleAccess access = await CreateClient(handler).GetBundleAccessAsync(Guid.Parse("44444444-4444-4444-4444-444444444444"), TestContext.Current.CancellationToken);
+
+    Assert.Equal("http://api.test/api/bundles/44444444-4444-4444-4444-444444444444/access", Assert.Single(handler.Requests).Uri.AbsoluteUri);
+    BundleAccessEntry entry = Assert.Single(access.Entries);
+    Assert.Equal(("Ada", BundleAccessEntry.UserKind, AccessLevels.Manage, BundleAccessEntry.UploadDefaultSource), (entry.DisplayName, entry.Kind, entry.Level, entry.Source));
+  }
+
+  [Fact]
+  public async Task GetBundleAccessAsync_EntryWithoutLevel_ThrowsUnreadable()
+  {
+    RecordingHttpMessageHandler handler = new("""{"entries":[{"principalId":"a11ce000-0000-4000-8000-000000000001","kind":"user","displayName":"Ada","source":"person"}]}""");
+
+    await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(handler).GetBundleAccessAsync(Guid.NewGuid(), TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task UpdateBundleAccessAsync_Changes_PutsTheEntriesAndRemovalsAsJson()
+  {
+    RecordingHttpMessageHandler handler = new(AccessJson);
+    Guid owner = Guid.Parse("a11ce000-0000-4000-8000-000000000001");
+    Guid staff = Guid.Parse("57aff000-0000-4000-8000-000000000004");
+
+    await CreateClient(handler).UpdateBundleAccessAsync(Guid.Parse("44444444-4444-4444-4444-444444444444"), [new AccessChange(owner, AccessLevels.Manage)], [staff], TestContext.Current.CancellationToken);
+
+    (HttpMethod method, Uri uri, string? sent) = Assert.Single(handler.Requests);
+    Assert.Equal((HttpMethod.Put, "http://api.test/api/bundles/44444444-4444-4444-4444-444444444444/access"), (method, uri.AbsoluteUri));
+    using (JsonDocument body = JsonDocument.Parse(sent ?? "{}"))
+    {
+      JsonElement entry = Assert.Single(body.RootElement.GetProperty("entries").EnumerateArray());
+      Assert.Equal((owner, "manage"), (entry.GetProperty("principalId").GetGuid(), entry.GetProperty("level").GetString()));
+      Assert.Equal(staff, Assert.Single(body.RootElement.GetProperty("remove").EnumerateArray()).GetGuid());
+    }
+  }
+
+  [Fact]
+  public async Task UpdateBundleAccessAsync_Conflict_ThrowsWithTheServersMessage()
+  {
+    RecordingHttpMessageHandler handler = new("""{"title":"Conflict","status":409,"detail":"Someone must keep Manage on the document."}""", HttpStatusCode.Conflict);
+
+    ScriniumApiException error = await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(handler).UpdateBundleAccessAsync(Guid.NewGuid(), [], [], TestContext.Current.CancellationToken));
+
+    Assert.Contains("Someone must keep Manage", error.Message, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task SearchPrincipalsAsync_Query_GetsThePickerPathAndParsesThePrincipals()
+  {
+    RecordingHttpMessageHandler handler = new("""[{"id":"57aff000-0000-4000-8000-000000000004","kind":"group","displayName":"Staff"}]""");
+
+    IReadOnlyList<PrincipalSummary> found = await CreateClient(handler).SearchPrincipalsAsync("st af", 20, TestContext.Current.CancellationToken);
+
+    Assert.Equal("http://api.test/api/principals?kinds=user%2Cgroup&limit=20&query=st%20af", Assert.Single(handler.Requests).Uri.AbsoluteUri);
+    Assert.Equal(new PrincipalSummary(Guid.Parse("57aff000-0000-4000-8000-000000000004"), "group", "Staff"), Assert.Single(found));
+  }
+
+  [Fact]
+  public async Task RegisterGroupAsync_GroupId_PostsItTrimmed()
+  {
+    RecordingHttpMessageHandler handler = new("""{"id":"57aff000-0000-4000-8000-000000000004","kind":"group","displayName":"night-shift"}""");
+
+    PrincipalSummary group = await CreateClient(handler).RegisterGroupAsync(" night-shift ", TestContext.Current.CancellationToken);
+
+    (HttpMethod method, Uri uri, string? sent) = Assert.Single(handler.Requests);
+    Assert.Equal((HttpMethod.Post, "http://api.test/api/principals/groups"), (method, uri.AbsoluteUri));
+    using (JsonDocument body = JsonDocument.Parse(sent ?? "{}"))
+    {
+      Assert.Equal("night-shift", body.RootElement.GetProperty("groupId").GetString());
+    }
+
+    Assert.Equal("night-shift", group.DisplayName);
+  }
+
+  [Fact]
+  public async Task ListUploadsAsync_EntryTheCallerCannotRead_ParsesItWithTheFileNameHidden()
+  {
+    JsonObject hidden = JsonNode.Parse(UploadJson)?.AsObject() ?? throw new InvalidOperationException("Bad test JSON.");
+    hidden["fileName"] = null;
+    hidden["canRead"] = false;
+    string body = JsonSerializer.Serialize(new { items = new[] { hidden }, nextCursor = (string?)null, counts = new { all = 1, inProgress = 1, failed = 0, mine = 0 } });
+
+    UploadList list = await CreateClient(new RecordingHttpMessageHandler(body)).ListUploadsAsync(UploadListFilter.All, null, 50, TestContext.Current.CancellationToken);
+
+    UploadEntry entry = Assert.Single(list.Items);
+    Assert.Equal(((string?)null, false, UploadEntry.HiddenFileName), (entry.FileName, entry.CanRead, entry.DisplayFileName));
+  }
+
+  [Fact]
+  public async Task ListUploadsAsync_ReadableEntryWithoutFileName_ThrowsUnreadable()
+  {
+    JsonObject broken = JsonNode.Parse(UploadJson)?.AsObject() ?? throw new InvalidOperationException("Bad test JSON.");
+    broken["fileName"] = null;
+    string body = JsonSerializer.Serialize(new { items = new[] { broken }, nextCursor = (string?)null, counts = new { all = 1, inProgress = 1, failed = 0, mine = 0 } });
+
+    await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(new RecordingHttpMessageHandler(body)).ListUploadsAsync(UploadListFilter.All, null, 50, TestContext.Current.CancellationToken));
   }
 
   [Fact]

@@ -1,3 +1,4 @@
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Models;
@@ -9,9 +10,6 @@ namespace Scrinium.Core.Models;
 /// </summary>
 public sealed class Bundle
 {
-  /// <summary>The maximum length of <see cref="CreatedBy"/> (matches the database column).</summary>
-  public const int MaxCreatedByLength = 255;
-
   private Bundle() { }
 
   /// <summary>The bundle id.</summary>
@@ -23,8 +21,8 @@ public sealed class Bundle
   /// <summary>When the bundle was created.</summary>
   public DateTimeOffset CreatedAt { get; private set; }
 
-  /// <summary>The subject of the user whose upload or promote created the bundle.</summary>
-  public string CreatedBy { get; private set; } = string.Empty;
+  /// <summary>The principal whose upload created the bundle (for a promote, the promoted sheet's uploader).</summary>
+  public Identity CreatedBy { get; private set; } = default!;
 
   /// <summary>When a sheet was last added to the bundle or moved in or out of it.</summary>
   public DateTimeOffset UpdatedAt { get; private set; }
@@ -32,23 +30,17 @@ public sealed class Bundle
   /// <summary>The principal tokens of the bundle's ACL rows. Not stored on the row; loaded by the repository.</summary>
   public IReadOnlyList<string> AllowedAccessTokens { get; private set; } = [];
 
+  /// <summary>The bundle's ACL entries with their levels. Not stored on the row; loaded by the repository.</summary>
+  public IReadOnlyList<AccessEntry> AccessEntries { get; private set; } = [];
+
   /// <summary>Creates a bundle; <see cref="UpdatedAt"/> starts at <paramref name="createdAt"/>.</summary>
-  /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+  /// <exception cref="ArgumentNullException"><paramref name="id"/> or <paramref name="createdBy"/> is null.</exception>
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="documentNumber"/> is below 1.</exception>
-  /// <exception cref="ArgumentException"><paramref name="createdBy"/> is blank or too long.</exception>
-  public static Bundle Create(Identity id, long documentNumber, DateTimeOffset createdAt, string createdBy)
+  public static Bundle Create(Identity id, long documentNumber, DateTimeOffset createdAt, Identity createdBy)
   {
     ArgumentNullException.ThrowIfNull(id);
+    ArgumentNullException.ThrowIfNull(createdBy);
     ArgumentOutOfRangeException.ThrowIfLessThan(documentNumber, 1);
-    if (string.IsNullOrWhiteSpace(createdBy))
-    {
-      throw new ArgumentException("The creator cannot be blank.", nameof(createdBy));
-    }
-
-    if (createdBy.Length > MaxCreatedByLength)
-    {
-      throw new ArgumentException($"The creator cannot be longer than {MaxCreatedByLength} characters.", nameof(createdBy));
-    }
 
     return new Bundle
     {
@@ -66,11 +58,12 @@ public sealed class Bundle
     UpdatedAt = at;
   }
 
-  /// <summary>Sets the tokens loaded from the bundle's ACL rows.</summary>
-  /// <exception cref="ArgumentNullException"><paramref name="tokens"/> is null.</exception>
-  public void SetAllowedAccessTokens(IEnumerable<string> tokens)
+  /// <summary>Sets the entries loaded from the bundle's ACL rows, and their tokens.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="entries"/> is null.</exception>
+  public void SetAccess(IEnumerable<AccessEntry> entries)
   {
-    ArgumentNullException.ThrowIfNull(tokens);
-    AllowedAccessTokens = tokens.ToList().AsReadOnly();
+    ArgumentNullException.ThrowIfNull(entries);
+    AccessEntries = entries.ToList().AsReadOnly();
+    AllowedAccessTokens = AccessEntries.Select(e => e.Token).ToList().AsReadOnly();
   }
 }

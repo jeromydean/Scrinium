@@ -42,7 +42,7 @@ public static class OpenSearchSheetDocument
       // its number for life, and a sheet that moves is re-indexed anyway.
       { OpenSearchFields.DocNumberField, entry.DocumentNumber },
       { OpenSearchFields.UploadedAtField, FormatDate(sheet.UploadedAt) },
-      { OpenSearchFields.UploadedByField, sheet.UploadedBy },
+      { OpenSearchFields.UploadedByField, sheet.UploadedBy.Value.ToString() },
       { OpenSearchFields.SourceFileIdField, sheet.SourceFileId.Value.ToString() },
       { OpenSearchFields.SourceIndexField, sheet.SourceIndex },
       { OpenSearchFields.FileNameField, file.FileName },

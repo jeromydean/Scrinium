@@ -5,89 +5,81 @@
   "sslRequired": "none",
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
-  "accessTokenLifespan": 3600,
-  "ssoSessionIdleTimeout": 7200,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 36000,
-  "roles": {
-    "realm": [
-      {
-        "name": "admin",
-        "description": "System administrator"
-      },
-      {
-        "name": "user",
-        "description": "Standard user"
-      },
-      {
-        "name": "document:read",
-        "description": "Read documents"
-      },
-      {
-        "name": "document:write",
-        "description": "Create and update documents"
-      },
-      {
-        "name": "document:delete",
-        "description": "Delete documents"
-      }
-    ]
-  },
   "groups": [
     {
+      "id": "0b1c4d2e-0000-4000-8000-000000000a01",
+      "name": "scrinium-admins"
+    },
+    {
+      "id": "0b1c4d2e-0000-4000-8000-000000000a02",
+      "name": "scrinium-users"
+    },
+    {
+      "id": "0b1c4d2e-0000-4000-8000-000000000a03",
       "name": "engineering"
     },
     {
+      "id": "0b1c4d2e-0000-4000-8000-000000000a04",
       "name": "finance"
     }
   ],
   "users": [
     {
-      "username": "devuser",
+      "username": "user",
       "enabled": true,
-      "email": "devuser@example.com",
+      "email": "user@example.com",
       "emailVerified": true,
       "firstName": "Dev",
       "lastName": "User",
       "credentials": [
         {
           "type": "password",
-          "value": "devpass",
+          "value": "password",
           "temporary": false
         }
       ],
-      "realmRoles": [
-        "user",
-        "document:read",
-        "document:write"
-      ],
       "groups": [
+        "/scrinium-users",
         "/engineering"
       ]
     },
     {
-      "username": "devadmin",
+      "username": "admin",
       "enabled": true,
-      "email": "devadmin@example.com",
+      "email": "admin@example.com",
       "emailVerified": true,
       "firstName": "Dev",
       "lastName": "Admin",
       "credentials": [
         {
           "type": "password",
-          "value": "devpass",
+          "value": "password",
           "temporary": false
         }
       ],
-      "realmRoles": [
-        "admin",
-        "user",
-        "document:read",
-        "document:write",
-        "document:delete"
-      ],
       "groups": [
+        "/scrinium-admins",
+        "/scrinium-users",
         "/finance"
       ]
+    },
+    {
+      "username": "service-account-scrinium-membership",
+      "enabled": true,
+      "serviceAccountClientId": "scrinium-membership",
+      "clientRoles": {
+        "realm-management": [
+          "view-users"
+        ]
+      }
+    },
+    {
+      "username": "service-account-scrinium-import-dev",
+      "enabled": true,
+      "serviceAccountClientId": "scrinium-import-dev"
     }
   ],
   "clients": [
@@ -117,31 +109,6 @@
             "included.client.audience": "scrinium-api",
             "access.token.claim": "true",
             "id.token.claim": "false"
-          }
-        },
-        {
-          "name": "realm roles as role",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-usermodel-realm-role-mapper",
-          "config": {
-            "claim.name": "role",
-            "multivalued": "true",
-            "jsonType.label": "String",
-            "access.token.claim": "true",
-            "id.token.claim": "false",
-            "userinfo.token.claim": "false"
-          }
-        },
-        {
-          "name": "groups as department",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-group-membership-mapper",
-          "config": {
-            "claim.name": "department",
-            "full.path": "false",
-            "access.token.claim": "true",
-            "id.token.claim": "false",
-            "userinfo.token.claim": "false"
           }
         }
       ]
@@ -175,33 +142,55 @@
             "access.token.claim": "true",
             "id.token.claim": "false"
           }
-        },
+        }
+      ]
+    },
+    {
+      "clientId": "scrinium-membership",
+      "name": "Scrinium membership reader",
+      "description": "The API reads users' group ids with it (realm-management view-users only). kc-admin-api adds the admin API audience Keycloak 26.8 requires. Dev-only secret.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "scrinium-membership-dev-only",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "defaultClientScopes": [
+        "basic",
+        "roles",
+        "kc-admin-api"
+      ]
+    },
+    {
+      "clientId": "scrinium-import-dev",
+      "name": "Scrinium import service (dev)",
+      "description": "Client-credentials client for the Import service; the API lists it under ServiceClients. Dev-only secret.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "scrinium-import-dev-only",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "protocolMappers": [
         {
-          "name": "realm roles as role",
+          "name": "scrinium-api audience",
           "protocol": "openid-connect",
-          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "protocolMapper": "oidc-audience-mapper",
           "config": {
-            "claim.name": "role",
-            "multivalued": "true",
-            "jsonType.label": "String",
+            "included.client.audience": "scrinium-api",
             "access.token.claim": "true",
-            "id.token.claim": "false",
-            "userinfo.token.claim": "false"
-          }
-        },
-        {
-          "name": "groups as department",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-group-membership-mapper",
-          "config": {
-            "claim.name": "department",
-            "full.path": "false",
-            "access.token.claim": "true",
-            "id.token.claim": "false",
-            "userinfo.token.claim": "false"
+            "id.token.claim": "false"
           }
         }
       ]
     }
-  ]
+  ],
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0
 }

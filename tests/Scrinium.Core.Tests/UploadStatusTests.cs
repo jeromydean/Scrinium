@@ -1,5 +1,6 @@
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Tests;
@@ -15,9 +16,9 @@ public class UploadStatusTests
   public void From_UnfinishedJobAndAccessToTheBundle_IsProcessingWithTheBundlesNumber()
   {
     Bundle bundle = CreateBundle("user_alice");
-    IngestionJob job = IngestionJob.Create(NewId(), NewId(), bundle.Id, true, ContentTypes.Pdf, Now, "alice");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), bundle.Id, true, ContentTypes.Pdf, Now, TestPrincipals.Alice);
 
-    UploadStatus? status = UploadStatus.From(job, bundle, AliceTokens, "alice");
+    UploadStatus? status = UploadStatus.From(job, bundle, AliceTokens, TestPrincipals.Alice);
 
     Assert.Equal(new UploadStatus(job.Id, bundle.Id, 42, IngestionState.Processing, null), status);
   }
@@ -54,40 +55,50 @@ public class UploadStatusTests
   }
 
   [Fact]
-  public void From_NoAccessToTheBundle_ReturnsNull()
+  public void From_SomeoneElsesUploadWithoutAccessToTheBundle_ReturnsNull()
   {
     Bundle bundle = CreateBundle("user_bob");
-    IngestionJob job = IngestionJob.Create(NewId(), NewId(), bundle.Id, true, ContentTypes.Pdf, Now, "alice");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), bundle.Id, true, ContentTypes.Pdf, Now, TestPrincipals.Bob);
 
-    Assert.Null(UploadStatus.From(job, bundle, AliceTokens, "alice"));
+    Assert.Null(UploadStatus.From(job, bundle, AliceTokens, TestPrincipals.Alice));
+  }
+
+  [Fact]
+  public void From_UploaderWithoutAccessToTheBundle_StillSeesTheJob()
+  {
+    // An Import service has no entry on the bundles it fills, yet follows its own uploads.
+    Bundle bundle = CreateBundle("user_bob");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), bundle.Id, true, ContentTypes.Pdf, Now, TestPrincipals.Alice);
+
+    UploadStatus? status = UploadStatus.From(job, bundle, [], TestPrincipals.Alice);
+
+    Assert.Equal(new UploadStatus(job.Id, bundle.Id, 42, IngestionState.Processing, null), status);
   }
 
   [Fact]
   public void From_BundleGone_TheUploaderStillSeesTheJobWithoutANumber()
   {
-    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), true, ContentTypes.Pdf, Now, "alice");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), true, ContentTypes.Pdf, Now, TestPrincipals.Alice);
 
-    UploadStatus? status = UploadStatus.From(job, null, AliceTokens, "alice");
+    UploadStatus? status = UploadStatus.From(job, null, AliceTokens, TestPrincipals.Alice);
 
     Assert.NotNull(status);
     Assert.Null(status.DocumentNumber);
     Assert.Equal(job.BundleId, status.BundleId);
   }
 
-  [Theory]
-  [InlineData("bob")]
-  [InlineData(null)]
-  public void From_BundleGone_AnyoneElseGetsNothing(string? subject)
+  [Fact]
+  public void From_BundleGone_AnyoneElseGetsNothing()
   {
-    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), true, ContentTypes.Pdf, Now, "alice");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), true, ContentTypes.Pdf, Now, TestPrincipals.Alice);
 
-    Assert.Null(UploadStatus.From(job, null, AliceTokens, subject));
+    Assert.Null(UploadStatus.From(job, null, AliceTokens, TestPrincipals.Bob));
   }
 
   private static Bundle CreateBundle(string token)
   {
-    Bundle bundle = Bundle.Create(NewId(), 42, Now, "alice");
-    bundle.SetAllowedAccessTokens([token]);
+    Bundle bundle = Bundle.Create(NewId(), 42, Now, TestPrincipals.Alice);
+    bundle.SetAccess(AccessEntry.ForTokens([token], AccessLevel.Manage, AclSource.Person));
     return bundle;
   }
 

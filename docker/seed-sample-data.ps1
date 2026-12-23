@@ -67,7 +67,7 @@ try {
 
   # Tokens go to the child process through the environment only; the refresh tokens let a long run renew them.
   $user = & "$PSScriptRoot\get-dev-token.ps1" -Raw
-  $admin = & "$PSScriptRoot\get-dev-token.ps1" -User devadmin -Raw
+  $admin = & "$PSScriptRoot\get-dev-token.ps1" -User admin -Raw
 
   $toolArgs += @('--api', $Api)
   if ($MaxInFlight -gt 0) { $toolArgs += @('--max-in-flight', $MaxInFlight.ToString($invariant)) }

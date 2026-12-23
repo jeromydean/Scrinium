@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
+using Scrinium.Core.Security;
 using Scrinium.Core.Uploads;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Outbox;
@@ -36,21 +38,23 @@ public sealed class UploadListQueryTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
     string team = "dept_" + Guid.NewGuid().ToString("N");
-    string alice = "alice-" + Guid.NewGuid().ToString("N");
-    string bob = "bob-" + Guid.NewGuid().ToString("N");
+    Identity alice = Identity.FromGuid(Guid.NewGuid());
+    Identity bob = Identity.FromGuid(Guid.NewGuid());
+    Identity carol = Identity.FromGuid(Guid.NewGuid());
     IngestionJob shared = await AddUploadAsync(database, alice, [team], Now, ct);
-    IngestionJob own = await AddUploadAsync(database, bob, ["user_" + bob], Now.AddSeconds(1), ct);
-    await AddUploadAsync(database, alice, ["user_" + alice], Now.AddSeconds(2), ct);
+    IngestionJob own = await AddUploadAsync(database, bob, [PrincipalTokens.ForUser(bob)], Now.AddSeconds(1), ct);
+    IngestionJob aliceOnly = await AddUploadAsync(database, alice, [PrincipalTokens.ForUser(alice)], Now.AddSeconds(2), ct);
     IngestionJob orphan = await AddUploadAsync(database, bob, [], Now.AddSeconds(3), ct, bundle: false);
     await FailAsync(database, own.Id, ct);
-    string[] bobTokens = ["user_" + bob, team];
+    UploadViewer bobViewer = new(bob, [PrincipalTokens.ForUser(bob), team]);
 
     await using (ScriniumDbContext context = database.CreateContext())
     {
       IngestionJobRepository repository = new(context, _time);
-      UploadListPage all = await repository.ListAsync(new UploadListQuery(bobTokens, bob, UploadListFilter.All, null, 50), ct);
-      UploadListPage failed = await repository.ListAsync(new UploadListQuery(bobTokens, bob, UploadListFilter.Failed, null, 50), ct);
-      UploadCounts counts = await repository.CountAsync(bobTokens, bob, ct);
+      UploadListPage all = await repository.ListAsync(new UploadListQuery(bobViewer, UploadListFilter.All, null, 50), ct);
+      UploadListPage failed = await repository.ListAsync(new UploadListQuery(bobViewer, UploadListFilter.Failed, null, 50), ct);
+      UploadCounts counts = await repository.CountAsync(bobViewer, ct);
+      UploadListPage everyone = await repository.ListAsync(new UploadListQuery(new UploadViewer(carol, [team], SeesAll: true), UploadListFilter.All, null, 50), ct);
 
       Assert.Equal([orphan.Id, own.Id, shared.Id], all.Items.Select(e => e.Job.Id));
       Assert.Equal([own.Id], failed.Items.Select(e => e.Job.Id));
@@ -58,6 +62,12 @@ public sealed class UploadListQueryTests
       Assert.Null(all.Items[0].DocumentNumber);
       Assert.NotNull(all.Items[2].DocumentNumber);
       Assert.Equal((IngestionStage?)IngestionStage.Split, failed.Items[0].Job.FailedStage);
+      Assert.Equal([false, true, true], all.Items.Select(e => e.CallerCanRead));
+
+      // With uploads.view-all every upload is listed; only the shared bundle's file name may be shown.
+      Assert.Equal(
+        [(orphan.Id, false), (aliceOnly.Id, false), (own.Id, false), (shared.Id, true)],
+        everyone.Items.Where(e => new[] { orphan.Id, aliceOnly.Id, own.Id, shared.Id }.Contains(e.Job.Id)).Select(e => (e.Job.Id, e.CallerCanRead)));
     }
   }
 
@@ -66,8 +76,8 @@ public sealed class UploadListQueryTests
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
-    string subject = "carol-" + Guid.NewGuid().ToString("N");
-    IngestionJob job = await AddUploadAsync(database, subject, ["user_" + subject], Now, ct, contentType: ContentTypes.Docx);
+    Identity subject = Identity.FromGuid(Guid.NewGuid());
+    IngestionJob job = await AddUploadAsync(database, subject, [PrincipalTokens.ForUser(subject)], Now, ct, contentType: ContentTypes.Docx);
     await using (ScriniumDbContext context = database.CreateContext())
     {
       SourceFile original = await context.SourceFiles.SingleAsync(f => f.Id == job.SourceFileId, ct);
@@ -77,7 +87,7 @@ public sealed class UploadListQueryTests
 
     await using (ScriniumDbContext context = database.CreateContext())
     {
-      UploadListEntry? entry = await new IngestionJobRepository(context, _time).FindVisibleAsync(job.Id, ["user_" + subject], subject, ct);
+      UploadListEntry? entry = await new IngestionJobRepository(context, _time).FindVisibleAsync(job.Id, new UploadViewer(subject, [PrincipalTokens.ForUser(subject)]), ct);
 
       Assert.Equal(((int?)7, ContentTypes.Docx), (entry?.PageCount, entry?.ContentType));
     }
@@ -88,8 +98,8 @@ public sealed class UploadListQueryTests
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
-    string subject = "dave-" + Guid.NewGuid().ToString("N");
-    string[] tokens = ["user_" + subject];
+    Identity subject = Identity.FromGuid(Guid.NewGuid());
+    string[] tokens = [PrincipalTokens.ForUser(subject)];
     List<Guid> added = [];
     foreach (int second in new[] { 0, 0, 1, 1, 1, 2 })
     {
@@ -103,7 +113,7 @@ public sealed class UploadListQueryTests
       UploadCursor? cursor = null;
       do
       {
-        UploadListPage page = await repository.ListAsync(new UploadListQuery(tokens, subject, UploadListFilter.All, cursor, 2), ct);
+        UploadListPage page = await repository.ListAsync(new UploadListQuery(new UploadViewer(subject, tokens), UploadListFilter.All, cursor, 2), ct);
         seen.AddRange(page.Items.Select(e => e.Job.Id.Value));
         cursor = page.Next;
       }
@@ -151,9 +161,9 @@ public sealed class UploadListQueryTests
     {
       await context.OutboxDeliveries.ExecuteDeleteAsync(ct);
       await context.OutboxMessages.ExecuteDeleteAsync(ct);
-      context.OutboxMessages.Add(new OutboxMessage(dead, OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(dead), oldest.AddDays(-1)));
-      context.OutboxMessages.Add(new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(dead), oldest));
-      context.OutboxMessages.Add(new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(dead), oldest.AddDays(1)));
+      context.OutboxMessages.Add(new OutboxMessage(dead, OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(dead), oldest.AddDays(-1), TestActors.System, oldest.AddDays(-1)));
+      context.OutboxMessages.Add(new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(dead), oldest, TestActors.System, oldest));
+      context.OutboxMessages.Add(new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(dead), oldest.AddDays(1), TestActors.System, oldest.AddDays(1)));
       await context.SaveChangesAsync(ct);
       await context.OutboxDeliveries.Where(d => d.MessageId == dead).ExecuteUpdateAsync(s => s.SetProperty(d => d.Attempts, OutboxDispatcher.MaxAttempts), ct);
     }
@@ -170,7 +180,7 @@ public sealed class UploadListQueryTests
   private static string Hash() => Convert.ToHexStringLower(Guid.NewGuid().ToByteArray().Concat(Guid.NewGuid().ToByteArray()).ToArray());
 
   // An owning job uploaded at createdAt, with its own file and (unless bundle is false) a bundle whose ACL holds tokens.
-  private static async Task<IngestionJob> AddUploadAsync(PostgresTestDatabase database, string uploader, string[] tokens, DateTimeOffset createdAt, CancellationToken ct, bool bundle = true, string contentType = ContentTypes.Pdf)
+  private static async Task<IngestionJob> AddUploadAsync(PostgresTestDatabase database, Identity uploader, string[] tokens, DateTimeOffset createdAt, CancellationToken ct, bool bundle = true, string contentType = ContentTypes.Pdf)
   {
     await using (ScriniumDbContext context = database.CreateContext())
     {
@@ -181,7 +191,7 @@ public sealed class UploadListQueryTests
       {
         long number = await context.Database.SqlQueryRaw<long>("""SELECT nextval('"DocumentNumbers"') AS "Value" """).SingleAsync(ct);
         context.Bundles.Add(Bundle.Create(bundleId, number, createdAt, uploader));
-        context.Acls.AddRange(tokens.Select(t => new Acl(Identity.FromGuid(Guid.NewGuid()), bundleId, t)));
+        context.Acls.AddRange(tokens.Select(t => new Acl(Identity.FromGuid(Guid.NewGuid()), bundleId, t, AccessLevel.Manage, AclSource.Person, DateTimeOffset.UnixEpoch, null)));
       }
 
       IngestionJob job = IngestionJob.Create(Identity.FromGuid(Guid.NewGuid()), file.Id, bundleId, ownsSourceFile: true, contentType, createdAt, uploader);

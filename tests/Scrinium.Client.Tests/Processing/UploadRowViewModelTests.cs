@@ -24,6 +24,14 @@ public class UploadRowViewModelTests
   }
 
   [Fact]
+  public void FileName_UploadTheCallerCannotRead_ShowsTheNoAccessText()
+  {
+    UploadRowViewModel row = new(UploadTestData.Entry() with { FileName = null, CanRead = false });
+
+    Assert.Equal(UploadEntry.HiddenFileName, row.FileName);
+  }
+
+  [Fact]
   public void CanRetry_FailedOwnUpload_IsTrueUntilARetryRuns()
   {
     UploadRowViewModel row = new(UploadTestData.Entry(state: UploadEntry.FailedState));

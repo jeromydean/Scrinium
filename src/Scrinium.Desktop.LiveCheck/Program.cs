@@ -24,7 +24,7 @@ namespace Scrinium.Desktop.LiveCheck;
 internal static class Program
 {
   // Add a new check here (one per UI behavior; see Checks/).
-  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new ShellCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck(), new SearchScreenCheck(), new PlannedCheck(), new DocumentTabsCheck(), new SideBySideCheck(), new InspectorCheck(), new StatusBarCheck(), new ProcessingCheck()];
+  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new ShellCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck(), new SearchScreenCheck(), new PlannedCheck(), new DocumentTabsCheck(), new SideBySideCheck(), new InspectorCheck(), new StatusBarCheck(), new ProcessingCheck(), new AccessCheck()];
 
   // Checks that need the real desktop platform and real web views; run with --real-window (DOCK-1).
   private static readonly ILiveCheck[] RealWindowChecks = [new DockingWebViewCheck(), new ViewerWebViewCheck()];
@@ -41,7 +41,8 @@ internal static class Program
         args,
         Environment.GetEnvironmentVariable(LiveCheckOptions.TokenVariable),
         Path.Combine(AppContext.BaseDirectory, "screenshots"),
-        Environment.GetEnvironmentVariable(LiveCheckOptions.RefreshTokenVariable));
+        Environment.GetEnvironmentVariable(LiveCheckOptions.RefreshTokenVariable),
+        Environment.GetEnvironmentVariable(LiveCheckOptions.WitnessTokenVariable));
       ILiveCheck[] checks = options.RealWindow ? RealWindowChecks : Checks;
       if (options.Only is { } only && !checks.Any(c => string.Equals(c.Name, only, StringComparison.OrdinalIgnoreCase)))
       {
@@ -168,9 +169,12 @@ internal static class Program
         }
 
         await output.WriteLineAsync($"Uploaded {upload.FileName}: document {upload.DocumentNumber}, bundle {upload.BundleId}, {upload.SheetCount} sheet(s).");
+        using ServiceProvider? witnessProvider = options.WitnessToken is null ? null : WitnessServices(options);
+        LiveWitness? witness = witnessProvider is null ? null : await SignInWitnessAsync(witnessProvider, ct);
         LiveSession session = new(window, viewModel, apiClient, upload, options.OutputDirectory, TimeProvider.System, output)
         {
           Tokens = new LiveTokens(options.Token, options.RefreshToken is not null, provider.GetRequiredService<ITokenStore>()),
+          Witness = witness,
         };
         IReadOnlyList<CheckResult> results = await LiveCheckRunner.RunAsync(checks, options.Only, async check =>
         {
@@ -191,6 +195,24 @@ internal static class Program
         window.Close();
       }
     }
+  }
+
+  // The second dev user's own client (SEC-1), signed in with the witness token and never renewed.
+  private static ServiceProvider WitnessServices(LiveCheckOptions options)
+  {
+    ServiceCollection services = new();
+    services.AddScriniumClient(new ClientSettings(options.ApiUrl, ScriniumClientOptions.DefaultAuthority));
+    services.Configure<ScriniumClientOptions>(o => o.ClientId = DevClientId);
+    services.AddSingleton<ISignInFlow>(new TokenSignInFlow(options.WitnessToken ?? throw new ArgumentException("No witness token.", nameof(options))));
+    services.AddSingleton<IFilePicker>(new NoFilePicker());
+    return services.BuildServiceProvider();
+  }
+
+  private static async Task<LiveWitness> SignInWitnessAsync(ServiceProvider provider, CancellationToken ct)
+  {
+    IAuthenticationService authentication = provider.GetRequiredService<IAuthenticationService>();
+    await authentication.SignInAsync(ct);
+    return new LiveWitness(authentication.CurrentUser ?? string.Empty, provider.GetRequiredService<IScriniumApiClient>());
   }
 
   // Smaller than the screen and at its left, so a tab can be dragged out of it to float.

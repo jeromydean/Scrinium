@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Interfaces;
 using Scrinium.Infrastructure.Search;
 
@@ -11,13 +12,13 @@ public class SearchIndexRebuilderTests
   private readonly Mock<IOutboxRepository> _outbox = new(MockBehavior.Strict);
 
   [Fact]
-  public async Task RebuildAsync_ResetSucceeds_ResetsThenQueuesEverySheetAndReturnsTheCount()
+  public async Task RebuildAsync_ResetSucceeds_ResetsThenQueuesEverySheetAsTheSystemActorAndReturnsTheCount()
   {
     List<string> calls = [];
     _schema.Setup(s => s.ResetAsync(It.IsAny<CancellationToken>()))
       .Callback(() => calls.Add("reset"))
       .Returns(Task.CompletedTask);
-    _outbox.Setup(o => o.AddIndexMessagesForAllAsync(SearchIndexRebuilder.BatchSize, It.IsAny<CancellationToken>()))
+    _outbox.Setup(o => o.AddIndexMessagesForAllAsync(SearchIndexRebuilder.BatchSize, TestActors.System, It.IsAny<CancellationToken>()))
       .Callback(() => calls.Add("queue"))
       .ReturnsAsync(42);
 
@@ -34,7 +35,7 @@ public class SearchIndexRebuilderTests
 
     await Assert.ThrowsAsync<HttpRequestException>(() => CreateRebuilder().RebuildAsync(TestContext.Current.CancellationToken));
 
-    _outbox.Verify(o => o.AddIndexMessagesForAllAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    _outbox.Verify(o => o.AddIndexMessagesForAllAsync(It.IsAny<int>(), It.IsAny<Actor>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]
@@ -47,11 +48,12 @@ public class SearchIndexRebuilderTests
   public void Constructor_NullDependency_ThrowsArgumentNullException()
   {
     // null! tests the guards.
-    Assert.Throws<ArgumentNullException>(() => new SearchIndexRebuilder(null!, _outbox.Object, NullLogger<SearchIndexRebuilder>.Instance));
-    Assert.Throws<ArgumentNullException>(() => new SearchIndexRebuilder(_schema.Object, null!, NullLogger<SearchIndexRebuilder>.Instance));
-    Assert.Throws<ArgumentNullException>(() => new SearchIndexRebuilder(_schema.Object, _outbox.Object, null!));
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexRebuilder(null!, _outbox.Object, TestActors.PersonOrigin, NullLogger<SearchIndexRebuilder>.Instance));
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexRebuilder(_schema.Object, null!, TestActors.PersonOrigin, NullLogger<SearchIndexRebuilder>.Instance));
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexRebuilder(_schema.Object, _outbox.Object, null!, NullLogger<SearchIndexRebuilder>.Instance));
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexRebuilder(_schema.Object, _outbox.Object, TestActors.PersonOrigin, null!));
   }
 
   private SearchIndexRebuilder CreateRebuilder() =>
-    new(_schema.Object, _outbox.Object, NullLogger<SearchIndexRebuilder>.Instance);
+    new(_schema.Object, _outbox.Object, new FixedRequestOrigin(TestActors.System), NullLogger<SearchIndexRebuilder>.Instance);
 }

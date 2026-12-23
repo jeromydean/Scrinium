@@ -27,7 +27,7 @@ public sealed class UploadRetryServiceTests : IDisposable
   {
     IngestionAccepted accepted = await UploadRejectedDocxAsync();
 
-    UploadRetryOutcome outcome = await RetryAsync(accepted, AliceTokens, "alice");
+    UploadRetryOutcome outcome = await RetryAsync(accepted, AliceTokens, TestPrincipals.Alice);
     await _harness.ProcessAllAsync();
 
     Assert.Equal(UploadRetryOutcome.Restarted, outcome);
@@ -47,7 +47,7 @@ public sealed class UploadRetryServiceTests : IDisposable
     IngestionAccepted accepted = await UploadRejectedDocxAsync();
     _harness.Time.Advance(TimeSpan.FromMinutes(5));
 
-    await RetryAsync(accepted, AliceTokens, "alice");
+    await RetryAsync(accepted, AliceTokens, TestPrincipals.Alice);
 
     IngestionJob job = await JobAsync();
     Assert.Equal((IngestionStage.Convert, true, 0, (string?)null), (job.Stage, job.OwnsSourceFile, job.Attempts, job.LastError));
@@ -69,7 +69,7 @@ public sealed class UploadRetryServiceTests : IDisposable
     await _harness.ProcessAllAsync(_harness.CreatePipeline(splitter.Object));
     Assert.Equal(SourceFileStatus.Failed, (await _harness.Db.SourceFiles.SingleAsync(f => f.ConvertedFromId != null, TestContext.Current.CancellationToken)).Status);
 
-    await RetryAsync(accepted, AliceTokens, "alice");
+    await RetryAsync(accepted, AliceTokens, TestPrincipals.Alice);
 
     Assert.Equal(IngestionStage.Split, (await JobAsync()).Stage);
     Assert.All(await _harness.Db.SourceFiles.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken), f => Assert.Equal(SourceFileStatus.Pending, f.Status));
@@ -87,8 +87,8 @@ public sealed class UploadRetryServiceTests : IDisposable
     await _harness.ProcessAllAsync();
     Assert.All(await _harness.Db.IngestionJobs.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken), j => Assert.Equal(IngestionStage.Failed, j.Stage));
 
-    await RetryAsync(second, AliceTokens, "alice");
-    await RetryAsync(first, AliceTokens, "alice");
+    await RetryAsync(second, AliceTokens, TestPrincipals.Alice);
+    await RetryAsync(first, AliceTokens, TestPrincipals.Alice);
 
     IngestionJob firstJob = await JobAsync(first);
     IngestionJob secondJob = await JobAsync(second);
@@ -110,7 +110,7 @@ public sealed class UploadRetryServiceTests : IDisposable
     Assert.NotNull(await _harness.Jobs.ClaimAsync(IngestionHarness.Worker, TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
     await _harness.Jobs.FailAsync(accepted.JobId, IngestionHarness.Worker, "lost", null, TestContext.Current.CancellationToken);
 
-    await RetryAsync(accepted, AliceTokens, "alice");
+    await RetryAsync(accepted, AliceTokens, TestPrincipals.Alice);
 
     Assert.Equal((true, IngestionStage.Split), ((await JobAsync()).OwnsSourceFile, (await JobAsync()).Stage));
   }
@@ -120,7 +120,7 @@ public sealed class UploadRetryServiceTests : IDisposable
   {
     IngestionAccepted accepted = await UploadRejectedDocxAsync();
 
-    Assert.Equal(UploadRetryOutcome.Forbidden, await RetryAsync(accepted, BobTokens, "bob"));
+    Assert.Equal(UploadRetryOutcome.Forbidden, await RetryAsync(accepted, BobTokens, TestPrincipals.Bob));
     Assert.Equal(IngestionStage.Failed, (await JobAsync()).Stage);
   }
 
@@ -129,7 +129,7 @@ public sealed class UploadRetryServiceTests : IDisposable
   {
     IngestionAccepted accepted = await UploadRejectedDocxAsync();
 
-    Assert.Equal(UploadRetryOutcome.NotFound, await RetryAsync(accepted, StrangerTokens, "eve"));
+    Assert.Equal(UploadRetryOutcome.NotFound, await RetryAsync(accepted, StrangerTokens, TestPrincipals.Carol));
   }
 
   [Fact]
@@ -137,16 +137,16 @@ public sealed class UploadRetryServiceTests : IDisposable
   {
     IngestionAccepted accepted = await _harness.UploadAsync("a.pdf", tokens: AliceTokens);
 
-    Assert.Equal(UploadRetryOutcome.NotFailed, await RetryAsync(accepted, AliceTokens, "alice"));
+    Assert.Equal(UploadRetryOutcome.NotFailed, await RetryAsync(accepted, AliceTokens, TestPrincipals.Alice));
   }
 
   [Fact]
   public async Task RetryAsync_SecondRetry_IsNotFailed()
   {
     IngestionAccepted accepted = await UploadRejectedDocxAsync();
-    await RetryAsync(accepted, AliceTokens, "alice");
+    await RetryAsync(accepted, AliceTokens, TestPrincipals.Alice);
 
-    Assert.Equal(UploadRetryOutcome.NotFailed, await RetryAsync(accepted, AliceTokens, "alice"));
+    Assert.Equal(UploadRetryOutcome.NotFailed, await RetryAsync(accepted, AliceTokens, TestPrincipals.Alice));
   }
 
   [Fact]
@@ -156,14 +156,24 @@ public sealed class UploadRetryServiceTests : IDisposable
     Bundle bundle = await _harness.Db.Bundles.SingleAsync(TestContext.Current.CancellationToken);
     await new BundleRepository(_harness.Db).DeleteAsync(bundle, TestContext.Current.CancellationToken);
 
-    Assert.Equal(UploadRetryOutcome.BundleGone, await RetryAsync(accepted, AliceTokens, "alice"));
+    Assert.Equal(UploadRetryOutcome.BundleGone, await RetryAsync(accepted, AliceTokens, TestPrincipals.Alice));
     Assert.Equal(IngestionStage.Failed, (await JobAsync()).Stage);
   }
 
   [Fact]
-  public async Task RetryAsync_BlankSubject_ThrowsArgumentException()
+  public async Task RetryAsync_SomeoneElseWhoMayRetryAll_RestartsIt()
   {
-    await Assert.ThrowsAsync<ArgumentException>(() => Service.RetryAsync(Core.ValueObjects.Identity.FromGuid(Guid.NewGuid()), AliceTokens, " ", TestContext.Current.CancellationToken));
+    IngestionAccepted accepted = await UploadRejectedDocxAsync();
+
+    Assert.Equal(UploadRetryOutcome.Restarted, await RetryAsync(accepted, ["user_admin"], TestPrincipals.Bob, mayRetryAll: true, seesAll: true));
+    Assert.NotEqual(IngestionStage.Failed, (await JobAsync()).Stage);
+  }
+
+  [Fact]
+  public async Task RetryAsync_NullViewer_ThrowsArgumentNullException()
+  {
+    // null! deliberately violates the contract to test the guard clause.
+    await Assert.ThrowsAsync<ArgumentNullException>(() => Service.RetryAsync(Core.ValueObjects.Identity.FromGuid(Guid.NewGuid()), null!, false, TestContext.Current.CancellationToken));
   }
 
   public void Dispose() => _harness.Dispose();
@@ -176,9 +186,9 @@ public sealed class UploadRetryServiceTests : IDisposable
     return accepted;
   }
 
-  private async Task<UploadRetryOutcome> RetryAsync(IngestionAccepted accepted, string[] tokens, string subject)
+  private async Task<UploadRetryOutcome> RetryAsync(IngestionAccepted accepted, string[] tokens, Core.ValueObjects.Identity caller, bool mayRetryAll = false, bool seesAll = false)
   {
-    UploadRetryOutcome outcome = await Service.RetryAsync(accepted.JobId, tokens, subject, TestContext.Current.CancellationToken);
+    UploadRetryOutcome outcome = await Service.RetryAsync(accepted.JobId, new UploadViewer(caller, tokens, seesAll), mayRetryAll, TestContext.Current.CancellationToken);
     _harness.Db.ChangeTracker.Clear();
     return outcome;
   }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Search;
 using Scrinium.Infrastructure.Search.OpenSearch;
@@ -112,7 +113,7 @@ public sealed class OpenSearchSearchTests
       await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
 
       // What the indexer sends for a BundleIndexed message after an ACL change: every sheet with the new tokens (SEC-2).
-      bundle.Bundle.SetAllowedAccessTokens([newToken]);
+      bundle.Bundle.SetAccess(AccessEntry.ForTokens([newToken], AccessLevel.Manage, AclSource.Person));
       SearchIndexBatch reindex = new(
         [
           new SheetIndexEntry(bundle.First, bundle.Bundle.DocumentNumber, bundle.File, [], bundle.Bundle.AllowedAccessTokens),
@@ -710,7 +711,7 @@ public sealed class OpenSearchSearchTests
         FileName = "invoice acme",
         UploadedFrom = day,
         UploadedTo = day,
-        UploadedBy = ["test-uploader"],
+        UploadedBy = [TestPrincipals.Alice.Value.ToString()],
       };
 
       SheetSearchResult matching = await service.SearchSheetsAsync(new SheetSearchRequest("acme", 0, 20, filters), [_token], ct);
@@ -953,14 +954,14 @@ public sealed class OpenSearchSearchTests
       long number = Random.Shared.NextInt64(1, 10_000_000);
       SourceFile file = SourceFile.CreateOriginal(
         Identity.FromGuid(Guid.NewGuid()), "blob", "Synthetic Document " + number + ".pdf", ContentTypes.Pdf, 100, new string('a', SourceFile.ContentHashLength), pageTexts.Length);
-      Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, UploadedAt, "test-uploader");
-      bundle.SetAllowedAccessTokens(tokens);
+      Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, UploadedAt, TestPrincipals.Alice);
+      bundle.SetAccess(AccessEntry.ForTokens(tokens, AccessLevel.Manage, AclSource.Person));
       List<Sheet> sheets = [];
       List<SheetIndexEntry> entries = [];
       long position = SheetPositions.First;
       for (int i = 0; i < pageTexts.Length; i++)
       {
-        Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, file.Id, i, UploadedAt, "test-uploader");
+        Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, file.Id, i, UploadedAt, TestPrincipals.Alice);
         sheet.SetPageText(pageTexts[i], PageTextSource.TextLayer);
         sheets.Add(sheet);
         entries.Add(new SheetIndexEntry(sheet, number, file, [], tokensOf?.Invoke(i) ?? bundle.AllowedAccessTokens));
@@ -990,11 +991,11 @@ public sealed class OpenSearchSearchTests
       IReadOnlyList<MetadataEntry> fileMetadata = metadata ?? [];
       SourceFile file = SourceFile.CreateOriginal(
         Identity.FromGuid(Guid.NewGuid()), "blob", fileName ?? "Synthetic Document " + number + ".pdf", ContentTypes.Pdf, 100, new string('a', SourceFile.ContentHashLength), 2);
-      Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, uploaded, "test-uploader");
-      bundle.SetAllowedAccessTokens(tokens);
-      Sheet first = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First, file.Id, 0, uploaded, "test-uploader");
+      Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number, uploaded, TestPrincipals.Alice);
+      bundle.SetAccess(AccessEntry.ForTokens(tokens, AccessLevel.Manage, AclSource.Person));
+      Sheet first = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First, file.Id, 0, uploaded, TestPrincipals.Alice);
       first.SetPageText(firstText, source);
-      Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.After(SheetPositions.First), file.Id, 1, uploaded, "test-uploader");
+      Sheet second = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.After(SheetPositions.First), file.Id, 1, uploaded, TestPrincipals.Alice);
       second.SetPageText(secondText, source);
       SearchIndexBatch batch = new([new SheetIndexEntry(first, number, file, fileMetadata, bundle.AllowedAccessTokens), new SheetIndexEntry(second, number, file, fileMetadata, bundle.AllowedAccessTokens)], [], []);
       return new TestBundle(bundle, first, second, file, batch);

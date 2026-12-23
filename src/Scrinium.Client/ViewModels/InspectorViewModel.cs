@@ -9,7 +9,8 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// The inspector of one document (UI-14): its facts and file metadata (Details), the current page's text
-/// (Text) and who can see it as a summary (Access). The facts and metadata are loaded once per document
+/// (Text) and who can see it (Access: a summary, and for people with Manage the list, SEC-1). The facts and
+/// metadata are loaded once per document
 /// (again after a failure); the page text follows the shown page while the Text tab is open, and an answer
 /// for a page no longer shown is dropped.
 /// </summary>
@@ -42,7 +43,23 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     _apiClient = apiClient;
     BundleId = bundleId;
     _zone = zone ?? TimeZoneInfo.Local;
+    AccessList = new AccessListViewModel(apiClient, bundleId);
+    // The list lives as long as the inspector, so the handler needs no unsubscribing.
+    AccessList.PropertyChanged += (_, e) =>
+    {
+      if (e.PropertyName == nameof(AccessListViewModel.Summary) && AccessList.Summary is { } summary)
+      {
+        AccessSentence = InspectorFormat.AccessSentence(summary);
+      }
+    };
   }
+
+  /// <summary>The access list; shown and loaded only when <see cref="CanManageAccess"/>.</summary>
+  public AccessListViewModel AccessList { get; }
+
+  /// <summary><c>true</c> when the user may see and change who has access (from the facts).</summary>
+  [ObservableProperty]
+  public partial bool CanManageAccess { get; private set; }
 
   /// <summary>The bundle the inspector describes.</summary>
   public Guid BundleId { get; }
@@ -92,7 +109,7 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
   /// <summary>"Show all 14 keys".</summary>
   public string ShowAllMetadataText => InspectorFormat.ShowAllText(_allMetadataRows.Count);
 
-  /// <summary>The Access tab's sentence, e.g. "Shared with 2 roles, 1 department and 1 person"; empty before the facts arrive.</summary>
+  /// <summary>The Access tab's sentence, e.g. "Shared with 1 person and 2 groups"; empty before the facts arrive.</summary>
   [ObservableProperty]
   public partial string AccessSentence { get; private set; } = string.Empty;
 
@@ -180,7 +197,7 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
   private Task SelectTabAsync(InspectorTab tab)
   {
     SelectedTab = tab;
-    return RefreshPageTextAsync();
+    return Task.WhenAll(RefreshPageTextAsync(), RefreshAccessListAsync());
   }
 
   /// <summary>Shows every metadata row.</summary>
@@ -268,6 +285,8 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     Title = details.DisplayTitle;
     StatusLine = InspectorFormat.StatusLine(details.Text);
     AccessSentence = InspectorFormat.AccessSentence(details.Access);
+    CanManageAccess = details.CanManageAccess;
+    _ = RefreshAccessListAsync();
 
     DocumentRows.Clear();
     DocumentRows.Add(new InspectorRow("Number", details.DocumentNumber.ToString(CultureInfo.InvariantCulture)));
@@ -315,6 +334,12 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     OnPropertyChanged(nameof(ShowAllMetadataText));
     ShowAllMetadataCommand.NotifyCanExecuteChanged();
   }
+
+  // The list is loaded the first time the Access tab shows for someone who may manage access.
+  private Task RefreshAccessListAsync() =>
+    _disposed || !CanManageAccess || SelectedTab != InspectorTab.Access || AccessList.IsLoaded || AccessList.IsBusy
+      ? Task.CompletedTask
+      : AccessList.LoadAsync();
 
   private async Task RefreshPageTextAsync()
   {

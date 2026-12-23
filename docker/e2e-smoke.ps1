@@ -9,8 +9,8 @@
 #   dotnet run --project src\Scrinium.Processing
 #
 # Usage:
-#   .\docker\e2e-smoke.ps1                         # devuser, API on http://localhost:5233
-#   .\docker\e2e-smoke.ps1 -ApiUrl http://localhost:5000 -User devadmin
+#   .\docker\e2e-smoke.ps1                         # user, API on http://localhost:5233
+#   .\docker\e2e-smoke.ps1 -ApiUrl http://localhost:5000 -User admin
 #
 # Exits 0 when every check passes, 1 otherwise.
 
@@ -45,13 +45,18 @@ function Get-JwtClaims([string] $jwt) {
   return [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
 }
 
-# Same mapping as AccessTokens.FromClaims: sub -> user_, role -> role_, department -> dept_.
+# The caller's internal tokens, as the API resolves them (SEC-3): the user's principal (found by issuer and
+# subject) as u_<id>, then g_<id> for each group in its memberships. Roles never reach an ACL, so they are left out.
 function Get-AccessTokens($claims) {
+  $principalId = Invoke-Psql "SELECT ""Id"" FROM ""Principals"" WHERE ""Kind"" = 'User' AND ""Issuer"" = '$($claims.iss)' AND ""ExternalId"" = '$($claims.sub)';"
+  if (-not $principalId) {
+    throw "No principal for '$($claims.preferred_username)': the API creates it on the first signed-in request."
+  }
   $tokens = [System.Collections.Generic.List[string]]::new()
-  $tokens.Add("user_$($claims.sub)")
-  foreach ($role in @($claims.role)) { if ($role) { $tokens.Add("role_$role") } }
-  foreach ($dept in @($claims.department)) { if ($dept) { $tokens.Add("dept_$dept") } }
-  return $tokens
+  $tokens.Add('u_' + $principalId.Replace('-', ''))
+  $groups = Invoke-Psql "SELECT replace(""GroupId""::text, '-', '') FROM ""Memberships"" WHERE ""PrincipalId"" = '$principalId' ORDER BY 1;"
+  foreach ($group in ($groups -split "`r?`n")) { if ($group) { $tokens.Add("g_$group") } }
+  return [pscustomobject]@{ PrincipalId = $principalId; Tokens = $tokens }
 }
 
 # Sheet documents of one bundle that the given tokens may see, with the same access filter as
@@ -92,8 +97,6 @@ function Invoke-Psql([string] $sql) {
 # 1. Token
 $token = if ($User) { & "$PSScriptRoot\get-dev-token.ps1" -User $User -Quiet } else { & "$PSScriptRoot\get-dev-token.ps1" -Quiet }
 $claims = Get-JwtClaims $token
-$tokens = Get-AccessTokens $claims
-Write-Host "User '$($claims.preferred_username)' has tokens: $($tokens -join ', ')" -ForegroundColor Cyan
 
 # 2. Upload a unique PDF (unique content, so ingestion stores a new source file instead of reusing one).
 $runId = [Guid]::NewGuid().ToString('N')
@@ -123,6 +126,12 @@ if ($statusCode -ne '202') {
   exit 1
 }
 
+# The upload was the user's first signed-in request of the run, so the principal and memberships exist now.
+$caller = Get-AccessTokens $claims
+$principalId = $caller.PrincipalId
+$tokens = $caller.Tokens
+Write-Host "User '$($claims.preferred_username)' is principal $principalId with tokens: $($tokens -join ', ')" -ForegroundColor Cyan
+
 $accepted = $body | ConvertFrom-Json
 $bundleId = [string]$accepted.bundleId
 $jobId = [string]$accepted.jobId
@@ -151,8 +160,8 @@ $documentNumber = $bundleSheets.documentNumber
 Write-Host "Bundle $bundleId is document $documentNumber." -ForegroundColor Cyan
 Write-Check (($documentNumber -is [long] -or $documentNumber -is [int]) -and $documentNumber -eq $accepted.documentNumber) "GET /api/bundles/{id}/sheets returns the documentNumber the upload was given (got '$documentNumber')"
 Write-Check ($null -eq $bundleSheets.PSObject.Properties['name']) 'The bundle sheet list has no name'
-$withUploadFacts = [int](Invoke-Psql "SELECT count(*) FROM ""Sheets"" WHERE ""BundleId"" = '$bundleId' AND ""UploadedAt"" IS NOT NULL AND ""UploadedBy"" = '$($claims.sub)';")
-Write-Check ($withUploadFacts -eq $sheetCount) "Every sheet has UploadedAt and the token's subject as UploadedBy (got $withUploadFacts of $sheetCount)"
+$withUploadFacts = [int](Invoke-Psql "SELECT count(*) FROM ""Sheets"" WHERE ""BundleId"" = '$bundleId' AND ""UploadedAt"" IS NOT NULL AND ""UploadedBy"" = '$principalId';")
+Write-Check ($withUploadFacts -eq $sheetCount) "Every sheet has UploadedAt and the user's principal as UploadedBy (got $withUploadFacts of $sheetCount)"
 
 # 3. Wait for the Worker to drain the outbox and index every sheet.
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
@@ -270,7 +279,7 @@ $keeping = @(
   , @((Format-Param 'fileMeta' 'pdf.encrypted=false'))
   , @((Format-Param 'fileMeta' 'xmptpg.npages=3'))
   , @((Format-Param 'uploadedFrom' $today))
-  , @((Format-Param 'uploadedBy' "$($claims.sub)"))
+  , @((Format-Param 'uploadedBy' "$principalId"))
 )
 foreach ($filter in $keeping) {
   Write-Check (Test-FindsBundle (Invoke-Search (@(Format-Query $runId) + $filter))) "$($filter -join '&') keeps the bundle"

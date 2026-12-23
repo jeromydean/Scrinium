@@ -29,6 +29,15 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer");
+
                     b.Property<string>("PrincipalToken")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -37,9 +46,18 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ResourceId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("Source")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("SourceRuleId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("ResourceId");
+                    b.HasIndex("PrincipalToken", "Level");
+
+                    b.HasIndex("ResourceId", "PrincipalToken")
+                        .IsUnique();
 
                     b.ToTable("Acls");
                 });
@@ -52,10 +70,8 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("CreatedBy")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)");
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
 
                     b.Property<long>("DocumentNumber")
                         .HasColumnType("bigint");
@@ -130,10 +146,8 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UploadedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("UploadedBy")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)");
+                    b.Property<Guid>("UploadedBy")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
@@ -185,6 +199,29 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.ToTable("IngestionJobEvents");
                 });
 
+            modelBuilder.Entity("Scrinium.Core.Models.Membership", b =>
+                {
+                    b.Property<Guid>("PrincipalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("PrincipalId", "GroupId");
+
+                    b.HasIndex("GroupId");
+
+                    b.ToTable("Memberships");
+                });
+
             modelBuilder.Entity("Scrinium.Core.Models.OutboxDelivery", b =>
                 {
                     b.Property<Guid>("MessageId")
@@ -227,7 +264,24 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("ActorKind")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ActorPrincipalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ClientId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
                     b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Payload")
@@ -264,6 +318,50 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.HasKey("SourceFileId", "SourceIndex");
 
                     b.ToTable("PageTexts");
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.Principal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("ExternalId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("Issuer")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind", "Issuer", "ExternalId")
+                        .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("Kind", "Issuer", "ExternalId"), false);
+
+                    b.ToTable("Principals");
                 });
 
             modelBuilder.Entity("Scrinium.Core.Models.RenditionRequest", b =>
@@ -309,6 +407,38 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.ToTable("RenditionRequests");
                 });
 
+            modelBuilder.Entity("Scrinium.Core.Models.RoleMapping", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PrincipalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PrincipalId");
+
+                    b.HasIndex("RoleId", "PrincipalId")
+                        .IsUnique();
+
+                    b.ToTable("RoleMappings");
+                });
+
             modelBuilder.Entity("Scrinium.Core.Models.Sheet", b =>
                 {
                     b.Property<Guid>("Id")
@@ -329,10 +459,8 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UploadedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("UploadedBy")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)");
+                    b.Property<Guid>("UploadedBy")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
@@ -435,25 +563,6 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.ToTable("Tags");
                 });
 
-            modelBuilder.Entity("Scrinium.Core.Models.User", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Email")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)");
-
-                    b.Property<string>("Username")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("Users");
-                });
-
             modelBuilder.Entity("Scrinium.Core.Models.Acl", b =>
                 {
                     b.HasOne("Scrinium.Core.Models.Bundle", null)
@@ -481,6 +590,21 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Scrinium.Core.Models.Membership", b =>
+                {
+                    b.HasOne("Scrinium.Core.Models.Principal", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Scrinium.Core.Models.Principal", null)
+                        .WithMany()
+                        .HasForeignKey("PrincipalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Scrinium.Core.Models.OutboxDelivery", b =>
                 {
                     b.HasOne("Scrinium.Core.Models.OutboxMessage", null)
@@ -504,6 +628,21 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.HasOne("Scrinium.Core.Models.SourceFile", null)
                         .WithMany()
                         .HasForeignKey("SourceFileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.RoleMapping", b =>
+                {
+                    b.HasOne("Scrinium.Core.Models.Principal", null)
+                        .WithMany()
+                        .HasForeignKey("PrincipalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Scrinium.Core.Models.Principal", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

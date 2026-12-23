@@ -2,6 +2,7 @@ using Moq;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Services;
 
@@ -20,7 +21,7 @@ public class BundleReaderTests
   private readonly Mock<IRenditionRequestRepository> _renditionRequests = new();
   private readonly Identity _sourceFileId = Identity.FromGuid(Guid.NewGuid());
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
-  private const string Uploader = "alice";
+  private static readonly Identity Uploader = TestPrincipals.Alice;
   private long _lastNumber = 10422;
 
   [Fact]
@@ -219,7 +220,7 @@ public class BundleReaderTests
   [Fact]
   public async Task GetDetailsAsync_VisibleBundleOfTwoFiles_ReturnsFactsFilesTextCountsAndAccessCounts()
   {
-    Bundle bundle = SetupBundle(["dept_finance", "role_clerk", "role_audit", "user_alice"]);
+    Bundle bundle = SetupBundle(["dept_finance", "g_clerk", "g_audit", "user_alice", "u_bob"]);
     SourceFile second = CreateFile("Second.pdf", pageCount: 1);
     SourceFile first = CreateFile("First.pdf", pageCount: 2);
     SetupFiles(first, second);
@@ -239,7 +240,7 @@ public class BundleReaderTests
     Assert.Equal(["First.pdf", "Second.pdf"], details.Files.Select(f => f.FileName));
     Assert.Equal(new BundleFile(first.Id, "First.pdf", ContentTypes.Pdf, 100, 2), details.Files[0]);
     Assert.Equal(new PageTextCounts(1, 1, 1), details.Text);
-    Assert.Equal(new Core.Security.AccessSummary(Roles: 2, Departments: 1, People: 1, Other: 0), details.Access);
+    Assert.Equal(new Core.Security.AccessSummary(People: 1, Groups: 2, Roles: 0, Other: 2), details.Access);
   }
 
   [Fact]
@@ -386,7 +387,7 @@ public class BundleReaderTests
   private Bundle SetupBundle(string[] aclTokens)
   {
     Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), ++_lastNumber, UploadedAt, Uploader);
-    bundle.SetAllowedAccessTokens(aclTokens);
+    bundle.SetAccess(AccessEntry.ForTokens(aclTokens, AccessLevel.Manage, AclSource.Person));
     _bundles.Setup(b => b.GetByIdAsync(bundle.Id, It.IsAny<CancellationToken>())).ReturnsAsync(bundle);
     return bundle;
   }

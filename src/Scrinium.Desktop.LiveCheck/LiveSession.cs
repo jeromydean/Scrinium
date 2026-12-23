@@ -77,6 +77,11 @@ public sealed class LiveSession
   /// <summary>The tokens the run started with and the store holding the current ones, or <c>null</c> when not given.</summary>
   public LiveTokens? Tokens { get; init; }
 
+  /// <summary>
+  /// A second dev user, signed in on their own API client (SEC-1), or <c>null</c> when no witness token was given.
+  /// </summary>
+  public LiveWitness? Witness { get; init; }
+
   /// <summary>The current time from the session's clock.</summary>
   public DateTimeOffset UtcNow => _timeProvider.GetUtcNow();
 

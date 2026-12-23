@@ -2,9 +2,11 @@ using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
@@ -24,7 +26,7 @@ public sealed class IngestionHarness : IDisposable
   public const string Worker = "test-worker";
 
   /// <summary>The default uploader.</summary>
-  public const string Uploader = "alice";
+  public static readonly Identity Uploader = TestPrincipals.Alice;
 
   /// <summary>The default caller tokens.</summary>
   public static readonly string[] CallerTokens = ["user_alice"];
@@ -68,6 +70,7 @@ public sealed class IngestionHarness : IDisposable
       Jobs,
       numbers ?? Numbers,
       Ids,
+      TestActors.PersonOrigin,
       Time,
       NullLogger<DocumentIngestionService>.Instance);
 
@@ -117,19 +120,20 @@ public sealed class IngestionHarness : IDisposable
       new SplitStage(Db, blobs, sourceFiles, jobs, pageSplitter, options),
       new ExtractStage(Db, blobs, sourceFiles, jobs, extractor ?? new MockFileMetadataExtractor(), pageTextExtractor ?? PageTexts, options, NullLogger<ExtractStage>.Instance),
       new OcrStage(Db, blobs, sourceFiles, jobs, ocr ?? Ocr, pageSplitter, LayerWriter, Time, options, NullLogger<OcrStage>.Instance),
-      new AttachStage(Db, sourceFiles, bundles, sheets, outbox, jobs, Ids, Time, options),
+      new AttachStage(Db, sourceFiles, bundles, sheets, outbox, jobs, Ids, new FixedRequestOrigin(TestActors.System), Time, options),
       Time,
       options,
       PipelineLogger);
   }
 
   /// <summary>Uploads a file; different content per call by default, so uploads are not de-duplicated by accident.</summary>
-  public async Task<IngestionAccepted> UploadAsync(string fileName, Identity? bundleId = null, string[]? tokens = null, byte[]? content = null, string uploadedBy = Uploader, string contentType = ContentTypes.Pdf)
+  public async Task<IngestionAccepted> UploadAsync(string fileName, Identity? bundleId = null, string[]? tokens = null, byte[]? content = null, Identity? uploadedBy = null, string contentType = ContentTypes.Pdf)
   {
     content ??= Encoding.UTF8.GetBytes("%PDF-1.4 file " + Interlocked.Increment(ref _fileCounter));
     using (MemoryStream stream = new(content))
     {
-      return await Upload.IngestDocumentAsync(stream, fileName, contentType, bundleId, tokens ?? CallerTokens, uploadedBy, TestContext.Current.CancellationToken);
+      string[] callerTokens = tokens ?? CallerTokens;
+      return await Upload.IngestDocumentAsync(stream, fileName, contentType, bundleId, new Uploader(uploadedBy ?? Uploader, callerTokens, AccessEntry.ForTokens(callerTokens, AccessLevel.Manage, AclSource.UploadDefault)), TestContext.Current.CancellationToken);
     }
   }
 
@@ -153,7 +157,7 @@ public sealed class IngestionHarness : IDisposable
   }
 
   /// <summary>Uploads and processes a file; returns the bundle id.</summary>
-  public async Task<Identity> IngestAsync(string fileName, Identity? bundleId = null, string[]? tokens = null, byte[]? content = null, string uploadedBy = Uploader)
+  public async Task<Identity> IngestAsync(string fileName, Identity? bundleId = null, string[]? tokens = null, byte[]? content = null, Identity? uploadedBy = null)
   {
     IngestionAccepted accepted = await UploadAsync(fileName, bundleId, tokens, content, uploadedBy);
     await ProcessAllAsync();

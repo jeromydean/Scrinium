@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
@@ -215,7 +216,7 @@ public class WorkerTests
 
   private static OutboxMessage[] NewMessages(int count) =>
     Enumerable.Range(0, count)
-      .Select(_ => new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc)))
+      .Select(_ => new OutboxMessage(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc), TestActors.System, new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc)))
       .ToArray();
 
   private async Task RunUntilAsync(Func<Task> condition)

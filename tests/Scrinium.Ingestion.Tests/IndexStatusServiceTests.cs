@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
@@ -73,7 +74,7 @@ public sealed class IndexStatusServiceTests : IDisposable
   private async Task<Identity> AddAsync(DateTime createdAt)
   {
     Identity id = Identity.FromGuid(Guid.NewGuid());
-    Db.OutboxMessages.Add(new OutboxMessage(id, OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(id), createdAt));
+    Db.OutboxMessages.Add(new OutboxMessage(id, OutboxMessageTypes.SheetIndexed, OutboxPayload.ForEntity(id), createdAt, TestActors.System, createdAt));
     await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
     Db.ChangeTracker.Clear();
     return id;

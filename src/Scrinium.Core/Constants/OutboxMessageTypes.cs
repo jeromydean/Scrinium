@@ -17,4 +17,17 @@ public static class OutboxMessageTypes
   /// removed. The payload is <see cref="Outbox.OutboxPayload.ForEntity"/> with the bundle id.
   /// </summary>
   public const string BundleIndexed = "BundleIndexed";
+
+  /// <summary>
+  /// A role mapping was added or removed by an admin (POC-3 slice 2). Nothing consumes it yet: it is the
+  /// record AUDIT-1 will read. The payload is <see cref="Outbox.OutboxPayload.ForEntity"/> with the mapping id.
+  /// </summary>
+  public const string RoleMappingChanged = "RoleMappingChanged";
+
+  /// <summary>
+  /// A person changed a bundle's ACL (POC-3 slice 3). Nothing consumes it yet: it is the record AUDIT-1 will
+  /// read (the index follows the <see cref="BundleIndexed"/> sent with it). The payload is
+  /// <see cref="Outbox.OutboxPayload.ForEntity"/> with the bundle id.
+  /// </summary>
+  public const string BundleAccessChanged = "BundleAccessChanged";
 }

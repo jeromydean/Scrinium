@@ -291,7 +291,7 @@ public sealed class IngestionJobRepository : IIngestionJobRepository
     ArgumentOutOfRangeException.ThrowIfLessThan(query.Limit, 1);
     ArgumentOutOfRangeException.ThrowIfGreaterThan(query.Limit, UploadListQuery.MaxLimit);
 
-    IQueryable<IngestionJob> jobs = Filtered(Visible(query.CallerTokens, query.CallerSubject), query.Filter, query.CallerSubject);
+    IQueryable<IngestionJob> jobs = Filtered(Visible(query.Viewer), query.Filter, query.Viewer.PrincipalId);
     int skip = 0;
     if (query.After is { } after)
     {
@@ -300,7 +300,7 @@ public sealed class IngestionJobRepository : IIngestionJobRepository
       skip = after.Skip;
     }
 
-    List<UploadListEntry> entries = await WithFacts(jobs, newestFirst: true).Skip(skip).Take(query.Limit + 1).ToListAsync(ct);
+    List<UploadListEntry> entries = await WithFacts(jobs, query.Viewer, newestFirst: true).Skip(skip).Take(query.Limit + 1).ToListAsync(ct);
     if (entries.Count <= query.Limit)
     {
       return new UploadListPage(entries, null);
@@ -313,19 +313,21 @@ public sealed class IngestionJobRepository : IIngestionJobRepository
     return new UploadListPage(entries, new UploadCursor(lastAt, previous + ties));
   }
 
-  public async Task<UploadListEntry?> FindVisibleAsync(Identity jobId, IReadOnlyList<string> callerTokens, string? callerSubject, CancellationToken ct = default)
+  public async Task<UploadListEntry?> FindVisibleAsync(Identity jobId, UploadViewer viewer, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(jobId);
-    return await WithFacts(Visible(callerTokens, callerSubject).Where(j => j.Id == jobId), newestFirst: false).SingleOrDefaultAsync(ct);
+    ArgumentNullException.ThrowIfNull(viewer);
+    return await WithFacts(Visible(viewer).Where(j => j.Id == jobId), viewer, newestFirst: false).SingleOrDefaultAsync(ct);
   }
 
-  public async Task<UploadCounts> CountAsync(IReadOnlyList<string> callerTokens, string? callerSubject, CancellationToken ct = default)
+  public async Task<UploadCounts> CountAsync(UploadViewer viewer, CancellationToken ct = default)
   {
-    IQueryable<IngestionJob> visible = Visible(callerTokens, callerSubject);
+    ArgumentNullException.ThrowIfNull(viewer);
+    IQueryable<IngestionJob> visible = Visible(viewer);
     int all = await visible.CountAsync(ct);
-    int inProgress = await Filtered(visible, UploadListFilter.InProgress, callerSubject).CountAsync(ct);
-    int failed = await Filtered(visible, UploadListFilter.Failed, callerSubject).CountAsync(ct);
-    int mine = await Filtered(visible, UploadListFilter.Mine, callerSubject).CountAsync(ct);
+    int inProgress = await Filtered(visible, UploadListFilter.InProgress, viewer.PrincipalId).CountAsync(ct);
+    int failed = await Filtered(visible, UploadListFilter.Failed, viewer.PrincipalId).CountAsync(ct);
+    int mine = await Filtered(visible, UploadListFilter.Mine, viewer.PrincipalId).CountAsync(ct);
     return new UploadCounts(all, inProgress, failed, mine);
   }
 
@@ -383,42 +385,57 @@ public sealed class IngestionJobRepository : IIngestionJobRepository
     return updated == 1 ? candidate : null;
   }
 
-  // The rule of UploadStatus.From as a query: the bundle grants one of the caller's tokens, or the bundle
-  // is gone and the caller uploaded it.
-  private IQueryable<IngestionJob> Visible(IReadOnlyList<string> callerTokens, string? callerSubject)
+  // The rule of UploadStatus.From as a query: the caller uploaded it, or the bundle grants one of the
+  // caller's tokens; with uploads.view-all, every upload.
+  private IQueryable<IngestionJob> Visible(UploadViewer viewer)
   {
-    ArgumentNullException.ThrowIfNull(callerTokens);
-    List<string> tokens = callerTokens.ToList();
-    return _dbContext.IngestionJobs.AsNoTracking().Where(j =>
-      _dbContext.Acls.Any(a => a.ResourceId == j.BundleId && tokens.Contains(a.PrincipalToken))
-      || (callerSubject != null && j.UploadedBy == callerSubject && !_dbContext.Bundles.Any(b => b.Id == j.BundleId)));
+    IQueryable<IngestionJob> jobs = _dbContext.IngestionJobs.AsNoTracking();
+    if (viewer.SeesAll)
+    {
+      return jobs;
+    }
+
+    Identity callerId = viewer.PrincipalId;
+    List<string> tokens = viewer.Tokens.ToList();
+    return jobs.Where(j =>
+      j.UploadedBy == callerId
+      || _dbContext.Acls.Any(a => a.ResourceId == j.BundleId && tokens.Contains(a.PrincipalToken)));
   }
 
-  private static IQueryable<IngestionJob> Filtered(IQueryable<IngestionJob> jobs, UploadListFilter filter, string? callerSubject) => filter switch
+  private static IQueryable<IngestionJob> Filtered(IQueryable<IngestionJob> jobs, UploadListFilter filter, Identity callerId) => filter switch
   {
     UploadListFilter.All => jobs,
     UploadListFilter.InProgress => jobs.Where(j => j.Stage != IngestionStage.Done && j.Stage != IngestionStage.Failed),
     UploadListFilter.Failed => jobs.Where(j => j.Stage == IngestionStage.Failed),
-    UploadListFilter.Mine => callerSubject is null ? jobs.Where(j => false) : jobs.Where(j => j.UploadedBy == callerSubject),
+    UploadListFilter.Mine => jobs.Where(j => j.UploadedBy == callerId),
     _ => throw new ArgumentOutOfRangeException(nameof(filter), filter, "Unknown upload filter."),
   };
 
-  // The file's facts (the page count of its conversion, if it has one) and the bundle's number; ordered
-  // before the projection, which the database can't order by.
-  private IQueryable<UploadListEntry> WithFacts(IQueryable<IngestionJob> jobs, bool newestFirst)
+  // The file's facts (the page count of its conversion, if it has one), the bundle's number, and whether the
+  // caller may read the bundle (else its file name is hidden); ordered before the projection, which the
+  // database can't order by.
+  private IQueryable<UploadListEntry> WithFacts(IQueryable<IngestionJob> jobs, UploadViewer viewer, bool newestFirst)
   {
+    List<string> tokens = viewer.Tokens.ToList();
     var rows =
       from j in jobs
       join f in _dbContext.SourceFiles on j.SourceFileId equals f.Id
       from c in _dbContext.SourceFiles.Where(c => c.ConvertedFromId == f.Id).DefaultIfEmpty()
       from b in _dbContext.Bundles.Where(b => b.Id == j.BundleId).DefaultIfEmpty()
-      select new { Job = j, File = f, ConversionPages = c != null ? c.PageCount : null, Number = b != null ? (long?)b.DocumentNumber : null };
+      select new
+      {
+        Job = j,
+        File = f,
+        ConversionPages = c != null ? c.PageCount : null,
+        Number = b != null ? (long?)b.DocumentNumber : null,
+        CanRead = _dbContext.Acls.Any(a => a.ResourceId == j.BundleId && tokens.Contains(a.PrincipalToken)),
+      };
     if (newestFirst)
     {
       rows = rows.OrderByDescending(r => r.Job.CreatedAt).ThenByDescending(r => r.Job.Id);
     }
 
-    return rows.Select(r => new UploadListEntry(r.Job, r.File.FileName, r.File.ContentType, r.File.SizeBytes, r.ConversionPages ?? r.File.PageCount, r.Number));
+    return rows.Select(r => new UploadListEntry(r.Job, r.File.FileName, r.File.ContentType, r.File.SizeBytes, r.ConversionPages ?? r.File.PageCount, r.Number, r.CanRead));
   }
 
   private async Task<bool> UpdateWithEventAsync(Identity jobId, Func<Task<int>> update, IngestionJobEventKind kind, IngestionStage? stage, string? detail, DateTime now, CancellationToken ct)

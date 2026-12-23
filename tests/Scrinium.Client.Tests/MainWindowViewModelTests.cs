@@ -485,14 +485,14 @@ public class MainWindowViewModelTests
     apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
     Mock<ISignInFlow> flow = new();
     flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SignInResult("access-123", TimeSpan.FromHours(1), TestTokens.IdToken("devuser")));
+      .ReturnsAsync(new SignInResult("access-123", TimeSpan.FromHours(1), TestTokens.IdToken("user")));
     MainWindowViewModel viewModel = CreateViewModel(apiClient, flow);
 
     await viewModel.SignInCommand.ExecuteAsync(null);
 
     Assert.True(viewModel.IsSignedIn);
     Assert.False(viewModel.IsSignedOut);
-    Assert.Equal("Signed in as devuser", viewModel.SignedInAs);
+    Assert.Equal("Signed in as user", viewModel.SignedInAs);
     Assert.Equal(ApiStatus.Reachable, viewModel.Status);
     apiClient.Verify(c => c.ProbeAsync(It.IsAny<CancellationToken>()), Times.Once);
   }
@@ -585,7 +585,7 @@ public class MainWindowViewModelTests
       .ReturnsAsync(ApiStatus.SignInRequired);
     Mock<ISignInFlow> flow = new();
     flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SignInResult("access-123", null, TestTokens.IdToken("devuser")));
+      .ReturnsAsync(new SignInResult("access-123", null, TestTokens.IdToken("user")));
     MainWindowViewModel viewModel = CreateViewModel(apiClient, flow);
     await viewModel.SignInCommand.ExecuteAsync(null);
 
@@ -607,7 +607,7 @@ public class MainWindowViewModelTests
     tokenClient.Setup(c => c.RefreshAsync("refresh-1", It.IsAny<CancellationToken>())).ReturnsAsync(TokenRefreshResult.SessionEnded("invalid_grant"));
     Mock<ISignInFlow> flow = new();
     flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SignInResult("access-1", TimeSpan.FromMinutes(5), TestTokens.IdToken("devuser"), "refresh-1"));
+      .ReturnsAsync(new SignInResult("access-1", TimeSpan.FromMinutes(5), TestTokens.IdToken("user"), "refresh-1"));
     AuthenticationService auth = CreateAuthentication(flow, tokenClient, time);
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.SetupSequence(c => c.ProbeAsync(It.IsAny<CancellationToken>()))
@@ -642,7 +642,7 @@ public class MainWindowViewModelTests
     tokenClient.Setup(c => c.RevokeAsync("refresh-1", It.IsAny<CancellationToken>())).Returns(revocation.Task);
     Mock<ISignInFlow> flow = new();
     flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SignInResult("access-1", TimeSpan.FromHours(1), TestTokens.IdToken("devuser"), "refresh-1"));
+      .ReturnsAsync(new SignInResult("access-1", TimeSpan.FromHours(1), TestTokens.IdToken("user"), "refresh-1"));
     Mock<IScriniumApiClient> apiClient = new();
     MainWindowViewModel viewModel = CreateViewModel(apiClient, CreateAuthentication(flow, tokenClient, new FakeTimeProvider()));
     await viewModel.SignInCommand.ExecuteAsync(null);
@@ -699,7 +699,7 @@ public class MainWindowViewModelTests
   }
 
   [Theory]
-  [InlineData("devuser", "D")]
+  [InlineData("user", "U")]
   [InlineData("jane.doe", "JD")]
   [InlineData("Jane Mary Doe", "JM")]
   [InlineData("j-doe", "JD")]
@@ -721,7 +721,7 @@ public class MainWindowViewModelTests
     Assert.Null(viewModel.UserInitials);
 
     await viewModel.SignInCommand.ExecuteAsync(null);
-    Assert.Equal("D", viewModel.UserInitials);
+    Assert.Equal("U", viewModel.UserInitials);
 
     await viewModel.SignOutCommand.ExecuteAsync(null);
     Assert.Null(viewModel.UserInitials);
@@ -929,7 +929,7 @@ public class MainWindowViewModelTests
   {
     Mock<ISignInFlow> flow = new();
     flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SignInResult("access-123", null, TestTokens.IdToken("devuser")));
+      .ReturnsAsync(new SignInResult("access-123", null, TestTokens.IdToken("user")));
     return flow;
   }
 

@@ -15,15 +15,18 @@ public sealed partial class SearchIndexRebuilder
 
   private readonly ISearchSchemaInitializer _schema;
   private readonly IOutboxRepository _outbox;
+  private readonly IRequestOrigin _origin;
   private readonly ILogger<SearchIndexRebuilder> _logger;
 
-  public SearchIndexRebuilder(ISearchSchemaInitializer schema, IOutboxRepository outbox, ILogger<SearchIndexRebuilder> logger)
+  public SearchIndexRebuilder(ISearchSchemaInitializer schema, IOutboxRepository outbox, IRequestOrigin origin, ILogger<SearchIndexRebuilder> logger)
   {
     ArgumentNullException.ThrowIfNull(schema);
     ArgumentNullException.ThrowIfNull(outbox);
+    ArgumentNullException.ThrowIfNull(origin);
     ArgumentNullException.ThrowIfNull(logger);
     _schema = schema;
     _outbox = outbox;
+    _origin = origin;
     _logger = logger;
   }
 
@@ -35,7 +38,7 @@ public sealed partial class SearchIndexRebuilder
     LogResetting(_logger);
     await _schema.ResetAsync(ct);
 
-    int queued = await _outbox.AddIndexMessagesForAllAsync(BatchSize, ct);
+    int queued = await _outbox.AddIndexMessagesForAllAsync(BatchSize, await _origin.GetActorAsync(ct), ct);
     LogQueued(_logger, queued);
     return queued;
   }

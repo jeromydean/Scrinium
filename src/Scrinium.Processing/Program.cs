@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Interfaces;
+using Scrinium.Infrastructure.Audit;
 using Scrinium.Infrastructure.Conversion.Gotenberg;
 using Scrinium.Infrastructure.Extraction.Tika;
 using Scrinium.Infrastructure.Http;
@@ -55,6 +57,10 @@ public static class Program
     builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
     builder.Services.AddScoped<IIngestionJobRepository, IngestionJobRepository>();
     builder.Services.AddScoped<IRenditionRequestRepository, RenditionRequestRepository>();
+    builder.Services.AddScoped<IPrincipalRepository, PrincipalRepository>();
+
+    // The actor of everything the processing worker writes (AUDIT-0).
+    builder.Services.AddSystemRequestOrigin(SystemProcesses.Processing, "Scrinium processing worker");
 
     // 3. Storage - SeaweedFS
     builder.Services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>

@@ -89,7 +89,8 @@ public sealed class BundleReader : IBundleReader
       sheets.Count,
       files,
       PageTextCounts.From(sheets),
-      AccessSummary.From(bundle.AllowedAccessTokens));
+      AccessSummary.From(bundle.AllowedAccessTokens),
+      AccessDecision.Allows(AccessDecision.LevelFor(bundle.AccessEntries, callerTokens), AccessLevel.Manage));
   }
 
   /// <inheritdoc />
@@ -240,6 +241,6 @@ public sealed class BundleReader : IBundleReader
   private async Task<Bundle?> LoadVisibleBundleAsync(Identity bundleId, IReadOnlyList<string> callerTokens, CancellationToken ct)
   {
     Bundle? bundle = await _bundles.GetByIdAsync(bundleId, ct);
-    return bundle is null || !AccessTokens.Grants(bundle.AllowedAccessTokens, callerTokens) ? null : bundle;
+    return bundle is null || !PrincipalTokens.Grants(bundle.AllowedAccessTokens, callerTokens) ? null : bundle;
   }
 }

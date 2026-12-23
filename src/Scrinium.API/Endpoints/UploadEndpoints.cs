@@ -31,8 +31,6 @@ public static class UploadEndpoints
   /// <summary>The 409 detail when the upload's bundle is gone.</summary>
   public const string BundleGoneDetail = "The document this upload was added to no longer exists.";
 
-  private const string NoAccessTokensDetail = "An authenticated user with at least one access token is required.";
-
   /// <summary>Maps the endpoints.</summary>
   public static void MapUploadEndpoints(this IEndpointRouteBuilder app)
   {
@@ -65,14 +63,8 @@ public static class UploadEndpoints
     }
   }
 
-  private static async Task<IResult> ListAsync(HttpContext context, IIngestionJobRepository jobs, IIndexStatusService indexStatus, string? filter, string? after, int? limit)
+  private static async Task<IResult> ListAsync(HttpContext context, ICurrentPrincipal caller, IIngestionJobRepository jobs, IIndexStatusService indexStatus, string? filter, string? after, int? limit)
   {
-    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
-    if (tokens.Count == 0)
-    {
-      return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
-    }
-
     if (!TryParseFilter(filter, out UploadListFilter parsedFilter))
     {
       return Results.Problem(BadFilterDetail, statusCode: StatusCodes.Status400BadRequest);
@@ -90,28 +82,21 @@ public static class UploadEndpoints
       return Results.Problem(BadCursorDetail, statusCode: StatusCodes.Status400BadRequest);
     }
 
-    string? subject = AccessTokens.FindSubject(context.User);
+    UploadViewer viewer = ViewerOf(caller);
     CancellationToken ct = context.RequestAborted;
-    UploadListPage page = await jobs.ListAsync(new UploadListQuery(tokens, subject, parsedFilter, cursor, pageSize), ct);
-    UploadCounts counts = await jobs.CountAsync(tokens, subject, ct);
+    UploadListPage page = await jobs.ListAsync(new UploadListQuery(viewer, parsedFilter, cursor, pageSize), ct);
+    UploadCounts counts = await jobs.CountAsync(viewer, ct);
     IndexStatus status = await indexStatus.GetAsync(ct);
     return Results.Ok(new UploadListResponse(
-      page.Items.Select(e => UploadItemResponse.From(e, status, subject)).ToList(),
+      page.Items.Select(e => UploadItemResponse.From(e, status, caller.PrincipalId, MayRetryAll(caller))).ToList(),
       page.Next?.Encode(),
       new UploadCountsResponse(counts.All, counts.InProgress, counts.Failed, counts.Mine)));
   }
 
-  private static async Task<IResult> GetAsync(HttpContext context, IIngestionJobRepository jobs, IIndexStatusService indexStatus, Guid jobId)
+  private static async Task<IResult> GetAsync(HttpContext context, ICurrentPrincipal caller, IIngestionJobRepository jobs, IIndexStatusService indexStatus, Guid jobId)
   {
-    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
-    if (tokens.Count == 0)
-    {
-      return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
-    }
-
-    string? subject = AccessTokens.FindSubject(context.User);
     CancellationToken ct = context.RequestAborted;
-    UploadListEntry? entry = await jobs.FindVisibleAsync(Identity.FromGuid(jobId), tokens, subject, ct);
+    UploadListEntry? entry = await jobs.FindVisibleAsync(Identity.FromGuid(jobId), ViewerOf(caller), ct);
     if (entry is null)
     {
       return Results.Problem(DocumentEndpoints.UploadNotFoundDetail, statusCode: StatusCodes.Status404NotFound);
@@ -120,22 +105,16 @@ public static class UploadEndpoints
     IReadOnlyList<IngestionJobEvent> events = await jobs.GetEventsAsync(entry.Job.Id, ct);
     IndexStatus status = await indexStatus.GetAsync(ct);
     return Results.Ok(new UploadDetailsResponse(
-      UploadItemResponse.From(entry, status, subject),
+      UploadItemResponse.From(entry, status, caller.PrincipalId, MayRetryAll(caller)),
       events.Select(ToResponse).ToList()));
   }
 
-  private static async Task<IResult> RetryAsync(HttpContext context, IUploadRetryService retries, IIngestionJobRepository jobs, IIndexStatusService indexStatus, Guid jobId)
+  private static async Task<IResult> RetryAsync(HttpContext context, ICurrentPrincipal caller, IUploadRetryService retries, IIngestionJobRepository jobs, IIndexStatusService indexStatus, Guid jobId)
   {
-    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
-    string? subject = AccessTokens.FindSubject(context.User);
-    if (tokens.Count == 0 || subject is null)
-    {
-      return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
-    }
-
     CancellationToken ct = context.RequestAborted;
     Identity id = Identity.FromGuid(jobId);
-    UploadRetryOutcome outcome = await retries.RetryAsync(id, tokens, subject, ct);
+    UploadViewer viewer = ViewerOf(caller);
+    UploadRetryOutcome outcome = await retries.RetryAsync(id, viewer, MayRetryAll(caller), ct);
     switch (outcome)
     {
       case UploadRetryOutcome.NotFound:
@@ -148,15 +127,21 @@ public static class UploadEndpoints
         return Results.Problem(BundleGoneDetail, statusCode: StatusCodes.Status409Conflict);
     }
 
-    UploadListEntry? entry = await jobs.FindVisibleAsync(id, tokens, subject, ct);
+    UploadListEntry? entry = await jobs.FindVisibleAsync(id, viewer, ct);
     if (entry is null)
     {
       return Results.Problem(DocumentEndpoints.UploadNotFoundDetail, statusCode: StatusCodes.Status404NotFound);
     }
 
     IndexStatus status = await indexStatus.GetAsync(ct);
-    return Results.Accepted(value: UploadItemResponse.From(entry, status, subject));
+    return Results.Accepted(value: UploadItemResponse.From(entry, status, caller.PrincipalId, MayRetryAll(caller)));
   }
+
+  // uploads.view-all shows everyone's uploads; the file names of bundles the caller can't read stay hidden.
+  private static UploadViewer ViewerOf(ICurrentPrincipal caller) =>
+    new(caller.PrincipalId, caller.Tokens, caller.Permissions.Contains(Permissions.UploadsViewAll));
+
+  private static bool MayRetryAll(ICurrentPrincipal caller) => caller.Permissions.Contains(Permissions.UploadsRetryAll);
 
   private static UploadEventResponse ToResponse(IngestionJobEvent jobEvent) => new(
     new DateTimeOffset(DateTime.SpecifyKind(jobEvent.At, DateTimeKind.Utc)),

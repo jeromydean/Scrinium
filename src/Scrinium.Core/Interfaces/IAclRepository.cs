@@ -1,19 +1,28 @@
+using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Interfaces;
 
 /// <summary>
-/// Reads and writes access control entries (bundle → principal token). A sheet's access is always
+/// Reads and writes access control entries (bundle → principal token and level). A sheet's access is always
 /// its bundle's.
 /// </summary>
 public interface IAclRepository
 {
-  /// <summary>Returns the tokens of a bundle's entries.</summary>
-  Task<IEnumerable<string>> GetTokensForResourceAsync(Identity resourceId, CancellationToken ct = default);
+  /// <summary>Returns a bundle's entries, oldest first.</summary>
+  Task<IReadOnlyList<Acl>> GetEntriesAsync(Identity resourceId, CancellationToken ct = default);
 
-  /// <summary>Grants each token access to the bundle. Saves immediately.</summary>
-  Task AddAsync(Identity resourceId, IEnumerable<string> tokens, CancellationToken ct = default);
+  /// <summary>Adds the entries to the bundle, one per token (the first of duplicates wins). Saves immediately.</summary>
+  Task AddAsync(Identity resourceId, IEnumerable<AccessEntry> entries, DateTimeOffset at, Identity? createdBy, CancellationToken ct = default);
 
-  /// <summary>Removes every entry of the bundle. Saves immediately.</summary>
-  Task RemoveAllAsync(Identity resourceId, CancellationToken ct = default);
+  /// <summary>
+  /// Makes the bundle's entries match <paramref name="entries"/>: removes the tokens that aren't listed, changes
+  /// the level or source of the listed ones that differ, and adds the new ones. Saves immediately.
+  /// </summary>
+  /// <returns><c>true</c> when anything changed.</returns>
+  Task<bool> ReplaceAsync(Identity resourceId, IReadOnlyList<AccessEntry> entries, DateTimeOffset at, Identity? changedBy, CancellationToken ct = default);
+
+  /// <summary>Returns <c>true</c> when any of the tokens holds Manage on any bundle.</summary>
+  Task<bool> HoldsManageAnywhereAsync(IReadOnlyCollection<string> tokens, CancellationToken ct = default);
 }

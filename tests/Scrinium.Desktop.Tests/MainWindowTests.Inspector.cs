@@ -83,7 +83,6 @@ public sealed partial class MainWindowTests
   [InlineData("ClassificationSection", nameof(PlannedFeatures.Classification))]
   [InlineData("FieldsSection", nameof(PlannedFeatures.Fields))]
   [InlineData("RetentionSection", nameof(PlannedFeatures.Retention))]
-  [InlineData("AccessListSection", nameof(PlannedFeatures.AccessList))]
   public async Task InspectorPlannedSection_Open_ShowsHeadingPlanTagAndDescriptionOnly(string name, string feature)
   {
     PlannedFeature expected = Feature(feature);
@@ -93,11 +92,6 @@ public sealed partial class MainWindowTests
     try
     {
       await OpenWithInspectorAsync(window, viewModel, bundleId);
-      if (name == "AccessListSection")
-      {
-        Click(window, Find<Button>(window, "InspectorTabAccess"));
-      }
-
       PlannedSection section = Find<PlannedSection>(window, name);
 
       Assert.True(section.IsEffectivelyVisible);
@@ -177,7 +171,7 @@ public sealed partial class MainWindowTests
       Click(window, Find<Button>(window, "InspectorTabAccess"));
 
       Assert.True(IsShown(window, "InspectorAccessPanel"));
-      Assert.Equal("Shared with 2 roles, 1 department and 1 person", Find<TextBlock>(window, "AccessSentenceText").Text);
+      Assert.Equal("Shared with 1 person, 1 group and 2 roles", Find<TextBlock>(window, "AccessSentenceText").Text);
       Assert.Contains("selected", Find<Button>(window, "InspectorTabAccess").Classes);
     }
     finally
@@ -271,7 +265,7 @@ public sealed partial class MainWindowTests
     (Guid bundleId, Guid childId) = AnswerViewer(apiClient, 10423);
     apiClient.Setup(c => c.GetBundleDetailsAsync(bundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new BundleDetails(
       bundleId, 10423, "Lease agreement", "Lease agreement", new DateTimeOffset(2026, 12, 19, 9, 0, 0, TimeSpan.Zero), BundleDetails.CreatedByYou, 2,
-      [new BundleFile(Guid.NewGuid(), "Lease.pdf", "application/pdf", 2048, 2)], new PageTextCounts(1, 1, 0), new AccessSummary(2, 1, 1, 0)));
+      [new BundleFile(Guid.NewGuid(), "Lease.pdf", "application/pdf", 2048, 2)], new PageTextCounts(1, 1, 0), new AccessSummary(1, 1, 2, 0)));
     List<MetadataPair> pairs = [new("title", "Lease agreement"), new("author", "Example Author")];
     pairs.AddRange(Enumerable.Range(0, Math.Max(0, metadataKeys - 2)).Select(i => new MetadataPair("custom.key" + i, "value " + i)));
     apiClient.Setup(c => c.GetBundleMetadataAsync(bundleId, It.IsAny<CancellationToken>()))

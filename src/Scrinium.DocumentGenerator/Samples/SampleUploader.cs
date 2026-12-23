@@ -3,9 +3,9 @@ namespace Scrinium.DocumentGenerator.Samples;
 /// <summary>The dev user that uploads a sample document.</summary>
 public enum SampleUploader
 {
-  /// <summary><c>devuser</c>.</summary>
+  /// <summary><c>user</c>.</summary>
   User,
 
-  /// <summary><c>devadmin</c>.</summary>
+  /// <summary><c>admin</c>.</summary>
   Admin,
 }

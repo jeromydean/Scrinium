@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
@@ -16,7 +18,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   private static readonly string[] AliceTokens = ["user_alice"];
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
   private static readonly DateTimeOffset MovedAt = new(2026, 12, 2, 9, 30, 0, TimeSpan.Zero);
-  private const string Uploader = "bob";
+  private static readonly Identity Uploader = TestPrincipals.Bob;
 
   private readonly SqliteTestDatabase _database = new();
   private readonly SequentialIdGenerator _ids = new();
@@ -36,7 +38,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     _aclRepository = new AclRepository(Db, _ids);
     _bundleRepository = new BundleRepository(Db);
     _sheetRepository = new SheetRepository(Db);
-    _service = new SheetHierarchyService(Db, _bundleRepository, _sheetRepository, _aclRepository, new OutboxRepository(Db, _ids, _time), new IngestionJobRepository(Db, _time), _numbers, _ids, _time);
+    _service = new SheetHierarchyService(Db, _bundleRepository, _sheetRepository, _aclRepository, new OutboxRepository(Db, _ids, _time), new IngestionJobRepository(Db, _time), _numbers, _ids, TestActors.PersonOrigin, _time);
     _sourceFile = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), 10);
     Db.SourceFiles.Add(_sourceFile);
     Db.SaveChanges();
@@ -54,8 +56,8 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     Db.ChangeTracker.Clear();
     Sheet promoted = await Db.Sheets.SingleAsync(s => s.Id == sheets[0].Id, TestContext.Current.CancellationToken);
     Assert.Equal((newBundleId, SheetPositions.First), (promoted.BundleId, promoted.Position));
-    Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetTokensForResourceAsync(newBundleId, TestContext.Current.CancellationToken)).Order());
-    Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetTokensForResourceAsync(bundle.Id, TestContext.Current.CancellationToken)).Order());
+    Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetEntriesAsync(newBundleId, TestContext.Current.CancellationToken)).Select(a => a.PrincipalToken).Order());
+    Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetEntriesAsync(bundle.Id, TestContext.Current.CancellationToken)).Select(a => a.PrincipalToken).Order());
   }
 
   [Fact]
@@ -110,6 +112,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     Db.ChangeTracker.Clear();
     List<OutboxMessage> messages = await Db.OutboxMessages.OrderBy(m => m.Id).ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal(SequentialIdGenerator.Expected(before + 1), newBundleId);
+    Assert.All(messages, m => TestActors.AssertRecorded(TestActors.Person, MovedAt, m));
     Assert.Collection(
       messages,
       m =>
@@ -199,10 +202,11 @@ public sealed class SheetHierarchyServiceTests : IDisposable
 
     Db.ChangeTracker.Clear();
     Assert.False(await Db.Bundles.AnyAsync(b => b.Id == source.Id, TestContext.Current.CancellationToken));
-    Assert.Empty(await _aclRepository.GetTokensForResourceAsync(source.Id, TestContext.Current.CancellationToken));
+    Assert.Empty(await _aclRepository.GetEntriesAsync(source.Id, TestContext.Current.CancellationToken));
     List<OutboxMessage> messages = await Db.OutboxMessages.OrderBy(m => m.Id).ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal([OutboxMessageTypes.BundleIndexed, OutboxMessageTypes.SheetIndexed], messages.Select(m => m.Type));
     Assert.Equal(OutboxPayload.ForEntity(source.Id), messages[0].Payload);
+    Assert.All(messages, m => TestActors.AssertRecorded(TestActors.Person, MovedAt, m));
   }
 
   [Fact]
@@ -219,7 +223,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     Db.ChangeTracker.Clear();
     Bundle kept = await Db.Bundles.SingleAsync(b => b.Id == source.Id, TestContext.Current.CancellationToken);
     Assert.Equal(MovedAt, kept.UpdatedAt);
-    Assert.Equal(["user_alice"], await _aclRepository.GetTokensForResourceAsync(source.Id, TestContext.Current.CancellationToken));
+    Assert.Equal(["user_alice"], (await _aclRepository.GetEntriesAsync(source.Id, TestContext.Current.CancellationToken)).Select(a => a.PrincipalToken));
     Assert.Equal([OutboxMessageTypes.SheetIndexed], await Db.OutboxMessages.Select(m => m.Type).ToListAsync(TestContext.Current.CancellationToken));
   }
 
@@ -262,15 +266,70 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     await Assert.ThrowsAsync<KeyNotFoundException>(() => _service.MoveToBundleAsync(Identity.FromGuid(Guid.NewGuid()), target.Id, AliceTokens, TestContext.Current.CancellationToken));
   }
 
+  [Fact]
+  public async Task PromoteAsync_CallerWithReadOnly_ThrowsUnauthorizedAccessException()
+  {
+    (_, List<Sheet> sheets) = await AddBundleAsync(2, new AccessEntry("user_alice", AccessLevel.Read, AclSource.Person));
+
+    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.PromoteAsync(sheets[1].Id, AliceTokens, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task PromoteAsync_CallerWithWrite_CopiesEachEntryWithItsLevelAndSource()
+  {
+    (_, List<Sheet> sheets) = await AddBundleAsync(
+      2,
+      new AccessEntry("user_alice", AccessLevel.Write, AclSource.Person),
+      new AccessEntry("user_owner", AccessLevel.Manage, AclSource.UploadDefault),
+      new AccessEntry("group_staff", AccessLevel.Read, AclSource.UploadDefault));
+
+    Identity newBundleId = await _service.PromoteAsync(sheets[1].Id, AliceTokens, TestContext.Current.CancellationToken);
+
+    Db.ChangeTracker.Clear();
+    IReadOnlyList<Acl> copied = await _aclRepository.GetEntriesAsync(newBundleId, TestContext.Current.CancellationToken);
+    Assert.Equal(
+      new[] { ("group_staff", AccessLevel.Read, AclSource.UploadDefault), ("user_alice", AccessLevel.Write, AclSource.Person), ("user_owner", AccessLevel.Manage, AclSource.UploadDefault) },
+      copied.Select(a => (a.PrincipalToken, a.Level, a.Source)).OrderBy(e => e.PrincipalToken, StringComparer.Ordinal));
+  }
+
+  [Theory]
+  [InlineData(AccessLevel.Read, AccessLevel.Write)]
+  [InlineData(AccessLevel.Write, AccessLevel.Read)]
+  public async Task MoveToBundleAsync_ReadOnlyOnOneBundle_ThrowsAndChangesNothing(AccessLevel sourceLevel, AccessLevel targetLevel)
+  {
+    (Bundle source, List<Sheet> sourceSheets) = await AddBundleAsync(1, new AccessEntry("user_alice", sourceLevel, AclSource.Person));
+    (Bundle target, _) = await AddBundleAsync(1, new AccessEntry("user_alice", targetLevel, AclSource.Person));
+
+    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.MoveToBundleAsync(sourceSheets[0].Id, target.Id, AliceTokens, TestContext.Current.CancellationToken));
+
+    Db.ChangeTracker.Clear();
+    Assert.Equal(source.Id, (await Db.Sheets.SingleAsync(s => s.Id == sourceSheets[0].Id, TestContext.Current.CancellationToken)).BundleId);
+  }
+
+  [Fact]
+  public async Task MoveToBundleAsync_WriteOnBoth_MovesTheSheet()
+  {
+    (_, List<Sheet> sourceSheets) = await AddBundleAsync(2, new AccessEntry("user_alice", AccessLevel.Write, AclSource.Person));
+    (Bundle target, _) = await AddBundleAsync(1, new AccessEntry("user_alice", AccessLevel.Write, AclSource.Person));
+
+    await _service.MoveToBundleAsync(sourceSheets[0].Id, target.Id, AliceTokens, TestContext.Current.CancellationToken);
+
+    Db.ChangeTracker.Clear();
+    Assert.Equal(target.Id, (await Db.Sheets.SingleAsync(s => s.Id == sourceSheets[0].Id, TestContext.Current.CancellationToken)).BundleId);
+  }
+
   public void Dispose() => _database.Dispose();
 
+  private Task<(Bundle Bundle, List<Sheet> Sheets)> AddBundleAsync(int sheetCount, params string[] tokens) =>
+    AddBundleAsync(sheetCount, AccessEntry.ForTokens(tokens, AccessLevel.Manage, AclSource.Person).ToArray());
+
   // A bundle with an ACL and sheets at the first positions, set up without the service under test.
-  private async Task<(Bundle Bundle, List<Sheet> Sheets)> AddBundleAsync(int sheetCount, params string[] tokens)
+  private async Task<(Bundle Bundle, List<Sheet> Sheets)> AddBundleAsync(int sheetCount, params AccessEntry[] entries)
   {
     Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), ++_lastSetupNumber, UploadedAt, Uploader);
     Db.Bundles.Add(bundle);
     await Db.SaveChangesAsync();
-    await _aclRepository.AddAsync(bundle.Id, tokens);
+    await _aclRepository.AddAsync(bundle.Id, entries, DateTimeOffset.UnixEpoch, null, TestContext.Current.CancellationToken);
 
     List<Sheet> sheets = [];
     long position = SheetPositions.First;

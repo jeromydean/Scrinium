@@ -16,7 +16,7 @@ public sealed class ScriniumApiClientInspectorTests
     {"bundleId":"55555555-5555-5555-5555-555555555555","documentNumber":10423,"fileTitle":"Lease agreement",
      "displayTitle":"Lease agreement","createdAt":"2026-12-19T09:00:00+00:00","createdBy":"you","pageCount":3,
      "files":[{"fileId":"77777777-7777-7777-7777-777777777777","fileName":"Lease.pdf","contentType":"application/pdf","sizeBytes":2048,"pageCount":3}],
-     "text":{"textLayer":1,"ocr":1,"pending":1},"access":{"roles":2,"departments":1,"people":1,"other":0}}
+     "text":{"textLayer":1,"ocr":1,"pending":1},"access":{"people":1,"groups":1,"roles":2,"other":0}}
     """;
 
   private const string MetadataJson = """
@@ -39,7 +39,7 @@ public sealed class ScriniumApiClientInspectorTests
     Assert.True(details.IsCreatedByYou);
     Assert.Equal(new BundleFile(FileGuid, "Lease.pdf", "application/pdf", 2048, 3), Assert.Single(details.Files));
     Assert.Equal(new PageTextCounts(1, 1, 1), details.Text);
-    Assert.Equal(new AccessSummary(2, 1, 1, 0), details.Access);
+    Assert.Equal(new AccessSummary(1, 1, 2, 0), details.Access);
   }
 
   [Theory]

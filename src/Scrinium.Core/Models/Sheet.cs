@@ -8,9 +8,6 @@ namespace Scrinium.Core.Models;
 /// </summary>
 public sealed class Sheet
 {
-  /// <summary>The maximum length of <see cref="UploadedBy"/> (matches the database column).</summary>
-  public const int MaxUploadedByLength = 255;
-
   private Sheet() { }
 
   /// <summary>The sheet id.</summary>
@@ -34,8 +31,8 @@ public sealed class Sheet
   /// <summary>When this page entered Scrinium as this sheet.</summary>
   public DateTimeOffset UploadedAt { get; private set; }
 
-  /// <summary>The subject of the user who uploaded this sheet.</summary>
-  public string UploadedBy { get; private set; } = string.Empty;
+  /// <summary>The principal (a user or a service) who uploaded this sheet.</summary>
+  public Identity UploadedBy { get; private set; } = default!;
 
   /// <summary>
   /// The text of this sheet's page, from <see cref="Models.PageText"/>: <c>null</c> when not extracted
@@ -48,16 +45,15 @@ public sealed class Sheet
 
   /// <summary>Creates a sheet at <paramref name="position"/> in <paramref name="bundleId"/>.</summary>
   /// <exception cref="ArgumentNullException">An id is null.</exception>
-  /// <exception cref="ArgumentException"><paramref name="uploadedBy"/> is blank or too long.</exception>
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="position"/> is below 1 or <paramref name="sourceIndex"/> is negative.</exception>
-  public static Sheet Create(Identity id, Identity bundleId, long position, Identity sourceFileId, int sourceIndex, DateTimeOffset uploadedAt, string uploadedBy)
+  public static Sheet Create(Identity id, Identity bundleId, long position, Identity sourceFileId, int sourceIndex, DateTimeOffset uploadedAt, Identity uploadedBy)
   {
     ArgumentNullException.ThrowIfNull(id);
     ArgumentNullException.ThrowIfNull(bundleId);
     ArgumentNullException.ThrowIfNull(sourceFileId);
     ArgumentOutOfRangeException.ThrowIfLessThan(position, 1);
     ArgumentOutOfRangeException.ThrowIfNegative(sourceIndex);
-    ValidateUploadedBy(uploadedBy);
+    ArgumentNullException.ThrowIfNull(uploadedBy);
 
     return new Sheet
     {
@@ -94,18 +90,5 @@ public sealed class Sheet
 
     PageText = text;
     PageTextSource = source;
-  }
-
-  private static void ValidateUploadedBy(string uploadedBy)
-  {
-    if (string.IsNullOrWhiteSpace(uploadedBy))
-    {
-      throw new ArgumentException("The uploader cannot be blank.", nameof(uploadedBy));
-    }
-
-    if (uploadedBy.Length > MaxUploadedByLength)
-    {
-      throw new ArgumentException($"The uploader cannot be longer than {MaxUploadedByLength} characters.", nameof(uploadedBy));
-    }
   }
 }

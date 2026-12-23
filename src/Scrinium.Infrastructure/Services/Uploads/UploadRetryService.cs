@@ -37,19 +37,18 @@ public sealed partial class UploadRetryService : IUploadRetryService
   }
 
   /// <inheritdoc />
-  public async Task<UploadRetryOutcome> RetryAsync(Identity jobId, IReadOnlyList<string> callerTokens, string callerSubject, CancellationToken ct = default)
+  public async Task<UploadRetryOutcome> RetryAsync(Identity jobId, UploadViewer viewer, bool mayRetryAll, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(jobId);
-    ArgumentNullException.ThrowIfNull(callerTokens);
-    ArgumentException.ThrowIfNullOrWhiteSpace(callerSubject);
+    ArgumentNullException.ThrowIfNull(viewer);
 
-    UploadListEntry? entry = await _jobs.FindVisibleAsync(jobId, callerTokens, callerSubject, ct);
+    UploadListEntry? entry = await _jobs.FindVisibleAsync(jobId, viewer, ct);
     if (entry is null)
     {
       return UploadRetryOutcome.NotFound;
     }
 
-    if (!string.Equals(entry.Job.UploadedBy, callerSubject, StringComparison.Ordinal))
+    if (entry.Job.UploadedBy != viewer.PrincipalId && !mayRetryAll)
     {
       return UploadRetryOutcome.Forbidden;
     }
@@ -91,6 +90,6 @@ public sealed partial class UploadRetryService : IUploadRetryService
     }
   }
 
-  [LoggerMessage(Level = LogLevel.Information, Message = "Ingestion job {JobId} was retried by its uploader; it starts again at {Stage} (processes its file: {OwnsSourceFile})")]
+  [LoggerMessage(Level = LogLevel.Information, Message = "Ingestion job {JobId} was retried; it starts again at {Stage} (processes its file: {OwnsSourceFile})")]
   private static partial void LogRestarted(ILogger logger, Guid jobId, IngestionStage stage, bool ownsSourceFile);
 }

@@ -25,7 +25,7 @@ public sealed partial class UploadRowViewModel : ObservableObject
   public Guid JobId => Entry.JobId;
 
   /// <summary>The file's name.</summary>
-  public string FileName => Entry.FileName;
+  public string FileName => Entry.DisplayFileName;
 
   /// <summary>The type badge, e.g. "PDF".</summary>
   public string TypeLabel => UploadText.TypeLabel(Entry.ContentType);

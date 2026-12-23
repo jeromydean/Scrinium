@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence.Repositories;
 
@@ -28,13 +29,13 @@ public sealed class BundleRepositoryTests : IDisposable
   public async Task GetByIdAsync_BundleWithAcl_ReturnsFieldsAndTokens()
   {
     Bundle bundle = await AddBundleAsync();
-    await _aclRepository.AddAsync(bundle.Id, ["user_alice", "role_admin"], TestContext.Current.CancellationToken);
+    await _aclRepository.AddAsync(bundle.Id, AccessEntry.ForTokens(["user_alice", "role_admin"], AccessLevel.Manage, AclSource.Person), DateTimeOffset.UnixEpoch, null, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
     Bundle? loaded = await _repository.GetByIdAsync(bundle.Id, TestContext.Current.CancellationToken);
 
     Assert.NotNull(loaded);
-    Assert.Equal((bundle.DocumentNumber, CreatedAt, CreatedAt, "alice"), (loaded.DocumentNumber, loaded.CreatedAt, loaded.UpdatedAt, loaded.CreatedBy));
+    Assert.Equal((bundle.DocumentNumber, CreatedAt, CreatedAt, TestPrincipals.Alice), (loaded.DocumentNumber, loaded.CreatedAt, loaded.UpdatedAt, loaded.CreatedBy));
     Assert.Equal(["role_admin", "user_alice"], loaded.AllowedAccessTokens.Order());
   }
 
@@ -49,7 +50,7 @@ public sealed class BundleRepositoryTests : IDisposable
   {
     Bundle first = await AddBundleAsync();
     Bundle second = await AddBundleAsync();
-    await _aclRepository.AddAsync(first.Id, ["user_alice"], TestContext.Current.CancellationToken);
+    await _aclRepository.AddAsync(first.Id, AccessEntry.ForTokens(["user_alice"], AccessLevel.Manage, AclSource.Person), DateTimeOffset.UnixEpoch, null, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
 
     IReadOnlyList<Bundle> loaded = await _repository.GetByIdsAsync(
@@ -72,10 +73,10 @@ public sealed class BundleRepositoryTests : IDisposable
   [Fact]
   public async Task AddAsync_DuplicateDocumentNumber_IsRejectedByUniqueIndex()
   {
-    await _repository.AddAsync(Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 7, CreatedAt, "alice"), TestContext.Current.CancellationToken);
+    await _repository.AddAsync(Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 7, CreatedAt, TestPrincipals.Alice), TestContext.Current.CancellationToken);
 
     await Assert.ThrowsAsync<DbUpdateException>(() =>
-      _repository.AddAsync(Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 7, CreatedAt, "bob"), TestContext.Current.CancellationToken));
+      _repository.AddAsync(Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 7, CreatedAt, TestPrincipals.Bob), TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -97,8 +98,8 @@ public sealed class BundleRepositoryTests : IDisposable
   {
     Bundle bundle = await AddBundleAsync();
     Bundle other = await AddBundleAsync();
-    await _aclRepository.AddAsync(bundle.Id, ["user_alice", "role_admin"], TestContext.Current.CancellationToken);
-    await _aclRepository.AddAsync(other.Id, ["user_bob"], TestContext.Current.CancellationToken);
+    await _aclRepository.AddAsync(bundle.Id, AccessEntry.ForTokens(["user_alice", "role_admin"], AccessLevel.Manage, AclSource.Person), DateTimeOffset.UnixEpoch, null, TestContext.Current.CancellationToken);
+    await _aclRepository.AddAsync(other.Id, AccessEntry.ForTokens(["user_bob"], AccessLevel.Manage, AclSource.Person), DateTimeOffset.UnixEpoch, null, TestContext.Current.CancellationToken);
 
     await _repository.DeleteAsync(bundle, TestContext.Current.CancellationToken);
     _database.Context.ChangeTracker.Clear();
@@ -154,14 +155,14 @@ public sealed class BundleRepositoryTests : IDisposable
 
   private async Task<Bundle> AddBundleAsync()
   {
-    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), ++_lastNumber, CreatedAt, "alice");
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), ++_lastNumber, CreatedAt, TestPrincipals.Alice);
     await _repository.AddAsync(bundle);
     return bundle;
   }
 
   private async Task AddSheetAsync(Bundle bundle, long position)
   {
-    _database.Context.Sheets.Add(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, _sourceFile.Id, 0, CreatedAt, "alice"));
+    _database.Context.Sheets.Add(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, _sourceFile.Id, 0, CreatedAt, TestPrincipals.Alice));
     await _database.Context.SaveChangesAsync();
   }
 }

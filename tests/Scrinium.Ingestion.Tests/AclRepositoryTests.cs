@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence.Repositories;
 
@@ -7,11 +8,12 @@ namespace Scrinium.Ingestion.Tests;
 
 public sealed class AclRepositoryTests : IDisposable
 {
+  private static readonly DateTimeOffset CreatedAt = new(2026, 12, 20, 8, 0, 0, TimeSpan.Zero);
+  private static readonly DateTimeOffset Later = CreatedAt.AddHours(1);
+
   private readonly SqliteTestDatabase _database = new();
   private readonly SequentialIdGenerator _ids = new();
   private readonly AclRepository _repository;
-
-  private static readonly DateTimeOffset CreatedAt = new(2026, 12, 20, 8, 0, 0, TimeSpan.Zero);
   private long _lastNumber;
 
   public AclRepositoryTests()
@@ -19,36 +21,113 @@ public sealed class AclRepositoryTests : IDisposable
     _repository = new AclRepository(_database.Context, _ids);
   }
 
+  public void Dispose() => _database.Dispose();
+
   [Fact]
-  public async Task AddAsync_TwoTokens_GivesEachRowTheGeneratorsNextId()
+  public async Task AddAsync_TwoEntries_StoresEachWithItsLevelSourceTimeAndCreator()
   {
     Identity resourceId = await AddBundleAsync();
 
-    await _repository.AddAsync(resourceId, ["role_admin", "user_alice"], TestContext.Current.CancellationToken);
+    await _repository.AddAsync(resourceId, [Manage(TestPrincipals.AliceToken), Read(TestPrincipals.StaffToken)], CreatedAt, TestPrincipals.Alice, TestContext.Current.CancellationToken);
 
     List<Acl> rows = await _database.Context.Acls.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
-    Assert.Equal(SequentialIdGenerator.Expected(1), rows.Single(a => a.PrincipalToken == "role_admin").Id);
-    Assert.Equal(SequentialIdGenerator.Expected(2), rows.Single(a => a.PrincipalToken == "user_alice").Id);
-    Assert.All(rows, a => Assert.Equal(resourceId, a.ResourceId));
+    Acl alice = rows.Single(a => a.PrincipalToken == TestPrincipals.AliceToken);
+    Acl staff = rows.Single(a => a.PrincipalToken == TestPrincipals.StaffToken);
+    Assert.Equal((SequentialIdGenerator.Expected(1), resourceId, AccessLevel.Manage, AclSource.UploadDefault, CreatedAt, (Identity?)TestPrincipals.Alice), (alice.Id, alice.ResourceId, alice.Level, alice.Source, alice.CreatedAt, alice.CreatedBy));
+    Assert.Equal((SequentialIdGenerator.Expected(2), AccessLevel.Read, (Identity?)null), (staff.Id, staff.Level, staff.SourceRuleId));
   }
 
   [Fact]
-  public async Task AddAsync_DuplicateToken_UsesOneIdPerDistinctToken()
+  public async Task AddAsync_DuplicateToken_KeepsTheFirstAndUsesOneId()
   {
-    await _repository.AddAsync(await AddBundleAsync(), ["user_alice", "user_alice"], TestContext.Current.CancellationToken);
+    await _repository.AddAsync(await AddBundleAsync(), [Manage(TestPrincipals.AliceToken), Read(TestPrincipals.AliceToken)], CreatedAt, null, TestContext.Current.CancellationToken);
 
     Acl row = Assert.Single(await _database.Context.Acls.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken));
-    Assert.Equal(SequentialIdGenerator.Expected(1), row.Id);
+    Assert.Equal((SequentialIdGenerator.Expected(1), AccessLevel.Manage), (row.Id, row.Level));
     Assert.Equal(1, _ids.Count);
   }
 
   [Fact]
-  public async Task AddAsync_NoTokens_UsesNoIds()
+  public async Task AddAsync_NoEntries_UsesNoIds()
   {
-    await _repository.AddAsync(await AddBundleAsync(), [], TestContext.Current.CancellationToken);
+    await _repository.AddAsync(await AddBundleAsync(), [], CreatedAt, null, TestContext.Current.CancellationToken);
 
     Assert.Empty(_database.Context.Acls);
     Assert.Equal(0, _ids.Count);
+  }
+
+  [Fact]
+  public async Task AddAsync_UnknownBundle_IsRejectedByForeignKey()
+  {
+    await Assert.ThrowsAsync<DbUpdateException>(() => _repository.AddAsync(Identity.FromGuid(Guid.NewGuid()), [Read(TestPrincipals.AliceToken)], CreatedAt, null, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task SaveChanges_SameTokenTwiceOnABundle_IsRefusedByTheUniqueIndex()
+  {
+    Identity bundle = await AddBundleAsync();
+    await _repository.AddAsync(bundle, [Read(TestPrincipals.AliceToken)], CreatedAt, null, TestContext.Current.CancellationToken);
+
+    _database.Context.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle, TestPrincipals.AliceToken, AccessLevel.Manage, AclSource.Person, CreatedAt, null));
+
+    await Assert.ThrowsAsync<DbUpdateException>(() => _database.Context.SaveChangesAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetEntriesAsync_Bundle_ReturnsOnlyItsEntriesOldestFirst()
+  {
+    Identity bundle = await AddBundleAsync();
+    Identity other = await AddBundleAsync();
+    await _repository.AddAsync(bundle, [Read(TestPrincipals.StaffToken)], Later, null, TestContext.Current.CancellationToken);
+    await _repository.AddAsync(bundle, [Manage(TestPrincipals.AliceToken)], CreatedAt, null, TestContext.Current.CancellationToken);
+    await _repository.AddAsync(other, [Read(TestPrincipals.BobToken)], CreatedAt, null, TestContext.Current.CancellationToken);
+
+    IReadOnlyList<Acl> entries = await _repository.GetEntriesAsync(bundle, TestContext.Current.CancellationToken);
+
+    Assert.Equal([TestPrincipals.AliceToken, TestPrincipals.StaffToken], entries.Select(e => e.PrincipalToken));
+  }
+
+  [Fact]
+  public async Task ReplaceAsync_NewList_RemovesChangesAndAddsRecordingWhoAndWhen()
+  {
+    Identity bundle = await AddBundleAsync();
+    await _repository.AddAsync(bundle, [Manage(TestPrincipals.AliceToken), Read(TestPrincipals.StaffToken), Read(TestPrincipals.BobToken)], CreatedAt, null, TestContext.Current.CancellationToken);
+
+    bool changed = await _repository.ReplaceAsync(
+      bundle,
+      [Manage(TestPrincipals.AliceToken), new AccessEntry(TestPrincipals.StaffToken, AccessLevel.Write, AclSource.Person), new AccessEntry(TestPrincipals.CarolToken, AccessLevel.Read, AclSource.Person)],
+      Later,
+      TestPrincipals.Alice,
+      TestContext.Current.CancellationToken);
+
+    Assert.True(changed);
+    Dictionary<string, Acl> rows = (await _database.Context.Acls.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken)).ToDictionary(a => a.PrincipalToken);
+    Assert.Equal(new[] { TestPrincipals.AliceToken, TestPrincipals.CarolToken, TestPrincipals.StaffToken }.Order(StringComparer.Ordinal), rows.Keys.Order(StringComparer.Ordinal));
+    Assert.Equal((AccessLevel.Manage, CreatedAt, (Identity?)null), (rows[TestPrincipals.AliceToken].Level, rows[TestPrincipals.AliceToken].CreatedAt, rows[TestPrincipals.AliceToken].CreatedBy));
+    Assert.Equal((AccessLevel.Write, AclSource.Person, Later, (Identity?)TestPrincipals.Alice), (rows[TestPrincipals.StaffToken].Level, rows[TestPrincipals.StaffToken].Source, rows[TestPrincipals.StaffToken].CreatedAt, rows[TestPrincipals.StaffToken].CreatedBy));
+    Assert.Equal((AccessLevel.Read, Later), (rows[TestPrincipals.CarolToken].Level, rows[TestPrincipals.CarolToken].CreatedAt));
+  }
+
+  [Fact]
+  public async Task ReplaceAsync_SameList_ChangesNothing()
+  {
+    Identity bundle = await AddBundleAsync();
+    await _repository.AddAsync(bundle, [Manage(TestPrincipals.AliceToken)], CreatedAt, null, TestContext.Current.CancellationToken);
+
+    bool changed = await _repository.ReplaceAsync(bundle, [Manage(TestPrincipals.AliceToken)], Later, TestPrincipals.Alice, TestContext.Current.CancellationToken);
+
+    Assert.False(changed);
+    Assert.Equal(CreatedAt, (await _database.Context.Acls.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken)).CreatedAt);
+  }
+
+  [Fact]
+  public async Task HoldsManageAnywhereAsync_TokenWithManageSomewhere_IsTrue()
+  {
+    await _repository.AddAsync(await AddBundleAsync(), [Manage(TestPrincipals.AliceToken), Read(TestPrincipals.StaffToken)], CreatedAt, null, TestContext.Current.CancellationToken);
+
+    Assert.True(await _repository.HoldsManageAnywhereAsync([TestPrincipals.BobToken, TestPrincipals.AliceToken], TestContext.Current.CancellationToken));
+    Assert.False(await _repository.HoldsManageAnywhereAsync([TestPrincipals.StaffToken], TestContext.Current.CancellationToken));
+    Assert.False(await _repository.HoldsManageAnywhereAsync([], TestContext.Current.CancellationToken));
   }
 
   [Fact]
@@ -58,32 +137,14 @@ public sealed class AclRepositoryTests : IDisposable
     Assert.Throws<ArgumentNullException>(() => new AclRepository(_database.Context, null!));
   }
 
-  [Fact]
-  public async Task RemoveAllAsync_Bundle_RemovesOnlyItsRows()
-  {
-    Identity bundle = await AddBundleAsync();
-    Identity other = await AddBundleAsync();
-    await _repository.AddAsync(bundle, ["user_alice", "role_admin"], TestContext.Current.CancellationToken);
-    await _repository.AddAsync(other, ["user_bob"], TestContext.Current.CancellationToken);
+  private static AccessEntry Manage(string token) => new(token, AccessLevel.Manage, AclSource.UploadDefault);
 
-    await _repository.RemoveAllAsync(bundle, TestContext.Current.CancellationToken);
-
-    Assert.Empty(await _repository.GetTokensForResourceAsync(bundle, TestContext.Current.CancellationToken));
-    Assert.Equal(["user_bob"], await _repository.GetTokensForResourceAsync(other, TestContext.Current.CancellationToken));
-  }
-
-  [Fact]
-  public async Task AddAsync_UnknownBundle_IsRejectedByForeignKey()
-  {
-    await Assert.ThrowsAsync<DbUpdateException>(() => _repository.AddAsync(Identity.FromGuid(Guid.NewGuid()), ["user_alice"], TestContext.Current.CancellationToken));
-  }
-
-  public void Dispose() => _database.Dispose();
+  private static AccessEntry Read(string token) => new(token, AccessLevel.Read, AclSource.UploadDefault);
 
   // ACL rows belong to a bundle (foreign key), so each test makes one first.
   private async Task<Identity> AddBundleAsync()
   {
-    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), ++_lastNumber, CreatedAt, "alice");
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), ++_lastNumber, CreatedAt, TestPrincipals.Alice);
     _database.Context.Bundles.Add(bundle);
     await _database.Context.SaveChangesAsync();
     return bundle.Id;

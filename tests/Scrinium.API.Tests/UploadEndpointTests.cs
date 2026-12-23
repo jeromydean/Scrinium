@@ -2,9 +2,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Scrinium.API.Endpoints;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
@@ -12,15 +14,16 @@ using Scrinium.Infrastructure.Persistence.Repositories;
 namespace Scrinium.API.Tests;
 
 // API-2: GET /api/uploads, GET /api/uploads/{jobId}, POST /api/uploads/{jobId}/retry and GET
-// /api/status/index. Each test signs in as users of its own (a fresh subject and department), so the
-// jobs other tests of the class leave behind never show up in its lists.
+// /api/status/index. Each test signs in as users of its own (a fresh subject and group, plus the
+// contributors group so they may upload). An upload grants only its uploader and the default group
+// (staff), which these users aren't in, so the jobs other tests leave behind never show up in their lists.
 public sealed class UploadEndpointTests : IClassFixture<ScriniumApiFactory>
 {
   private const string Worker = "test-worker";
   private static readonly TimeSpan Lease = TimeSpan.FromMinutes(10);
 
   private readonly ScriniumApiFactory _factory;
-  private readonly string _department = "team-" + Guid.NewGuid().ToString("N");
+  private readonly string _group = Guid.NewGuid().ToString();
 
   public UploadEndpointTests(ScriniumApiFactory factory)
   {
@@ -56,7 +59,8 @@ public sealed class UploadEndpointTests : IClassFixture<ScriniumApiFactory>
   {
     string alice = UserToken();
     string bob = UserToken();
-    await UploadAsync(alice, "shared.pdf");
+    Guid jobId = await UploadAsync(alice, "shared.pdf");
+    await GrantGroupAsync(jobId, _group);
 
     JsonElement list = await GetAsync("/api/uploads", bob, HttpStatusCode.OK);
 
@@ -127,7 +131,7 @@ public sealed class UploadEndpointTests : IClassFixture<ScriniumApiFactory>
   {
     Guid jobId = await UploadAsync(UserToken(), "a.pdf");
 
-    await GetAsync("/api/uploads/" + jobId, UserToken(department: "elsewhere-" + Guid.NewGuid()), HttpStatusCode.NotFound);
+    await GetAsync("/api/uploads/" + jobId, UserToken(group: Guid.NewGuid().ToString()), HttpStatusCode.NotFound);
   }
 
   [Fact]
@@ -149,6 +153,7 @@ public sealed class UploadEndpointTests : IClassFixture<ScriniumApiFactory>
     string alice = UserToken();
     Guid jobId = await UploadAsync(alice, "a.pdf");
     await FailAsync(jobId, "Damaged PDF.");
+    await GrantGroupAsync(jobId, _group);
 
     JsonElement problem = await PostAsync("/api/uploads/" + jobId + "/retry", UserToken(), HttpStatusCode.Forbidden);
 
@@ -196,14 +201,76 @@ public sealed class UploadEndpointTests : IClassFixture<ScriniumApiFactory>
     Assert.Equal(pending == 0, status.GetProperty("upToDate").GetBoolean());
   }
 
-  private string UserToken(string? department = null)
+  [Fact]
+  public async Task List_SystemAdmin_SeesEveryonesUploadsWithoutFileNamesTheyCannotRead()
   {
-    Dictionary<string, object> claims = new()
-    {
-      ["sub"] = Guid.NewGuid().ToString(),
-      ["aud"] = TestTokens.Audience,
-      ["department"] = new List<string> { department ?? _department },
-    };
+    Guid jobId = await UploadAsync(UserToken(), "private.pdf");
+
+    JsonElement list = await GetAsync("/api/uploads?limit=100", AdminToken(), HttpStatusCode.OK);
+
+    JsonElement item = Assert.Single(list.GetProperty("items").EnumerateArray(), i => i.GetProperty("jobId").GetGuid() == jobId);
+    Assert.Equal(("someone_else", JsonValueKind.Null, false, false), (item.GetProperty("uploadedBy").GetString(), item.GetProperty("fileName").ValueKind, item.GetProperty("canRead").GetBoolean(), item.GetProperty("canRetry").GetBoolean()));
+  }
+
+  [Fact]
+  public async Task List_SystemAdminWhoCanReadTheBundle_SeesTheFileName()
+  {
+    Guid jobId = await UploadAsync(UserToken(), "shared.pdf");
+    string adminGroup = Guid.NewGuid().ToString();
+    string admin = AdminToken(adminGroup);
+    await GetAsync("/api/uploads?limit=1", admin, HttpStatusCode.OK); // Signing in creates the group's principal.
+    await GrantGroupAsync(jobId, adminGroup);
+
+    JsonElement details = await GetAsync("/api/uploads/" + jobId, admin, HttpStatusCode.OK);
+
+    JsonElement upload = details.GetProperty("upload");
+    Assert.Equal(("shared.pdf", true), (upload.GetProperty("fileName").GetString(), upload.GetProperty("canRead").GetBoolean()));
+  }
+
+  [Fact]
+  public async Task Get_SystemAdmin_SeesSomeoneElsesUploadWithItsFileNameHidden()
+  {
+    Guid jobId = await UploadAsync(UserToken(), "private.pdf");
+
+    JsonElement details = await GetAsync("/api/uploads/" + jobId, AdminToken(), HttpStatusCode.OK);
+
+    Assert.Equal(JsonValueKind.Null, details.GetProperty("upload").GetProperty("fileName").ValueKind);
+    Assert.False(details.GetProperty("upload").GetProperty("canRead").GetBoolean());
+  }
+
+  [Fact]
+  public async Task Retry_SystemAdminOnSomeoneElsesFailedUpload_Returns202()
+  {
+    Guid jobId = await UploadAsync(UserToken(), "a.pdf");
+    await FailAsync(jobId, "Damaged PDF.");
+
+    JsonElement listed = await GetAsync("/api/uploads/" + jobId, AdminToken(), HttpStatusCode.OK);
+    JsonElement item = await PostAsync("/api/uploads/" + jobId + "/retry", AdminToken(), HttpStatusCode.Accepted);
+
+    Assert.True(listed.GetProperty("upload").GetProperty("canRetry").GetBoolean());
+    Assert.Equal("processing", item.GetProperty("state").GetString());
+  }
+
+  [Fact]
+  public async Task List_PersonWithoutViewAll_DoesNotSeeUploadsTheyCannotRead()
+  {
+    Guid jobId = await UploadAsync(UserToken(), "private.pdf");
+
+    JsonElement list = await GetAsync("/api/uploads?limit=100", UserToken(group: Guid.NewGuid().ToString()), HttpStatusCode.OK);
+
+    Assert.DoesNotContain(list.GetProperty("items").EnumerateArray(), i => i.GetProperty("jobId").GetGuid() == jobId);
+  }
+
+  // A member of the admins group (System and Access administrator, plus Contributor).
+  private string AdminToken(string? group = null)
+  {
+    Dictionary<string, object> claims = TestTokens.UserClaims(Guid.NewGuid().ToString(), "admin", [group ?? Guid.NewGuid().ToString(), TestTokens.AdminsGroupId]);
+    return TestTokens.Create(_factory.SigningKey, claims);
+  }
+
+  private string UserToken(string? group = null)
+  {
+    Dictionary<string, object> claims = TestTokens.UserClaims(Guid.NewGuid().ToString(), "someone", [group ?? _group, TestTokens.ContributorsGroupId]);
     return TestTokens.Create(_factory.SigningKey, claims);
   }
 
@@ -224,6 +291,18 @@ public sealed class UploadEndpointTests : IClassFixture<ScriniumApiFactory>
           return body.RootElement.GetProperty("jobId").GetGuid();
         }
       }
+    }
+  }
+
+  // Gives the provider group (whose principal the API created when a member signed in) Read on the job's bundle.
+  private async Task GrantGroupAsync(Guid jobId, string providerGroupId)
+  {
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      Identity bundleId = (await db.IngestionJobs.SingleAsync(j => j.Id == Identity.FromGuid(jobId), TestContext.Current.CancellationToken)).BundleId;
+      Principal group = await db.Principals.SingleAsync(p => p.Kind == PrincipalKind.Group && p.ExternalId == providerGroupId, TestContext.Current.CancellationToken);
+      db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundleId, PrincipalTokens.ForGroup(group.Id), AccessLevel.Manage, AclSource.Person, DateTimeOffset.UnixEpoch, null));
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
   }
 

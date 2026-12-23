@@ -12,7 +12,7 @@ public class BearerTokenHandlerTests
   {
     FakeTimeProvider time = new();
     InMemoryTokenStore store = new(time);
-    store.Save(new TokenSession("access-123", time.GetUtcNow().AddHours(1), "devuser"));
+    store.Save(new TokenSession("access-123", time.GetUtcNow().AddHours(1), "user"));
 
     HttpRequestMessage request = await SendAsync(CreateSource(store, time));
 
@@ -35,7 +35,7 @@ public class BearerTokenHandlerTests
   {
     FakeTimeProvider time = new();
     InMemoryTokenStore store = new(time);
-    store.Save(new TokenSession("access-123", time.GetUtcNow().AddMinutes(1), "devuser"));
+    store.Save(new TokenSession("access-123", time.GetUtcNow().AddMinutes(1), "user"));
     time.Advance(TimeSpan.FromMinutes(2));
 
     HttpRequestMessage request = await SendAsync(CreateSource(store, time));

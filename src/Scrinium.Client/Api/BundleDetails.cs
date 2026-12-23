@@ -11,6 +11,7 @@ namespace Scrinium.Client.Api;
 /// <param name="Files">The original files, in the order of their first page.</param>
 /// <param name="Text">How many pages have text from each source.</param>
 /// <param name="Access">The bundle's ACL entries counted by kind.</param>
+/// <param name="CanManageAccess">Whether the user may see and change the ACL (Manage, or <c>access.manage-any</c>).</param>
 public sealed record BundleDetails(
   Guid BundleId,
   long DocumentNumber,
@@ -21,7 +22,8 @@ public sealed record BundleDetails(
   int PageCount,
   IReadOnlyList<BundleFile> Files,
   PageTextCounts Text,
-  AccessSummary Access)
+  AccessSummary Access,
+  bool CanManageAccess = false)
 {
   /// <summary>The value of <see cref="CreatedBy"/> when the signed-in user uploaded the bundle.</summary>
   public const string CreatedByYou = "you";

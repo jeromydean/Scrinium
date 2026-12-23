@@ -27,6 +27,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string SheetsPath = "api/sheets/";
   private const string IndexStatusPath = "api/status/index";
   private const string UploadsPath = "api/uploads";
+  private const string PrincipalsPath = "api/principals";
   private const int MaxServerMessageLength = 300;
 
   private const string UnreachableMessage = "The API cannot be reached.";
@@ -320,6 +321,31 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     }
   }
 
+  public Task<BundleAccess> GetBundleAccessAsync(Guid bundleId, CancellationToken ct = default) =>
+    GetJsonAsync<BundleAccess>(AccessPath(bundleId), IsComplete, ct);
+
+  public Task<BundleAccess> UpdateBundleAccessAsync(Guid bundleId, IReadOnlyList<AccessChange> entries, IReadOnlyList<Guid> remove, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(entries);
+    ArgumentNullException.ThrowIfNull(remove);
+    return SendJsonAsync<BundleAccess>(HttpMethod.Put, AccessPath(bundleId), new { entries, remove }, IsComplete, ct);
+  }
+
+  public async Task<IReadOnlyList<PrincipalSummary>> SearchPrincipalsAsync(string query, int limit, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(query);
+    ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+    List<KeyValuePair<string, string>> parameters = [new("kinds", "user,group"), new("limit", limit.ToString(CultureInfo.InvariantCulture))];
+    AddIfSet(parameters, "query", query);
+    return await GetJsonAsync<List<PrincipalSummary>>(PrincipalsPath + BuildQueryString(parameters), l => l.All(IsComplete), ct);
+  }
+
+  public Task<PrincipalSummary> RegisterGroupAsync(string groupId, CancellationToken ct = default)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
+    return SendJsonAsync<PrincipalSummary>(HttpMethod.Post, PrincipalsPath + "/groups", new { groupId = groupId.Trim() }, IsComplete, ct);
+  }
+
   /// <summary>The <c>filter</c> parameter of <c>GET /api/uploads</c> for <paramref name="filter"/>.</summary>
   public static string FilterParameter(UploadListFilter filter) => filter switch
   {
@@ -332,8 +358,41 @@ public sealed class ScriniumApiClient : IScriniumApiClient
 
   // The fields the Processing screen can't do without.
   private static bool IsComplete(UploadEntry entry) =>
-    entry is { FileName: not null, ContentType: not null, UploadedBy: not null, State: not null, Stages: not null }
+    entry is { ContentType: not null, UploadedBy: not null, State: not null, Stages: not null }
+    && (entry.FileName is not null || !entry.CanRead)
     && entry.Stages.All(s => s is { Name: not null, State: not null });
+
+  private static string AccessPath(Guid bundleId) => BundlesPath + Uri.EscapeDataString(bundleId.ToString()) + "/access";
+
+  private static bool IsComplete(BundleAccess access) =>
+    access.Entries is not null && access.Entries.All(e => e is { Kind: not null, DisplayName: not null, Level: not null, Source: not null });
+
+  private static bool IsComplete(PrincipalSummary principal) => principal is { Kind: not null, DisplayName: not null };
+
+  // Sends a JSON body and reads a JSON answer; one that is missing or fails isComplete is unreadable.
+  private async Task<T> SendJsonAsync<T>(HttpMethod method, string path, object body, Func<T, bool> isComplete, CancellationToken ct)
+    where T : class
+  {
+    try
+    {
+      using (CancellationTokenSource timeout = CreateApiTimeout(ct))
+      using (HttpRequestMessage request = new(method, path) { Content = JsonContent.Create(body, options: JsonSerializerOptions.Web) })
+      using (HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token))
+      {
+        await ThrowIfFailedAsync(response, timeout.Token);
+        T? answer = await ReadJsonAsync<T>(response, timeout.Token);
+        return answer is not null && isComplete(answer) ? answer : throw new ScriniumApiException(UnreadableMessage, response.StatusCode);
+      }
+    }
+    catch (HttpRequestException ex)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+    catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+  }
 
   // GETs a JSON body; one that is missing or fails isComplete is unreadable.
   private async Task<T> GetJsonAsync<T>(string path, Func<T, bool> isComplete, CancellationToken ct)

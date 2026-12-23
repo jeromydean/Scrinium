@@ -15,11 +15,11 @@ public class IngestionJobTests
     Identity fileId = NewId();
     Identity bundleId = NewId();
 
-    IngestionJob job = IngestionJob.Create(id, fileId, bundleId, ownsSourceFile: true, ContentTypes.Pdf, UploadedAt, "alice");
+    IngestionJob job = IngestionJob.Create(id, fileId, bundleId, ownsSourceFile: true, ContentTypes.Pdf, UploadedAt, TestPrincipals.Alice);
 
     Assert.Equal((id, fileId, bundleId, true), (job.Id, job.SourceFileId, job.BundleId, job.OwnsSourceFile));
     Assert.Equal((IngestionStage.Split, 0), (job.Stage, job.Attempts));
-    Assert.Equal((UploadedAt, "alice"), (job.UploadedAt, job.UploadedBy));
+    Assert.Equal((UploadedAt, TestPrincipals.Alice), (job.UploadedAt, job.UploadedBy));
     Assert.Equal(UploadedAt.UtcDateTime, job.NotBefore);
     Assert.Equal(DateTimeKind.Utc, job.NotBefore.Kind);
     Assert.Equal((UploadedAt.UtcDateTime, UploadedAt.UtcDateTime), (job.CreatedAt, job.UpdatedAt));
@@ -32,7 +32,7 @@ public class IngestionJobTests
   [Fact]
   public void Create_OwnsAFileThatNeedsConversion_StartsAtConvert()
   {
-    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), ownsSourceFile: true, ContentTypes.Docx, UploadedAt, "alice");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), ownsSourceFile: true, ContentTypes.Docx, UploadedAt, TestPrincipals.Alice);
 
     Assert.Equal(IngestionStage.Convert, job.Stage);
   }
@@ -41,40 +41,31 @@ public class IngestionJobTests
   public void Create_NullContentType_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clause.
-    Assert.Throws<ArgumentNullException>(() => IngestionJob.Create(NewId(), NewId(), NewId(), true, null!, UploadedAt, "alice"));
+    Assert.Throws<ArgumentNullException>(() => IngestionJob.Create(NewId(), NewId(), NewId(), true, null!, UploadedAt, TestPrincipals.Alice));
   }
 
   [Fact]
   public void Create_ReusesAnotherUploadsFile_StartsAtAttach()
   {
-    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), ownsSourceFile: false, ContentTypes.Pdf, UploadedAt, "alice");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), ownsSourceFile: false, ContentTypes.Pdf, UploadedAt, TestPrincipals.Alice);
 
     Assert.Equal(IngestionStage.Attach, job.Stage);
   }
 
-  [Theory]
-  [InlineData("")]
-  [InlineData("  ")]
-  public void Create_BlankUploader_ThrowsArgumentException(string uploadedBy)
+  [Fact]
+  public void Create_NullUploader_ThrowsArgumentNullException()
   {
-    ArgumentException ex = Assert.Throws<ArgumentException>(() => IngestionJob.Create(NewId(), NewId(), NewId(), true, ContentTypes.Pdf, UploadedAt, uploadedBy));
+    // null! deliberately violates the contract to test the guard clause.
+    ArgumentNullException ex = Assert.Throws<ArgumentNullException>(() => IngestionJob.Create(NewId(), NewId(), NewId(), true, ContentTypes.Pdf, UploadedAt, null!));
 
     Assert.Equal("uploadedBy", ex.ParamName);
-  }
-
-  [Fact]
-  public void Create_UploaderTooLong_ThrowsArgumentException()
-  {
-    string uploadedBy = new('a', IngestionJob.MaxUploadedByLength + 1);
-
-    Assert.Throws<ArgumentException>(() => IngestionJob.Create(NewId(), NewId(), NewId(), true, ContentTypes.Pdf, UploadedAt, uploadedBy));
   }
 
   [Fact]
   public void Create_NullId_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clause.
-    Assert.Throws<ArgumentNullException>(() => IngestionJob.Create(null!, NewId(), NewId(), true, ContentTypes.Pdf, UploadedAt, "alice"));
+    Assert.Throws<ArgumentNullException>(() => IngestionJob.Create(null!, NewId(), NewId(), true, ContentTypes.Pdf, UploadedAt, TestPrincipals.Alice));
   }
 
   [Fact]

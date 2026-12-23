@@ -180,10 +180,10 @@ public sealed partial class MainWindowTests
       Assert.False(signIn.IsEffectivelyEnabled);
       flow.Verify(f => f.SignInAsync(It.IsAny<CancellationToken>()), Times.Once);
 
-      pending.SetResult(new SignInResult("access-123", null, IdToken("devuser")));
+      pending.SetResult(new SignInResult("access-123", null, IdToken("user")));
       await WaitForAsync(() => viewModel.IsSignedIn && viewModel.Status == ApiStatus.Reachable);
 
-      Assert.Equal("Signed in as devuser", Find<TextBlock>(window, "SignedInText").Text);
+      Assert.Equal("Signed in as user", Find<TextBlock>(window, "SignedInText").Text);
       Assert.True(Find<TextBlock>(window, "SignedInText").IsVisible);
       Assert.True(Find<Button>(window, "SignOutButton").IsVisible);
       Assert.False(signIn.IsVisible);
@@ -222,7 +222,7 @@ public sealed partial class MainWindowTests
   public async Task SignOutButton_Clicked_ShowsSignInAgain()
   {
     Mock<ISignInFlow> flow = new();
-    flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new SignInResult("access-123", null, IdToken("devuser")));
+    flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new SignInResult("access-123", null, IdToken("user")));
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     apiClient.SetupSequence(c => c.ProbeAsync(It.IsAny<CancellationToken>()))
@@ -251,7 +251,7 @@ public sealed partial class MainWindowTests
   public async Task Screenshot_SignedIn_SavesPng()
   {
     Mock<ISignInFlow> flow = new();
-    flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new SignInResult("access-123", null, IdToken("devuser")));
+    flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new SignInResult("access-123", null, IdToken("user")));
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiStatus.Reachable);
@@ -1187,7 +1187,7 @@ public sealed partial class MainWindowTests
 
       Border avatar = Find<Border>(window, "UserAvatar");
       Assert.True(avatar.IsVisible);
-      Assert.Equal(["D"], TextsIn(avatar));
+      Assert.Equal(["U"], TextsIn(avatar));
     }
     finally
     {
@@ -1700,7 +1700,7 @@ public sealed partial class MainWindowTests
   private static ISignInFlow SignedInFlow()
   {
     Mock<ISignInFlow> flow = new();
-    flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new SignInResult("access-123", null, IdToken("devuser")));
+    flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new SignInResult("access-123", null, IdToken("user")));
     return flow.Object;
   }
 

@@ -1,8 +1,8 @@
 # Gets an access token for a dev user from the local Keycloak 'scrinium' realm.
 #
 # Usage:
-#   .\docker\get-dev-token.ps1                      # devuser (from .env), prints token + claims
-#   .\docker\get-dev-token.ps1 -User devadmin       # another realm user
+#   .\docker\get-dev-token.ps1                      # user (from .env), prints token + claims
+#   .\docker\get-dev-token.ps1 -User admin          # another realm user
 #   $token = .\docker\get-dev-token.ps1 -Quiet      # token only, for scripts
 #   $response = .\docker\get-dev-token.ps1 -Raw     # the whole token response (access_token, refresh_token, ...)
 #
@@ -20,8 +20,8 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\DevStack.ps1"
 
 $config = Read-DotEnv
-if (-not $User) { $User = $(if ($config.SCRINIUM_DEV_USER) { $config.SCRINIUM_DEV_USER } else { 'devuser' }) }
-if (-not $Password) { $Password = $(if ($config.SCRINIUM_DEV_PASSWORD) { $config.SCRINIUM_DEV_PASSWORD } else { 'devpass' }) }
+if (-not $User) { $User = $(if ($config.SCRINIUM_DEV_USER) { $config.SCRINIUM_DEV_USER } else { 'user' }) }
+if (-not $Password) { $Password = $(if ($config.SCRINIUM_DEV_PASSWORD) { $config.SCRINIUM_DEV_PASSWORD } else { 'password' }) }
 
 $tokenUrl = 'http://localhost:8180/realms/scrinium/protocol/openid-connect/token'
 try {
@@ -47,7 +47,7 @@ if ($Quiet) {
   return
 }
 
-# Decode the JWT payload (base64url) to show the claims the API turns into access tokens.
+# Decode the JWT payload (base64url) to show the claims the API reads (SEC-3).
 $payload = $response.access_token.Split('.')[1].Replace('-', '+').Replace('_', '/')
 switch ($payload.Length % 4) { 2 { $payload += '==' } 3 { $payload += '=' } }
 $claims = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
@@ -55,8 +55,9 @@ $claims = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($pa
 Write-Host "Access token for '$User' (expires in $($response.expires_in)s):" -ForegroundColor Green
 Write-Host $response.access_token
 Write-Host ''
-Write-Host 'Claims used for Scrinium access tokens:' -ForegroundColor Cyan
-Write-Host "  sub         $($claims.sub)   -> user_$($claims.sub)"
-Write-Host "  role        $(@($claims.role) -join ', ')"
-Write-Host "  department  $(@($claims.department) -join ', ')"
+Write-Host 'Claims the API reads:' -ForegroundColor Cyan
+Write-Host "  iss         $($claims.iss)"
+Write-Host "  sub         $($claims.sub)   (with iss, names the user's principal; its id is the u_ token)"
+Write-Host "  azp         $($claims.azp)"
 Write-Host "  aud         $(@($claims.aud) -join ', ')"
+Write-Host '  Groups are read from Keycloak''s admin API by the API (scrinium-membership client), not from the token.'

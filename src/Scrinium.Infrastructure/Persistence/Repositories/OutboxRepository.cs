@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
@@ -56,9 +57,10 @@ public sealed class OutboxRepository : IOutboxRepository
     await _dbContext.SaveChangesAsync(ct);
   }
 
-  public async Task<int> AddIndexMessagesForAllAsync(int batchSize, CancellationToken ct = default)
+  public async Task<int> AddIndexMessagesForAllAsync(int batchSize, Actor actor, CancellationToken ct = default)
   {
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
+    ArgumentNullException.ThrowIfNull(actor);
 
     // Ids only: a million sheets is a few dozen MB, far less than loading the sheets.
     List<Identity> bundleIds = await _dbContext.Bundles.AsNoTracking().Select(b => b.Id).ToListAsync(ct);
@@ -71,9 +73,9 @@ public sealed class OutboxRepository : IOutboxRepository
 
     foreach ((string Type, string Payload)[] batch in events.Chunk(batchSize))
     {
-      DateTime createdAt = _timeProvider.GetUtcNow().UtcDateTime;
+      DateTimeOffset now = _timeProvider.GetUtcNow();
       List<OutboxMessage> messages = batch
-        .Select(e => new OutboxMessage(_idGenerator.NewId(), e.Type, e.Payload, createdAt))
+        .Select(e => new OutboxMessage(_idGenerator.NewId(), e.Type, e.Payload, now.UtcDateTime, actor, now))
         .ToList();
       await _dbContext.OutboxMessages.AddRangeAsync(messages, ct);
       await _dbContext.SaveChangesAsync(ct);

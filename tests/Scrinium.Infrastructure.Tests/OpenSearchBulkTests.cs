@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Search.OpenSearch;
 
@@ -129,9 +130,9 @@ public class OpenSearchBulkTests
 
   private static (Bundle Bundle, SheetIndexEntry Sheet) CreateBundle()
   {
-    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 7, UploadedAt, "alice");
-    bundle.SetAllowedAccessTokens(["user_1"]);
-    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice");
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 7, UploadedAt, TestPrincipals.Alice);
+    bundle.SetAccess(AccessEntry.ForTokens(["user_1"], AccessLevel.Manage, AclSource.Person));
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, TestPrincipals.Alice);
     SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
     return (bundle, new SheetIndexEntry(sheet, 7, file, [], bundle.AllowedAccessTokens));
   }

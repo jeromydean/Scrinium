@@ -211,6 +211,7 @@ Resolve conflicts only when the user asks.
   - the CycloneDX .NET tool as a local tool in `dotnet-tools.json` (OPS-2)
   - `Bogus` (pinned, 35.6.5) in `Scrinium.DocumentGenerator` and `tests/Scrinium.DocumentGenerator.Tests` only, for the sample document set (TEST-5; approved by the user 2026-12-22)
   - `Dock.Avalonia` (with the packages it needs for its theme and model, pinned) in `Scrinium.Desktop` only, for docked tabs, split panes and floating windows (DOCK-1; approved by the user 2026-12-22)
+  - `LiveChartsCore.SkiaSharpView.Avalonia` (2.2.0, pinned) with `SkiaSharp.HarfBuzz` (3.119.4, pinned beside it) in `Scrinium.Desktop` only, for charts (CHART-1, built in POC-4; approved by the user 2026-12-22)
 
   Approved 2026-12-20 in the architecture review; setup notes and licenses are in `docs/ARCHITECTURE_REVIEW.md` "Package approvals". Pin their versions when adding them and add their notices to `third-party/`.
 
@@ -223,7 +224,7 @@ Resolve conflicts only when the user asks.
 - Run anything that creates a git commit: `git commit`, `git merge`, `git pull`, `git rebase`, `git cherry-pick`, `git revert`, `git am`, or any `--continue`. The user makes every commit. Leave finished work uncommitted.
 - Run irreversible git operations: `git push`, `git reset --hard`, `git clean -f`, `git stash drop`/`clear`, `git branch -D`.
 - Edit files outside this repository, inside `.git/`, or in `.clinerules/hooks/`.
-- Write secrets, keys, or connection strings into files; use user-secrets or environment variables. **One exception:** the local dev stack may use obvious dev-only defaults in `.env.example`, `docker-compose.yml`, `docker/` and the Keycloak dev realm (e.g. `scrinium-dev-only`, `devpass`). Never put a real or shared credential there, and never copy those defaults into `appsettings*.json`.
+- Write secrets, keys, or connection strings into files; use user-secrets or environment variables. **One exception:** the local dev stack may use obvious dev-only defaults in `.env.example`, `docker-compose.yml`, `docker/` and the Keycloak dev realm (e.g. `scrinium-dev-only`, `password`). Never put a real or shared credential there, and never copy those defaults into `appsettings*.json`.
 - Put real patient data or other PHI/PII in code, tests, fixtures, logs, or prompts. Use obviously synthetic data only.
 - Disable or skip tests, or suppress analyzer warnings, to make a build pass.
 

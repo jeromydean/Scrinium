@@ -3,13 +3,13 @@ using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Interfaces;
 
-/// <summary>Retries a failed upload (API-2). Only its uploader may (admins with SEC-1).</summary>
+/// <summary>Retries a failed upload (API-2). Its uploader may, and anyone with <c>uploads.retry-all</c>.</summary>
 public interface IUploadRetryService
 {
   /// <summary>Starts a failed upload again from the beginning.</summary>
   /// <param name="jobId">The upload's job.</param>
-  /// <param name="callerTokens">The caller's access tokens.</param>
-  /// <param name="callerSubject">The caller's subject.</param>
+  /// <param name="viewer">The caller, and which uploads they may see.</param>
+  /// <param name="mayRetryAll"><c>true</c> when the caller may retry anyone's upload (<c>uploads.retry-all</c>).</param>
   /// <param name="ct">Cancels the request.</param>
-  Task<UploadRetryOutcome> RetryAsync(Identity jobId, IReadOnlyList<string> callerTokens, string callerSubject, CancellationToken ct = default);
+  Task<UploadRetryOutcome> RetryAsync(Identity jobId, UploadViewer viewer, bool mayRetryAll, CancellationToken ct = default);
 }

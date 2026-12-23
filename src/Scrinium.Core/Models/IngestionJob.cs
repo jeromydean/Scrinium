@@ -10,9 +10,6 @@ namespace Scrinium.Core.Models;
 /// </summary>
 public sealed class IngestionJob
 {
-  /// <summary>The maximum stored length of <see cref="UploadedBy"/>.</summary>
-  public const int MaxUploadedByLength = Sheet.MaxUploadedByLength;
-
   /// <summary>The maximum stored length of <see cref="LockedBy"/>.</summary>
   public const int MaxLockedByLength = OutboxDelivery.MaxLockedByLength;
 
@@ -42,8 +39,8 @@ public sealed class IngestionJob
   /// <summary>When the upload arrived: every sheet of the upload gets this time.</summary>
   public DateTimeOffset UploadedAt { get; private set; }
 
-  /// <summary>The uploader's subject: every sheet of the upload records it.</summary>
-  public string UploadedBy { get; private set; } = string.Empty;
+  /// <summary>The uploader's principal id (a user or a service): every sheet of the upload records it.</summary>
+  public Identity UploadedBy { get; private set; } = default!;
 
   /// <summary>The stage to run next, or <see cref="IngestionStage.Done"/> / <see cref="IngestionStage.Failed"/>.</summary>
   public IngestionStage Stage { get; private set; }
@@ -92,22 +89,13 @@ public sealed class IngestionJob
   /// <param name="uploadedAt">The upload's instant.</param>
   /// <param name="uploadedBy">The uploader.</param>
   /// <exception cref="ArgumentNullException">An id or <paramref name="contentType"/> is null.</exception>
-  /// <exception cref="ArgumentException"><paramref name="uploadedBy"/> is blank or too long.</exception>
-  public static IngestionJob Create(Identity id, Identity sourceFileId, Identity bundleId, bool ownsSourceFile, string contentType, DateTimeOffset uploadedAt, string uploadedBy)
+  public static IngestionJob Create(Identity id, Identity sourceFileId, Identity bundleId, bool ownsSourceFile, string contentType, DateTimeOffset uploadedAt, Identity uploadedBy)
   {
     ArgumentNullException.ThrowIfNull(id);
     ArgumentNullException.ThrowIfNull(sourceFileId);
     ArgumentNullException.ThrowIfNull(bundleId);
     ArgumentNullException.ThrowIfNull(contentType);
-    if (string.IsNullOrWhiteSpace(uploadedBy))
-    {
-      throw new ArgumentException("The uploader cannot be blank.", nameof(uploadedBy));
-    }
-
-    if (uploadedBy.Length > MaxUploadedByLength)
-    {
-      throw new ArgumentException($"The uploader cannot be longer than {MaxUploadedByLength} characters.", nameof(uploadedBy));
-    }
+    ArgumentNullException.ThrowIfNull(uploadedBy);
 
     DateTime now = uploadedAt.UtcDateTime;
     return new IngestionJob

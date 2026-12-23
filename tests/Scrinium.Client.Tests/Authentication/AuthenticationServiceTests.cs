@@ -22,7 +22,7 @@ public class AuthenticationServiceTests
   public async Task SignInAsync_FlowSucceeds_StoresTokenExpiryAndName()
   {
     _flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SignInResult("access-123", TimeSpan.FromMinutes(60), TestTokens.IdToken("devuser")));
+      .ReturnsAsync(new SignInResult("access-123", TimeSpan.FromMinutes(60), TestTokens.IdToken("user")));
     AuthenticationService service = CreateService();
     DateTimeOffset start = _time.GetUtcNow();
 
@@ -31,9 +31,9 @@ public class AuthenticationServiceTests
     TokenSession session = Assert.IsType<TokenSession>(_store.Current);
     Assert.Equal("access-123", session.AccessToken);
     Assert.Equal(start.AddMinutes(60), session.ExpiresAt);
-    Assert.Equal("devuser", session.UserName);
+    Assert.Equal("user", session.UserName);
     Assert.True(service.IsSignedIn);
-    Assert.Equal("devuser", service.CurrentUser);
+    Assert.Equal("user", service.CurrentUser);
   }
 
   [Fact]
@@ -258,7 +258,7 @@ public class AuthenticationServiceTests
   public async Task GetAccessTokenAsync_WithinTheMargin_RenewsAndStoresTheNewTokens()
   {
     _tokenClient.Setup(c => c.RefreshAsync("refresh-1", It.IsAny<CancellationToken>()))
-      .ReturnsAsync(TokenRefreshResult.Renewed(new SignInResult("access-2", TimeSpan.FromHours(1), TestTokens.IdToken("devuser"), "refresh-2")));
+      .ReturnsAsync(TokenRefreshResult.Renewed(new SignInResult("access-2", TimeSpan.FromHours(1), TestTokens.IdToken("user"), "refresh-2")));
     AuthenticationService service = await SignInAsync(TimeSpan.FromMinutes(5));
     _time.Advance(TimeSpan.FromMinutes(5) - AuthenticationService.RenewalMargin);
 
@@ -269,7 +269,7 @@ public class AuthenticationServiceTests
     Assert.Equal("access-2", session.AccessToken);
     Assert.Equal(_time.GetUtcNow().AddHours(1), session.ExpiresAt);
     Assert.Equal("refresh-2", session.RefreshToken);
-    Assert.Equal("devuser", session.UserName);
+    Assert.Equal("user", session.UserName);
   }
 
   [Fact]
@@ -282,7 +282,7 @@ public class AuthenticationServiceTests
 
     Assert.Equal("access-2", await service.GetAccessTokenAsync(TestContext.Current.CancellationToken));
     Assert.Equal("refresh-1", _store.Current?.RefreshToken);
-    Assert.Equal("devuser", _store.Current?.UserName);
+    Assert.Equal("user", _store.Current?.UserName);
   }
 
   [Fact]
@@ -400,11 +400,11 @@ public class AuthenticationServiceTests
 
   private AuthenticationService CreateService() => new(_flow.Object, _store, _tokenClient.Object, _time, NullLogger<AuthenticationService>.Instance);
 
-  // Signs in as devuser with "access-1" (valid for lifetime) and "refresh-1".
+  // Signs in as user with "access-1" (valid for lifetime) and "refresh-1".
   private async Task<AuthenticationService> SignInAsync(TimeSpan lifetime)
   {
     _flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
-      .ReturnsAsync(new SignInResult("access-1", lifetime, TestTokens.IdToken("devuser"), "refresh-1"));
+      .ReturnsAsync(new SignInResult("access-1", lifetime, TestTokens.IdToken("user"), "refresh-1"));
     AuthenticationService service = CreateService();
     await service.SignInAsync(TestContext.Current.CancellationToken);
     return service;

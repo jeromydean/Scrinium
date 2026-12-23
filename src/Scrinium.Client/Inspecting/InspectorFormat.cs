@@ -192,7 +192,7 @@ public static class InspectorFormat
   }
 
   /// <summary>
-  /// Returns the access sentence: "Shared with 2 roles, 1 department and 1 person". Kinds without entries are
+  /// Returns the access sentence: "Shared with 1 person and 2 groups". Kinds without entries are
   /// left out; no entries gives "No access entries".
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="access"/> is null.</exception>
@@ -200,9 +200,9 @@ public static class InspectorFormat
   {
     ArgumentNullException.ThrowIfNull(access);
     List<string> parts = [];
-    AddCount(parts, access.Roles, "role", "roles");
-    AddCount(parts, access.Departments, "department", "departments");
     AddCount(parts, access.People, "person", "people");
+    AddCount(parts, access.Groups, "group", "groups");
+    AddCount(parts, access.Roles, "role", "roles");
     AddCount(parts, access.Other, "other entry", "other entries");
     if (parts.Count == 0)
     {

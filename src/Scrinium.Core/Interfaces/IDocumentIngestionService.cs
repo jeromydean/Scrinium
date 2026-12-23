@@ -1,3 +1,4 @@
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 
@@ -16,13 +17,12 @@ public interface IDocumentIngestionService
   /// <param name="fileName">The original file name.</param>
   /// <param name="contentType">The validated MIME type of the file.</param>
   /// <param name="bundleId">An existing bundle to append to, or <c>null</c> to start a new bundle.</param>
-  /// <param name="tokens">The caller's access tokens. Must not be empty.</param>
-  /// <param name="uploadedBy">The uploader's subject, recorded on every new sheet.</param>
+  /// <param name="uploader">Who uploads, recorded on every new sheet, and the ACL of a new bundle.</param>
   /// <param name="ct">Cancellation token.</param>
   /// <returns>The job, the bundle and its document number.</returns>
   /// <remarks>A new bundle gets the next document number; appending to a bundle keeps its number.</remarks>
-  /// <exception cref="ArgumentException">No tokens, <paramref name="uploadedBy"/> is blank or too long, or the file is too large.</exception>
-  /// <exception cref="KeyNotFoundException"><paramref name="bundleId"/> does not exist.</exception>
-  /// <exception cref="UnauthorizedAccessException">The caller has no access to <paramref name="bundleId"/>.</exception>
-  Task<IngestionAccepted> IngestDocumentAsync(Stream fileStream, string fileName, string contentType, Identity? bundleId, IEnumerable<string> tokens, string uploadedBy, CancellationToken ct = default);
+  /// <exception cref="ArgumentException">A new bundle would get no ACL entry, or the file is too large.</exception>
+  /// <exception cref="KeyNotFoundException"><paramref name="bundleId"/> does not exist, or the caller has no entry on it.</exception>
+  /// <exception cref="UnauthorizedAccessException">The caller can see <paramref name="bundleId"/> but has no Write on it.</exception>
+  Task<IngestionAccepted> IngestDocumentAsync(Stream fileStream, string fileName, string contentType, Identity? bundleId, Uploader uploader, CancellationToken ct = default);
 }

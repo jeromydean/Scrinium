@@ -23,7 +23,7 @@ namespace Scrinium.Ingestion.Tests;
 // extractor and the fake page-text extractor.
 public sealed class IngestionPipelineTests : IDisposable
 {
-  private const string Uploader = IngestionHarness.Uploader;
+  private static readonly Identity Uploader = IngestionHarness.Uploader;
   private static readonly DateTimeOffset Now = IngestionHarness.Start;
 
   // More letters and digits than OcrOptions.DefaultMinTextLayerChars, so the page is not read by OCR.
@@ -72,7 +72,7 @@ public sealed class IngestionPipelineTests : IDisposable
   }
 
   [Fact]
-  public async Task ProcessNextAsync_NewUpload_WritesOneSheetEventPerSheetAtTheUploadTime()
+  public async Task ProcessNextAsync_NewUpload_WritesOneSheetEventPerSheetAtTheUploadTimeByTheSystem()
   {
     IngestionAccepted accepted = await _harness.UploadAsync("test.pdf");
     _harness.Time.Advance(TimeSpan.FromMinutes(5));
@@ -85,6 +85,8 @@ public sealed class IngestionPipelineTests : IDisposable
     List<OutboxMessage> sheetEvents = messages.Where(m => m.Type == OutboxMessageTypes.SheetIndexed).ToList();
     Assert.Equal(sheetIds.Select(id => OutboxPayload.ForSheet(id, accepted.BundleId)).Order(), sheetEvents.Select(m => m.Payload).Order());
     Assert.All(sheetEvents, m => Assert.Equal(Now.UtcDateTime, m.CreatedAt));
+    // Queued at the upload's instant, but attached later by the processing worker as its own system actor.
+    Assert.All(sheetEvents, m => TestActors.AssertRecorded(TestActors.System, Now.AddMinutes(5), m));
   }
 
   [Fact]
@@ -619,12 +621,12 @@ public sealed class IngestionPipelineTests : IDisposable
     Identity bundleId = await _harness.IngestAsync("first.pdf");
     _harness.Time.Advance(TimeSpan.FromHours(2));
 
-    await _harness.IngestAsync("second.pdf", bundleId, ["role_other", "user_alice"], uploadedBy: "bob");
+    await _harness.IngestAsync("second.pdf", bundleId, ["role_other", "user_alice"], uploadedBy: TestPrincipals.Bob);
 
     Identity secondFileId = (await Db.SourceFiles.SingleAsync(f => f.FileName == "second.pdf", TestContext.Current.CancellationToken)).Id;
     List<Sheet> appended = await Db.Sheets.Where(s => s.SourceFileId == secondFileId).OrderBy(s => s.Position).ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal([3 * SheetPositions.Step, 4 * SheetPositions.Step], appended.Select(s => s.Position));
-    Assert.All(appended, s => Assert.Equal((bundleId, Now.AddHours(2), "bob"), (s.BundleId, s.UploadedAt, s.UploadedBy)));
+    Assert.All(appended, s => Assert.Equal((bundleId, Now.AddHours(2), TestPrincipals.Bob), (s.BundleId, s.UploadedAt, s.UploadedBy)));
     Bundle bundle = await Db.Bundles.SingleAsync(TestContext.Current.CancellationToken);
     Assert.Equal((10423L, Now, Now.AddHours(2)), (bundle.DocumentNumber, bundle.CreatedAt, bundle.UpdatedAt));
     Assert.Single(await Db.OutboxMessages.Where(m => m.Type == OutboxMessageTypes.BundleIndexed).ToListAsync(TestContext.Current.CancellationToken));

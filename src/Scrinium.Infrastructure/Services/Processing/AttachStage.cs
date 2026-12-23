@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
@@ -25,6 +26,7 @@ public sealed class AttachStage
   private readonly IOutboxRepository _outbox;
   private readonly IIngestionJobRepository _jobs;
   private readonly IIdGenerator _idGenerator;
+  private readonly IRequestOrigin _origin;
   private readonly TimeProvider _timeProvider;
   private readonly ProcessingOptions _options;
 
@@ -38,6 +40,7 @@ public sealed class AttachStage
     IOutboxRepository outbox,
     IIngestionJobRepository jobs,
     IIdGenerator idGenerator,
+    IRequestOrigin origin,
     TimeProvider timeProvider,
     IOptions<ProcessingOptions> options)
   {
@@ -48,6 +51,7 @@ public sealed class AttachStage
     ArgumentNullException.ThrowIfNull(outbox);
     ArgumentNullException.ThrowIfNull(jobs);
     ArgumentNullException.ThrowIfNull(idGenerator);
+    ArgumentNullException.ThrowIfNull(origin);
     ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(options);
     _dbContext = dbContext;
@@ -57,6 +61,7 @@ public sealed class AttachStage
     _outbox = outbox;
     _jobs = jobs;
     _idGenerator = idGenerator;
+    _origin = origin;
     _timeProvider = timeProvider;
     _options = options.Value;
   }
@@ -102,13 +107,16 @@ public sealed class AttachStage
 
       List<Sheet> sheets = new(pageCount);
       List<OutboxMessage> messages = new(pageCount);
+      Actor actor = await _origin.GetActorAsync(ct);
+      DateTimeOffset attachedAt = _timeProvider.GetUtcNow();
       for (int sourceIndex = 0; sourceIndex < pageCount; sourceIndex++)
       {
         Sheet sheet = Sheet.Create(_idGenerator.NewId(), bundle.Id, position, pagesFile.Id, sourceIndex, job.UploadedAt, job.UploadedBy);
         sheets.Add(sheet);
 
-        // The event carries the upload's own instant, like the sheet it describes.
-        messages.Add(new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(sheet.Id, bundle.Id), job.UploadedAt.UtcDateTime));
+        // The event is queued at the upload's own instant, like the sheet it describes; the processing
+        // worker attached it now, as its own system actor.
+        messages.Add(new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(sheet.Id, bundle.Id), job.UploadedAt.UtcDateTime, actor, attachedAt));
         position = SheetPositions.After(position);
       }
 

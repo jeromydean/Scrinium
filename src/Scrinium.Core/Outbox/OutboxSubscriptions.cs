@@ -19,6 +19,8 @@ public sealed class OutboxSubscriptions
     [OutboxMessageTypes.SheetIndexed] = [SearchIndexer],
     [OutboxMessageTypes.SheetRemoved] = [SearchIndexer],
     [OutboxMessageTypes.BundleIndexed] = [SearchIndexer],
+    [OutboxMessageTypes.RoleMappingChanged] = [],
+    [OutboxMessageTypes.BundleAccessChanged] = [],
   });
 
   private readonly FrozenDictionary<string, IReadOnlyList<string>> _consumersByType;

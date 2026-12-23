@@ -7,6 +7,7 @@ using Moq;
 using Scrinium.API.Endpoints;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
@@ -15,7 +16,7 @@ namespace Scrinium.API.Tests;
 
 public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
 {
-  private static readonly string DevUserToken = "user_" + TestTokens.DevUserSubject;
+  private string DevUserToken => _factory.DevUserToken;
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
 
   private readonly ScriniumApiFactory _factory;
@@ -36,11 +37,11 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
-  public async Task GetSheets_ValidTokenWithoutIdRoleOrDepartmentClaims_Returns403()
+  public async Task GetSheets_ServiceToken_Returns403()
   {
     SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 2);
 
-    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.BundleId), TokenWithoutAccessClaims());
+    HttpResponseMessage response = await GetAsync(SheetsPath(bundle.BundleId), ServiceToken());
 
     Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
   }
@@ -162,11 +163,11 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
-  public async Task GetRendition_ValidTokenWithoutIdRoleOrDepartmentClaims_Returns403()
+  public async Task GetRendition_ServiceToken_Returns403()
   {
     SeededBundle bundle = await SeedBundleAsync("Invoice.pdf", DevUserToken, sheetCount: 1);
 
-    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.SheetIds[0], "page"), TokenWithoutAccessClaims());
+    HttpResponseMessage response = await GetAsync(RenditionPath(bundle.SheetIds[0], "page"), ServiceToken());
 
     Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
   }
@@ -287,15 +288,7 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
 
   private string DevUserJwt() => TestTokens.Create(_factory.SigningKey, TestTokens.DevUserClaims());
 
-  private string TokenWithoutAccessClaims()
-  {
-    Dictionary<string, object> claims = new()
-    {
-      ["aud"] = TestTokens.Audience,
-      ["preferred_username"] = "service-without-identity",
-    };
-    return TestTokens.Create(_factory.SigningKey, claims);
-  }
+  private string ServiceToken() => TestTokens.Create(_factory.SigningKey, TestTokens.ServiceClaims(ScriniumApiFactory.ServiceClientId));
 
   // Each call stores fresh bytes under the key, so a test never sees another test's blob.
   private byte[] SetupBlob(string blobKey, string contentType)
@@ -317,9 +310,9 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
       ? SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, name, ContentTypes.Pdf, 100, contentHash, sheetCount)
       : SourceFile.CreateOriginal(sourceFileId, "blob-" + sourceFileId, name, ContentTypes.Pdf, 100, contentHash);
     long documentNumber = await _factory.DocumentNumbers.NextAsync(TestContext.Current.CancellationToken);
-    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), documentNumber, UploadedAt, TestTokens.DevUserSubject);
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), documentNumber, UploadedAt, _factory.DevUserId);
     List<Sheet> sheets = Enumerable.Range(0, sheetCount)
-      .Select(i => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First + (i * SheetPositions.Step), sourceFileId, i, UploadedAt, TestTokens.DevUserSubject))
+      .Select(i => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First + (i * SheetPositions.Step), sourceFileId, i, UploadedAt, _factory.DevUserId))
       .ToList();
 
     using (ScriniumDbContext db = _factory.CreateDbContext())
@@ -333,7 +326,7 @@ public sealed class BundleEndpointTests : IClassFixture<ScriniumApiFactory>
         db.Sheets.Add(sheet);
       }
 
-      db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, aclToken));
+      db.Acls.Add(new Acl(Identity.FromGuid(Guid.NewGuid()), bundle.Id, aclToken, AccessLevel.Manage, AclSource.Person, DateTimeOffset.UnixEpoch, null));
       await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 

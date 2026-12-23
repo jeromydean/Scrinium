@@ -33,7 +33,7 @@ public sealed record SheetSearchFilters
   /// <summary>The last day (UTC, inclusive) the sheet may have been uploaded on, or <c>null</c>.</summary>
   public DateOnly? UploadedTo { get; init; }
 
-  /// <summary>Uploader subjects, any of which matches.</summary>
+  /// <summary>Uploader principal ids (GUID strings), any of which matches.</summary>
   public IReadOnlyList<string> UploadedBy { get; init; } = [];
 
   /// <summary>Exact file metadata pairs, any of which matches.</summary>

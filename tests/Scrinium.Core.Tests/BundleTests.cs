@@ -1,4 +1,5 @@
 using Scrinium.Core.Models;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Tests;
@@ -6,7 +7,7 @@ namespace Scrinium.Core.Tests;
 public class BundleTests
 {
   private static readonly DateTimeOffset CreatedAt = new(2026, 12, 20, 8, 0, 0, TimeSpan.Zero);
-  private const string Creator = "alice";
+  private static readonly Identity Creator = TestPrincipals.Alice;
 
   [Fact]
   public void Create_ValidInputs_SetsFieldsAndUpdatedAtToCreatedAt()
@@ -38,32 +39,13 @@ public class BundleTests
     Assert.Throws<ArgumentNullException>(() => Bundle.Create(null!, 1, CreatedAt, Creator));
   }
 
-  [Theory]
-  [InlineData("")]
-  [InlineData(" ")]
-  [InlineData(null)]
-  public void Create_BlankCreator_ThrowsArgumentException(string? createdBy)
+  [Fact]
+  public void Create_NullCreator_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clause.
-    Assert.Throws<ArgumentException>(() => Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, CreatedAt, createdBy!));
-  }
+    ArgumentNullException ex = Assert.Throws<ArgumentNullException>(() => Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, CreatedAt, null!));
 
-  [Fact]
-  public void Create_CreatorAtMaxLength_IsAccepted()
-  {
-    string createdBy = new('a', Bundle.MaxCreatedByLength);
-
-    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, CreatedAt, createdBy);
-
-    Assert.Equal(createdBy, bundle.CreatedBy);
-  }
-
-  [Fact]
-  public void Create_CreatorOverMaxLength_ThrowsArgumentException()
-  {
-    string createdBy = new('a', Bundle.MaxCreatedByLength + 1);
-
-    Assert.Throws<ArgumentException>(() => Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, CreatedAt, createdBy));
+    Assert.Equal("createdBy", ex.ParamName);
   }
 
   [Fact]
@@ -83,7 +65,7 @@ public class BundleTests
   {
     Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, CreatedAt, Creator);
 
-    bundle.SetAllowedAccessTokens(["user:alice", "group:staff"]);
+    bundle.SetAccess(AccessEntry.ForTokens(["user:alice", "group:staff"], AccessLevel.Manage, AclSource.Person));
 
     Assert.Equal(["user:alice", "group:staff"], bundle.AllowedAccessTokens);
   }
@@ -94,6 +76,6 @@ public class BundleTests
     Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, CreatedAt, Creator);
 
     // null! deliberately violates the contract to test the guard clause.
-    Assert.Throws<ArgumentNullException>(() => bundle.SetAllowedAccessTokens(null!));
+    Assert.Throws<ArgumentNullException>(() => bundle.SetAccess(AccessEntry.ForTokens(null!, AccessLevel.Manage, AclSource.Person)));
   }
 }

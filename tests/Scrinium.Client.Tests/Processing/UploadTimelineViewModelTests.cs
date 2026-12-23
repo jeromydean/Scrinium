@@ -23,6 +23,17 @@ public class UploadTimelineViewModelTests
   }
 
   [Fact]
+  public void Show_ReadyUploadTheCallerCannotRead_HidesTheNameAndCannotOpen()
+  {
+    UploadEntry entry = UploadTestData.Entry(state: UploadEntry.ReadyState, stage: null, indexed: true) with { FileName = null, CanRead = false };
+
+    _timeline.Show(new UploadDetails(entry, []));
+
+    Assert.Equal(UploadEntry.HiddenFileName, _timeline.Title);
+    Assert.False(_timeline.CanOpen);
+  }
+
+  [Fact]
   public void Show_Ready_CanOpen()
   {
     _timeline.Show(new UploadDetails(UploadTestData.Entry(state: UploadEntry.ReadyState, stage: null, indexed: true), []));

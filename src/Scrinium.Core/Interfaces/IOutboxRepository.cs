@@ -1,3 +1,4 @@
+using Scrinium.Core.Audit;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 
@@ -15,10 +16,12 @@ public interface IOutboxRepository
 
   /// <summary>
   /// Queues a <c>BundleIndexed</c> message for every bundle and a <c>SheetIndexed</c> message for every
-  /// sheet, saving <paramref name="batchSize"/> messages per transaction. Used by the search index rebuild.
+  /// sheet, saving <paramref name="batchSize"/> messages per transaction, each done by <paramref name="actor"/>.
+  /// Used by the search index rebuild.
   /// </summary>
   /// <returns>The number of messages queued (one per bundle plus one per sheet).</returns>
-  Task<int> AddIndexMessagesForAllAsync(int batchSize, CancellationToken ct = default);
+  /// <exception cref="ArgumentNullException"><paramref name="actor"/> is null.</exception>
+  Task<int> AddIndexMessagesForAllAsync(int batchSize, Actor actor, CancellationToken ct = default);
 
   /// <summary>
   /// Claims up to <paramref name="batchSize"/> of <paramref name="consumer"/>'s oldest pending deliveries

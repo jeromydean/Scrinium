@@ -2,7 +2,9 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Interfaces;
+using Scrinium.Infrastructure.Audit;
 using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Outbox;
@@ -97,6 +99,10 @@ namespace Scrinium.Worker
       builder.Services.AddScoped<ISheetRepository, SheetRepository>();
       builder.Services.AddScoped<IAclRepository, AclRepository>();
       builder.Services.AddScoped<ISourceFileRepository, SourceFileRepository>();
+      builder.Services.AddScoped<IPrincipalRepository, PrincipalRepository>();
+
+      // The actor of what the Worker queues itself (AUDIT-0: the index rebuild).
+      builder.Services.AddSystemRequestOrigin(SystemProcesses.Worker, "Scrinium Worker");
 
       // 3. Search Service
       builder.Services.AddOpenSearch(builder.Configuration, withIndexInitializer: true);

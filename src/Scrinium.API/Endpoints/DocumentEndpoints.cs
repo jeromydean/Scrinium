@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Scrinium.API.Authentication;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
@@ -22,7 +23,11 @@ public static class DocumentEndpoints
   // Allow for multipart framing overhead on top of the file size limit.
   private const long MaxRequestBodyBytes = UploadValidator.MaxFileSizeBytes + (1024 * 1024);
 
-  private const string NoAccessTokensDetail = "An authenticated user with at least one access token is required.";
+  /// <summary>The 403 detail for a caller with no tokens (a service, which never appears on an ACL).</summary>
+  public const string NoAccessTokensDetail = "A signed-in person is required: services can't read documents.";
+
+  /// <summary>The 409 detail when a service uploads but neither it nor the system has a default group.</summary>
+  public const string NoServiceDefaultDetail = "No default access is configured for this service.";
 
   /// <summary>Maps the upload and upload status endpoints.</summary>
   public static void MapDocumentEndpoints(this IEndpointRouteBuilder app)
@@ -30,7 +35,7 @@ public static class DocumentEndpoints
     RouteGroupBuilder group = app.MapGroup("/api/documents");
 
     group.MapPost("/upload", UploadAsync)
-      .RequireAuthorization()
+      .RequirePermission(Permissions.DocumentsUpload, Permissions.UploadsService)
       .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodyBytes));
 
     group.MapGet("/uploads/{jobId:guid}", GetUploadStatusAsync)
@@ -38,30 +43,33 @@ public static class DocumentEndpoints
       .WithName(UploadStatusRouteName);
   }
 
-  private static async Task<IResult> GetUploadStatusAsync(HttpContext context, IIngestionJobRepository jobs, IBundleRepository bundles, Guid jobId)
+  private static async Task<IResult> GetUploadStatusAsync(HttpContext context, ICurrentPrincipal caller, IIngestionJobRepository jobs, IBundleRepository bundles, Guid jobId)
   {
-    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
-    if (tokens.Count == 0)
-    {
-      return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
-    }
-
     IngestionJob? job = await jobs.GetByIdAsync(Identity.FromGuid(jobId), context.RequestAborted);
     Bundle? bundle = job is null ? null : await bundles.GetByIdAsync(job.BundleId, context.RequestAborted);
-    UploadStatus? status = job is null ? null : UploadStatus.From(job, bundle, tokens, AccessTokens.FindSubject(context.User));
+    UploadStatus? status = job is null ? null : UploadStatus.From(job, bundle, caller.Tokens, caller.PrincipalId);
     return status is null
       ? Results.Problem(UploadNotFoundDetail, statusCode: StatusCodes.Status404NotFound)
       : Results.Ok(UploadStatusResponse.From(status));
   }
 
-  private static async Task<IResult> UploadAsync(HttpContext context, IDocumentIngestionService ingestionService)
+  private static async Task<IResult> UploadAsync(HttpContext context, ICurrentPrincipal caller, AccessDirectory access, IDocumentIngestionService ingestionService)
   {
-    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
-    string? subject = AccessTokens.FindSubject(context.User);
-    if (tokens.Count == 0 || subject is null)
+    Uploader uploader;
+    if (caller.Kind == PrincipalKind.Service)
     {
-      // Every new sheet records who uploaded it, so a token without a subject cannot upload.
-      return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
+      // The Import service gets no ACL entry for itself: its default group (or the system's) reads what it uploads.
+      Identity? group = access.DefaultGroupFor(caller.PrincipalId);
+      if (group is null)
+      {
+        return Results.Problem(NoServiceDefaultDetail, statusCode: StatusCodes.Status409Conflict);
+      }
+
+      uploader = new Uploader(caller.PrincipalId, [], UploadDefaults.ForService(group));
+    }
+    else
+    {
+      uploader = new Uploader(caller.PrincipalId, caller.Tokens, UploadDefaults.For(caller.PrincipalId, access.DefaultGroupId));
     }
 
     if (!context.Request.HasFormContentType)
@@ -102,7 +110,7 @@ public static class DocumentEndpoints
 
       try
       {
-        IngestionAccepted accepted = await ingestionService.IngestDocumentAsync(stream, file.FileName, file.ContentType, bundleId, tokens, subject, context.RequestAborted);
+        IngestionAccepted accepted = await ingestionService.IngestDocumentAsync(stream, file.FileName, file.ContentType, bundleId, uploader, context.RequestAborted);
         return Results.AcceptedAtRoute(
           UploadStatusRouteName,
           new { jobId = accepted.JobId.Value },

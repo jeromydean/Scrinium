@@ -74,15 +74,15 @@ public sealed class InspectorFormatTests
 
   [Theory]
   [InlineData(0, 0, 0, 0, "No access entries")]
-  [InlineData(1, 0, 0, 0, "Shared with 1 role")]
-  [InlineData(0, 0, 2, 0, "Shared with 2 people")]
-  [InlineData(0, 1, 1, 0, "Shared with 1 department and 1 person")]
-  [InlineData(2, 1, 1, 0, "Shared with 2 roles, 1 department and 1 person")]
-  [InlineData(1, 2, 3, 1, "Shared with 1 role, 2 departments, 3 people and 1 other entry")]
+  [InlineData(0, 0, 1, 0, "Shared with 1 role")]
+  [InlineData(2, 0, 0, 0, "Shared with 2 people")]
+  [InlineData(1, 1, 0, 0, "Shared with 1 person and 1 group")]
+  [InlineData(1, 1, 2, 0, "Shared with 1 person, 1 group and 2 roles")]
+  [InlineData(3, 2, 1, 1, "Shared with 3 people, 2 groups, 1 role and 1 other entry")]
   [InlineData(0, 0, 0, 2, "Shared with 2 other entries")]
-  public void AccessSentence_Counts_NamesEachKindWithSingularAndPlural(int roles, int departments, int people, int other, string expected)
+  public void AccessSentence_Counts_NamesEachKindWithSingularAndPlural(int people, int groups, int roles, int other, string expected)
   {
-    Assert.Equal(expected, InspectorFormat.AccessSentence(new AccessSummary(roles, departments, people, other)));
+    Assert.Equal(expected, InspectorFormat.AccessSentence(new AccessSummary(people, groups, roles, other)));
   }
 
   [Theory]

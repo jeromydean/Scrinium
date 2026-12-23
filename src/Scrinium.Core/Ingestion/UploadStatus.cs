@@ -17,21 +17,23 @@ public sealed record UploadStatus(Identity JobId, Identity BundleId, long? Docum
 
   /// <summary>
   /// Returns the status of <paramref name="job"/> if the caller may see it, otherwise <c>null</c>. The
-  /// caller needs access to the job's bundle; once that bundle is gone, only the uploader may see the job.
+  /// uploader always may (an Import service has no entry on the bundles it fills); anyone else needs access
+  /// to the job's bundle.
   /// </summary>
   /// <param name="job">The job.</param>
   /// <param name="bundle">The job's bundle with its tokens, or <c>null</c> when it no longer exists.</param>
-  /// <param name="callerTokens">The caller's access tokens.</param>
-  /// <param name="callerSubject">The caller's subject, or <c>null</c>.</param>
+  /// <param name="callerTokens">The caller's internal tokens.</param>
+  /// <param name="callerId">The caller's principal id.</param>
   /// <exception cref="ArgumentNullException"><paramref name="job"/> or <paramref name="callerTokens"/> is null.</exception>
-  public static UploadStatus? From(IngestionJob job, Bundle? bundle, IEnumerable<string> callerTokens, string? callerSubject)
+  public static UploadStatus? From(IngestionJob job, Bundle? bundle, IEnumerable<string> callerTokens, Identity callerId)
   {
     ArgumentNullException.ThrowIfNull(job);
     ArgumentNullException.ThrowIfNull(callerTokens);
 
-    bool visible = bundle is not null
-      ? AccessTokens.Grants(bundle.AllowedAccessTokens, callerTokens)
-      : callerSubject is not null && string.Equals(job.UploadedBy, callerSubject, StringComparison.Ordinal);
+    ArgumentNullException.ThrowIfNull(callerId);
+
+    bool visible = job.UploadedBy == callerId
+      || (bundle is not null && PrincipalTokens.Grants(bundle.AllowedAccessTokens, callerTokens));
     if (!visible)
     {
       return null;

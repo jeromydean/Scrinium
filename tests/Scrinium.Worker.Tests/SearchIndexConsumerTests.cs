@@ -1,10 +1,12 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
+using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Worker.Handlers;
 
@@ -126,7 +128,7 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_Sheet_CarriesItsBundlesAccessTokens()
   {
     Bundle bundle = AddBundle();
-    bundle.SetAllowedAccessTokens(["user:alice", "group:finance"]);
+    bundle.SetAccess(AccessEntry.ForTokens(["user:alice", "group:finance"], AccessLevel.Manage, AclSource.Person));
     Sheet sheet = AddSheet(bundle, AddOriginal("a.pdf"));
 
     await HandleAsync(Indexed(sheet));
@@ -138,9 +140,9 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_MovedSheet_CarriesItsNewBundlesTokensNotTheOldOnes()
   {
     Bundle oldBundle = AddBundle();
-    oldBundle.SetAllowedAccessTokens(["user:alice"]);
+    oldBundle.SetAccess(AccessEntry.ForTokens(["user:alice"], AccessLevel.Manage, AclSource.Person));
     Bundle newBundle = AddBundle();
-    newBundle.SetAllowedAccessTokens(["user:bob"]);
+    newBundle.SetAccess(AccessEntry.ForTokens(["user:bob"], AccessLevel.Manage, AclSource.Person));
     Sheet sheet = AddSheet(newBundle, AddOriginal("a.pdf"));
 
     await HandleAsync(SheetEvent(OutboxMessageTypes.SheetIndexed, new SheetDocumentKey(oldBundle.Id, sheet.Id)));
@@ -221,7 +223,7 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_BundleIndexedForAnExistingBundle_ReindexesItsSheetsWithItsCurrentTokens()
   {
     Bundle bundle = AddBundle(number: 42);
-    bundle.SetAllowedAccessTokens(["group:finance"]);
+    bundle.SetAccess(AccessEntry.ForTokens(["group:finance"], AccessLevel.Manage, AclSource.Person));
     SourceFile file = AddOriginal("a.pdf");
     Sheet first = AddSheet(bundle, file, position: 1024);
     Sheet second = AddSheet(bundle, file, position: 2048);
@@ -285,7 +287,7 @@ public class SearchIndexConsumerTests
   {
     Bundle bundle = AddBundle();
     AddSheet(bundle, AddOriginal("a.pdf"), position: 1024);
-    Sheet orphan = AddSheet(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 2048, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice"));
+    Sheet orphan = AddSheet(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 2048, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, TestPrincipals.Alice));
     OutboxMessage message = BundleEvent(bundle.Id);
 
     IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(message);
@@ -390,7 +392,7 @@ public class SearchIndexConsumerTests
     Bundle bundle = AddBundle();
     Sheet good = AddSheet(bundle, AddOriginal("a.pdf"), position: 1024);
     Identity missingFileId = Identity.FromGuid(Guid.NewGuid());
-    Sheet bad = AddSheet(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 2048, missingFileId, 0, UploadedAt, "alice"));
+    Sheet bad = AddSheet(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 2048, missingFileId, 0, UploadedAt, TestPrincipals.Alice));
     OutboxMessage badMessage = Indexed(bad);
     OutboxMessage goodMessage = Indexed(good);
 
@@ -422,7 +424,7 @@ public class SearchIndexConsumerTests
   [Fact]
   public async Task HandleBatchAsync_SheetWhoseBundleIsMissing_FailsThatMessage()
   {
-    Bundle unsaved = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, UploadedAt, "alice");
+    Bundle unsaved = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, UploadedAt, TestPrincipals.Alice);
     Sheet sheet = AddSheet(unsaved, AddOriginal("a.pdf"));
 
     IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(Indexed(sheet));
@@ -437,7 +439,7 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_OnlySheetHasAMissingFile_SendsNoUpdate()
   {
     Bundle bundle = AddBundle();
-    Sheet bad = AddSheet(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, "alice"));
+    Sheet bad = AddSheet(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, TestPrincipals.Alice));
 
     IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(Indexed(bad));
 
@@ -455,7 +457,7 @@ public class SearchIndexConsumerTests
   [InlineData(OutboxMessageTypes.BundleIndexed, "not json")]
   public async Task HandleBatchAsync_InvalidPayload_FailsOnlyThatMessage(string type, string payload)
   {
-    OutboxMessage invalid = new(Identity.FromGuid(Guid.NewGuid()), type, payload, CreatedAt);
+    OutboxMessage invalid = new(Identity.FromGuid(Guid.NewGuid()), type, payload, CreatedAt, TestActors.System, CreatedAt);
     OutboxMessage removal = SheetEvent(OutboxMessageTypes.SheetRemoved, new SheetDocumentKey(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid())));
 
     IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(invalid, removal);
@@ -511,7 +513,7 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_UnknownType_FailsThatMessageWithoutLocking()
   {
     OutboxSubscriptions subscriptions = new(new Dictionary<string, IReadOnlyList<string>> { ["SomethingElse"] = [OutboxSubscriptions.SearchIndexer] });
-    OutboxMessage other = new(Identity.FromGuid(Guid.NewGuid()), "SomethingElse", OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), CreatedAt, subscriptions);
+    OutboxMessage other = new(Identity.FromGuid(Guid.NewGuid()), "SomethingElse", OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())), CreatedAt, TestActors.System, CreatedAt, subscriptions);
 
     IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(other);
 
@@ -548,23 +550,23 @@ public class SearchIndexConsumerTests
   private static OutboxMessage Indexed(Sheet sheet) => SheetEvent(OutboxMessageTypes.SheetIndexed, new SheetDocumentKey(sheet.BundleId, sheet.Id));
 
   private static OutboxMessage SheetEvent(string type, SheetDocumentKey key) =>
-    new(Identity.FromGuid(Guid.NewGuid()), type, OutboxPayload.ForSheet(key.SheetId, key.BundleId), CreatedAt);
+    new(Identity.FromGuid(Guid.NewGuid()), type, OutboxPayload.ForSheet(key.SheetId, key.BundleId), CreatedAt, TestActors.System, CreatedAt);
 
   private static OutboxMessage BundleEvent(Identity bundleId) =>
-    new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(bundleId), CreatedAt);
+    new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(bundleId), CreatedAt, TestActors.System, CreatedAt);
 
   private static List<T> Pick<T>(Dictionary<Identity, T> rows, IReadOnlyCollection<Identity> ids) =>
     ids.Distinct().Where(rows.ContainsKey).Select(id => rows[id]).ToList();
 
   private Bundle AddBundle(long? number = null)
   {
-    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number ?? ++_lastNumber, UploadedAt, "alice");
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), number ?? ++_lastNumber, UploadedAt, TestPrincipals.Alice);
     _bundleRows[bundle.Id] = bundle;
     return bundle;
   }
 
   private Sheet AddSheet(Bundle bundle, SourceFile file, long position = 1024) =>
-    AddSheet(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, file.Id, 0, UploadedAt, "alice"));
+    AddSheet(Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, position, file.Id, 0, UploadedAt, TestPrincipals.Alice));
 
   private Sheet AddSheet(Sheet sheet)
   {

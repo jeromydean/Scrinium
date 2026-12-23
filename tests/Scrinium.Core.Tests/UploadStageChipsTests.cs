@@ -46,7 +46,7 @@ public class UploadStageChipsTests
   [Fact]
   public void For_NewJob_ReadsItsStageAndOwnership()
   {
-    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), false, ContentTypes.Pdf, DateTimeOffset.UnixEpoch, "alice");
+    IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), false, ContentTypes.Pdf, DateTimeOffset.UnixEpoch, TestPrincipals.Alice);
 
     Assert.Equal("d sssap", Letters(UploadStageChips.For(job, ContentTypes.Pdf, indexed: false)));
   }

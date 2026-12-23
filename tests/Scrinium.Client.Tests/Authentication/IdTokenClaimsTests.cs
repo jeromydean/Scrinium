@@ -7,7 +7,7 @@ public class IdTokenClaimsTests
   [Fact]
   public void ReadPreferredUsername_ClaimPresent_ReturnsIt()
   {
-    Assert.Equal("devuser", IdTokenClaims.ReadPreferredUsername(TestTokens.IdToken("devuser")));
+    Assert.Equal("user", IdTokenClaims.ReadPreferredUsername(TestTokens.IdToken("user")));
   }
 
   [Fact]

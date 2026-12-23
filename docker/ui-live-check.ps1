@@ -9,7 +9,7 @@
 #   dotnet run --project src\Scrinium.Processing
 #
 # Usage:
-#   .\docker\ui-live-check.ps1                       # every check, as devuser
+#   .\docker\ui-live-check.ps1                       # every check, as user
 #   .\docker\ui-live-check.ps1 -Only thumbnails      # one check
 #   .\docker\ui-live-check.ps1 -Output C:\temp\shots # where screenshots go (default: the tool's screenshots\ folder)
 #   .\docker\ui-live-check.ps1 -RealWindow           # the real-window checks (docking-webview, DOCK-1): a real window
@@ -17,6 +17,9 @@
 #
 # Before the checks, every PLAN item named by a planned part (UI-28, PlannedFeatures.cs) must still be
 # open in PLAN.md: when an item ships, its planned parts are enabled and their catalog entries removed.
+#
+# The 'access' check (SEC-1) also needs a second dev user, the witness: admin when the run is as user,
+# user otherwise. Its token goes in SCRINIUM_LIVE_WITNESS_TOKEN.
 #
 # Exits 0 when every check passes, 1 when one fails or the stack isn't ready, 2 for bad arguments.
 
@@ -47,6 +50,8 @@ Write-Host "  PASS  planned parts: $($planIds.Count) PLAN items behind them are 
 
 # The refresh token lets the client renew against Keycloak (the 'renewal' check, UI-6).
 $response = if ($User) { & "$PSScriptRoot\get-dev-token.ps1" -User $User -Raw } else { & "$PSScriptRoot\get-dev-token.ps1" -Raw }
+$witness = if ($User -eq 'admin') { 'user' } else { 'admin' }
+$witnessResponse = & "$PSScriptRoot\get-dev-token.ps1" -User $witness -Raw
 
 $toolArgs = @('--api-url', $ApiUrl)
 if ($Only) { $toolArgs += @('--only', $Only) }
@@ -58,6 +63,8 @@ if ($NoBuild) { $runArgs += '--no-build' }
 
 $previous = $env:SCRINIUM_LIVE_TOKEN
 $previousRefresh = $env:SCRINIUM_LIVE_REFRESH_TOKEN
+$previousWitness = $env:SCRINIUM_LIVE_WITNESS_TOKEN
+$env:SCRINIUM_LIVE_WITNESS_TOKEN = $witnessResponse.access_token
 $env:SCRINIUM_LIVE_TOKEN = $response.access_token
 $env:SCRINIUM_LIVE_REFRESH_TOKEN = $response.refresh_token
 try {
@@ -67,6 +74,7 @@ try {
 finally {
   $env:SCRINIUM_LIVE_TOKEN = $previous
   $env:SCRINIUM_LIVE_REFRESH_TOKEN = $previousRefresh
+  $env:SCRINIUM_LIVE_WITNESS_TOKEN = $previousWitness
 }
 
 exit $exitCode

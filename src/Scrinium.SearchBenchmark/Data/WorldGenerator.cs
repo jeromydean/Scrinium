@@ -10,7 +10,7 @@ namespace Scrinium.SearchBenchmark.Data;
 public static class WorldGenerator
 {
   /// <summary>The role granted on every container and every bundle override (the everything profile).</summary>
-  public const string AdminToken = AccessTokens.RolePrefix + "admin";
+  public const string AdminToken = "role_admin";
 
   /// <summary>The first bundle's creation time; each next bundle is <see cref="BundleSpacing"/> later.</summary>
   public static readonly DateTimeOffset FirstBundleAt = new(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -26,10 +26,10 @@ public static class WorldGenerator
   private const double UserTokenOverrideShare = 1.0 / 3;
 
   /// <summary>The department token for number <paramref name="index"/>.</summary>
-  public static string Department(int index) => AccessTokens.DepartmentPrefix + "d" + index.ToString("D3", CultureInfo.InvariantCulture);
+  public static string Department(int index) => "dept_d" + index.ToString("D3", CultureInfo.InvariantCulture);
 
   /// <summary>The role token for number <paramref name="index"/>; the first <see cref="DataShape.WideRoles"/> are the wide ones.</summary>
-  public static string Role(int index) => AccessTokens.RolePrefix + "r" + index.ToString("D3", CultureInfo.InvariantCulture);
+  public static string Role(int index) => "role_r" + index.ToString("D3", CultureInfo.InvariantCulture);
 
   /// <summary>Generates the world.</summary>
   /// <exception cref="ArgumentNullException"><paramref name="shape"/> is null.</exception>
@@ -138,7 +138,7 @@ public static class WorldGenerator
 
   /// <summary>A <c>user_</c> token with a 32-hex-digit subject.</summary>
   public static string UserToken(int seed, StableHash.Purpose purpose, long index, long subIndex = 0) =>
-    AccessTokens.UserPrefix + StableHash.Hex(seed, purpose, index, subIndex * 2);
+    "user_" + StableHash.Hex(seed, purpose, index, subIndex * 2);
 
   // Container i gets weight 1/(i+1): a few large containers, many small ones.
   private static double[] ZipfCumulative(int count)

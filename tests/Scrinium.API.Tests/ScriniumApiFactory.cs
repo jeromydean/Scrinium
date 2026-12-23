@@ -11,8 +11,14 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Moq;
+using Scrinium.API.Authentication;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Models;
+using Scrinium.Core.Security;
+using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
+using Scrinium.Infrastructure.Persistence.Repositories;
 
 namespace Scrinium.API.Tests;
 
@@ -23,6 +29,12 @@ namespace Scrinium.API.Tests;
 /// </summary>
 public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
 {
+  /// <summary>The client id the test provider treats as a machine.</summary>
+  public const string ServiceClientId = "scrinium-import-test";
+
+  /// <summary>A second service client with the Import service role but no default group of its own.</summary>
+  public const string NoDefaultServiceClientId = "scrinium-import-nodefault";
+
   private readonly SqliteConnection _connection;
   private int _blobCounter;
 
@@ -34,6 +46,14 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
     using (ScriniumDbContext db = CreateDbContext())
     {
       db.Database.EnsureCreated();
+
+      // The principals the API resolves the test tokens to, created first so tests can seed ACLs and
+      // uploaders with their ids; the API finds the same rows by (issuer, subject or group id).
+      PrincipalRepository principals = new(db, new UuidV7IdGenerator(TimeProvider.System), TimeProvider.System);
+      DevUserId = principals.ResolveUserAsync(TestTokens.Issuer, TestTokens.DevUserSubject, "user", null).GetAwaiter().GetResult().Id;
+      OtherUserId = principals.ResolveUserAsync(TestTokens.Issuer, TestTokens.OtherUserSubject, "other", null).GetAwaiter().GetResult().Id;
+      StaffGroupId = principals.ResolveGroupAsync(TestTokens.Issuer, TestTokens.StaffGroupId, "staff").GetAwaiter().GetResult().Id;
+      ContributorsGroupId = principals.ResolveGroupAsync(TestTokens.Issuer, TestTokens.ContributorsGroupId, "contributors").GetAwaiter().GetResult().Id;
     }
 
     Storage
@@ -41,8 +61,54 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
       .ReturnsAsync(() => $"blob-{Interlocked.Increment(ref _blobCounter)}");
   }
 
+  /// <summary>The principal of <see cref="TestTokens.DevUserSubject"/>.</summary>
+  public Identity DevUserId { get; }
+
+  /// <summary>The principal of <see cref="TestTokens.OtherUserSubject"/>.</summary>
+  public Identity OtherUserId { get; }
+
+  /// <summary>The principal of the group <see cref="TestTokens.StaffGroupId"/>.</summary>
+  public Identity StaffGroupId { get; }
+
+  /// <summary>The principal of the group <see cref="TestTokens.ContributorsGroupId"/>, mapped to Contributor.</summary>
+  public Identity ContributorsGroupId { get; }
+
+  /// <summary>The dev user's own token.</summary>
+  public string DevUserToken => PrincipalTokens.ForUser(DevUserId);
+
+  /// <summary>The other user's own token.</summary>
+  public string OtherUserToken => PrincipalTokens.ForUser(OtherUserId);
+
+  /// <summary>The staff group's token.</summary>
+  public string StaffToken => PrincipalTokens.ForGroup(StaffGroupId);
+
+  /// <summary>The contributors group's token.</summary>
+  public string ContributorsToken => PrincipalTokens.ForGroup(ContributorsGroupId);
+
+  /// <summary>The tokens a dev user's upload grants: their own and the default group's (staff).</summary>
+  public IReadOnlyList<string> DevUserUploadTokens => [DevUserToken, StaffToken];
+
+  /// <summary>
+  /// The tokens the API gives the dev user: their own, each group's and each role's (User and Contributor).
+  /// The role principals exist once the host has started.
+  /// </summary>
+  public IReadOnlyList<string> DevUserCallerTokens() => [DevUserToken, StaffToken, ContributorsToken, RoleToken("user"), RoleToken("contributor")];
+
+  /// <summary>The token of the role principal with this key, which the host creates at startup.</summary>
+  public string RoleToken(string roleKey)
+  {
+    using (ScriniumDbContext db = CreateDbContext())
+    {
+      Principal role = db.Principals.AsNoTracking().Single(p => p.Kind == PrincipalKind.Role && p.ExternalId == roleKey);
+      return PrincipalTokens.ForRole(role.Id);
+    }
+  }
+
   /// <summary>The key the API trusts; sign tokens with it to be accepted.</summary>
   public RsaSecurityKey SigningKey { get; } = TestTokens.CreateSigningKey();
+
+  /// <summary>A second key the provider trusts, for ES256 tokens.</summary>
+  public ECDsaSecurityKey EcSigningKey { get; } = TestTokens.CreateEcSigningKey();
 
   public Mock<IStorageService> Storage { get; } = new();
 
@@ -62,8 +128,34 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
   {
     builder.UseEnvironment(Environments.Development);
     builder.UseSetting("ConnectionStrings:DefaultConnection", "Host=unused-in-tests");
-    builder.UseSetting("Authentication:Jwt:Authority", TestTokens.Issuer);
-    builder.UseSetting("Authentication:Jwt:Audience", TestTokens.Audience);
+    builder.UseSetting("Authentication:Providers:0:Name", TestTokens.ProviderName);
+    builder.UseSetting("Authentication:Providers:0:Issuer", TestTokens.Issuer);
+    builder.UseSetting("Authentication:Providers:0:Audience", TestTokens.Audience);
+    builder.UseSetting("Authentication:Providers:0:DisplayNameClaim", "preferred_username");
+    builder.UseSetting("Authentication:Providers:0:MembershipSource", "Claims");
+    builder.UseSetting("Authentication:Providers:0:ServiceClients:0", ServiceClientId);
+    builder.UseSetting("Authentication:Providers:0:ServiceClients:1", NoDefaultServiceClientId);
+
+    // The test configuration's roles and defaults replace appsettings.Development.json's entry by entry.
+    builder.UseSetting("Authentication:RoleMappings:0:Provider", TestTokens.ProviderName);
+    builder.UseSetting("Authentication:RoleMappings:0:GroupId", TestTokens.ContributorsGroupId);
+    builder.UseSetting("Authentication:RoleMappings:0:Roles:0", "contributor");
+    builder.UseSetting("Authentication:RoleMappings:1:Provider", TestTokens.ProviderName);
+    builder.UseSetting("Authentication:RoleMappings:1:GroupId", TestTokens.AdminsGroupId);
+    builder.UseSetting("Authentication:RoleMappings:1:Roles:0", "system-admin");
+    builder.UseSetting("Authentication:RoleMappings:1:Roles:1", "access-admin");
+    builder.UseSetting("Authentication:RoleMappings:1:Roles:2", "contributor");
+    builder.UseSetting("Authentication:RoleMappings:2:Provider", TestTokens.ProviderName);
+    builder.UseSetting("Authentication:RoleMappings:2:ClientId", ServiceClientId);
+    builder.UseSetting("Authentication:RoleMappings:2:Roles:0", "import-service");
+    builder.UseSetting("Authentication:RoleMappings:3:Provider", TestTokens.ProviderName);
+    builder.UseSetting("Authentication:RoleMappings:3:ClientId", NoDefaultServiceClientId);
+    builder.UseSetting("Authentication:RoleMappings:3:Roles:0", "import-service");
+    builder.UseSetting("Authentication:ServiceDefaults:0:Provider", TestTokens.ProviderName);
+    builder.UseSetting("Authentication:ServiceDefaults:0:ClientId", ServiceClientId);
+    builder.UseSetting("Authentication:ServiceDefaults:0:GroupId", TestTokens.ImportsGroupId);
+    builder.UseSetting("Access:DefaultGroup:Provider", TestTokens.ProviderName);
+    builder.UseSetting("Access:DefaultGroup:GroupId", TestTokens.StaffGroupId);
 
     builder.ConfigureTestServices(services =>
     {
@@ -82,10 +174,11 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
 
       // A static configuration replaces Keycloak's discovery document: the issuer and signing
       // keys come from here, so the handler never fetches metadata over the network.
-      services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, bearer =>
+      services.Configure<JwtBearerOptions>(ProviderSchemes.For(TestTokens.ProviderName), bearer =>
       {
         OpenIdConnectConfiguration configuration = new() { Issuer = TestTokens.Issuer };
         configuration.SigningKeys.Add(SigningKey);
+        configuration.SigningKeys.Add(EcSigningKey);
         bearer.Configuration = configuration;
       });
     });

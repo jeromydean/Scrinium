@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
@@ -33,6 +34,7 @@ public static class OutboxTestData
         OutboxMessageTypes.SheetIndexed,
         OutboxPayload.ForEntity(Identity.FromGuid(Guid.NewGuid())),
         createdAt,
+        TestActors.System, createdAt,
         subscriptions))
       .ToList();
 

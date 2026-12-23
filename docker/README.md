@@ -32,7 +32,7 @@ Podman is used when installed, otherwise Docker. On Windows/macOS, if Podman can
 | SeaweedFS filer | http://localhost:8888/ | `http://seaweedfs:8888/` | none. Master UI: http://localhost:9333 |
 | Gotenberg | http://localhost:3000/ | `http://gotenberg:3000/` | none. Converts Office and text files to PDF (CONV-1); only the processing worker calls it. |
 | Tika | http://localhost:9998/ | `http://tika:9998/` | none. Reads file metadata and PDF page text (ING-5) and OCRs pages through its `ocr` preset (ING-3); only the processing worker calls it. |
-| Keycloak | http://localhost:8180/admin | `http://keycloak:8080` | `admin` / `scrinium-dev-only` |
+| Keycloak | http://localhost:8180/admin | `http://keycloak:8080` | `admin` / `password` (realm `master`; set when Keycloak first creates its database, so a changed `.env` takes effect after `down.ps1 -Volumes`) |
 
 App settings already match: `Search:OpenSearch:BaseUrl` = `http://localhost:9200/` (index `Search:OpenSearch:Index` = `scrinium`), `Storage:SeaweedFS:BaseUrl` = `http://localhost:8888/`, `Conversion:Gotenberg:BaseUrl` = `http://localhost:3000/` and `Extraction:Tika:BaseUrl` = `http://localhost:9998/` (processing worker).
 
@@ -56,34 +56,29 @@ Imported from [`keycloak/import/scrinium-realm.json`](keycloak/import/scrinium-r
 |---|---|
 | OIDC authority (API on your machine) | `http://localhost:8180/realms/scrinium` |
 | API audience | `scrinium-api` |
-| Dev users | `devuser` / `devpass` (roles `user`, `document:read`, `document:write`; group `engineering`)<br>`devadmin` / `devpass` (adds `admin`, `document:delete`; group `finance`) |
-| Clients | `scrinium-api` (bearer-only resource), `scrinium-dev` (public, password grant for scripts), `scrinium-desktop` (public, Authorization Code + PKCE; the desktop client signs in with it in an in-app web dialog, redirect `http://127.0.0.1/signin-callback`) |
+| Dev users | `user` / `password` (groups `scrinium-users`, `engineering`)<br>`admin` / `password` (groups `scrinium-admins`, `scrinium-users`, `finance`) |
+| Groups (fixed ids) | `scrinium-admins` `0b1c4d2e-0000-4000-8000-000000000a01` (the bootstrap admin group), `scrinium-users` `…a02` (the default upload group), `engineering` `…a03`, `finance` `…a04` |
+| Clients | `scrinium-api` (bearer-only resource), `scrinium-dev` (public, password grant for scripts), `scrinium-desktop` (public, Authorization Code + PKCE; the desktop client signs in with it in an in-app web dialog, redirect `http://127.0.0.1/signin-callback`), `scrinium-membership` (confidential, service account with only `realm-management` `view-users`; the API reads users' group ids with it), `scrinium-import-dev` (confidential, client credentials, audience `scrinium-api`; a machine client for the Import service) |
 
-Access tokens carry the claims the API turns into Scrinium access tokens (`AccessTokens.FromClaims`):
-
-| Claim | Example | Scrinium token |
-|---|---|---|
-| `sub` | `c3756dd4-…` | `user_c3756dd4-…` |
-| `role` (realm roles) | `user`, `document:read` | `role_user`, `role_document:read` |
-| `department` (groups) | `engineering` | `dept_engineering` |
+The API identifies a caller by the token's issuer and `sub` (SEC-3): the first signed-in request creates a row in `Principals`, and its id, as `u_<id>`, is what ACLs and the index store. Keycloak's built-in mappers can only put group names or paths in a token, never group ids, so the API reads each user's groups from Keycloak's admin API (`GET /admin/realms/scrinium/users/{sub}/groups`) as the `scrinium-membership` client, keeps them for 60 seconds, and replaces the user's rows in `Memberships` on every new token; each group becomes `g_<id>` of its own principal. If Keycloak can't be asked, the API answers 503 with `Retry-After` rather than guess. The client's secret is a dev default in the realm file and `.env` (`SCRINIUM_MEMBERSHIP_CLIENT_SECRET`); `up.ps1` stores it as the API's user-secret `Authentication:Providers:0:Keycloak:ClientSecret`. Roles (realm roles, `role`, `department`) are no longer in the token: Scrinium maps groups to its own roles.
 
 Get a token:
 
 ```powershell
-.\docker\get-dev-token.ps1                    # devuser; prints the token and its claims
-.\docker\get-dev-token.ps1 -User devadmin
+.\docker\get-dev-token.ps1                    # user; prints the token and its claims
+.\docker\get-dev-token.ps1 -User admin
 $token = .\docker\get-dev-token.ps1 -Quiet    # token only
 $response = .\docker\get-dev-token.ps1 -Raw  # whole response, incl. refresh_token (used by ui-live-check.ps1)
 ```
 
 The issuer (`iss`) is the URL used to request the token: `http://localhost:8180/...` from your machine, `http://keycloak:8080/...` from inside the container network.
 
-**Session lifetimes** (set in the realm file): access tokens last 1 hour (`accessTokenLifespan`), and a session ends after 2 hours without a token renewal (`ssoSessionIdleTimeout`) or after 10 hours in any case (`ssoSessionMaxLifespan`). The desktop client renews its access token with the refresh token before it expires (UI-6), and "Sign out" revokes the refresh token, which ends the session (Keycloak admin console: realm `scrinium` > Sessions). A realm imported before these settings existed falls back to Keycloak's default 30-minute idle timeout, shorter than the token, and renewal then fails: re-import it as described below.
+**Session lifetimes** (set in the realm file): access tokens last 5 minutes (`accessTokenLifespan`), and a session ends after 30 minutes without a token renewal (`ssoSessionIdleTimeout`) or after 10 hours in any case (`ssoSessionMaxLifespan`). Refresh tokens rotate: each renewal returns a new one and the old one stops working (`revokeRefreshToken`, `refreshTokenMaxReuse` 0). The desktop client renews its access token with the refresh token before it expires (UI-6), and "Sign out" revokes the refresh token, which ends the session (Keycloak admin console: realm `scrinium` > Sessions). A realm imported before these settings existed falls back to Keycloak's default 30-minute idle timeout, shorter than the token, and renewal then fails: re-import it as described below.
 
 **Changed the realm file?** Keycloak only imports a realm that doesn't exist yet. Either wipe everything with `.\docker\down.ps1 -Volumes`, or delete just the realm and restart Keycloak:
 
 ```powershell
-podman exec scrinium-keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password scrinium-dev-only
+podman exec scrinium-keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password password
 podman exec scrinium-keycloak /opt/keycloak/bin/kcadm.sh delete realms/scrinium
 podman compose restart keycloak
 ```
@@ -97,11 +92,11 @@ Checks the whole path: upload through the API (202 Accepted), the processing wor
 dotnet run --project src\Scrinium.API --launch-profile http   # terminal 2
 dotnet run --project src\Scrinium.Worker                       # terminal 3
 dotnet run --project src\Scrinium.Processing                   # terminal 4
-.\docker\e2e-smoke.ps1                                         # -User devadmin, -ApiUrl, -TimeoutSeconds
+.\docker\e2e-smoke.ps1                                         # -User admin, -ApiUrl, -TimeoutSeconds
 .\docker\ui-live-check.ps1                                     # the desktop window against the API; -Only <check>, -Output <dir>
 ```
 
-It uploads a unique PDF as `devuser` (so de-duplication never reuses an earlier file), polls `GET /api/documents/uploads/{jobId}` until the processing worker reports `Ready`, waits for the Worker, then checks that the OpenSearch index returns every sheet of the new bundle for the user's tokens and none for an unrelated token, that every sheet carries its bundle's tokens and no bundle document exists, and that the outbox has no unprocessed messages. Exit code 0 means every check passed.
+It uploads a unique PDF as `user` (so de-duplication never reuses an earlier file), polls `GET /api/documents/uploads/{jobId}` until the processing worker reports `Ready`, waits for the Worker, then checks that the OpenSearch index returns every sheet of the new bundle for the user's tokens (read from `Principals` and `Memberships`) and none for an unrelated token, that every sheet carries its bundle's tokens and no bundle document exists, and that the outbox has no unprocessed messages. Exit code 0 means every check passed.
 
 ## Rebuilding the search index
 
@@ -255,7 +250,7 @@ The search index (SEARCH-14; chosen over Solr in SEARCH-12, see `docs/OPENSEARCH
 
 ## Sample data
 
-`seed-sample-data.ps1` fills the stack with the synthetic sample document set (TEST-5): business and medical documents in every accepted format, uploaded through the API by `devuser` and `devadmin` and processed like any upload. The planted search targets, export mode and the manifest columns are in `docs/SAMPLE_DATA.md`. It needs the stack, the API, the Worker and the processing worker running (as for `ui-live-check.ps1`); it checks that the API answers and says what to start if it doesn't.
+`seed-sample-data.ps1` fills the stack with the synthetic sample document set (TEST-5): business and medical documents in every accepted format, uploaded through the API by `user` and `admin` and processed like any upload. The planted search targets, export mode and the manifest columns are in `docs/SAMPLE_DATA.md`. It needs the stack, the API, the Worker and the processing worker running (as for `ui-live-check.ps1`); it checks that the API answers and says what to start if it doesn't.
 
 ```powershell
 .\docker\seed-sample-data.ps1                          # documents 1 to 1000 (seed 1); a second run says "already loaded"
