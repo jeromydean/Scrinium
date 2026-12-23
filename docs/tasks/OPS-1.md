@@ -71,7 +71,7 @@ There are no new C# tests: the change is a workflow file, a script parameter and
 
 **Out of scope:**
 - **CD**: publishing binaries, container images or releases, and the SBOM (OPS-2, which builds on this).
-- The automated license and notice check (LIC-3). CI makes it possible; it gets its own item.
+- The automated license and notice check (OPS-2, was LIC-3). CI makes it possible; it is part of OPS-2.
 - Lock files or pinning the floating `10.*` versions. That changes `Directory.Build.props` and every project, so it is its own decision (question 4).
 - A fix for ISSUE-10. CI only puts time limits around it.
 - Branch protection and required checks. Those are GitHub settings that only the user can change (question 6).

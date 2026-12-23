@@ -204,7 +204,7 @@ Resolve conflicts only when the user asks.
   - `Moq`, `Microsoft.Extensions.TimeProvider.Testing`, `xunit.v3` (3.2.2) and `xunit.runner.visualstudio` (3.1.5) in test projects
   - `AWSSDK.S3` (with its dependency `AWSSDK.Core`) in production projects, for S3 storage (STOR-1 to STOR-3)
   - `Testcontainers` and `Testcontainers.PostgreSql` in the container-based integration test project (TEST-2) only
-  - `Microsoft.AspNetCore.Mvc.Testing` in test projects (TEST-1)
+  - `Microsoft.AspNetCore.Mvc.Testing` in test projects (API endpoint tests, TEST-1)
   - `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Instrumentation.AspNetCore`, `OpenTelemetry.Instrumentation.Http` and `OpenTelemetry.Exporter.OpenTelemetryProtocol` in the API, Worker and processing worker (OPS-3)
   - `Microsoft.Extensions.Http.Resilience` in production projects with typed `HttpClient`s
   - `Microsoft.Extensions.Diagnostics.HealthChecks` (and its `.Abstractions`) in production projects, for dependency checks and probes (ADMIN-1; approved by the user 2026-12-23)

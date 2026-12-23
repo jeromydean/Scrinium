@@ -53,7 +53,7 @@ Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev st
 10. **From the end-user review (the user, 2026-12-23):**
     - **Visible, not hidden:** controls a person can't use are shown disabled with a tooltip that says why ("No tags yet; a Records manager adds them in Settings → Tags", "You can view this document but not change it"), never hidden. Every save shows **"Saved · Undo"** for a few seconds; Undo saves the previous value (through the same version check). The title is edited with the pencil or F2 only, never by clicking the title, so selecting and copying it stays safe.
     - **Filter clarity:** the Tags filter is labelled "Any of these tags"; a tag chip anywhere (result row, preview, inspector) filters search by that tag when clicked; the filter panel has "Show archived" for tags and types.
-    - **Type and tags at upload** for people (Import services stay IMPORT-2), checked by the same `TagChangePolicy`.
+    - **Type and tags at upload** for people (Import services stay IMPORT-1, was IMPORT-2), checked by the same `TagChangePolicy`.
     - **Bulk tagging:** select search results and add or remove tags or set the type on all of them at once. This builds UI-26's checkboxes and selection bar.
 
 ## Slice 1: Lists and permissions
@@ -142,7 +142,7 @@ Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev st
 ## Slice 5: Type and tags at upload, and bulk tagging
 
 1. **At upload (API):** the upload form (`DocumentEndpoints`) takes optional `documentTypeId` and repeated `tag` fields.
-   - Only for a new document: with `bundleId` (appending to a document) they're refused with 400. An Import service caller sending them gets 403 (IMPORT-2).
+   - Only for a new document: with `bundleId` (appending to a document) they're refused with 400. An Import service caller sending them gets 403 (IMPORT-1, was IMPORT-2).
    - Checked before the file is stored: unknown or archived ids → 400; each tag through `TagChangePolicy` with the level the uploader gets on the new bundle (Manage for a person), refused → 403 with the reason.
    - Set on the bundle in the transaction that creates it (`DocumentIngestionService`), with `PropertiesChangedBy` the uploader, writing `BundlePropertiesChanged` and `BundleTagged` with the uploader's actor. No `BundleIndexed`: the bundle has no sheets yet, and the indexer reads its properties when the sheets arrive. A retried failed upload keeps them.
 2. **At upload (desktop):** under the Processing screen's drop zone, a strip "These uploads get": a type picker and tag chips with "+ Add" (same pickers as the inspector, from the lists; disabled with the same tooltips when empty). The choice applies to every file dropped or picked while it is set, stays until cleared (✕ on each, and "Clear"), and is shown on the drop zone so nobody uploads with a forgotten tag (see **Choices to review** 10). Each upload row and its timeline show the type and tags it was given. SEC-5's planned "New uploads get" and "Applied at upload" parts stay (they're about access from tag rules).
@@ -188,7 +188,7 @@ Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev st
 - Hierarchical types or tags; merging tags (TAG-1).
 - Tags that grant access, tag rules and per-tag delegation (POC-5b, SEC-5a; only `TagChangePolicy`'s hook is built); restricting tags and the rest of SEC-5; retention by tag (RET-1).
 - Edit locks, check-out, presence and pushed updates (NOTIFY-1).
-- Type or tags from Import services (IMPORT-2); selecting every result of a search beyond the loaded ones; UI-21's other bulk actions (change access, download, merge and move); tag suggestions (the concept's "Suggested: tag Finance" has no PLAN item).
+- Type or tags from Import services (IMPORT-1, was IMPORT-2); selecting every result of a search beyond the loaded ones; UI-21's other bulk actions (change access, download, merge and move); tag suggestions (the concept's "Suggested: tag Finance" has no PLAN item).
 - The rest of the Settings area (UI-22); a web client view.
 
 ## Choices to review
