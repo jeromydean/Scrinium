@@ -77,4 +77,25 @@ public interface IScriniumApiClient
   /// <exception cref="ScriniumApiException">The call failed or the thumbnail is too large; the message can be shown to the user.</exception>
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
   Task<byte[]> GetThumbnailAsync(Guid sheetId, CancellationToken ct = default);
+
+  /// <summary>Returns what the inspector shows about a bundle (UI-14): facts, files, text sources and access counts.</summary>
+  /// <param name="bundleId">The bundle.</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+  Task<BundleDetails> GetBundleDetailsAsync(Guid bundleId, CancellationToken ct = default);
+
+  /// <summary>Returns the metadata pairs of a bundle's original files (UI-14).</summary>
+  /// <param name="bundleId">The bundle.</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+  Task<BundleMetadata> GetBundleMetadataAsync(Guid bundleId, CancellationToken ct = default);
+
+  /// <summary>Returns a sheet's page text and where it came from (UI-14).</summary>
+  /// <param name="sheetId">The sheet.</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+  Task<SheetText> GetSheetTextAsync(Guid sheetId, CancellationToken ct = default);
 }

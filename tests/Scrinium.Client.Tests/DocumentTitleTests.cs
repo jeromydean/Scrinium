@@ -28,4 +28,15 @@ public class DocumentTitleTests
   {
     Assert.Equal(expected, DocumentTitle.ForResult(fileTitle, number, fileName));
   }
+
+  [Theory]
+  [InlineData("Lease agreement", "Lease.pdf", "10423 · Lease agreement")]
+  [InlineData(" Lease agreement ", "Lease.pdf", "10423 · Lease agreement")]
+  [InlineData(null, "Invoice.pdf", "10423 · Invoice.pdf")]
+  [InlineData(" ", "Invoice.pdf", "10423 · Invoice.pdf")]
+  [InlineData(null, null, "Document 10423")]
+  public void ForTab_Parts_PutsTheNumberBeforeTheFileTitleElseTheFileName(string? fileTitle, string? fileName, string expected)
+  {
+    Assert.Equal(expected, DocumentTitle.ForTab(10423, fileTitle, fileName));
+  }
 }

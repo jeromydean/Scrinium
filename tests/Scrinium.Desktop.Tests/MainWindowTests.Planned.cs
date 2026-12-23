@@ -33,7 +33,6 @@ public sealed partial class MainWindowTests
   [InlineData("GridViewButton", nameof(PlannedFeatures.GridView))]
   [InlineData("SaveSearchButton", nameof(PlannedFeatures.SaveSearch))]
   [InlineData("ExportResultsButton", nameof(PlannedFeatures.ExportResults))]
-  [InlineData("PreviewTabDetails", nameof(PlannedFeatures.DetailsTab))]
   [InlineData("PreviewTabSimilar", nameof(PlannedFeatures.SimilarTab))]
   public async Task PlannedPart_SignedIn_IsDisabledWithItsToolTipAndName(string name, string feature)
   {
@@ -51,10 +50,14 @@ public sealed partial class MainWindowTests
     }
   }
 
-  // The viewer's parts are in a document tab, so they exist only once a document is open.
+  // The viewer's parts are in a document tab, so they exist only once a document is open; the inspector's once it is open.
   [AvaloniaTheory]
   [InlineData("DownloadButton", nameof(PlannedFeatures.Download))]
-  [InlineData("DetailsPanelButton", nameof(PlannedFeatures.DetailsPanel))]
+  [InlineData("InspectorEditButton", nameof(PlannedFeatures.EditTitle))]
+  [InlineData("InspectorLinkButton", nameof(PlannedFeatures.LinkToRecord))]
+  [InlineData("InspectorTabVersions", nameof(PlannedFeatures.VersionsTab))]
+  [InlineData("InspectorTabNotes", nameof(PlannedFeatures.NotesTab))]
+  [InlineData("InspectorTabHistory", nameof(PlannedFeatures.HistoryTab))]
   public async Task PlannedDocumentTabPart_DocumentOpen_IsDisabledWithItsToolTipAndName(string name, string feature)
   {
     Mock<IScriniumApiClient> apiClient = new();
@@ -63,6 +66,10 @@ public sealed partial class MainWindowTests
     try
     {
       await OpenDocumentAsync(window, viewModel, bundleId);
+
+      // The inspector's parts (UI-14) are built when it opens.
+      viewModel.Documents.IsInspectorOpen = name.StartsWith("Inspector", StringComparison.Ordinal);
+      Dispatcher.UIThread.RunJobs();
 
       AssertPlanned(Find<Control>(window, name), Feature(feature));
     }
@@ -131,7 +138,7 @@ public sealed partial class MainWindowTests
         Find<Control>(window, "IndexStatusPanel"),
         Find<Control>(window, "PlannedSavedSearches"),
         Find<Control>(window, "SaveSearchButton"),
-        Find<Control>(window, "PreviewTabDetails"),
+        Find<Control>(window, "PreviewTabSimilar"),
         RowSelectBox(window, 0),
       ];
 

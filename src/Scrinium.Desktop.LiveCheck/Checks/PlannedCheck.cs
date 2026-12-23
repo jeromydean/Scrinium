@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -44,7 +45,8 @@ public sealed class PlannedCheck : ILiveCheck
     session.Click(selectBox);
     await session.WaitForAsync(() => session.ViewModel.Search.Preview.IsOpen && !session.ViewModel.Search.Preview.IsLoading, "the preview to open", ct);
     LiveSession.Expect(selectBox.IsChecked != true, "The planned check box stays unticked.");
-    ExpectPlanned(session.Find<Control>("PreviewTabDetails"), PlannedFeatures.DetailsTab);
+    // UI-14 shipped the preview's Details tab, UI-19 Open beside and New window: no longer planned.
+    LiveSession.Expect(session.Find<Button>("PreviewTabDetails").IsEffectivelyEnabled, "The Details tab is enabled.");
     // UI-19 shipped Open beside and New window: no longer planned.
     LiveSession.Expect(session.Find<Button>("PreviewOpenBesideButton").IsEffectivelyEnabled, "Open beside is enabled.");
     LiveSession.Expect(session.Find<Button>("PreviewNewWindowButton").IsEffectivelyEnabled, "New window is enabled.");
@@ -64,8 +66,18 @@ public sealed class PlannedCheck : ILiveCheck
 
     await session.OpenUploadAsync(ct);
     ExpectPlanned(session.Find<Control>("DownloadButton"), PlannedFeatures.Download);
-    ExpectPlanned(session.Find<Control>("DetailsPanelButton"), PlannedFeatures.DetailsPanel);
+    // UI-14: the details toggle opens the inspector, whose edit and link buttons and later tabs are planned.
+    ToggleButton details = session.Find<ToggleButton>("DetailsPanelButton");
+    LiveSession.Expect(details.IsEffectivelyEnabled, "The details toggle is enabled.");
+    session.Click(details);
+    await session.WaitForAsync(() => session.Find<Control>("Inspector").IsEffectivelyVisible, "the inspector to open", ct);
+    ExpectPlanned(session.Find<Control>("InspectorEditButton"), PlannedFeatures.EditTitle);
+    ExpectPlanned(session.Find<Control>("InspectorLinkButton"), PlannedFeatures.LinkToRecord);
+    ExpectPlanned(session.Find<Control>("InspectorTabVersions"), PlannedFeatures.VersionsTab);
+    ExpectPlanned(session.Find<Control>("InspectorTabNotes"), PlannedFeatures.NotesTab);
+    ExpectPlanned(session.Find<Control>("InspectorTabHistory"), PlannedFeatures.HistoryTab);
     session.SaveScreenshot("planned-viewer-light");
+    session.Click(details);
   }
 
   private static void ExpectPlanned(Control part, PlannedFeature feature)

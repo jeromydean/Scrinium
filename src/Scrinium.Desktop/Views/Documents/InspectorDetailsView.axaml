@@ -1,0 +1,74 @@
+<!-- UI-14: the inspector's Details content (concept screen 03): the Document facts, the planned
+     Classification and Fields sections, the file metadata (readable names, first rows, "Show all n keys")
+     and the planned Retention section. Its data context is an InspectorViewModel. Used by the document
+     tab's inspector and by the search preview's Details tab. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:inspecting="using:Scrinium.Client.Inspecting"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:planned="using:Scrinium.Client.Planned"
+             x:Class="Scrinium.Desktop.Views.Documents.InspectorDetailsView"
+             x:DataType="vm:InspectorViewModel">
+  <UserControl.Styles>
+    <Style Selector="Grid.kv">
+      <Setter Property="Margin" Value="0,3" />
+    </Style>
+    <Style Selector="Grid.kv > TextBlock.key">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource ScMutedForegroundBrush}" />
+    </Style>
+    <Style Selector="Grid.kv > SelectableTextBlock.value">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="16">
+    <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasError}">
+      <mi:MaterialIcon Kind="AlertCircleOutline" Width="18" Height="18" Foreground="{DynamicResource ScErrorBrush}" />
+      <TextBlock x:Name="InspectorErrorText" Classes="error" Text="{Binding Error}" TextWrapping="Wrap" />
+    </StackPanel>
+    <ProgressBar x:Name="InspectorLoadingIndicator" IsIndeterminate="True" IsVisible="{Binding IsLoading}" />
+
+    <StackPanel x:Name="DocumentSection" Spacing="2">
+      <TextBlock Classes="label" Text="DOCUMENT" Margin="0,0,0,4" />
+      <ItemsControl x:Name="DocumentRowsList" ItemsSource="{Binding DocumentRows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="inspecting:InspectorRow">
+            <Grid Classes="kv" ColumnDefinitions="118,*">
+              <TextBlock Classes="key" Text="{Binding Label}" />
+              <SelectableTextBlock Grid.Column="1" Classes="value" Text="{Binding Value}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+
+    <views:PlannedSection x:Name="ClassificationSection" Feature="{x:Static planned:PlannedFeatures.Classification}" />
+    <views:PlannedSection x:Name="FieldsSection" Feature="{x:Static planned:PlannedFeatures.Fields}" />
+
+    <StackPanel x:Name="FileMetadataSection" Spacing="2">
+      <TextBlock Classes="label" Text="FILE METADATA" Margin="0,0,0,4" />
+      <ItemsControl x:Name="MetadataRowsList" ItemsSource="{Binding MetadataRows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="inspecting:InspectorRow">
+            <Grid Classes="kv" ColumnDefinitions="118,*">
+              <TextBlock Classes="key" Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+              <SelectableTextBlock Grid.Column="1" Classes="value" Text="{Binding Value}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock x:Name="NoMetadataText" Classes="small faint" Text="The file has no metadata." IsVisible="{Binding HasNoMetadata}" />
+      <Button x:Name="ShowAllMetadataButton"
+              Classes="link"
+              Content="{Binding ShowAllMetadataText}"
+              Command="{Binding ShowAllMetadataCommand}"
+              IsVisible="{Binding CanShowAllMetadata}"
+              Margin="0,4,0,0" />
+    </StackPanel>
+
+    <views:PlannedSection x:Name="RetentionSection" Feature="{x:Static planned:PlannedFeatures.Retention}" />
+  </StackPanel>
+</UserControl>

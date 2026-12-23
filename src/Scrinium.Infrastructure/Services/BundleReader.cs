@@ -57,6 +57,87 @@ public sealed class BundleReader : IBundleReader
   }
 
   /// <inheritdoc />
+  public async Task<BundleDetails?> GetDetailsAsync(Identity bundleId, IReadOnlyList<string> callerTokens, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(bundleId);
+    ArgumentNullException.ThrowIfNull(callerTokens);
+
+    Bundle? bundle = await LoadVisibleBundleAsync(bundleId, callerTokens, ct);
+    if (bundle is null)
+    {
+      return null;
+    }
+
+    IReadOnlyList<SheetTextSource> sheets = await _sheets.GetTextSourcesInBundleAsync(bundle.Id, ct);
+    IReadOnlyList<BundleFile> files = await LoadOriginalsAsync(sheets, ct);
+    string? fileTitle = null;
+    if (files.Count > 0)
+    {
+      IReadOnlyDictionary<Identity, IReadOnlyList<SourceFileMetadata>> metadata = await _sourceFiles.GetMetadataForFilesAsync([files[0].SourceFileId], ct);
+      fileTitle = metadata.TryGetValue(files[0].SourceFileId, out IReadOnlyList<SourceFileMetadata>? pairs)
+        ? pairs.FirstOrDefault(p => p.Key == FileMetadataKeys.Title && !string.IsNullOrWhiteSpace(p.Value))?.Value.Trim()
+        : null;
+    }
+
+    return new BundleDetails(
+      bundle.Id,
+      bundle.DocumentNumber,
+      fileTitle,
+      BundleTitle.Display(fileTitle, bundle.DocumentNumber, files.Count > 0 ? files[0].FileName : null),
+      bundle.CreatedAt,
+      bundle.CreatedBy,
+      sheets.Count,
+      files,
+      PageTextCounts.From(sheets),
+      AccessSummary.From(bundle.AllowedAccessTokens));
+  }
+
+  /// <inheritdoc />
+  public async Task<IReadOnlyList<BundleFileMetadata>?> GetMetadataAsync(Identity bundleId, IReadOnlyList<string> callerTokens, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(bundleId);
+    ArgumentNullException.ThrowIfNull(callerTokens);
+
+    Bundle? bundle = await LoadVisibleBundleAsync(bundleId, callerTokens, ct);
+    if (bundle is null)
+    {
+      return null;
+    }
+
+    IReadOnlyList<BundleFile> files = await LoadOriginalsAsync(await _sheets.GetTextSourcesInBundleAsync(bundle.Id, ct), ct);
+    if (files.Count == 0)
+    {
+      return [];
+    }
+
+    IReadOnlyDictionary<Identity, IReadOnlyList<SourceFileMetadata>> metadata =
+      await _sourceFiles.GetMetadataForFilesAsync(files.Select(f => f.SourceFileId).ToList(), ct);
+    return files
+      .Select(f => new BundleFileMetadata(
+        f.SourceFileId,
+        f.FileName,
+        metadata.TryGetValue(f.SourceFileId, out IReadOnlyList<SourceFileMetadata>? pairs)
+          ? pairs.OrderBy(p => p.Ordinal).Select(p => new MetadataEntry(p.Key, p.Value)).ToList()
+          : []))
+      .ToList();
+  }
+
+  /// <inheritdoc />
+  public async Task<SheetText?> GetSheetTextAsync(Identity sheetId, IReadOnlyList<string> callerTokens, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sheetId);
+    ArgumentNullException.ThrowIfNull(callerTokens);
+
+    Sheet? sheet = await _sheets.GetByIdAsync(sheetId, ct);
+    if (sheet is null || await LoadVisibleBundleAsync(sheet.BundleId, callerTokens, ct) is null)
+    {
+      return null;
+    }
+
+    return new SheetText(sheet.Id, sheet.PageText, sheet.PageTextSource);
+  }
+
+  /// <inheritdoc />
   public async Task<RenditionResult> OpenRenditionAsync(Identity sheetId, RenditionKind kind, IReadOnlyList<string> callerTokens, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sheetId);
@@ -94,6 +175,50 @@ public sealed class BundleReader : IBundleReader
     return numbers
       .Where(n => found.Contains(new SheetDocumentKey(n.BundleId, n.SheetId)))
       .ToDictionary(n => n.SheetId, n => n.PageNumber);
+  }
+
+  // The originals behind the sheets' files, in the order of their first page; a conversion is described by its
+  // original, with the conversion's page count when the original has none.
+  private async Task<IReadOnlyList<BundleFile>> LoadOriginalsAsync(IReadOnlyList<SheetTextSource> sheets, CancellationToken ct)
+  {
+    List<Identity> fileIds = sheets.Select(s => s.SourceFileId).Distinct().ToList();
+    if (fileIds.Count == 0)
+    {
+      return [];
+    }
+
+    Dictionary<Identity, SourceFile> files = (await _sourceFiles.GetByIdsAsync(fileIds, ct)).ToDictionary(f => f.Id);
+    List<Identity> missingOriginals = files.Values
+      .Select(f => f.ConvertedFromId)
+      .OfType<Identity>()
+      .Where(id => !files.ContainsKey(id))
+      .Distinct()
+      .ToList();
+    if (missingOriginals.Count > 0)
+    {
+      foreach (SourceFile original in await _sourceFiles.GetByIdsAsync(missingOriginals, ct))
+      {
+        files[original.Id] = original;
+      }
+    }
+
+    List<BundleFile> result = [];
+    HashSet<Identity> seen = [];
+    foreach (Identity fileId in fileIds)
+    {
+      if (!files.TryGetValue(fileId, out SourceFile? file))
+      {
+        continue;
+      }
+
+      SourceFile original = file.ConvertedFromId is Identity originalId && files.TryGetValue(originalId, out SourceFile? found) ? found : file;
+      if (seen.Add(original.Id))
+      {
+        result.Add(new BundleFile(original.Id, original.FileName, original.ContentType, original.SizeBytes, original.PageCount ?? file.PageCount));
+      }
+    }
+
+    return result;
   }
 
   // A page of a ready file that has not failed to render before.

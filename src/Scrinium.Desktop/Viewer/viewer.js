@@ -45,6 +45,8 @@
   let resizeTimer = 0;
   let lastWheel = 0;
   let shownPercent = 100;
+  let drawnScale = 0;
+  let scrollbarSize = -1;
   let markCount = 0;
   // For checks: the rotation of the page as last drawn (null before), and how many draws are running.
   let drawnRotation = null;
@@ -178,11 +180,27 @@
     return ((currentPage.rotate || 0) + view.rotation) % 360;
   }
 
-  // The scale for the view: fit the pane's width, the whole page, or a zoom level.
+  // The width of a scrollbar, measured once on a hidden box that always shows one.
+  function scrollbarWidth() {
+    if (scrollbarSize < 0) {
+      const probe = document.createElement("div");
+      probe.style.cssText = "position:absolute;top:-200px;width:100px;height:100px;overflow:scroll;visibility:hidden";
+      document.body.appendChild(probe);
+      scrollbarSize = probe.offsetWidth - probe.clientWidth;
+      probe.remove();
+    }
+
+    return scrollbarSize;
+  }
+
+  // The scale for the view: fit the pane's width, the whole page, or a zoom level. The width leaves
+  // room for the vertical scrollbar even before it shows (UI-18a): html keeps a gutter for it, but
+  // WebView2 can report the full width until the scrollbar has appeared.
   function scaleFor(page) {
     const base = page.getViewport({ scale: 1, rotation: rotation() });
-    const width = Math.max(document.documentElement.clientWidth, 1);
-    const height = Math.max(document.documentElement.clientHeight, 1);
+    const root = document.documentElement;
+    const width = Math.max(Math.min(root.clientWidth, window.innerWidth - scrollbarWidth()), 1);
+    const height = Math.max(root.clientHeight, 1);
     if (view.fit === "width") {
       return width / base.width;
     }
@@ -226,6 +244,7 @@
     target.style.width = Math.floor(cssViewport.width) + "px";
     target.style.height = Math.floor(cssViewport.height) + "px";
     shownPercent = Math.max(1, Math.round((scale / cssUnitsPerPoint) * 100));
+    drawnScale = scale;
 
     const task = currentPage.render({ canvas: target, viewport });
     renderTask = task;
@@ -526,7 +545,9 @@
 
     // For checks: what the page shows now. "rotation" is the rotation as last drawn (null before the
     // first draw) and "busy" says a draw is still running, so a check can wait for the screen.
+    // "overflowsWidth" says the page is wider than the pane, so it scrolls sideways (UI-18a).
     diagnostics() {
+      const scroller = document.scrollingElement || document.documentElement;
       const spans = Array.from(textBox().querySelectorAll(":scope > span:not(.markedContent)"));
       const page = rect(canvas());
       const inside = page ? spans.filter((span) => {
@@ -548,6 +569,8 @@
         spansOnPage: inside,
         canvas: page,
         layer: rect(textBox()),
+        fit: view.fit,
+        overflowsWidth: scroller.scrollWidth > scroller.clientWidth,
       };
     },
 
@@ -580,14 +603,26 @@
     },
   };
 
-  window.addEventListener("resize", () => {
+  // A fitted page is drawn again when the room for it changes: the pane resized, or a scrollbar came
+  // or went (UI-18a), which a window resize event doesn't see, so the html box itself is watched. A
+  // change that leaves the scale as drawn draws nothing.
+  let fittedWidth = 0;
+  let fittedHeight = 0;
+  new ResizeObserver(() => {
+    const root = document.documentElement;
+    if (root.clientWidth === fittedWidth && root.clientHeight === fittedHeight) {
+      return;
+    }
+
+    fittedWidth = root.clientWidth;
+    fittedHeight = root.clientHeight;
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
-      if (view.fit !== "none") {
+      if (view.fit !== "none" && currentPage && scaleFor(currentPage) !== drawnScale) {
         draw(generation, false).catch((e) => post("error:render " + e));
       }
     }, resizeDelayMs);
-  });
+  }).observe(document.documentElement);
 
   // While the page has the keyboard focus, the app's keys still work. Ctrl+A selects the page's
   // text; Ctrl+C copies the selection (the browser's own).

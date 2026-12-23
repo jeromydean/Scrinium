@@ -78,6 +78,25 @@ public sealed class SheetRepository : ISheetRepository
   }
 
   /// <inheritdoc />
+  public async Task<IReadOnlyList<SheetTextSource>> GetTextSourcesInBundleAsync(Identity bundleId, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(bundleId);
+
+    // One row per sheet with only the file and the text's source; the texts themselves stay in the database.
+    return await _context.Sheets
+      .AsNoTracking()
+      .Where(s => s.BundleId == bundleId)
+      .OrderBy(s => s.Position)
+      .Select(s => new SheetTextSource(
+        s.SourceFileId,
+        _context.PageTexts
+          .Where(t => t.SourceFileId == s.SourceFileId && t.SourceIndex == s.SourceIndex)
+          .Select(t => (PageTextSource?)t.Source)
+          .FirstOrDefault()))
+      .ToListAsync(ct);
+  }
+
+  /// <inheritdoc />
   public async Task<int> CountInBundleAsync(Identity bundleId, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(bundleId);

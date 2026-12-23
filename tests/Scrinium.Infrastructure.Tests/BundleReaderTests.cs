@@ -216,6 +216,159 @@ public class BundleReaderTests
     Assert.Throws<ArgumentNullException>(() => new BundleReader(_bundles.Object, _sheets.Object, _sourceFiles.Object, _renditionRequests.Object, null!));
   }
 
+  [Fact]
+  public async Task GetDetailsAsync_VisibleBundleOfTwoFiles_ReturnsFactsFilesTextCountsAndAccessCounts()
+  {
+    Bundle bundle = SetupBundle(["dept_finance", "role_clerk", "role_audit", "user_alice"]);
+    SourceFile second = CreateFile("Second.pdf", pageCount: 1);
+    SourceFile first = CreateFile("First.pdf", pageCount: 2);
+    SetupFiles(first, second);
+    _sheets.Setup(s => s.GetTextSourcesInBundleAsync(bundle.Id, It.IsAny<CancellationToken>())).ReturnsAsync(
+    [
+      new SheetTextSource(first.Id, PageTextSource.TextLayer),
+      new SheetTextSource(first.Id, PageTextSource.Ocr),
+      new SheetTextSource(second.Id, null),
+    ]);
+    SetupMetadata(first, ("author", "Someone"), ("title", "Lease agreement"));
+
+    BundleDetails? details = await CreateReader().GetDetailsAsync(bundle.Id, CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(details);
+    Assert.Equal((bundle.Id, 10423L, UploadedAt, Uploader, 3), (details.BundleId, details.DocumentNumber, details.CreatedAt, details.CreatedBy, details.PageCount));
+    Assert.Equal(("Lease agreement", "Lease agreement"), (details.FileTitle, details.DisplayTitle));
+    Assert.Equal(["First.pdf", "Second.pdf"], details.Files.Select(f => f.FileName));
+    Assert.Equal(new BundleFile(first.Id, "First.pdf", ContentTypes.Pdf, 100, 2), details.Files[0]);
+    Assert.Equal(new PageTextCounts(1, 1, 1), details.Text);
+    Assert.Equal(new Core.Security.AccessSummary(Roles: 2, Departments: 1, People: 1, Other: 0), details.Access);
+  }
+
+  [Fact]
+  public async Task GetDetailsAsync_FileWithoutTitle_FallsBackToNumberAndFileName()
+  {
+    Bundle bundle = SetupBundle(BundleAcl);
+    SourceFile file = CreateFile("Invoice.pdf", pageCount: 1);
+    SetupFiles(file);
+    _sheets.Setup(s => s.GetTextSourcesInBundleAsync(bundle.Id, It.IsAny<CancellationToken>())).ReturnsAsync([new SheetTextSource(file.Id, PageTextSource.TextLayer)]);
+    SetupMetadata(file, ("author", "Someone"));
+
+    BundleDetails? details = await CreateReader().GetDetailsAsync(bundle.Id, CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(details);
+    Assert.Null(details.FileTitle);
+    Assert.Equal("Document 10423 · Invoice.pdf", details.DisplayTitle);
+  }
+
+  [Fact]
+  public async Task GetDetailsAsync_ConvertedFile_DescribesTheOriginalWithTheConversionsPageCount()
+  {
+    Bundle bundle = SetupBundle(BundleAcl);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-docx", "Letter.docx", ContentTypes.Docx, 900, NewHash(), pageCount: null);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-pdf", 300, NewHash(), 4);
+    SetupFiles(original, conversion);
+    _sheets.Setup(s => s.GetTextSourcesInBundleAsync(bundle.Id, It.IsAny<CancellationToken>())).ReturnsAsync([new SheetTextSource(conversion.Id, PageTextSource.TextLayer)]);
+    SetupMetadata(original, ("title", "Letter"));
+
+    BundleDetails? details = await CreateReader().GetDetailsAsync(bundle.Id, CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(details);
+    Assert.Equal(new BundleFile(original.Id, "Letter.docx", ContentTypes.Docx, 900, 4), Assert.Single(details.Files));
+    Assert.Equal("Letter", details.FileTitle);
+  }
+
+  [Fact]
+  public async Task GetDetailsAsync_BundleSharesNoTokenWithCaller_ReturnsNullWithoutLoadingSheets()
+  {
+    Bundle bundle = SetupBundle(OtherAcl);
+
+    BundleDetails? details = await CreateReader().GetDetailsAsync(bundle.Id, CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.Null(details);
+    _sheets.Verify(s => s.GetTextSourcesInBundleAsync(It.IsAny<Identity>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task GetMetadataAsync_TwoFilesAndAConversion_GroupsByOriginalInPageOrderWithStoredOrder()
+  {
+    Bundle bundle = SetupBundle(BundleAcl);
+    SourceFile original = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-docx", "Letter.docx", ContentTypes.Docx, 900, NewHash(), pageCount: null);
+    SourceFile conversion = SourceFile.CreateConversion(Identity.FromGuid(Guid.NewGuid()), original, "blob-pdf", 300, NewHash(), 1);
+    SourceFile pdf = CreateFile("Scan.pdf", pageCount: 1);
+    SetupFiles(conversion, pdf);
+    _sourceFiles.Setup(f => f.GetByIdsAsync(It.Is<IReadOnlyCollection<Identity>>(ids => ids.Count == 1 && ids.Contains(original.Id)), It.IsAny<CancellationToken>())).ReturnsAsync([original]);
+    _sheets.Setup(s => s.GetTextSourcesInBundleAsync(bundle.Id, It.IsAny<CancellationToken>())).ReturnsAsync(
+      [new SheetTextSource(conversion.Id, null), new SheetTextSource(pdf.Id, null)]);
+    _sourceFiles
+      .Setup(f => f.GetMetadataForFilesAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new Dictionary<Identity, IReadOnlyList<SourceFileMetadata>>
+      {
+        [original.Id] = [SourceFileMetadata.Create(original.Id, 1, "keyword", "b"), SourceFileMetadata.Create(original.Id, 0, "keyword", "a")],
+      });
+
+    IReadOnlyList<BundleFileMetadata>? files = await CreateReader().GetMetadataAsync(bundle.Id, CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(files);
+    Assert.Collection(
+      files,
+      f =>
+      {
+        Assert.Equal((original.Id, "Letter.docx"), (f.SourceFileId, f.FileName));
+        Assert.Equal([new MetadataEntry("keyword", "a"), new MetadataEntry("keyword", "b")], f.Entries);
+      },
+      f =>
+      {
+        Assert.Equal((pdf.Id, "Scan.pdf"), (f.SourceFileId, f.FileName));
+        Assert.Empty(f.Entries);
+      });
+  }
+
+  [Fact]
+  public async Task GetMetadataAsync_BundleSharesNoTokenWithCaller_ReturnsNull()
+  {
+    Bundle bundle = SetupBundle(OtherAcl);
+
+    Assert.Null(await CreateReader().GetMetadataAsync(bundle.Id, CallerTokens, TestContext.Current.CancellationToken));
+  }
+
+  [Theory]
+  [InlineData("Typed words", PageTextSource.TextLayer)]
+  [InlineData("Scanned words", PageTextSource.Ocr)]
+  [InlineData(null, null)]
+  public async Task GetSheetTextAsync_VisibleSheet_ReturnsItsTextAndSource(string? text, PageTextSource? source)
+  {
+    Sheet sheet = SetupSheet(SetupBundle(BundleAcl), 1024);
+    sheet.SetPageText(text, source);
+
+    SheetText? result = await CreateReader().GetSheetTextAsync(sheet.Id, CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.Equal(new SheetText(sheet.Id, text, source), result);
+  }
+
+  [Fact]
+  public async Task GetSheetTextAsync_SheetOfABundleWithoutCallerTokensOrUnknown_ReturnsNull()
+  {
+    Sheet sheet = SetupSheet(SetupBundle(OtherAcl), 1024);
+
+    Assert.Null(await CreateReader().GetSheetTextAsync(sheet.Id, CallerTokens, TestContext.Current.CancellationToken));
+    Assert.Null(await CreateReader().GetSheetTextAsync(Identity.FromGuid(Guid.NewGuid()), CallerTokens, TestContext.Current.CancellationToken));
+  }
+
+  private static string NewHash() => Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+
+  private static SourceFile CreateFile(string name, int pageCount) =>
+    SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob-" + name, name, ContentTypes.Pdf, 100, NewHash(), pageCount);
+
+  private void SetupFiles(params SourceFile[] files) =>
+    _sourceFiles.Setup(f => f.GetByIdsAsync(It.Is<IReadOnlyCollection<Identity>>(ids => ids.All(id => files.Any(file => file.Id == id))), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((IReadOnlyCollection<Identity> ids, CancellationToken _) => files.Where(f => ids.Contains(f.Id)).ToList());
+
+  private void SetupMetadata(SourceFile file, params (string Key, string Value)[] pairs) =>
+    _sourceFiles
+      .Setup(f => f.GetMetadataForFilesAsync(It.Is<IReadOnlyCollection<Identity>>(ids => ids.Contains(file.Id)), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new Dictionary<Identity, IReadOnlyList<SourceFileMetadata>>
+      {
+        [file.Id] = pairs.Select((p, i) => SourceFileMetadata.Create(file.Id, i, p.Key, p.Value)).ToList(),
+      });
+
   private BundleReader CreateReader() => new(_bundles.Object, _sheets.Object, _sourceFiles.Object, _renditionRequests.Object, _storage.Object);
 
   private void SetupSourceFile(int pageCount, bool ready)

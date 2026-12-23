@@ -80,7 +80,20 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
 
   /// <summary><c>true</c> while the Hits tab is shown instead of the page.</summary>
   [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsPreviewTabSelected))]
   public partial bool IsHitsTabSelected { get; set; }
+
+  /// <summary><c>true</c> while the Details tab (UI-14) is shown instead of the page.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsPreviewTabSelected))]
+  public partial bool IsDetailsTabSelected { get; private set; }
+
+  /// <summary><c>true</c> while the page is shown (neither Hits nor Details).</summary>
+  public bool IsPreviewTabSelected => !IsHitsTabSelected && !IsDetailsTabSelected;
+
+  /// <summary>The previewed bundle's facts and file metadata for the Details tab (UI-14), loaded when the tab is first shown; <c>null</c> while closed.</summary>
+  [ObservableProperty]
+  public partial InspectorViewModel? Details { get; private set; }
 
   /// <summary>The previewed bundle's matching pages that came with the search (thumbnail and "Page 7").</summary>
   public ObservableCollection<ThumbnailItem> Hits { get; } = [];
@@ -112,6 +125,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     CancellationToken ct = Reset();
     int generation = _generation;
     Item = item;
+    Details = new InspectorViewModel(_apiClient, item.BundleId);
     Placeholder = placeholder ?? item.Image;
     Facts = DescribeFacts(item, -1, 0);
     foreach (MatchingPage hit in item.MatchingPages)
@@ -134,6 +148,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   /// <summary>Cancels everything still loading.</summary>
   public void Dispose()
   {
+    Details?.Dispose();
     _generation++;
     _pageGeneration++;
     _cancellation.Cancel();
@@ -200,11 +215,32 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
 
   /// <summary>Shows the Preview tab.</summary>
   [RelayCommand]
-  private void SelectPreviewTab() => IsHitsTabSelected = false;
+  private void SelectPreviewTab()
+  {
+    IsHitsTabSelected = false;
+    IsDetailsTabSelected = false;
+  }
 
   /// <summary>Shows the Hits tab.</summary>
   [RelayCommand]
   private void SelectHitsTab() => IsHitsTabSelected = true;
+
+  /// <summary>Shows the Details tab and loads the previewed bundle's facts and metadata the first time.</summary>
+  [RelayCommand]
+  private Task SelectDetailsTabAsync()
+  {
+    IsHitsTabSelected = false;
+    IsDetailsTabSelected = true;
+    return Details?.LoadAsync() ?? Task.CompletedTask;
+  }
+
+  partial void OnIsHitsTabSelectedChanged(bool value)
+  {
+    if (value)
+    {
+      IsDetailsTabSelected = false;
+    }
+  }
 
   private void MarkCurrentHit(Guid? sheetId)
   {
@@ -315,9 +351,12 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     _sheets = [];
     _index = 0;
     Item = null;
+    Details?.Dispose();
+    Details = null;
     Hits.Clear();
     HitsNote = string.Empty;
     IsHitsTabSelected = false;
+    IsDetailsTabSelected = false;
     OnPropertyChanged(nameof(HasHits));
     Facts = string.Empty;
     Pdf = null;

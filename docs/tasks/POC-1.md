@@ -308,7 +308,7 @@ Details and tables in `docs/benchmarks/VIEW-2.md`. In short:
 - A floating window's title binds to Dock's focused tab title through a converter ("Document 50 · Scrinium"), because a set title breaks Dock's own binding.
 - **Focus fix:** the main window's "focus the shown document" waits until the mouse button is released and is skipped when the focus is already inside that view. Before, it moved the focus during the press, and a button in an inactive pane (the Link toggle, an inactive tab's ×) lost the click.
 - `side-by-side` reaches the search again with Escape in the document (a search from the top bar doesn't bring the search tab forward), then opens the second document with Ctrl+Enter.
-- **Not built:** the drag guide restyle of point 6; Dock's own guides are used. Follow-up in `PLAN.md`.
+- **Not built in slice 4:** the drag guide restyle of point 6. Built afterwards as UI-19a (36 px accent-bordered targets, `ScDockHintBrush` area) and UI-19b (`Docking/DockDropHighlight`: watches the opacity Dock sets on each drop area, raises a shown one to full opacity with a 2 px accent border, and marks it and its target `scHot`, which the styles fill). The real drag showed the page's native web view covering the guide, so it is drawn in Dock's own windows (`DockSettings.UseFloatingDockAdorner`), which follow their owner's theme. The `docking-webview` check captures it during the split drag in light and dark (`docking-3-drag-guide-light`/`-dark`); passed 2026-12-22.
 
 ## Slice 5: Inspector (UI-14)
 
@@ -365,6 +365,15 @@ Details and tables in `docs/benchmarks/VIEW-2.md`. In short:
   - screenshots, light and dark, of a document tab with the inspector open.
 - Live check `-Only inspector`: an uploaded PDF with known metadata shows its title, author and page text; saves `inspector-light`/`-dark`; compared with `03-document-tabs-light.png`.
 - Definition of done passes, including `.\docker\container-tests.ps1`.
+
+**Deviations (as built, 2026-12-22):**
+- The planned tabs (Versions, Notes, History) are disabled buttons in the tab row, muted like the others, not the purple planned tag; their tooltips name the item.
+- The inspector's open state is shared by every open document for the session (`DocumentWorkspaceViewModel.IsInspectorOpen`), not stored between sessions (PREF-1). Its width (380 px, 280 to 720) is kept while the app runs.
+- "Uploaded" is the bundle's creation time and creator (`Bundle.CreatedAt`, `CreatedBy`); there is no separate per-sheet uploader in the answer.
+- The display title is computed by the API (`BundleTitle.Display`: the first original's `title` metadata, else "Document n · file name", else "Document n"); the tab title is `DocumentTitle.ForTab` ("10423 · Lease agreement").
+- The Text tab fetches page text only while the inspector is open on that tab; a page change while it is hidden fetches nothing.
+- Repeated metadata keys are joined into one row ("a; b"). A bundle with several originals heads each file's metadata with a "File" row. Pairs stay in stored order, so Tika's technical keys (`pdf.has-xfa` …) can sit among the first six rows.
+- The live check turns the page with the toolbar's next button, not Right: after the Text tab is clicked, focus is on that tab, where the arrow keys move between tabs.
 
 ## Files
 

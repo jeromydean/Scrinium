@@ -647,6 +647,52 @@ public sealed class DocumentViewModelTests : IDisposable
   }
 
   // Each sheet's PDF is the first 4 bytes of its id, so tests can tell pages apart.
+  [Fact]
+  public async Task OpenAsync_InspectorFactsArrive_TitleBecomesNumberAndFileTitleWithTheFullTitleForTheTooltip()
+  {
+    List<Guid> sheets = SetupBundle(10423, 2);
+    _apiClient.Setup(c => c.GetBundleDetailsAsync(_bundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new BundleDetails(
+      _bundleId, 10423, "Lease agreement", "Lease agreement", DateTimeOffset.UnixEpoch, BundleDetails.CreatedByYou, 2,
+      [new BundleFile(Guid.NewGuid(), "Lease.pdf", "application/pdf", 10, 2)], new PageTextCounts(2, 0, 0), new AccessSummary(0, 0, 1, 0)));
+    _apiClient.Setup(c => c.GetBundleMetadataAsync(_bundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new BundleMetadata(_bundleId, []));
+
+    await _viewer.OpenAsync(sheets[0]);
+
+    Assert.Equal("10423 · Lease agreement", _viewer.Title);
+    Assert.Equal("Lease agreement", _viewer.FullTitle);
+  }
+
+  [Fact]
+  public async Task OpenAsync_InspectorFactsFail_KeepsTheNumberTitle()
+  {
+    List<Guid> sheets = SetupBundle(10423, 2);
+    _apiClient.Setup(c => c.GetBundleDetailsAsync(_bundleId, It.IsAny<CancellationToken>())).ThrowsAsync(new ScriniumApiException("Not found.", HttpStatusCode.NotFound));
+
+    await _viewer.OpenAsync(sheets[0]);
+
+    Assert.Equal("Document 10423", _viewer.Title);
+    Assert.Equal("Document 10423", _viewer.FullTitle);
+  }
+
+  [Fact]
+  public async Task IsInspectorOpen_WithTheTextTab_TheInspectorFollowsThePage()
+  {
+    List<Guid> sheets = SetupBundle(10423, 3);
+    _apiClient.Setup(c => c.GetSheetTextAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((Guid id, CancellationToken _) => new SheetText(id, "Text of " + id, SheetText.TextLayerSource));
+    await _viewer.OpenAsync(sheets[0]);
+
+    _viewer.IsInspectorOpen = true;
+    await _viewer.Inspector.SelectTabCommand.ExecuteAsync(Inspecting.InspectorTab.Text);
+    Assert.True(_viewer.Inspector.IsActive);
+    Assert.Equal("Text of " + sheets[0], _viewer.Inspector.PageText);
+
+    await _viewer.NextCommand.ExecuteAsync(null);
+
+    Assert.Equal(sheets[1], _viewer.Inspector.CurrentSheetId);
+    Assert.Equal("Text of " + sheets[1], _viewer.Inspector.PageText);
+  }
+
   private static byte[] PdfOf(Guid sheetId) => sheetId.ToByteArray()[..4];
 
   // Each sheet's thumbnail is the last 4 bytes of its id.

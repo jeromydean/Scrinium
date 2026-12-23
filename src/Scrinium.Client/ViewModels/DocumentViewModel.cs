@@ -95,12 +95,31 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     BundleId = bundleId;
     _thumbnailLoader = new ResultThumbnailLoader(apiClient);
     Zoom = ZoomOption.FitWidth;
+    Inspector = new InspectorViewModel(apiClient, bundleId);
+    Inspector.PropertyChanged += OnInspectorPropertyChanged;
   }
+
+  /// <summary>The document's inspector (UI-14): facts, file metadata, the page's text and an access summary.</summary>
+  public InspectorViewModel Inspector { get; }
+
+  /// <summary>
+  /// <c>true</c> while the inspector is shown beside the page (the toolbar's details toggle). The
+  /// workspace keeps it the same in every open document.
+  /// </summary>
+  [ObservableProperty]
+  public partial bool IsInspectorOpen { get; set; }
+
+  /// <summary>The full title for the tab's tooltip: the display title once the facts arrive, else <see cref="Title"/>.</summary>
+  [ObservableProperty]
+  public partial string FullTitle { get; private set; } = PendingTitle;
 
   /// <summary>The bundle this document shows.</summary>
   public Guid BundleId { get; }
 
-  /// <summary>The bundle's name ("Document 10423"); <see cref="PendingTitle"/> until the sheet list arrives.</summary>
+  /// <summary>
+  /// The tab's title: "Document 10423" when the sheet list arrives, then "10423 · Lease agreement" once the
+  /// inspector's facts arrive (see <see cref="DocumentTitle.ForTab"/>); <see cref="PendingTitle"/> before.
+  /// </summary>
   [ObservableProperty]
   public partial string Title { get; private set; } = PendingTitle;
 
@@ -324,7 +343,12 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
       return;
     }
 
-    Title = DocumentTitle.For(bundle.DocumentNumber);
+    if (Inspector.Details is null)
+    {
+      Title = DocumentTitle.For(bundle.DocumentNumber);
+      FullTitle = Title;
+    }
+
     _documentNumber = bundle.DocumentNumber;
     _sheets = bundle.Sheets;
     for (int i = 0; i < _sheets.Count; i++)
@@ -347,9 +371,9 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
 
     PageCountText = string.Format(CultureInfo.InvariantCulture, "/ {0}", _sheets.Count);
     int start = FindIndex(_sheets, _requestedSheet);
-    // The current page's fetch starts first; find follows.
+    // The current page's fetch starts first; find and the inspector's facts (for the tab title) follow.
     Task show = ShowAsync(start < 0 ? 0 : start, passOn: false);
-    await Task.WhenAll(show, RunPendingFindAsync());
+    await Task.WhenAll(show, RunPendingFindAsync(), Inspector.LoadAsync());
   }
 
   /// <summary>A strip entry came on screen: fetches its thumbnail (see <see cref="ResultThumbnailLoader.Show"/>).</summary>
@@ -445,6 +469,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     _position++;
     _findGeneration++;
     _thumbnailLoader.Dispose();
+    Inspector.PropertyChanged -= OnInspectorPropertyChanged;
+    Inspector.Dispose();
     _bundleCancellation.Cancel();
     _bundleCancellation.Dispose();
   }
@@ -741,6 +767,20 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     return -1;
   }
 
+  partial void OnIsInspectorOpenChanged(bool value)
+  {
+    Inspector.IsActive = value;
+  }
+
+  private void OnInspectorPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName == nameof(InspectorViewModel.Details) && Inspector.Details is BundleDetails details)
+    {
+      Title = DocumentTitle.ForTab(details.DocumentNumber, details.FileTitle, details.Files.Count > 0 ? details.Files[0].FileName : null);
+      FullTitle = details.DisplayTitle;
+    }
+  }
+
   // passOn: false for moves the user didn't make here (opening, linked paging), which don't raise PageFlipped.
   private async Task ShowAsync(int index, bool passOn = true)
   {
@@ -768,6 +808,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     }
 
     Guid sheetId = _sheets[index].SheetId;
+    _ = Inspector.ShowPageAsync(sheetId);
     if (_cache.TryGet(sheetId, out byte[] cached))
     {
       CurrentPdf = cached;

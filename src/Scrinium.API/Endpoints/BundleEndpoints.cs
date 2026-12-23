@@ -8,8 +8,10 @@ using Scrinium.Core.ValueObjects;
 namespace Scrinium.API.Endpoints;
 
 /// <summary>
-/// Maps <c>GET /api/bundles/{bundleId}/sheets</c> (a bundle's sheets in viewing order) and
-/// <c>GET /api/sheets/{sheetId}/renditions/{kind}</c> (a sheet's page PDF, preview or thumbnail).
+/// Maps <c>GET /api/bundles/{bundleId}/sheets</c> (a bundle's sheets in viewing order),
+/// <c>GET /api/sheets/{sheetId}/renditions/{kind}</c> (a sheet's page PDF, preview or thumbnail) and the
+/// inspector's reads (UI-14): <c>GET /api/bundles/{bundleId}</c> (facts, files, text sources, access
+/// counts), <c>GET /api/bundles/{bundleId}/metadata</c> and <c>GET /api/sheets/{sheetId}/text</c>.
 /// A bundle or sheet the caller may not see answers 404, like one that does not exist. A rendition that
 /// is not stored yet answers 503 with <c>Retry-After</c> while the processing worker renders it (RENDER-1).
 /// </summary>
@@ -42,6 +44,81 @@ public static class BundleEndpoints
 
     app.MapGet("/api/sheets/{sheetId:guid}/renditions/{kind}", GetRenditionAsync)
       .RequireAuthorization();
+
+    app.MapGet("/api/bundles/{bundleId:guid}", GetDetailsAsync)
+      .RequireAuthorization();
+
+    app.MapGet("/api/bundles/{bundleId:guid}/metadata", GetMetadataAsync)
+      .RequireAuthorization();
+
+    app.MapGet("/api/sheets/{sheetId:guid}/text", GetSheetTextAsync)
+      .RequireAuthorization();
+  }
+
+  private static async Task<IResult> GetDetailsAsync(HttpContext context, IBundleReader reader, Guid bundleId)
+  {
+    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
+    if (tokens.Count == 0)
+    {
+      return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    BundleDetails? details = await reader.GetDetailsAsync(Identity.FromGuid(bundleId), tokens, context.RequestAborted);
+    return details is null
+      ? Results.Problem(BundleNotFoundDetail, statusCode: StatusCodes.Status404NotFound)
+      : Results.Ok(ToResponse(details, AccessTokens.FindSubject(context.User)));
+  }
+
+  private static async Task<IResult> GetMetadataAsync(HttpContext context, IBundleReader reader, Guid bundleId)
+  {
+    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
+    if (tokens.Count == 0)
+    {
+      return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    IReadOnlyList<BundleFileMetadata>? files = await reader.GetMetadataAsync(Identity.FromGuid(bundleId), tokens, context.RequestAborted);
+    if (files is null)
+    {
+      return Results.Problem(BundleNotFoundDetail, statusCode: StatusCodes.Status404NotFound);
+    }
+
+    List<FileMetadataResponse> body = files
+      .Select(f => new FileMetadataResponse(f.SourceFileId.Value, f.FileName, f.Entries.Select(e => new MetadataEntryResponse(e.Key, e.Value)).ToList()))
+      .ToList();
+    return Results.Ok(new BundleMetadataResponse(bundleId, body));
+  }
+
+  private static async Task<IResult> GetSheetTextAsync(HttpContext context, IBundleReader reader, Guid sheetId)
+  {
+    IReadOnlyList<string> tokens = AccessTokens.FromClaims(context.User);
+    if (tokens.Count == 0)
+    {
+      return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    SheetText? text = await reader.GetSheetTextAsync(Identity.FromGuid(sheetId), tokens, context.RequestAborted);
+    return text is null
+      ? Results.Problem(SheetNotFoundDetail, statusCode: StatusCodes.Status404NotFound)
+      : Results.Ok(new SheetTextResponse(sheetId, text.Text, PageTextSources.For(text.Source)));
+  }
+
+  private static BundleDetailsResponse ToResponse(BundleDetails details, string? callerSubject)
+  {
+    List<BundleFileResponse> files = details.Files
+      .Select(f => new BundleFileResponse(f.SourceFileId.Value, f.FileName, f.ContentType, f.SizeBytes, f.PageCount))
+      .ToList();
+    return new BundleDetailsResponse(
+      details.BundleId.Value,
+      details.DocumentNumber,
+      details.FileTitle,
+      details.DisplayTitle,
+      details.CreatedAt,
+      PersonRelation.For(details.CreatedBy, callerSubject),
+      details.PageCount,
+      files,
+      new PageTextCountsResponse(details.Text.TextLayer, details.Text.Ocr, details.Text.Pending),
+      new AccessSummaryResponse(details.Access.Roles, details.Access.Departments, details.Access.People, details.Access.Other));
   }
 
   private static async Task<IResult> GetSheetsAsync(HttpContext context, IBundleReader reader, Guid bundleId)

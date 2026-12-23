@@ -1,0 +1,229 @@
+using Moq;
+using Scrinium.Client.Api;
+using Scrinium.Client.Inspecting;
+using Scrinium.Client.ViewModels;
+
+namespace Scrinium.Client.Tests;
+
+public sealed class InspectorViewModelTests
+{
+  private static readonly Guid BundleId = Guid.Parse("55555555-5555-5555-5555-555555555555");
+  private static readonly Guid FirstSheet = Guid.Parse("66666666-6666-6666-6666-666666666661");
+  private static readonly Guid SecondSheet = Guid.Parse("66666666-6666-6666-6666-666666666662");
+
+  private readonly Mock<IScriniumApiClient> _api = new();
+
+  [Fact]
+  public async Task LoadAsync_Answers_FillsTitleStatusDocumentRowsMetadataAndAccess()
+  {
+    AnswerDetails();
+    AnswerMetadata(Pairs(3));
+    using InspectorViewModel inspector = Create();
+
+    await inspector.LoadAsync();
+
+    Assert.Equal("Lease agreement", inspector.Title);
+    Assert.Equal("Text: 2 pages text layer, 1 OCR", inspector.StatusLine);
+    Assert.Equal(
+      [
+        new InspectorRow("Number", "10423"),
+        new InspectorRow("File", "Lease.pdf · 2 KB"),
+        new InspectorRow("Pages", "3"),
+        new InspectorRow("Uploaded", "19 Dec 2026, 09:00 by you"),
+        new InspectorRow("Text source", "Text layer: 2 pages · OCR: 1 page"),
+      ],
+      inspector.DocumentRows);
+    Assert.Equal(3, inspector.MetadataRows.Count);
+    Assert.False(inspector.CanShowAllMetadata);
+    Assert.Equal("Shared with 2 roles and 1 person", inspector.AccessSentence);
+    Assert.False(inspector.IsLoading);
+  }
+
+  [Fact]
+  public async Task LoadAsync_TenKeys_ShowsSixUntilShowAll()
+  {
+    AnswerDetails();
+    AnswerMetadata(Pairs(10));
+    using InspectorViewModel inspector = Create();
+    await inspector.LoadAsync();
+
+    Assert.Equal(InspectorFormat.MetadataRowsShown, inspector.MetadataRows.Count);
+    Assert.True(inspector.CanShowAllMetadata);
+    Assert.Equal("Show all 10 keys", inspector.ShowAllMetadataText);
+
+    inspector.ShowAllMetadataCommand.Execute(null);
+
+    Assert.Equal(10, inspector.MetadataRows.Count);
+    Assert.False(inspector.CanShowAllMetadata);
+    Assert.False(inspector.ShowAllMetadataCommand.CanExecute(null));
+  }
+
+  [Fact]
+  public async Task LoadAsync_NoMetadata_SaysTheFileHasNone()
+  {
+    AnswerDetails();
+    AnswerMetadata([]);
+    using InspectorViewModel inspector = Create();
+
+    await inspector.LoadAsync();
+
+    Assert.True(inspector.HasNoMetadata);
+    Assert.False(inspector.HasMetadata);
+  }
+
+  [Fact]
+  public async Task LoadAsync_TwoFiles_ListsBothAndHeadsEachFilesMetadata()
+  {
+    AnswerDetails(files: [new BundleFile(Guid.NewGuid(), "A.pdf", "application/pdf", 10, 1), new BundleFile(Guid.NewGuid(), "B.pdf", "application/pdf", 20, 1)]);
+    _api.Setup(a => a.GetBundleMetadataAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new BundleMetadata(BundleId,
+    [
+      new FileMetadata(Guid.NewGuid(), "A.pdf", [new MetadataPair("title", "A")]),
+      new FileMetadata(Guid.NewGuid(), "B.pdf", [new MetadataPair("title", "B")]),
+    ]));
+    using InspectorViewModel inspector = Create();
+
+    await inspector.LoadAsync();
+
+    Assert.Equal(["Number", "Files", "Files", "Pages", "Uploaded", "Text source"], inspector.DocumentRows.Select(r => r.Label));
+    Assert.Equal(
+      [new InspectorRow("File", "A.pdf"), new InspectorRow("Title", "A"), new InspectorRow("File", "B.pdf"), new InspectorRow("Title", "B")],
+      inspector.MetadataRows);
+  }
+
+  [Fact]
+  public async Task LoadAsync_CalledTwice_LoadsOnce()
+  {
+    AnswerDetails();
+    AnswerMetadata([]);
+    using InspectorViewModel inspector = Create();
+
+    await inspector.LoadAsync();
+    await inspector.LoadAsync();
+
+    _api.Verify(a => a.GetBundleDetailsAsync(BundleId, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task LoadAsync_Fails_ShowsTheErrorAndTriesAgainNextTime()
+  {
+    _api.SetupSequence(a => a.GetBundleDetailsAsync(BundleId, It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new ScriniumApiException("The API cannot be reached."))
+      .ReturnsAsync(Details());
+    AnswerMetadata([]);
+    using InspectorViewModel inspector = Create();
+
+    await inspector.LoadAsync();
+    Assert.Equal("The API cannot be reached.", inspector.Error);
+    Assert.Equal(InspectorViewModel.PendingTitle, inspector.Title);
+
+    await inspector.LoadAsync();
+    Assert.Null(inspector.Error);
+    Assert.Equal("Lease agreement", inspector.Title);
+  }
+
+  [Fact]
+  public async Task ShowPageAsync_TextTabNotShown_FetchesNothingUntilItIs()
+  {
+    AnswerText(FirstSheet, "First page", SheetText.TextLayerSource);
+    using InspectorViewModel inspector = Create();
+    inspector.IsActive = true;
+
+    await inspector.ShowPageAsync(FirstSheet);
+    _api.Verify(a => a.GetSheetTextAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+
+    await inspector.SelectTabCommand.ExecuteAsync(InspectorTab.Text);
+
+    Assert.Equal("First page", inspector.PageText);
+    Assert.Equal(InspectorFormat.FromTextLayer, inspector.PageTextSource);
+    Assert.True(inspector.HasPageText);
+  }
+
+  [Fact]
+  public async Task ShowPageAsync_TextTabOpen_FollowsThePage()
+  {
+    AnswerText(FirstSheet, "First page", SheetText.TextLayerSource);
+    AnswerText(SecondSheet, "Second page", SheetText.OcrSource);
+    using InspectorViewModel inspector = await CreateWithTextTabAsync();
+
+    await inspector.ShowPageAsync(FirstSheet);
+    Assert.Equal("First page", inspector.PageText);
+
+    await inspector.ShowPageAsync(SecondSheet);
+    Assert.Equal("Second page", inspector.PageText);
+    Assert.Equal(InspectorFormat.FromOcr, inspector.PageTextSource);
+  }
+
+  [Fact]
+  public async Task ShowPageAsync_AnswerForAnEarlierPageArrivesLast_IsDropped()
+  {
+    TaskCompletionSource<SheetText> slow = new();
+    _api.Setup(a => a.GetSheetTextAsync(FirstSheet, It.IsAny<CancellationToken>())).Returns(slow.Task);
+    AnswerText(SecondSheet, "Second page", SheetText.TextLayerSource);
+    using InspectorViewModel inspector = await CreateWithTextTabAsync();
+
+    Task first = inspector.ShowPageAsync(FirstSheet);
+    await inspector.ShowPageAsync(SecondSheet);
+    slow.SetResult(new SheetText(FirstSheet, "First page", SheetText.TextLayerSource));
+    await first;
+
+    Assert.Equal("Second page", inspector.PageText);
+  }
+
+  [Theory]
+  [InlineData("", SheetText.TextLayerSource, true, false)]
+  [InlineData(null, SheetText.PendingSource, false, false)]
+  public async Task ShowPageAsync_EmptyOrPendingText_SaysSo(string? text, string source, bool expectedEmpty, bool expectedHasText)
+  {
+    AnswerText(FirstSheet, text, source);
+    using InspectorViewModel inspector = await CreateWithTextTabAsync();
+
+    await inspector.ShowPageAsync(FirstSheet);
+
+    Assert.Equal(expectedEmpty, inspector.IsPageTextEmpty);
+    Assert.Equal(expectedHasText, inspector.HasPageText);
+    Assert.Equal(InspectorFormat.TextSource(source), inspector.PageTextSource);
+  }
+
+  [Fact]
+  public async Task ShowPageAsync_TextFails_ShowsTheErrorAndTriesAgainOnTheSamePage()
+  {
+    _api.SetupSequence(a => a.GetSheetTextAsync(FirstSheet, It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new ScriniumApiException("Not found.", System.Net.HttpStatusCode.NotFound))
+      .ReturnsAsync(new SheetText(FirstSheet, "First page", SheetText.TextLayerSource));
+    using InspectorViewModel inspector = await CreateWithTextTabAsync();
+
+    await inspector.ShowPageAsync(FirstSheet);
+    Assert.Equal("Not found.", inspector.PageTextError);
+
+    await inspector.ShowPageAsync(FirstSheet);
+    Assert.Equal("First page", inspector.PageText);
+    Assert.Null(inspector.PageTextError);
+  }
+
+  private static List<MetadataPair> Pairs(int count) =>
+    Enumerable.Range(0, count).Select(i => new MetadataPair("custom.key" + i, "value " + i)).ToList();
+
+  private static BundleDetails Details(IReadOnlyList<BundleFile>? files = null) =>
+    new(BundleId, 10423, "Lease agreement", "Lease agreement", new DateTimeOffset(2026, 12, 19, 9, 0, 0, TimeSpan.Zero), BundleDetails.CreatedByYou, 3,
+      files ?? [new BundleFile(Guid.NewGuid(), "Lease.pdf", "application/pdf", 2048, 3)], new PageTextCounts(2, 1, 0), new AccessSummary(2, 0, 1, 0));
+
+  private void AnswerDetails(IReadOnlyList<BundleFile>? files = null) =>
+    _api.Setup(a => a.GetBundleDetailsAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(Details(files));
+
+  private void AnswerMetadata(IReadOnlyList<MetadataPair> pairs) =>
+    _api.Setup(a => a.GetBundleMetadataAsync(BundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleMetadata(BundleId, [new FileMetadata(Guid.NewGuid(), "Lease.pdf", pairs)]));
+
+  private void AnswerText(Guid sheetId, string? text, string source) =>
+    _api.Setup(a => a.GetSheetTextAsync(sheetId, It.IsAny<CancellationToken>())).ReturnsAsync(new SheetText(sheetId, text, source));
+
+  private InspectorViewModel Create() => new(_api.Object, BundleId, TimeZoneInfo.Utc);
+
+  private async Task<InspectorViewModel> CreateWithTextTabAsync()
+  {
+    InspectorViewModel inspector = Create();
+    inspector.IsActive = true;
+    await inspector.SelectTabCommand.ExecuteAsync(InspectorTab.Text);
+    return inspector;
+  }
+}

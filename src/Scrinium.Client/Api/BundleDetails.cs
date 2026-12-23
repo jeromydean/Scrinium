@@ -1,0 +1,31 @@
+namespace Scrinium.Client.Api;
+
+/// <summary>What the inspector shows about a bundle (UI-14), as <c>GET /api/bundles/{bundleId}</c> returns it.</summary>
+/// <param name="BundleId">The bundle.</param>
+/// <param name="DocumentNumber">The bundle's document number (at least 1).</param>
+/// <param name="FileTitle">The first file's own title, or <c>null</c>.</param>
+/// <param name="DisplayTitle">The title people see: the file's title, else "Document 10423 · Invoice.pdf".</param>
+/// <param name="CreatedAt">When the bundle was uploaded.</param>
+/// <param name="CreatedBy"><see cref="CreatedByYou"/> or <c>someone_else</c>: the API never sends another person's id.</param>
+/// <param name="PageCount">How many pages the bundle has.</param>
+/// <param name="Files">The original files, in the order of their first page.</param>
+/// <param name="Text">How many pages have text from each source.</param>
+/// <param name="Access">The bundle's ACL entries counted by kind.</param>
+public sealed record BundleDetails(
+  Guid BundleId,
+  long DocumentNumber,
+  string? FileTitle,
+  string DisplayTitle,
+  DateTimeOffset CreatedAt,
+  string CreatedBy,
+  int PageCount,
+  IReadOnlyList<BundleFile> Files,
+  PageTextCounts Text,
+  AccessSummary Access)
+{
+  /// <summary>The value of <see cref="CreatedBy"/> when the signed-in user uploaded the bundle.</summary>
+  public const string CreatedByYou = "you";
+
+  /// <summary><c>true</c> when the signed-in user uploaded the bundle.</summary>
+  public bool IsCreatedByYou => CreatedBy == CreatedByYou;
+}

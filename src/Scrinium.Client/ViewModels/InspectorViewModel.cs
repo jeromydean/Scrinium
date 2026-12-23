@@ -1,0 +1,370 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Scrinium.Client.Api;
+using Scrinium.Client.Inspecting;
+
+namespace Scrinium.Client.ViewModels;
+
+/// <summary>
+/// The inspector of one document (UI-14): its facts and file metadata (Details), the current page's text
+/// (Text) and who can see it as a summary (Access). The facts and metadata are loaded once per document
+/// (again after a failure); the page text follows the shown page while the Text tab is open, and an answer
+/// for a page no longer shown is dropped.
+/// </summary>
+public sealed partial class InspectorViewModel : ObservableObject, IDisposable
+{
+  /// <summary>The title until the facts arrive.</summary>
+  public const string PendingTitle = "Details";
+
+  private readonly IScriniumApiClient _apiClient;
+  private readonly TimeZoneInfo _zone;
+  private readonly CancellationTokenSource _cancellation = new();
+  private IReadOnlyList<InspectorRow> _allMetadataRows = [];
+  private Task? _loading;
+  private bool _loaded;
+  private bool _disposed;
+
+  // Bumped by every page text request; an older answer is dropped.
+  private int _textGeneration;
+
+  // The page whose text is shown or on its way; null for none.
+  private Guid? _textSheet;
+
+  /// <param name="apiClient">The API client.</param>
+  /// <param name="bundleId">The bundle the inspector describes.</param>
+  /// <param name="zone">The time zone dates are shown in; the machine's when <c>null</c>.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="apiClient"/> is null.</exception>
+  public InspectorViewModel(IScriniumApiClient apiClient, Guid bundleId, TimeZoneInfo? zone = null)
+  {
+    ArgumentNullException.ThrowIfNull(apiClient);
+    _apiClient = apiClient;
+    BundleId = bundleId;
+    _zone = zone ?? TimeZoneInfo.Local;
+  }
+
+  /// <summary>The bundle the inspector describes.</summary>
+  public Guid BundleId { get; }
+
+  /// <summary>The facts as the API gave them, or <c>null</c> before they arrive.</summary>
+  [ObservableProperty]
+  public partial BundleDetails? Details { get; private set; }
+
+  /// <summary>The display title ("Lease agreement", or "Document 10423 · Invoice.pdf"); <see cref="PendingTitle"/> before the facts arrive.</summary>
+  [ObservableProperty]
+  public partial string Title { get; private set; } = PendingTitle;
+
+  /// <summary>The header's status line, e.g. "Text: 10 pages text layer, 2 OCR"; empty before the facts arrive.</summary>
+  [ObservableProperty]
+  public partial string StatusLine { get; private set; } = string.Empty;
+
+  /// <summary><c>true</c> while the facts or metadata load.</summary>
+  [ObservableProperty]
+  public partial bool IsLoading { get; private set; }
+
+  /// <summary>Why the facts or metadata couldn't be loaded, or <c>null</c>.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasError))]
+  public partial string? Error { get; private set; }
+
+  /// <summary><c>true</c> when <see cref="Error"/> is set.</summary>
+  public bool HasError => Error is not null;
+
+  /// <summary>The Document section: number, files, pages, uploaded, text source.</summary>
+  public ObservableCollection<InspectorRow> DocumentRows { get; } = [];
+
+  /// <summary>The File metadata rows shown: the first <see cref="InspectorFormat.MetadataRowsShown"/>, or all after Show all.</summary>
+  public ObservableCollection<InspectorRow> MetadataRows { get; } = [];
+
+  /// <summary>How many metadata rows (keys) there are in all.</summary>
+  public int MetadataKeyCount => _allMetadataRows.Count;
+
+  /// <summary><c>true</c> when the files have metadata.</summary>
+  public bool HasMetadata => _allMetadataRows.Count > 0;
+
+  /// <summary>"No file metadata" when the facts arrived and the files have none.</summary>
+  public bool HasNoMetadata => _loaded && _allMetadataRows.Count == 0;
+
+  /// <summary><c>true</c> while some metadata rows are hidden (offers Show all).</summary>
+  public bool CanShowAllMetadata => MetadataRows.Count < _allMetadataRows.Count;
+
+  /// <summary>"Show all 14 keys".</summary>
+  public string ShowAllMetadataText => InspectorFormat.ShowAllText(_allMetadataRows.Count);
+
+  /// <summary>The Access tab's sentence, e.g. "Shared with 2 roles, 1 department and 1 person"; empty before the facts arrive.</summary>
+  [ObservableProperty]
+  public partial string AccessSentence { get; private set; } = string.Empty;
+
+  /// <summary>The selected tab; Details at first.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsDetailsTabSelected), nameof(IsTextTabSelected), nameof(IsAccessTabSelected))]
+  public partial InspectorTab SelectedTab { get; private set; }
+
+  /// <summary><c>true</c> while the Details tab is selected.</summary>
+  public bool IsDetailsTabSelected => SelectedTab == InspectorTab.Details;
+
+  /// <summary><c>true</c> while the Text tab is selected.</summary>
+  public bool IsTextTabSelected => SelectedTab == InspectorTab.Text;
+
+  /// <summary><c>true</c> while the Access tab is selected.</summary>
+  public bool IsAccessTabSelected => SelectedTab == InspectorTab.Access;
+
+  /// <summary><c>true</c> while the inspector is shown; the page text is only fetched then (set by the document).</summary>
+  [ObservableProperty]
+  public partial bool IsActive { get; set; }
+
+  /// <summary>The shown page's sheet (set by the document); <c>null</c> before a page is shown.</summary>
+  public Guid? CurrentSheetId { get; private set; }
+
+  /// <summary>The current page's text; empty while none is loaded.</summary>
+  [ObservableProperty]
+  public partial string PageText { get; private set; } = string.Empty;
+
+  /// <summary>Where the current page's text came from ("From OCR"); empty while none is loaded.</summary>
+  [ObservableProperty]
+  public partial string PageTextSource { get; private set; } = string.Empty;
+
+  /// <summary><c>true</c> when the current page's text is loaded and not empty (enables Copy).</summary>
+  [ObservableProperty]
+  public partial bool HasPageText { get; private set; }
+
+  /// <summary><c>true</c> when the current page's text is loaded and empty: "This page has no text."</summary>
+  [ObservableProperty]
+  public partial bool IsPageTextEmpty { get; private set; }
+
+  /// <summary><c>true</c> while the current page's text loads.</summary>
+  [ObservableProperty]
+  public partial bool IsPageTextLoading { get; private set; }
+
+  /// <summary>Why the current page's text couldn't be loaded, or <c>null</c>.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasPageTextError))]
+  public partial string? PageTextError { get; private set; }
+
+  /// <summary><c>true</c> when <see cref="PageTextError"/> is set.</summary>
+  public bool HasPageTextError => PageTextError is not null;
+
+  /// <summary>
+  /// Loads the facts and the file metadata, once: a call while they load waits for that load, and a call
+  /// after a failure tries again.
+  /// </summary>
+  public Task LoadAsync()
+  {
+    if (_disposed || _loaded)
+    {
+      return Task.CompletedTask;
+    }
+
+    if (_loading is { IsCompleted: false } running)
+    {
+      return running;
+    }
+
+    _loading = LoadCoreAsync();
+    return _loading;
+  }
+
+  /// <summary>
+  /// The document shows another page: the Text tab follows it. The text is fetched now when the inspector
+  /// is shown with the Text tab selected, otherwise when that happens.
+  /// </summary>
+  public Task ShowPageAsync(Guid sheetId)
+  {
+    CurrentSheetId = sheetId;
+    return RefreshPageTextAsync();
+  }
+
+  /// <summary>Selects a tab; the Text tab fetches the current page's text.</summary>
+  [RelayCommand]
+  private Task SelectTabAsync(InspectorTab tab)
+  {
+    SelectedTab = tab;
+    return RefreshPageTextAsync();
+  }
+
+  /// <summary>Shows every metadata row.</summary>
+  [RelayCommand(CanExecute = nameof(CanShowAllMetadata))]
+  private void ShowAllMetadata()
+  {
+    for (int i = MetadataRows.Count; i < _allMetadataRows.Count; i++)
+    {
+      MetadataRows.Add(_allMetadataRows[i]);
+    }
+
+    RaiseMetadataChanged();
+  }
+
+  /// <summary>Stops every load; answers that still arrive are dropped.</summary>
+  public void Dispose()
+  {
+    if (_disposed)
+    {
+      return;
+    }
+
+    _disposed = true;
+    _textGeneration++;
+    _cancellation.Cancel();
+    _cancellation.Dispose();
+  }
+
+  partial void OnIsActiveChanged(bool value)
+  {
+    if (value)
+    {
+      _ = LoadAsync();
+      _ = RefreshPageTextAsync();
+    }
+  }
+
+  private async Task LoadCoreAsync()
+  {
+    CancellationToken ct = _cancellation.Token;
+    Error = null;
+    IsLoading = true;
+    try
+    {
+      Task<BundleDetails> details = _apiClient.GetBundleDetailsAsync(BundleId, ct);
+      Task<BundleMetadata> metadata = _apiClient.GetBundleMetadataAsync(BundleId, ct);
+      await Task.WhenAll(details, metadata);
+      if (_disposed)
+      {
+        return;
+      }
+
+      Show(await details, await metadata);
+    }
+    catch (ScriniumApiException ex) when (!_disposed)
+    {
+      Error = ex.Message;
+    }
+    catch (ScriniumApiException)
+    {
+      // Closed; the error doesn't matter.
+    }
+    catch (OperationCanceledException) when (_disposed)
+    {
+      // Closed.
+    }
+    finally
+    {
+      if (!_disposed)
+      {
+        IsLoading = false;
+      }
+    }
+  }
+
+  private void Show(BundleDetails? details, BundleMetadata? metadata)
+  {
+    // A mocked client without answers gives null; the inspector then stays empty.
+    if (details is null)
+    {
+      return;
+    }
+
+    Details = details;
+    Title = details.DisplayTitle;
+    StatusLine = InspectorFormat.StatusLine(details.Text);
+    AccessSentence = InspectorFormat.AccessSentence(details.Access);
+
+    DocumentRows.Clear();
+    DocumentRows.Add(new InspectorRow("Number", details.DocumentNumber.ToString(CultureInfo.InvariantCulture)));
+    foreach (BundleFile file in details.Files)
+    {
+      DocumentRows.Add(new InspectorRow(details.Files.Count == 1 ? "File" : "Files", InspectorFormat.FileLine(file)));
+    }
+
+    DocumentRows.Add(new InspectorRow("Pages", details.PageCount.ToString(CultureInfo.InvariantCulture)));
+    DocumentRows.Add(new InspectorRow("Uploaded", InspectorFormat.Uploaded(details, _zone)));
+    DocumentRows.Add(new InspectorRow("Text source", InspectorFormat.TextSources(details.Text)));
+
+    _allMetadataRows = metadata is null
+      ? []
+      : metadata.Files.Count == 1
+        ? InspectorFormat.MetadataRows(metadata.Files[0].Entries, _zone)
+        : metadata.Files.SelectMany(f => PrefixRows(f, InspectorFormat.MetadataRows(f.Entries, _zone))).ToList();
+    MetadataRows.Clear();
+    foreach (InspectorRow row in _allMetadataRows.Take(InspectorFormat.MetadataRowsShown))
+    {
+      MetadataRows.Add(row);
+    }
+
+    _loaded = true;
+    RaiseMetadataChanged();
+  }
+
+  // With several files, each file's rows are headed by its name.
+  private static IEnumerable<InspectorRow> PrefixRows(FileMetadata file, IReadOnlyList<InspectorRow> rows)
+  {
+    if (rows.Count == 0)
+    {
+      return [];
+    }
+
+    return rows.Prepend(new InspectorRow("File", file.FileName));
+  }
+
+  private void RaiseMetadataChanged()
+  {
+    OnPropertyChanged(nameof(MetadataKeyCount));
+    OnPropertyChanged(nameof(HasMetadata));
+    OnPropertyChanged(nameof(HasNoMetadata));
+    OnPropertyChanged(nameof(CanShowAllMetadata));
+    OnPropertyChanged(nameof(ShowAllMetadataText));
+    ShowAllMetadataCommand.NotifyCanExecuteChanged();
+  }
+
+  private async Task RefreshPageTextAsync()
+  {
+    if (_disposed || !IsActive || SelectedTab != InspectorTab.Text || CurrentSheetId is not Guid sheetId || _textSheet == sheetId)
+    {
+      return;
+    }
+
+    int generation = ++_textGeneration;
+    _textSheet = sheetId;
+    PageTextError = null;
+    PageText = string.Empty;
+    PageTextSource = string.Empty;
+    HasPageText = false;
+    IsPageTextEmpty = false;
+    IsPageTextLoading = true;
+    try
+    {
+      SheetText text = await _apiClient.GetSheetTextAsync(sheetId, _cancellation.Token);
+      if (generation != _textGeneration)
+      {
+        return;
+      }
+
+      // A mocked client without an answer gives null; shown as not extracted.
+      string? value = text?.Text;
+      PageText = value ?? string.Empty;
+      PageTextSource = InspectorFormat.TextSource(text?.Source);
+      HasPageText = !string.IsNullOrEmpty(value);
+      IsPageTextEmpty = value is not null && value.Length == 0;
+    }
+    catch (ScriniumApiException ex) when (generation == _textGeneration)
+    {
+      PageTextError = ex.Message;
+      _textSheet = null;
+    }
+    catch (ScriniumApiException)
+    {
+      // Another page or closed.
+    }
+    catch (OperationCanceledException) when (generation != _textGeneration || _disposed)
+    {
+      // Closed.
+    }
+    finally
+    {
+      if (generation == _textGeneration)
+      {
+        IsPageTextLoading = false;
+      }
+    }
+  }
+}

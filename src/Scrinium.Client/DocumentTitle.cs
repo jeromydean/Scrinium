@@ -34,4 +34,22 @@ public static class DocumentTitle
 
   /// <summary><c>true</c> when <see cref="ForResult"/> uses the file's own title.</summary>
   public static bool HasFileTitle(string? fileTitle) => !string.IsNullOrWhiteSpace(fileTitle);
+
+  /// <summary>
+  /// Returns a document tab's title (UI-14): "10423 · Lease agreement" with the file's own title, else
+  /// "10423 · Invoice.pdf" with the file name, else "Document 10423".
+  /// </summary>
+  /// <param name="documentNumber">The bundle's document number.</param>
+  /// <param name="fileTitle">The first file's title, or <c>null</c>.</param>
+  /// <param name="fileName">The first file's name, or <c>null</c>.</param>
+  public static string ForTab(long documentNumber, string? fileTitle, string? fileName)
+  {
+    string number = documentNumber.ToString(CultureInfo.InvariantCulture);
+    if (!string.IsNullOrWhiteSpace(fileTitle))
+    {
+      return number + " · " + fileTitle.Trim();
+    }
+
+    return string.IsNullOrWhiteSpace(fileName) ? For(documentNumber) : number + " · " + fileName;
+  }
 }

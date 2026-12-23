@@ -3,7 +3,7 @@
      while the tab moves (tab switches, splits, floating windows), so the page isn't loaded again.
      UI-18: the toolbar of design/ui-revamp/03-document-tabs-*.png (concept DocViewer.axaml): the strip
      toggle, the page box, zoom, rotate, find in the document and Show OCR text (VIEW-2). Download
-     (ASM-2) and the details panel (UI-14) are planned parts (UI-28).
+     (ASM-2) is a planned part (UI-28). UI-14: the details toggle opens the inspector right of the page.
      UI-19: Link pages while documents are side by side, and a compact toolbar for narrow panes
      (concept 04-side-by-side-light.png): find becomes a button that opens a find row under the
      toolbar, and rotate, Show OCR text and the planned parts move into a "More" menu. -->
@@ -15,6 +15,7 @@
              xmlns:viewer="using:Scrinium.Desktop.Viewer"
              xmlns:views="using:Scrinium.Desktop.Views"
              xmlns:planned="using:Scrinium.Client.Planned"
+             xmlns:documents="using:Scrinium.Desktop.Views.Documents"
              x:Class="Scrinium.Desktop.Views.Documents.DocumentTabView"
              x:DataType="vm:DocumentViewModel">
   <UserControl.Styles>
@@ -192,7 +193,10 @@
           <Button x:Name="DownloadButton" Classes="iconOnly wideOnly" views:Planned.Feature="{x:Static planned:PlannedFeatures.Download}">
             <mi:MaterialIcon Kind="TrayArrowDown" />
           </Button>
-          <ToggleButton x:Name="DetailsPanelButton" Classes="iconOnly wideOnly" views:Planned.Feature="{x:Static planned:PlannedFeatures.DetailsPanel}">
+          <ToggleButton x:Name="DetailsPanelButton" Classes="iconOnly wideOnly"
+                        IsChecked="{Binding IsInspectorOpen}"
+                        ToolTip.Tip="Details: facts, file metadata, page text and access beside the page"
+                        AutomationProperties.Name="Details panel">
             <mi:MaterialIcon Kind="PageLayoutSidebarRight" />
           </ToggleButton>
           <!-- Compact toolbar (UI-19). -->
@@ -213,7 +217,7 @@
                 <MenuItem x:Name="MoreOcrTextItem" Header="Show OCR text" ToggleType="CheckBox"
                           IsChecked="{Binding ShowOcrText}" IsEnabled="{Binding IsOcrPage}" />
                 <MenuItem x:Name="MoreDownloadItem" Header="Download" views:Planned.Feature="{x:Static planned:PlannedFeatures.Download}" />
-                <MenuItem x:Name="MoreDetailsItem" Header="Details panel" views:Planned.Feature="{x:Static planned:PlannedFeatures.DetailsPanel}" />
+                <MenuItem x:Name="MoreDetailsItem" Header="Details panel" ToggleType="CheckBox" IsChecked="{Binding IsInspectorOpen}" />
               </MenuFlyout>
             </Button.Flyout>
           </Button>
@@ -285,8 +289,21 @@
       </ScrollViewer>
     </Border>
 
-    <Border x:Name="PageArea" Background="{DynamicResource ScWindowBackgroundBrush}" ClipToBounds="True">
-      <viewer:PdfPageView x:Name="PageView" Pdf="{Binding CurrentPdf}" View="{Binding View}" KeepAlive="True" />
-    </Border>
+    <!-- UI-14: the inspector right of the page, resizable with the splitter; the code-behind sets its column's width. -->
+    <Grid x:Name="PageAndInspector" ColumnDefinitions="*,Auto,0">
+      <Border x:Name="PageArea" Background="{DynamicResource ScWindowBackgroundBrush}" ClipToBounds="True">
+        <viewer:PdfPageView x:Name="PageView" Pdf="{Binding CurrentPdf}" View="{Binding View}" KeepAlive="True" />
+      </Border>
+      <GridSplitter x:Name="InspectorSplitter"
+                    Grid.Column="1"
+                    Width="4"
+                    ResizeDirection="Columns"
+                    Background="Transparent"
+                    IsVisible="{Binding IsInspectorOpen}" />
+      <documents:InspectorPanel x:Name="Inspector"
+                                Grid.Column="2"
+                                DataContext="{Binding Inspector}"
+                                IsVisible="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).IsInspectorOpen}" />
+    </Grid>
   </DockPanel>
 </UserControl>

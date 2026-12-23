@@ -5,7 +5,8 @@ namespace Scrinium.Desktop.LiveCheck;
 /// <summary>
 /// What <c>viewer.js</c>'s <c>diagnostics()</c> says the page shows (UI-18, VIEW-2): its load id, the text of its text
 /// layer, how many find marks it draws, whether the page is an OCR page and is tinted, its rotation and zoom, how many
-/// text spans there are and how many of them sit over the drawn page, and whether a draw is still running.
+/// text spans there are and how many of them sit over the drawn page, whether a draw is still running, the fit and
+/// whether the page is wider than the pane (UI-18a).
 /// </summary>
 /// <param name="LoadId">The id the page chose when it loaded.</param>
 /// <param name="Text">The page's text, or <c>null</c> before the text layer is read.</param>
@@ -17,7 +18,21 @@ namespace Scrinium.Desktop.LiveCheck;
 /// <param name="Spans">The text layer's spans.</param>
 /// <param name="SpansOnPage">The spans whose middle lies over the drawn page.</param>
 /// <param name="Busy">A draw is still running, so the screen may not show the rest yet.</param>
-public sealed record ViewerDiagnostics(string? LoadId, string? Text, int Marks, bool IsOcr, bool Tinted, int Rotation, int Percent, int Spans, int SpansOnPage, bool Busy)
+/// <param name="Fit">The fit: <c>width</c>, <c>page</c> or <c>none</c> (a zoom level); <c>null</c> when not reported.</param>
+/// <param name="OverflowsWidth">The page is wider than the pane, so it scrolls sideways.</param>
+public sealed record ViewerDiagnostics(
+  string? LoadId,
+  string? Text,
+  int Marks,
+  bool IsOcr,
+  bool Tinted,
+  int Rotation,
+  int Percent,
+  int Spans,
+  int SpansOnPage,
+  bool Busy,
+  string? Fit,
+  bool OverflowsWidth)
 {
   /// <summary>
   /// Reads what the web view returned. A web view hands a script's string back JSON-encoded, so a JSON string holding the
@@ -57,7 +72,9 @@ public sealed record ViewerDiagnostics(string? LoadId, string? Text, int Marks, 
           IntOf(root, "percent"),
           IntOf(root, "spans"),
           IntOf(root, "spansOnPage"),
-          BoolOf(root, "busy"));
+          BoolOf(root, "busy"),
+          StringOf(root, "fit"),
+          BoolOf(root, "overflowsWidth"));
       }
     }
     catch (JsonException)

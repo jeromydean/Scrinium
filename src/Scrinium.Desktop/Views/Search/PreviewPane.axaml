@@ -1,8 +1,8 @@
 <!-- UI-17: the preview of the selected result on the right of the search area: title, facts, Open,
      the page (pdf.js, like the viewer; the thumbnail stands in while it loads) and page flipping.
      UI-18: the Hits tab lists the bundle's matching pages; a click shows that page in the preview.
-     UI-28: Open beside and New window (UI-19) and the Details and Similar tabs (UI-14, SEARCH-19)
-     are planned parts. -->
+     UI-14: the Details tab shows the bundle's facts and file metadata (the inspector's Details content).
+     UI-28: the Similar tab (SEARCH-19) is a planned part. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Scrinium.Client.ViewModels"
@@ -10,6 +10,7 @@
              xmlns:viewer="using:Scrinium.Desktop.Viewer"
              xmlns:views="using:Scrinium.Desktop.Views"
              xmlns:planned="using:Scrinium.Client.Planned"
+             xmlns:documents="using:Scrinium.Desktop.Views.Documents"
              x:Class="Scrinium.Desktop.Views.Search.PreviewPane"
              x:DataType="vm:MainWindowViewModel">
   <UserControl.Styles>
@@ -118,7 +119,7 @@
         <StackPanel x:Name="PreviewTabs" Orientation="Horizontal" Spacing="18" Margin="0,10,0,-12">
           <Button x:Name="PreviewTabPreview"
                   Classes="tab"
-                  Classes.selected="{Binding !Search.Preview.IsHitsTabSelected}"
+                  Classes.selected="{Binding Search.Preview.IsPreviewTabSelected}"
                   Content="Preview"
                   Command="{Binding Search.Preview.SelectPreviewTabCommand}"
                   AutomationProperties.Name="Preview tab" />
@@ -130,9 +131,13 @@
                   IsEnabled="{Binding Search.Preview.HasHits}"
                   ToolTip.Tip="The matching pages of this document"
                   AutomationProperties.Name="Hits tab" />
-          <Border x:Name="PreviewTabDetails" Classes="tab" views:Planned.Feature="{x:Static planned:PlannedFeatures.DetailsTab}">
-            <TextBlock Text="Details" />
-          </Border>
+          <Button x:Name="PreviewTabDetails"
+                  Classes="tab"
+                  Classes.selected="{Binding Search.Preview.IsDetailsTabSelected}"
+                  Content="Details"
+                  Command="{Binding Search.Preview.SelectDetailsTabCommand}"
+                  ToolTip.Tip="Document facts and file metadata"
+                  AutomationProperties.Name="Details tab" />
           <Border x:Name="PreviewTabSimilar" Classes="tab" views:Planned.Feature="{x:Static planned:PlannedFeatures.SimilarTab}">
             <TextBlock Text="Similar" />
           </Border>
@@ -199,7 +204,12 @@
               <TextBlock x:Name="PreviewHitsNote" Classes="small muted" Text="{Binding Search.Preview.HitsNote}" Margin="6,0" />
             </StackPanel>
           </ScrollViewer>
-          <Panel x:Name="PreviewPagePanel" IsVisible="{Binding !Search.Preview.IsHitsTabSelected}">
+          <ScrollViewer x:Name="PreviewDetailsPanel"
+                        HorizontalScrollBarVisibility="Disabled"
+                        IsVisible="{Binding Search.Preview.IsDetailsTabSelected}">
+            <documents:InspectorDetailsView x:Name="PreviewDetails" DataContext="{Binding Search.Preview.Details}" />
+          </ScrollViewer>
+          <Panel x:Name="PreviewPagePanel" IsVisible="{Binding Search.Preview.IsPreviewTabSelected}">
             <Image x:Name="PreviewPlaceholder"
                    Source="{Binding Search.Preview.Placeholder, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}"
                    Stretch="Uniform"

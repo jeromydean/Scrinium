@@ -692,6 +692,27 @@ public sealed class DocumentWorkspaceViewModelTests
     }
   }
 
+  [Fact]
+  public async Task IsInspectorOpen_OneDocumentToggles_EveryOpenDocumentAndTheNextOneFollow()
+  {
+    List<Guid> first = Bundle(1, 1);
+    List<Guid> second = Bundle(2, 1);
+    await _workspace.OpenAsync(first[0], first[0]);
+    await _workspace.OpenAsync(second[0], second[0]);
+
+    _workspace.Documents[0].IsInspectorOpen = true;
+
+    Assert.True(_workspace.IsInspectorOpen);
+    Assert.All(_workspace.Documents, d => Assert.True(d.IsInspectorOpen));
+
+    List<Guid> third = Bundle(3, 1);
+    await _workspace.OpenAsync(third[0], third[0]);
+    Assert.True(_workspace.Documents[2].IsInspectorOpen);
+
+    _workspace.Documents[2].IsInspectorOpen = false;
+    Assert.All(_workspace.Documents, d => Assert.False(d.IsInspectorOpen));
+  }
+
   // A bundle whose first sheet's id is the bundle's id.
   private List<Guid> Bundle(long documentNumber, int count)
   {

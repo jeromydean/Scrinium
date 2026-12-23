@@ -260,6 +260,53 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     }
   }
 
+  public Task<BundleDetails> GetBundleDetailsAsync(Guid bundleId, CancellationToken ct = default) =>
+    GetJsonAsync<BundleDetails>(
+      BundlesPath + Uri.EscapeDataString(bundleId.ToString()),
+      d => d.DocumentNumber >= 1 && d.DisplayTitle is not null && d.CreatedBy is not null && d.Files is not null && d.Text is not null && d.Access is not null,
+      ct);
+
+  public Task<BundleMetadata> GetBundleMetadataAsync(Guid bundleId, CancellationToken ct = default) =>
+    GetJsonAsync<BundleMetadata>(
+      BundlesPath + Uri.EscapeDataString(bundleId.ToString()) + "/metadata",
+      m => m.Files is not null && m.Files.All(f => f is { FileName: not null, Entries: not null } && f.Entries.All(e => e is { Key: not null, Value: not null })),
+      ct);
+
+  public Task<SheetText> GetSheetTextAsync(Guid sheetId, CancellationToken ct = default) =>
+    GetJsonAsync<SheetText>(
+      SheetsPath + Uri.EscapeDataString(sheetId.ToString()) + "/text",
+      t => t.Source is not null,
+      ct);
+
+  // GETs a JSON body; one that is missing or fails isComplete is unreadable.
+  private async Task<T> GetJsonAsync<T>(string path, Func<T, bool> isComplete, CancellationToken ct)
+    where T : class
+  {
+    try
+    {
+      using (CancellationTokenSource timeout = CreateApiTimeout(ct))
+      using (HttpResponseMessage response = await _httpClient.GetAsync(path, timeout.Token))
+      {
+        await ThrowIfFailedAsync(response, timeout.Token);
+        T? body = await ReadJsonAsync<T>(response, timeout.Token);
+        if (body is null || !isComplete(body))
+        {
+          throw new ScriniumApiException(UnreadableMessage, response.StatusCode);
+        }
+
+        return body;
+      }
+    }
+    catch (HttpRequestException ex)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+    catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+  }
+
   public Task<byte[]> GetPagePdfAsync(Guid sheetId, CancellationToken ct = default) =>
     GetRenditionAsync(sheetId, "page", new RenditionLimits(MaxPagePdfBytes, PageNotAvailableMessage, PageTooLargeMessage), ct);
 

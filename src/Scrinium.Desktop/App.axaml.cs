@@ -4,6 +4,7 @@ using Avalonia.Markup.Xaml;
 using Dock.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Client.ViewModels;
+using Scrinium.Desktop.Docking;
 using Scrinium.Desktop.Views;
 
 namespace Scrinium.Desktop;
@@ -35,13 +36,16 @@ public sealed partial class App : Application
   /// Dock's settings for the app (DOCK-1): a dragged tab's preview shows its title, never its content,
   /// because building the content there would take the page's live web view; Ctrl+Tab belongs to the
   /// app's own tab order, not Dock's document selector. Floating document windows close with the main
-  /// window (UI-19).
+  /// window (UI-19). The drag guide marks its hot target and drop area (UI-19b) and is drawn in its own
+  /// window, because a page's native web view covers anything drawn in the main window (UI-19a).
   /// </summary>
   public static void ConfigureDock()
   {
     DockSettings.ShowDockablePreviewOnDrag = false;
     DockSettings.SelectorEnabled = false;
     DockSettings.CloseFloatingWindowsOnMainWindowClose = true;
+    DockSettings.UseFloatingDockAdorner = true;
+    DockDropHighlight.Register();
   }
 
   public override void OnFrameworkInitializationCompleted()

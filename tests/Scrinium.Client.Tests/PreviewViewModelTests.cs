@@ -209,6 +209,57 @@ public sealed class PreviewViewModelTests
   }
 
   [Fact]
+  public async Task SelectDetailsTabCommand_Result_LoadsTheBundlesFactsOnceAndHidesThePage()
+  {
+    Mock<IScriniumApiClient> apiClient = ThreePages();
+    apiClient.Setup(c => c.GetBundleDetailsAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new BundleDetails(
+      BundleId, 10423, null, "Document 10423 · Lease.pdf", DateTimeOffset.UnixEpoch, "someone_else", 3,
+      [new BundleFile(Guid.NewGuid(), "Lease.pdf", "application/pdf", 10, 3)], new PageTextCounts(3, 0, 0), new AccessSummary(1, 0, 0, 0)));
+    apiClient.Setup(c => c.GetBundleMetadataAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new BundleMetadata(BundleId, []));
+    PreviewViewModel preview = new(apiClient.Object);
+    await preview.ShowAsync(Item(SheetIds[0]));
+    Assert.True(preview.IsPreviewTabSelected);
+
+    await preview.SelectDetailsTabCommand.ExecuteAsync(null);
+    preview.SelectPreviewTabCommand.Execute(null);
+    await preview.SelectDetailsTabCommand.ExecuteAsync(null);
+
+    Assert.True(preview.IsDetailsTabSelected);
+    Assert.False(preview.IsPreviewTabSelected);
+    Assert.False(preview.IsHitsTabSelected);
+    Assert.NotNull(preview.Details);
+    Assert.Equal("Document 10423 · Lease.pdf", preview.Details.Title);
+    apiClient.Verify(c => c.GetBundleDetailsAsync(BundleId, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task SelectHitsTabCommand_OnDetails_LeavesDetails()
+  {
+    PreviewViewModel preview = new(ThreePages().Object);
+    await preview.ShowAsync(ItemWithHits(SheetIds[0], count: 1, 1));
+    await preview.SelectDetailsTabCommand.ExecuteAsync(null);
+
+    preview.SelectHitsTabCommand.Execute(null);
+
+    Assert.True(preview.IsHitsTabSelected);
+    Assert.False(preview.IsDetailsTabSelected);
+  }
+
+  [Fact]
+  public async Task ShowAsync_NextResult_GoesBackToThePreviewTabWithFreshDetails()
+  {
+    PreviewViewModel preview = new(ThreePages().Object);
+    await preview.ShowAsync(Item(SheetIds[0]));
+    await preview.SelectDetailsTabCommand.ExecuteAsync(null);
+    InspectorViewModel? first = preview.Details;
+
+    await preview.ShowAsync(Item(SheetIds[1]));
+
+    Assert.True(preview.IsPreviewTabSelected);
+    Assert.NotSame(first, preview.Details);
+  }
+
+  [Fact]
   public void Constructor_NullApiClient_ThrowsArgumentNullException()
   {
     Assert.Throws<ArgumentNullException>(() => new PreviewViewModel(null!)); // null! tests the guard.

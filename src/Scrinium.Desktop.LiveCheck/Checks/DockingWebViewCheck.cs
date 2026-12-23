@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Dock.Avalonia.Controls;
@@ -24,7 +25,9 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// spike found drags don't dock under WSLg. UI-19 adds three steps from the tab's menu (a real right
 /// click on Windows, the workspace's commands elsewhere): Move beside, Move to new window and Move to
 /// main window, each checked the same way. Then logs the app's working set (web view processes
-/// included) with 1 and with 10 documents open. Runs with <c>--real-window</c> only.
+/// included) with 1 and with 10 documents open. UI-19a/UI-19b: during the split drag (Windows) the
+/// drag guide shows its hot target and bordered drop area, captured in light and dark. Runs with
+/// <c>--real-window</c> only.
 /// </summary>
 public sealed class DockingWebViewCheck : ILiveCheck
 {
@@ -83,7 +86,7 @@ public sealed class DockingWebViewCheck : ILiveCheck
     // Split: the second document's tab to the right edge of the pane.
     if (OperatingSystem.IsWindows())
     {
-      await DragAsync(Center(TabItem(secondTab)), DragPoints.RightEdge(ScreenRect(PaneOf(firstTab)), 24));
+      await DragAsync(Center(TabItem(secondTab)), DragPoints.RightEdge(ScreenRect(PaneOf(firstTab)), 24), () => CaptureDragGuideAsync(session, ct));
     }
     else
     {
@@ -261,9 +264,38 @@ public sealed class DockingWebViewCheck : ILiveCheck
     }
   }
 
-  // The drag the spike used: a click on the tab first (Dock activates it), then press, move in steps, release.
+  // UI-19a and UI-19b, with the tab held over the pane's right edge: the guide shows its targets, the
+  // right one filled (hot) and its drop area bordered with the accent; the screen is captured in light
+  // and dark while the button is still down.
+  private static async Task CaptureDragGuideAsync(LiveSession session, CancellationToken ct)
+  {
+    Dispatcher.UIThread.RunJobs();
+    List<Image> hot = AllVisuals().OfType<Image>()
+      .Where(i => i.IsEffectivelyVisible && i.Classes.Contains(DockDropHighlight.HotClass))
+      .ToList();
+    LiveSession.Expect(hot.Count == 1, $"drag guide: one hot target is shown (got {hot.Count}).");
+    LiveSession.Expect(hot[0].Name == "PART_RightSelector", $"drag guide: the right target is hot (got {hot[0].Name}).");
+    LiveSession.Expect(
+      AllVisuals().OfType<Border>().Any(b => b.IsEffectivelyVisible && b.Classes.Contains(DockDropHighlight.DropAreaClass) && b.Parent is Panel { Opacity: 1 }),
+      "drag guide: the drop area is shown with its accent border.");
+    ThemeVariant? requested = session.Window.RequestedThemeVariant;
+    foreach (ThemeVariant variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+    {
+      session.Window.RequestedThemeVariant = variant;
+      await Task.Delay(SettleTime, ct);
+      Dispatcher.UIThread.RunJobs();
+      SaveCaptures(session, "docking-3-drag-guide-" + variant.ToString().ToLowerInvariant());
+    }
+
+    session.Window.RequestedThemeVariant = requested;
+    await Task.Delay(SettleTime, ct);
+    session.Note("drag guide: right target hot, drop area bordered; captured in light and dark.");
+  }
+
+  // The drag the spike used: a click on the tab first (Dock activates it), then press, move in steps,
+  // release. A step given as whileHeld runs before the release.
   [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-  private static async Task DragAsync(PixelPoint from, PixelPoint to)
+  private static async Task DragAsync(PixelPoint from, PixelPoint to, Func<Task>? whileHeld = null)
   {
     await ClickAsync(from);
     NativeDesktop.LeftButton(true);
@@ -275,6 +307,11 @@ public sealed class DockingWebViewCheck : ILiveCheck
     }
 
     await Task.Delay(800);
+    if (whileHeld is not null)
+    {
+      await whileHeld();
+    }
+
     NativeDesktop.LeftButton(false);
     await Task.Delay(300);
   }

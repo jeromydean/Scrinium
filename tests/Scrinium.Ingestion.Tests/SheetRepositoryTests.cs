@@ -172,6 +172,36 @@ public sealed class SheetRepositoryTests : IDisposable
   }
 
   [Fact]
+  public async Task GetTextSourcesInBundleAsync_SheetsWithEachSource_ReturnsThemInPositionOrderWithTheirSources()
+  {
+    Bundle bundle = await AddBundleAsync();
+    Bundle other = await AddBundleAsync();
+    await AddSheetAsync(bundle, 3072, sourceIndex: 2);
+    await AddSheetAsync(bundle, 1024, sourceIndex: 0);
+    await AddSheetAsync(bundle, 2048, sourceIndex: 1);
+    await AddSheetAsync(other, 1024, sourceIndex: 3);
+    await AddPageTextAsync(0, "Typed page");
+    await AddPageTextAsync(1, "Scanned page", PageTextSource.Ocr);
+    await AddPageTextAsync(3, "Other bundle", PageTextSource.Ocr);
+    _database.Context.ChangeTracker.Clear();
+
+    IReadOnlyList<SheetTextSource> sources = await _repository.GetTextSourcesInBundleAsync(bundle.Id, TestContext.Current.CancellationToken);
+
+    Assert.Equal(
+      [new SheetTextSource(_sourceFile.Id, PageTextSource.TextLayer), new SheetTextSource(_sourceFile.Id, PageTextSource.Ocr), new SheetTextSource(_sourceFile.Id, null)],
+      sources);
+  }
+
+  [Fact]
+  public async Task GetTextSourcesInBundleAsync_EmptyOrUnknownBundle_ReturnsEmpty()
+  {
+    Bundle bundle = await AddBundleAsync();
+
+    Assert.Empty(await _repository.GetTextSourcesInBundleAsync(bundle.Id, TestContext.Current.CancellationToken));
+    Assert.Empty(await _repository.GetTextSourcesInBundleAsync(Identity.FromGuid(Guid.NewGuid()), TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task CountInBundleAsync_CountsOnlyThatBundlesSheets()
   {
     Bundle bundle = await AddBundleAsync();

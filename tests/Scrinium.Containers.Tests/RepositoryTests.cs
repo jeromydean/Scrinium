@@ -78,6 +78,32 @@ public sealed class RepositoryTests
   }
 
   [ContainerFact]
+  public async Task SheetRepositoryGetTextSourcesInBundleAsync_TextLayerOcrAndMissingText_ReturnsEachSheetsSourceInPositionOrder()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+    Seeded seeded = await AddBundleAsync(database, pages: 3, ["user_test-a"], ct);
+    await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      await new SourceFileRepository(context).ReplacePageTextsAsync(
+        seeded.File.Id,
+        [PageText.Create(seeded.File.Id, 0, "Typed", PageTextSource.TextLayer), PageText.Create(seeded.File.Id, 1, "Scanned", PageTextSource.Ocr)],
+        ct);
+    }
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      IReadOnlyList<SheetTextSource> sources = await new SheetRepository(context).GetTextSourcesInBundleAsync(seeded.Bundle.Id, ct);
+
+      Assert.Equal(
+        [new SheetTextSource(seeded.File.Id, PageTextSource.TextLayer), new SheetTextSource(seeded.File.Id, PageTextSource.Ocr), new SheetTextSource(seeded.File.Id, null)],
+        sources);
+    }
+  }
+
+  [ContainerFact]
   public async Task SheetRepositoryGetPageNumbersAsync_SparsePositionsMovedSheetAndTokens_RanksVisibleSheetsInTheirCurrentBundle()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;

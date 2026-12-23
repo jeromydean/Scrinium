@@ -85,6 +85,37 @@ public sealed partial class DocumentTabView : UserControl
     PageView.WebViewFactory = webViewFactory;
     DataContext = document;
     document.PropertyChanged += OnDocumentPropertyChanged;
+    UpdateInspectorColumn();
+  }
+
+  /// <summary>The inspector's width when it opens (UI-14); the splitter changes it between <see cref="InspectorMinWidth"/> and <see cref="InspectorMaxWidth"/>.</summary>
+  public const double InspectorWidth = 380;
+
+  /// <summary>The narrowest the inspector can be dragged.</summary>
+  public const double InspectorMinWidth = 280;
+
+  /// <summary>The widest the inspector can be dragged.</summary>
+  public const double InspectorMaxWidth = 720;
+
+  /// <summary>The inspector beside the page (UI-14).</summary>
+  public InspectorPanel InspectorView => Inspector;
+
+  // The inspector's width as the user last left it with the splitter.
+  private double _inspectorWidth = InspectorWidth;
+
+  // Opens or closes the inspector's column, keeping the width the splitter gave it.
+  private void UpdateInspectorColumn()
+  {
+    ColumnDefinition column = PageAndInspector.ColumnDefinitions[2];
+    if (column.Width.IsAbsolute && column.Width.Value > 0)
+    {
+      _inspectorWidth = column.Width.Value;
+    }
+
+    bool open = _document?.IsInspectorOpen == true;
+    column.MinWidth = open ? InspectorMinWidth : 0;
+    column.MaxWidth = open ? InspectorMaxWidth : double.PositiveInfinity;
+    column.Width = new GridLength(open ? _inspectorWidth : 0);
   }
 
   /// <summary>The document this view shows, or <c>null</c> for the previewer's empty view.</summary>
@@ -387,6 +418,12 @@ public sealed partial class DocumentTabView : UserControl
     if (e.PropertyName == nameof(DocumentViewModel.FindText))
     {
       UpdateFindRow();
+      return;
+    }
+
+    if (e.PropertyName == nameof(DocumentViewModel.IsInspectorOpen))
+    {
+      UpdateInspectorColumn();
       return;
     }
 

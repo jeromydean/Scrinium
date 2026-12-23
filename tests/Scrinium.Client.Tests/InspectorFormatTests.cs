@@ -1,0 +1,144 @@
+using Scrinium.Client.Api;
+using Scrinium.Client.Inspecting;
+
+namespace Scrinium.Client.Tests;
+
+public sealed class InspectorFormatTests
+{
+  // A fixed zone two hours east of UTC, so local-time conversions are visible.
+  private static readonly TimeZoneInfo Plus2 = TimeZoneInfo.CreateCustomTimeZone("Test+2", TimeSpan.FromHours(2), "Test+2", "Test+2");
+
+  [Theory]
+  [InlineData("title", "Title")]
+  [InlineData("author", "Author")]
+  [InlineData("keyword", "Keywords")]
+  [InlineData("created", "Created")]
+  [InlineData("modified", "Modified")]
+  [InlineData("creator_app", "Creator tool")]
+  [InlineData("pdf.producer", "Producer")]
+  public void KeyName_WellKnownKey_ReturnsTheReadableName(string key, string expected)
+  {
+    Assert.Equal(expected, InspectorFormat.KeyName(key));
+  }
+
+  [Theory]
+  [InlineData("custom.reference_no")]
+  [InlineData("x")]
+  public void KeyName_UnknownKey_StaysAsStored(string key)
+  {
+    Assert.Equal(key, InspectorFormat.KeyName(key));
+  }
+
+  [Fact]
+  public void Date_UtcTime_IsShownInTheGivenZone()
+  {
+    Assert.Equal("12 Jun 2024, 11:14", InspectorFormat.Date(new DateTimeOffset(2024, 6, 12, 9, 14, 0, TimeSpan.Zero), Plus2));
+  }
+
+  [Fact]
+  public void MetadataRows_PairsWithRepeatedKeyAndDates_JoinsRepeatsAndShowsDatesInLocalTime()
+  {
+    IReadOnlyList<InspectorRow> rows = InspectorFormat.MetadataRows(
+    [
+      new MetadataPair("title", "Lease"),
+      new MetadataPair("keyword", "lease"),
+      new MetadataPair("created", "2024-06-12T09:14:00Z"),
+      new MetadataPair("keyword", "harbor"),
+      new MetadataPair("modified", "not a date"),
+      new MetadataPair("custom.key", "2024-06-12T09:14:00Z"),
+    ],
+      Plus2);
+
+    Assert.Equal(
+      [
+        new InspectorRow("Title", "Lease"),
+        new InspectorRow("Keywords", "lease, harbor"),
+        new InspectorRow("Created", "12 Jun 2024, 11:14"),
+        new InspectorRow("Modified", "not a date"),
+        new InspectorRow("custom.key", "2024-06-12T09:14:00Z"),
+      ],
+      rows);
+  }
+
+  [Fact]
+  public void MetadataRows_NoPairs_ReturnsNoRows()
+  {
+    Assert.Empty(InspectorFormat.MetadataRows([], Plus2));
+  }
+
+  [Fact]
+  public void ShowAllText_Count_NamesIt()
+  {
+    Assert.Equal("Show all 14 keys", InspectorFormat.ShowAllText(14));
+  }
+
+  [Theory]
+  [InlineData(0, 0, 0, 0, "No access entries")]
+  [InlineData(1, 0, 0, 0, "Shared with 1 role")]
+  [InlineData(0, 0, 2, 0, "Shared with 2 people")]
+  [InlineData(0, 1, 1, 0, "Shared with 1 department and 1 person")]
+  [InlineData(2, 1, 1, 0, "Shared with 2 roles, 1 department and 1 person")]
+  [InlineData(1, 2, 3, 1, "Shared with 1 role, 2 departments, 3 people and 1 other entry")]
+  [InlineData(0, 0, 0, 2, "Shared with 2 other entries")]
+  public void AccessSentence_Counts_NamesEachKindWithSingularAndPlural(int roles, int departments, int people, int other, string expected)
+  {
+    Assert.Equal(expected, InspectorFormat.AccessSentence(new AccessSummary(roles, departments, people, other)));
+  }
+
+  [Theory]
+  [InlineData(10, 2, 0, "Text layer: 10 pages · OCR: 2 pages")]
+  [InlineData(1, 0, 1, "Text layer: 1 page · Not extracted yet: 1 page")]
+  [InlineData(0, 0, 0, "No text yet")]
+  public void TextSources_Counts_ListsTheSourcesWithPages(int textLayer, int ocr, int pending, string expected)
+  {
+    Assert.Equal(expected, InspectorFormat.TextSources(new PageTextCounts(textLayer, ocr, pending)));
+  }
+
+  [Theory]
+  [InlineData(10, 2, 0, "Text: 10 pages text layer, 2 OCR")]
+  [InlineData(0, 1, 0, "Text: 1 page OCR")]
+  [InlineData(0, 0, 3, "Text: 3 pages not extracted yet")]
+  [InlineData(0, 0, 0, "Text: none yet")]
+  public void StatusLine_Counts_SaysWhereTheTextComesFrom(int textLayer, int ocr, int pending, string expected)
+  {
+    Assert.Equal(expected, InspectorFormat.StatusLine(new PageTextCounts(textLayer, ocr, pending)));
+  }
+
+  [Theory]
+  [InlineData(0, "0 bytes")]
+  [InlineData(1, "1 byte")]
+  [InlineData(1023, "1023 bytes")]
+  [InlineData(90_112, "88 KB")]
+  [InlineData(2_516_582, "2.4 MB")]
+  [InlineData(3_221_225_472, "3.0 GB")]
+  public void Size_Bytes_ReadableUnit(long bytes, string expected)
+  {
+    Assert.Equal(expected, InspectorFormat.Size(bytes));
+  }
+
+  [Theory]
+  [InlineData("you", "19 Dec 2026, 11:00 by you")]
+  [InlineData("someone_else", "19 Dec 2026, 11:00 by someone else")]
+  public void Uploaded_CreatedBy_SaysWhenAndYouOrSomeoneElse(string createdBy, string expected)
+  {
+    BundleDetails details = new(Guid.NewGuid(), 1, null, "Document 1", new DateTimeOffset(2026, 12, 19, 9, 0, 0, TimeSpan.Zero), createdBy, 1, [], new PageTextCounts(0, 0, 0), new AccessSummary(0, 0, 0, 0));
+
+    Assert.Equal(expected, InspectorFormat.Uploaded(details, Plus2));
+  }
+
+  [Theory]
+  [InlineData("text_layer", InspectorFormat.FromTextLayer)]
+  [InlineData("ocr", InspectorFormat.FromOcr)]
+  [InlineData("pending", InspectorFormat.NotExtracted)]
+  [InlineData(null, InspectorFormat.NotExtracted)]
+  public void TextSource_Source_ReturnsItsLine(string? source, string expected)
+  {
+    Assert.Equal(expected, InspectorFormat.TextSource(source));
+  }
+
+  [Fact]
+  public void FileLine_File_IsNameAndSize()
+  {
+    Assert.Equal("Lease.pdf · 2.4 MB", InspectorFormat.FileLine(new BundleFile(Guid.NewGuid(), "Lease.pdf", "application/pdf", 2_516_582, 3)));
+  }
+}

@@ -374,4 +374,25 @@
   <Style Selector="dock|DockTarget /template/ Image#PART_CenterSelector, dock|GlobalDockTarget /template/ Image#PART_CenterSelector">
     <Setter Property="Source" Value="{DynamicResource ScDockTargetCenterImage}" />
   </Style>
+
+  <!-- UI-19b: the hot target is filled and its drop area bordered with the accent (DockDropHighlight). -->
+  <Style Selector="dock|DockTarget /template/ Image#PART_TopSelector.scHot, dock|GlobalDockTarget /template/ Image#PART_TopSelector.scHot">
+    <Setter Property="Source" Value="{DynamicResource ScDockTargetTopHotImage}" />
+  </Style>
+  <Style Selector="dock|DockTarget /template/ Image#PART_BottomSelector.scHot, dock|GlobalDockTarget /template/ Image#PART_BottomSelector.scHot">
+    <Setter Property="Source" Value="{DynamicResource ScDockTargetBottomHotImage}" />
+  </Style>
+  <Style Selector="dock|DockTarget /template/ Image#PART_LeftSelector.scHot, dock|GlobalDockTarget /template/ Image#PART_LeftSelector.scHot">
+    <Setter Property="Source" Value="{DynamicResource ScDockTargetLeftHotImage}" />
+  </Style>
+  <Style Selector="dock|DockTarget /template/ Image#PART_RightSelector.scHot, dock|GlobalDockTarget /template/ Image#PART_RightSelector.scHot">
+    <Setter Property="Source" Value="{DynamicResource ScDockTargetRightHotImage}" />
+  </Style>
+  <Style Selector="dock|DockTarget /template/ Image#PART_CenterSelector.scHot, dock|GlobalDockTarget /template/ Image#PART_CenterSelector.scHot">
+    <Setter Property="Source" Value="{DynamicResource ScDockTargetCenterHotImage}" />
+  </Style>
+  <Style Selector="Border.scDropArea">
+    <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
 </Styles>

@@ -16,6 +16,7 @@ public sealed class DocumentTab : Document, IDockableView
 {
   private readonly Func<DocumentViewModel, DocumentTabView> _createView;
   private DocumentTabView? _view;
+  private string _fullTitle;
 
   /// <param name="document">The open document.</param>
   /// <param name="createView">Creates the document's view, once.</param>
@@ -28,12 +29,20 @@ public sealed class DocumentTab : Document, IDockableView
     _createView = createView;
     Id = document.BundleId.ToString("N", CultureInfo.InvariantCulture);
     Title = document.Title;
+    _fullTitle = document.FullTitle;
     CanPin = false;
     Document.PropertyChanged += OnDocumentPropertyChanged;
   }
 
   /// <summary>What the tab's context menu shows and does (UI-19); <c>null</c> for no menu.</summary>
   public ITabMenu? Menu { get; init; }
+
+  /// <summary>The document's full title, the tab's tooltip (UI-14): "Lease agreement" for the tab "10423 · Lease agreement".</summary>
+  public string FullTitle
+  {
+    get => _fullTitle;
+    private set => SetProperty(ref _fullTitle, value);
+  }
 
   /// <summary>The open document this tab shows.</summary>
   public DocumentViewModel Document { get; }
@@ -59,6 +68,10 @@ public sealed class DocumentTab : Document, IDockableView
     if (e.PropertyName == nameof(DocumentViewModel.Title))
     {
       Title = Document.Title;
+    }
+    else if (e.PropertyName == nameof(DocumentViewModel.FullTitle))
+    {
+      FullTitle = Document.FullTitle;
     }
   }
 }

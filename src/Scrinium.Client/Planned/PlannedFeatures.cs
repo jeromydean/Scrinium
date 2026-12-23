@@ -76,9 +76,6 @@ public static class PlannedFeatures
   public static PlannedFeature SelectResult { get; } = new("Select this result", "Select results for bulk actions", ["UI-26"]);
 
   // Preview
-  /// <summary>The preview's Details tab.</summary>
-  public static PlannedFeature DetailsTab { get; } = new("Details", "Document facts, file metadata, page text and access", ["UI-14"]);
-
   /// <summary>The preview's Similar tab.</summary>
   public static PlannedFeature SimilarTab { get; } = new("Similar", "Documents like this one", ["SEARCH-19"]);
 
@@ -86,8 +83,33 @@ public static class PlannedFeatures
   /// <summary>Downloading the document.</summary>
   public static PlannedFeature Download { get; } = new("Download", "The original file, or the whole document as one PDF", ["ASM-2"]);
 
-  /// <summary>The viewer's details panel.</summary>
-  public static PlannedFeature DetailsPanel { get; } = new("Details panel", "Document facts, file metadata, page text and access beside the page", ["UI-14"]);
+  // Inspector (UI-14)
+  /// <summary>The inspector's edit button: the document's title.</summary>
+  public static PlannedFeature EditTitle { get; } = new("Edit title", "Give the document a title of its own", ["TITLE-1"]);
+
+  /// <summary>The inspector's link button: link the document to a record.</summary>
+  public static PlannedFeature LinkToRecord { get; } = new("Link to a record", "Link the document to a record, such as a case or a customer", ["REC-1"]);
+
+  /// <summary>The inspector's Versions tab.</summary>
+  public static PlannedFeature VersionsTab { get; } = new("Versions", "Earlier versions of the document, each one viewable", ["DOC-3"]);
+
+  /// <summary>The inspector's Notes tab.</summary>
+  public static PlannedFeature NotesTab { get; } = new("Notes", "Notes on the document, with mentions", ["NOTE-1"]);
+
+  /// <summary>The inspector's History tab.</summary>
+  public static PlannedFeature HistoryTab { get; } = new("History", "Who read and changed the document, and when", ["AUDIT-2"]);
+
+  /// <summary>The Details tab's Classification section.</summary>
+  public static PlannedFeature Classification { get; } = new("Classification", "Document type, date and tags", ["ING-2", "LATER-1"]);
+
+  /// <summary>The Details tab's Fields section.</summary>
+  public static PlannedFeature Fields { get; } = new("Fields", "Typed fields set by your administrators", ["FIELD-1"]);
+
+  /// <summary>The Details tab's Retention section.</summary>
+  public static PlannedFeature Retention { get; } = new("Retention", "How long the document is kept, and legal holds", ["RET-1"]);
+
+  /// <summary>The Access tab's list of groups and roles.</summary>
+  public static PlannedFeature AccessList { get; } = new("Groups and roles", "People with Manage see the groups and roles", ["SEC-1"]);
 
   /// <summary>Every planned part, in the order above.</summary>
   public static IReadOnlyList<PlannedFeature> All { get; } =
@@ -97,7 +119,8 @@ public static class PlannedFeatures
     IndexStatus, SessionTimer,
     SavedSearches, DocumentType, UploadedBy, TagsFilter,
     TableView, GridView, SaveSearch, ExportResults, SelectResult,
-    DetailsTab, SimilarTab,
-    Download, DetailsPanel,
+    SimilarTab,
+    Download,
+    EditTitle, LinkToRecord, VersionsTab, NotesTab, HistoryTab, Classification, Fields, Retention, AccessList,
   ];
 }

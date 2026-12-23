@@ -36,6 +36,13 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
   /// <summary>The open documents, in the order they were opened.</summary>
   public ObservableCollection<DocumentViewModel> Documents { get; } = [];
 
+  /// <summary>
+  /// <c>true</c> while documents show their inspector (UI-14). One state for every open document and the
+  /// ones opened next, for as long as the app runs (saved preferences come with PREF-1).
+  /// </summary>
+  [ObservableProperty]
+  public partial bool IsInspectorOpen { get; set; }
+
   /// <summary>The active document, or <c>null</c> while the search tab is active.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(IsSearchActive))]
@@ -147,7 +154,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
   // A new document: its placement is asked for first, so its tab is created where it belongs.
   private DocumentViewModel Add(Guid bundleId, DocumentPlacement placement, bool activate)
   {
-    DocumentViewModel document = new(_apiClient, bundleId);
+    DocumentViewModel document = new(_apiClient, bundleId) { IsInspectorOpen = IsInspectorOpen };
     PlacementRequested?.Invoke(this, new DocumentPlacementEventArgs(document, placement, activate));
     document.PageFlipped += OnPageFlipped;
     document.PropertyChanged += OnDocumentPropertyChanged;
@@ -340,6 +347,18 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     if (e.PropertyName == nameof(DocumentViewModel.IsShown))
     {
       RefreshCanLinkPages();
+    }
+    else if (e.PropertyName == nameof(DocumentViewModel.IsInspectorOpen) && sender is DocumentViewModel changed)
+    {
+      IsInspectorOpen = changed.IsInspectorOpen;
+    }
+  }
+
+  partial void OnIsInspectorOpenChanged(bool value)
+  {
+    foreach (DocumentViewModel document in Documents)
+    {
+      document.IsInspectorOpen = value;
     }
   }
 

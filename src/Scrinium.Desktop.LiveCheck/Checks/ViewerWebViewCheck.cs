@@ -40,6 +40,9 @@ public sealed class ViewerWebViewCheck : ILiveCheck
     LiveSession.Expect(shown.Text?.Contains(word, StringComparison.Ordinal) == true, $"The text layer holds '{word}'.");
     LiveSession.Expect(!shown.IsOcr && !document.IsOcrPage, "The PDF's own text is not an OCR layer.");
     LiveSession.Expect(document.FindStatus == "1 of 2", $"Find reads '1 of 2' (got '{document.FindStatus}').");
+    // UI-18a: the fitted page refits once the vertical scrollbar has taken its width.
+    LiveSession.Expect(shown.Fit == "width", $"The page opens in Fit width (got {shown.Fit ?? "none"}).");
+    await WaitForDiagnosticsAsync(session, page, d => !d.OverflowsWidth, "Fit width to fill the pane without a sideways scrollbar", ct);
     string loadId = shown.LoadId ?? throw new LiveCheckFailedException("The page reports no load id.");
     await SaveCaptureAsync(session, "viewer-webview-pdf", ct);
 

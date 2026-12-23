@@ -11,8 +11,10 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; img-src blob: data:; font-src blob: data:; style-src 'unsafe-inline'">
   <title>Scrinium page viewer</title>
   <style>
-    html { scrollbar-gutter: stable; }
-    html, body { margin: 0; height: 100%; background: #e6e6e6; font-family: "Segoe UI", sans-serif; overflow: auto; }
+    /* Only html scrolls (UI-18a): its scrollbar sits in the gutter it keeps, so clientWidth is the room
+       Fit width fills. A scrolling body put its own scrollbar inside that room, one scrollbar too wide. */
+    html { scrollbar-gutter: stable; overflow: auto; height: 100%; background: #e6e6e6; }
+    body { margin: 0; font-family: "Segoe UI", sans-serif; }
     #page { position: relative; display: block; margin: 0 auto; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
     #canvas { display: block; }
     #message { display: none; padding: 24px; text-align: center; color: #444; }
