@@ -1374,7 +1374,7 @@ public sealed partial class MainWindowTests
   [AvaloniaTheory]
   [InlineData("RailHome", "Home", "UI-23")]
   [InlineData("RailSaved", "Saved", "SEARCH-18")]
-  [InlineData("RailTags", "Tags", "LATER-1, UI-22")]
+  [InlineData("RailTags", "Tags", "UI-22")]
   [InlineData("RailInbox", "Inbox", "INBOX-1")]
   [InlineData("RailAudit", "Audit", "AUDIT-2")]
   public void RailEntry_NotBuiltYet_IsDisabledAndNamesItsPlanItems(string name, string label, string planIds)
@@ -1776,7 +1776,11 @@ public sealed partial class MainWindowTests
       new DocumentWorkspaceViewModel(apiClient),
       new SystemStatusViewModel(apiClient, authentication, statusClock ?? new FakeTimeProvider()),
       new ProcessingViewModel(apiClient, authentication, upload, processingClock ?? new FakeTimeProvider()),
-      new SettingsViewModel(new SystemHealthViewModel(apiClient, settingsClock ?? new FakeTimeProvider()), new SearchIndexViewModel(apiClient, settingsClock ?? new FakeTimeProvider())),
+      new SettingsViewModel(
+        new SystemHealthViewModel(apiClient, settingsClock ?? new FakeTimeProvider()),
+        new SearchIndexViewModel(apiClient, settingsClock ?? new FakeTimeProvider()),
+        new TagListViewModel(apiClient, lists, settingsClock ?? new FakeTimeProvider()),
+        new DocumentTypeListViewModel(apiClient, lists, settingsClock ?? new FakeTimeProvider())),
       new HelpViewModel((options ?? ClientOptions).Value.UserGuideUrl, notices ?? new Mock<IThirdPartyNotices>().Object, "1.0.0 (abc1234)"));
     MainWindow window = new() { DataContext = viewModel };
 

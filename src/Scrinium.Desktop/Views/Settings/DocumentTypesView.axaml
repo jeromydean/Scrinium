@@ -1,0 +1,106 @@
+<!-- POC-5 slice 6: Settings → Document types, the Tags page without colour: the list (name, description, documents,
+     created by; archived only with "Show archived"), New document type, and a side panel to change the name and
+     description, archive, restore, or delete while no document has the type. Its data context is
+     DocumentTypeListViewModel. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             x:Class="Scrinium.Desktop.Views.Settings.DocumentTypesView"
+             x:DataType="vm:DocumentTypeListViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button.listRow">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="14,8" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <!-- Side panel -->
+    <Border x:Name="TypeEditor"
+            DockPanel.Dock="Right"
+            Width="340"
+            IsVisible="{Binding IsEditorOpen}"
+            Background="{DynamicResource ScCardBackgroundBrush}"
+            BorderBrush="{DynamicResource ScCardBorderBrush}"
+            BorderThickness="1,0,0,0">
+      <ScrollViewer>
+        <StackPanel Margin="18,18" Spacing="10">
+          <TextBlock x:Name="TypeEditorTitle" Classes="h2" Text="{Binding EditorTitle}" />
+          <TextBlock Classes="label" Text="NAME" />
+          <TextBox x:Name="TypeNameBox" Text="{Binding EditName}" MaxLength="80" AutomationProperties.Name="Document type name" />
+          <TextBlock Classes="label" Text="DESCRIPTION" />
+          <TextBox x:Name="TypeDescriptionBox" Text="{Binding EditDescription}" MaxLength="200" TextWrapping="Wrap" MinHeight="60" AcceptsReturn="False"
+                   PlaceholderText="What the type is for (optional)" AutomationProperties.Name="Document type description" />
+          <TextBlock x:Name="TypeEditorError" Classes="small error" TextWrapping="Wrap" Text="{Binding EditorError}" IsVisible="{Binding HasEditorError}"
+                     AutomationProperties.LiveSetting="Assertive" />
+          <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+            <Button x:Name="TypeCancelButton" Classes="outline" Content="Cancel" Command="{Binding CancelEditCommand}" />
+            <Button x:Name="TypeSaveButton" Classes="accent" Content="Save" Command="{Binding SaveCommand}" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Save the document type" />
+          </StackPanel>
+          <Separator IsVisible="{Binding IsEditingExisting}" Margin="0,6" />
+          <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsEditingExisting}">
+            <Button x:Name="TypeArchiveButton" Classes="outline" Content="Archive" Command="{Binding ArchiveCommand}" IsVisible="{Binding CanArchive}"
+                    ToolTip.Tip="Hide it from pickers; it stays on its documents and in filters" />
+            <Button x:Name="TypeRestoreButton" Classes="outline" Content="Restore" Command="{Binding RestoreCommand}" IsVisible="{Binding CanRestore}"
+                    ToolTip.Tip="Offer it in pickers again" />
+            <Button x:Name="TypeDeleteButton" Classes="outline" Content="Delete" Command="{Binding DeleteCommand}" IsEnabled="{Binding CanDelete}"
+                    ToolTip.Tip="{Binding DeleteToolTip}" ToolTip.ShowOnDisabled="True" AutomationProperties.HelpText="{Binding DeleteToolTip}" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <ScrollViewer>
+      <StackPanel Margin="24,18" Spacing="12" MaxWidth="1180">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="h1" Text="Document types" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="The types a document can have. People who can change a document pick one from this list; only you add to it." />
+          </StackPanel>
+          <Button x:Name="NewDocumentTypeButton" Grid.Column="1" Classes="accent withIcon" views:ButtonIcon.Kind="Plus" VerticalAlignment="Top"
+                  Content="{Binding NewEntryText}" Command="{Binding NewEntryCommand}" />
+        </Grid>
+        <CheckBox x:Name="TypeShowArchived" Content="Show archived" IsChecked="{Binding ShowArchived}" AutomationProperties.Name="Show archived document types" />
+        <TextBlock x:Name="TypeListError" Classes="error" TextWrapping="Wrap" IsVisible="{Binding HasError}" Text="{Binding Error}" />
+        <Border Classes="card" Padding="0">
+          <StackPanel>
+            <Grid ColumnDefinitions="220,*,120,200" Margin="14,10">
+              <TextBlock Classes="label" Text="DOCUMENT TYPE" />
+              <TextBlock Grid.Column="1" Classes="label" Text="DESCRIPTION" />
+              <TextBlock Grid.Column="2" Classes="label" Text="DOCUMENTS" />
+              <TextBlock Grid.Column="3" Classes="label" Text="CREATED BY" />
+            </Grid>
+            <Border Height="1" Background="{DynamicResource ScCardBorderBrush}" />
+            <TextBlock x:Name="TypeListEmpty" Classes="muted" Margin="14,12" TextWrapping="Wrap" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" />
+            <ItemsControl x:Name="TypeRows" ItemsSource="{Binding Rows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:MetadataListRow">
+                  <Button x:Name="TypeRow" Classes="listRow"
+                          Command="{Binding $parent[ItemsControl].((vm:DocumentTypeListViewModel)DataContext).EditCommand}"
+                          CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding AccessibleName}">
+                    <Grid ColumnDefinitions="220,*,120,200">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Name}" />
+                        <TextBlock Classes="small muted" Text="archived" VerticalAlignment="Center" IsVisible="{Binding IsArchived}" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Classes="small" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding DescriptionText}" />
+                      <TextBlock Grid.Column="2" Classes="small" VerticalAlignment="Center" Text="{Binding DocumentsText}" />
+                      <TextBlock Grid.Column="3" Classes="small muted" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding CreatedText}" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

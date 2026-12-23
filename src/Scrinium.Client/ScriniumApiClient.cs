@@ -36,6 +36,8 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string BulkTagsPath = "api/bundles/tags";
   private const string BulkTypePath = "api/bundles/document-type";
   private const string DocumentTypesPath = "api/document-types?includeArchived=true";
+  private const string AdminTagsPath = "api/admin/tags";
+  private const string AdminDocumentTypesPath = "api/admin/document-types";
   private const string HealthPath = "api/admin/health";
   private const string HealthSummaryPath = "api/admin/health/summary";
   private const string OutboxPath = "api/admin/outbox";
@@ -567,6 +569,49 @@ public sealed class ScriniumApiClient : IScriniumApiClient
 
   public Task<MetadataList<DocumentTypeSummary>?> GetDocumentTypesAsync(string? ifNoneMatch, CancellationToken ct = default) =>
     GetListAsync<DocumentTypeSummary>(DocumentTypesPath, ifNoneMatch, t => t is { Name: not null }, ct);
+
+  public Task<IReadOnlyList<AdminListEntry>> GetAdminListAsync(MetadataListKind kind, CancellationToken ct = default) =>
+    GetAdminEntriesAsync(AdminListPath(kind) + "?includeArchived=true", ct);
+
+  private async Task<IReadOnlyList<AdminListEntry>> GetAdminEntriesAsync(string path, CancellationToken ct) =>
+    await GetJsonAsync<List<AdminListEntry>>(path, entries => entries.All(IsComplete), ct);
+
+  public Task<AdminListEntry> CreateAdminListEntryAsync(MetadataListKind kind, ListEntryChange entry, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(entry);
+    return SendJsonAsync<AdminListEntry>(HttpMethod.Post, AdminListPath(kind), Body(kind, entry), IsComplete, ct);
+  }
+
+  public Task<AdminListEntry> ChangeAdminListEntryAsync(MetadataListKind kind, Guid id, ListEntryChange change, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(change);
+    return SendJsonAsync<AdminListEntry>(HttpMethod.Patch, AdminEntryPath(kind, id), Body(kind, change), IsComplete, ct);
+  }
+
+  public Task<AdminListEntry> ArchiveAdminListEntryAsync(MetadataListKind kind, Guid id, CancellationToken ct = default) =>
+    SendJsonAsync<AdminListEntry>(HttpMethod.Post, AdminEntryPath(kind, id) + "/archive", null, IsComplete, ct);
+
+  public Task<AdminListEntry> RestoreAdminListEntryAsync(MetadataListKind kind, Guid id, CancellationToken ct = default) =>
+    SendJsonAsync<AdminListEntry>(HttpMethod.Post, AdminEntryPath(kind, id) + "/restore", null, IsComplete, ct);
+
+  public Task DeleteAdminListEntryAsync(MetadataListKind kind, Guid id, CancellationToken ct = default) =>
+    SendWithoutBodyAsync(HttpMethod.Delete, AdminEntryPath(kind, id), ct);
+
+  private static bool IsComplete(AdminListEntry entry) => entry is { Name: not null } && entry.Id != Guid.Empty;
+
+  // A document type has no colour: its body leaves it out.
+  private static object Body(MetadataListKind kind, ListEntryChange change) => kind == MetadataListKind.Tags
+    ? new { name = change.Name, color = change.Color, description = change.Description }
+    : new { name = change.Name, description = change.Description };
+
+  private static string AdminListPath(MetadataListKind kind) => kind switch
+  {
+    MetadataListKind.Tags => AdminTagsPath,
+    MetadataListKind.DocumentTypes => AdminDocumentTypesPath,
+    _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a managed list."),
+  };
+
+  private static string AdminEntryPath(MetadataListKind kind, Guid id) => AdminListPath(kind) + "/" + Uri.EscapeDataString(id.ToString());
 
   // GETs a cacheable list: null when the server answers 304 to If-None-Match.
   private async Task<MetadataList<T>?> GetListAsync<T>(string path, string? ifNoneMatch, Func<T, bool> isComplete, CancellationToken ct)

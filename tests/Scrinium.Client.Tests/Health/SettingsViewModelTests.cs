@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Client.Api;
+using Scrinium.Client.Metadata;
 using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Client.Tests.Health;
@@ -19,7 +20,11 @@ public sealed class SettingsViewModelTests : IDisposable
     _api.Setup(a => a.GetStageTimesAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(HealthTestData.Stages());
     _api.Setup(a => a.GetSearchIndexAsync(It.IsAny<CancellationToken>())).ReturnsAsync(HealthTestData.Index());
     _api.Setup(a => a.GetSearchClusterAsync(It.IsAny<CancellationToken>())).ReturnsAsync(HealthTestData.Cluster());
-    _viewModel = new SettingsViewModel(new SystemHealthViewModel(_api.Object, _time), new SearchIndexViewModel(_api.Object, _time));
+    MetadataLists lists = new(_api.Object, _time);
+    _viewModel = new SettingsViewModel(new SystemHealthViewModel(_api.Object, _time), new SearchIndexViewModel(_api.Object, _time), new TagListViewModel(_api.Object, lists, _time), new DocumentTypeListViewModel(_api.Object, lists, _time))
+    {
+      CanViewSystem = true,
+    };
   }
 
   public void Dispose()
@@ -38,6 +43,42 @@ public sealed class SettingsViewModelTests : IDisposable
     _viewModel.SelectCommand.Execute(SettingsPage.SearchIndex);
 
     Assert.Equal((false, true, true), (_viewModel.SystemHealth.IsShown, _viewModel.SearchIndex.IsShown, _viewModel.IsSearchIndexSelected));
+  }
+
+  [Fact]
+  public void Select_TagsWithoutMetadataManage_IsIgnored()
+  {
+    _viewModel.SelectCommand.Execute(SettingsPage.Tags);
+
+    Assert.True(_viewModel.IsSystemStatusSelected);
+    Assert.False(_viewModel.IsAllowed(SettingsPage.DocumentTypes));
+  }
+
+  [Fact]
+  public async Task Select_DocumentTypesWithMetadataManage_ShowsAndLoadsOnlyThatPage()
+  {
+    _api.Setup(a => a.GetAdminListAsync(MetadataListKind.DocumentTypes, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+    _viewModel.CanManageMetadata = true;
+    _viewModel.IsShown = true;
+
+    _viewModel.SelectCommand.Execute(SettingsPage.DocumentTypes);
+    await _viewModel.DocumentTypes.PendingLoad;
+
+    Assert.Equal((false, false, true), (_viewModel.SystemHealth.IsShown, _viewModel.Tags.IsShown, _viewModel.DocumentTypes.IsShown));
+    _api.Verify(a => a.GetAdminListAsync(MetadataListKind.DocumentTypes, It.IsAny<CancellationToken>()), Times.Once);
+    _api.Verify(a => a.GetAdminListAsync(MetadataListKind.Tags, It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public void CanViewSystem_Lost_MovesToTagsWhenTheCallerKeepsTheLists()
+  {
+    _viewModel.CanManageMetadata = true;
+    _viewModel.IsShown = true;
+
+    _viewModel.CanViewSystem = false;
+
+    Assert.True(_viewModel.IsTagsSelected);
+    Assert.False(_viewModel.SystemHealth.IsShown);
   }
 
   [Fact]

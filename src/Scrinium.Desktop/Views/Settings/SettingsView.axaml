@@ -1,6 +1,7 @@
 <!-- ADMIN-1: the Settings area (the rail's Admin), as in design/ui-revamp/07-settings-users-groups-light.png: a left
-     navigation in Personal, Organization and System groups. System status and Search index are built; every other
-     entry is a planned part (UI-28) naming its PLAN item. Its data context is SettingsViewModel. -->
+     navigation in Personal, Organization and System groups. System status and Search index (system.health) and Tags
+     and Document types (metadata.manage, POC-5) are built, each enabled for its own permission with a tooltip
+     saying which role it needs; every other entry is a planned part (UI-28) naming its PLAN item. Its data context is SettingsViewModel. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
@@ -74,10 +75,16 @@
           <Button x:Name="NavRoles" Classes="nav" views:Planned.Feature="{x:Static planned:PlannedFeatures.SettingsRoles}">
             <StackPanel Orientation="Horizontal" Spacing="8"><mi:MaterialIcon Kind="ShieldAccountOutline" /><TextBlock Text="Roles and permissions" /></StackPanel>
           </Button>
-          <Button x:Name="NavTags" Classes="nav" views:Planned.Feature="{x:Static planned:PlannedFeatures.SettingsTags}">
+          <Button x:Name="NavTags" Classes="nav" Classes.selected="{Binding IsTagsSelected}"
+                  Command="{Binding SelectCommand}" CommandParameter="{x:Static vm:SettingsPage.Tags}"
+                  IsEnabled="{Binding CanManageMetadata}" ToolTip.Tip="{x:Static vm:SettingsViewModel.NeedsMetadataManage}" ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="Tags">
             <StackPanel Orientation="Horizontal" Spacing="8"><mi:MaterialIcon Kind="TagMultipleOutline" /><TextBlock Text="Tags" /></StackPanel>
           </Button>
-          <Button x:Name="NavDocumentTypes" Classes="nav" views:Planned.Feature="{x:Static planned:PlannedFeatures.SettingsDocumentTypes}">
+          <Button x:Name="NavDocumentTypes" Classes="nav" Classes.selected="{Binding IsDocumentTypesSelected}"
+                  Command="{Binding SelectCommand}" CommandParameter="{x:Static vm:SettingsPage.DocumentTypes}"
+                  IsEnabled="{Binding CanManageMetadata}" ToolTip.Tip="{x:Static vm:SettingsViewModel.NeedsMetadataManage}" ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="Document types">
             <StackPanel Orientation="Horizontal" Spacing="8"><mi:MaterialIcon Kind="FileCabinet" /><TextBlock Text="Document types" /></StackPanel>
           </Button>
           <Button x:Name="NavFields" Classes="nav" views:Planned.Feature="{x:Static planned:PlannedFeatures.SettingsFields}">
@@ -98,11 +105,13 @@
           <TextBlock Classes="label navGroup" Text="SYSTEM" />
           <Button x:Name="NavSystemStatus" Classes="nav" Classes.selected="{Binding IsSystemStatusSelected}"
                   Command="{Binding SelectCommand}" CommandParameter="{x:Static vm:SettingsPage.SystemStatus}"
+                  IsEnabled="{Binding CanViewSystem}" ToolTip.Tip="{x:Static vm:SettingsViewModel.NeedsSystemHealth}" ToolTip.ShowOnDisabled="True"
                   AutomationProperties.Name="System status">
             <StackPanel Orientation="Horizontal" Spacing="8"><mi:MaterialIcon Kind="HeartPulse" /><TextBlock Text="System status" /></StackPanel>
           </Button>
           <Button x:Name="NavSearchIndex" Classes="nav" Classes.selected="{Binding IsSearchIndexSelected}"
                   Command="{Binding SelectCommand}" CommandParameter="{x:Static vm:SettingsPage.SearchIndex}"
+                  IsEnabled="{Binding CanViewSystem}" ToolTip.Tip="{x:Static vm:SettingsViewModel.NeedsSystemHealth}" ToolTip.ShowOnDisabled="True"
                   AutomationProperties.Name="Search index">
             <StackPanel Orientation="Horizontal" Spacing="8"><mi:MaterialIcon Kind="DatabaseSearchOutline" /><TextBlock Text="Search index" /></StackPanel>
           </Button>
@@ -115,6 +124,8 @@
     <Panel>
       <settings:SystemStatusView x:Name="SystemStatusPage" DataContext="{Binding SystemHealth}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).IsSystemStatusSelected, FallbackValue=False}" />
       <settings:SearchIndexView x:Name="SearchIndexPage" DataContext="{Binding SearchIndex}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).IsSearchIndexSelected, FallbackValue=False}" />
+      <settings:TagsView x:Name="TagsPage" DataContext="{Binding Tags}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).IsTagsSelected, FallbackValue=False}" />
+      <settings:DocumentTypesView x:Name="DocumentTypesPage" DataContext="{Binding DocumentTypes}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).IsDocumentTypesSelected, FallbackValue=False}" />
     </Panel>
   </DockPanel>
 </UserControl>

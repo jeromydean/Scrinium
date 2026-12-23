@@ -172,15 +172,18 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   [NotifyPropertyChangedFor(nameof(CanAddTag), nameof(AddTagTooltip))]
   public partial string? AddableReason { get; private set; }
 
-  /// <summary>Whether "+ Add" is enabled: something to add, or no tags yet but the user may create one.</summary>
-  public bool CanAddTag => CanChange && (AddableReason is null || (AddableReason == Api.AddableTags.NoTags && _canCreateTag));
+  /// <summary>
+  /// Whether "+ Add" is enabled: something to add, or nothing to add (no tags yet, or every tag already on the
+  /// document) but the user may create one (decision 11).
+  /// </summary>
+  public bool CanAddTag => CanChange && (AddableReason is null || (_canCreateTag && AddableReason is Api.AddableTags.NoTags or Api.AddableTags.AllApplied));
 
   /// <summary>"+ Add"'s tooltip: why it's disabled, or what it does.</summary>
   public string AddTagTooltip => IsLocked ? LostAccessMessage : AddableReason switch
   {
     Api.AddableTags.NoTags when !_canCreateTag => NoTagsReason,
     Api.AddableTags.NotAllowed => ReadOnlyReason,
-    Api.AddableTags.AllApplied => AllAppliedReason,
+    Api.AddableTags.AllApplied when !_canCreateTag => AllAppliedReason,
     _ => CanEdit ? "Add a tag" : ReadOnlyReason,
   };
 

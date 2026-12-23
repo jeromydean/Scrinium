@@ -15,7 +15,7 @@ public static class PlannedFeatures
   public static PlannedFeature Saved { get; } = new("Saved", "Your saved searches", ["SEARCH-18"]);
 
   /// <summary>The rail's Tags.</summary>
-  public static PlannedFeature Tags { get; } = new("Tags", "Tags and the documents that carry them", ["LATER-1", "UI-22"]);
+  public static PlannedFeature Tags { get; } = new("Tags", "Tags and the documents that carry them", ["UI-22"]);
 
   /// <summary>The rail's Inbox.</summary>
   public static PlannedFeature Inbox { get; } = new("Inbox", "Documents that still need someone", ["INBOX-1"]);
@@ -23,7 +23,7 @@ public static class PlannedFeatures
   /// <summary>The rail's Audit.</summary>
   public static PlannedFeature Audit { get; } = new("Audit", "Who read and changed what, and when", ["AUDIT-2"]);
 
-  // Settings area's navigation (ADMIN-1 builds System status and Search index; UI-22 the rest)
+  // Settings area's navigation (ADMIN-1 builds System status and Search index, POC-5 Tags and Document types; UI-22 the rest)
   /// <summary>Settings: Preferences.</summary>
   public static PlannedFeature SettingsPreferences { get; } = new("Preferences", "Theme, page size, default sort and your dashboard", ["PREF-1"]);
   /// <summary>Settings: Notifications.</summary>
@@ -34,10 +34,8 @@ public static class PlannedFeatures
   public static PlannedFeature SettingsUsersAndGroups { get; } = new("Users and groups", "People and groups from the identity provider", ["UI-22"]);
   /// <summary>Settings: Roles and permissions.</summary>
   public static PlannedFeature SettingsRoles { get; } = new("Roles and permissions", "Which roles may do what, and who has them", ["UI-22"]);
-  /// <summary>Settings: Tags.</summary>
-  public static PlannedFeature SettingsTags { get; } = new("Tags", "The tags documents can carry", ["LATER-1"]);
-  /// <summary>Settings: Document types.</summary>
-  public static PlannedFeature SettingsDocumentTypes { get; } = new("Document types", "The types a document can have", ["ING-2"]);
+  /// <summary>Settings → Tags: Merge one tag into another.</summary>
+  public static PlannedFeature MergeTags { get; } = new("Merge tags", "Merge one tag into another on every document", ["TAG-1"]);
   /// <summary>Settings: Fields.</summary>
   public static PlannedFeature SettingsFields { get; } = new("Fields", "Typed fields on documents", ["FIELD-1"]);
   /// <summary>Settings: Access rules.</summary>
@@ -126,8 +124,8 @@ public static class PlannedFeatures
   public static IReadOnlyList<PlannedFeature> All { get; } =
   [
     Home, Saved, Tags, Inbox, Audit,
-    SettingsPreferences, SettingsNotifications, SettingsSavedSearches, SettingsUsersAndGroups, SettingsRoles, SettingsTags,
-    SettingsDocumentTypes, SettingsFields, SettingsAccessRules, SettingsRetention, SettingsImportSources, SettingsWorkflows,
+    SettingsPreferences, SettingsNotifications, SettingsSavedSearches, SettingsUsersAndGroups, SettingsRoles, MergeTags,
+    SettingsFields, SettingsAccessRules, SettingsRetention, SettingsImportSources, SettingsWorkflows,
     SettingsAuditLog,
     SearchScope, Notifications,
     SavedSearches, UploadedBy,

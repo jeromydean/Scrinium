@@ -17,6 +17,8 @@ public static partial class NativeDesktop
   private const uint LeftUp = 0x0004;
   private const uint RightDown = 0x0008;
   private const uint RightUp = 0x0010;
+  private const uint KeyUp = 0x0002;
+  private const byte EscapeKey = 0x1B;
   private const int SourceCopy = 0x00CC0020;
   private const int CaptureBlt = 0x40000000;
   private const int ProcessBasicInformationClass = 0;
@@ -39,6 +41,14 @@ public static partial class NativeDesktop
   /// <summary>Presses or releases the right mouse button where the pointer is (UI-19: a tab's menu).</summary>
   [SupportedOSPlatform("windows")]
   public static void RightButton(bool down) => mouse_event(down ? RightDown : RightUp, 0, 0, 0, 0);
+
+  /// <summary>Presses and releases the system Escape key; the foreground window gets it.</summary>
+  [SupportedOSPlatform("windows")]
+  public static void PressEscape()
+  {
+    keybd_event(EscapeKey, 0, 0, 0);
+    keybd_event(EscapeKey, 0, KeyUp, 0);
+  }
 
   /// <summary>
   /// Captures <paramref name="area"/> of the screen as it is shown, native web views included, as
@@ -171,6 +181,9 @@ public static partial class NativeDesktop
 
   [LibraryImport("user32.dll")]
   private static partial void mouse_event(uint flags, int dx, int dy, uint data, nint extraInfo);
+
+  [LibraryImport("user32.dll")]
+  private static partial void keybd_event(byte virtualKey, byte scanCode, uint flags, nint extraInfo);
 
   [LibraryImport("user32.dll")]
   private static partial nint GetDC(nint window);

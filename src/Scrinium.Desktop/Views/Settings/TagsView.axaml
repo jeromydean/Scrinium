@@ -1,0 +1,143 @@
+<!-- POC-5 slice 6: Settings → Tags, as in design/ui-revamp/08-settings-tags-light.png with only what POC-5 builds: the
+     list (chip, description, documents, created by; archived only with "Show archived"), New tag, and a side panel
+     to change the name, colour and description, archive, restore, or delete while no document uses it. Merge is
+     planned (TAG-1). The concept's Access rules and Retention sections belong to Access tags (POC-5b) and its "Add
+     automatically" to TAG-2, so they are left off. Its data context is TagListViewModel. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:metadata="using:Scrinium.Client.Metadata"
+             xmlns:planned="using:Scrinium.Client.Planned"
+             x:Class="Scrinium.Desktop.Views.Settings.TagsView"
+             x:DataType="vm:TagListViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button.listRow">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="14,8" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <!-- Side panel -->
+    <Border x:Name="TagEditor"
+            DockPanel.Dock="Right"
+            Width="340"
+            IsVisible="{Binding IsEditorOpen}"
+            Background="{DynamicResource ScCardBackgroundBrush}"
+            BorderBrush="{DynamicResource ScCardBorderBrush}"
+            BorderThickness="1,0,0,0">
+      <ScrollViewer>
+        <StackPanel Margin="18,18" Spacing="10">
+          <TextBlock x:Name="TagEditorTitle" Classes="h2" Text="{Binding EditorTitle}" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Classes="small muted" Text="Preview" VerticalAlignment="Center" />
+            <views:TagChipBorder x:Name="TagEditorChip" Classes="chip" Swatch="{Binding EditColor}">
+              <TextBlock Text="{Binding EditName}" />
+            </views:TagChipBorder>
+          </StackPanel>
+          <TextBlock Classes="label" Text="NAME" />
+          <TextBox x:Name="TagNameBox" Text="{Binding EditName}" MaxLength="50" AutomationProperties.Name="Tag name" />
+          <TextBlock Classes="label" Text="COLOUR" />
+          <ItemsControl x:Name="TagSwatches" ItemsSource="{Binding Swatches}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel ItemSpacing="4" LineSpacing="4" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="metadata:TagSwatch">
+                <Button x:Name="TagSwatch"
+                        Classes="ghost"
+                        Padding="2"
+                        MinWidth="0"
+                        MinHeight="0"
+                        Command="{Binding $parent[ItemsControl].((vm:TagListViewModel)DataContext).ChooseColorCommand}"
+                        CommandParameter="{Binding}"
+                        ToolTip.Tip="{Binding Name}"
+                        AutomationProperties.Name="{Binding Name, StringFormat='Colour {0}'}">
+                  <views:TagChipBorder Swatch="{Binding}" Width="20" Height="20" CornerRadius="10" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="label" Text="DESCRIPTION" />
+          <TextBox x:Name="TagDescriptionBox" Text="{Binding EditDescription}" MaxLength="200" TextWrapping="Wrap" MinHeight="60" AcceptsReturn="False"
+                   PlaceholderText="What the tag is for (optional)" AutomationProperties.Name="Tag description" />
+          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Tag names are visible to everyone. Tags classify documents; they never change who may see them." />
+          <TextBlock x:Name="TagEditorError" Classes="small error" TextWrapping="Wrap" Text="{Binding EditorError}" IsVisible="{Binding HasEditorError}"
+                     AutomationProperties.LiveSetting="Assertive" />
+          <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+            <Button x:Name="TagCancelButton" Classes="outline" Content="Cancel" Command="{Binding CancelEditCommand}" />
+            <Button x:Name="TagSaveButton" Classes="accent" Content="Save" Command="{Binding SaveCommand}" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Save the tag" />
+          </StackPanel>
+          <Separator IsVisible="{Binding IsEditingExisting}" Margin="0,6" />
+          <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsEditingExisting}">
+            <Button x:Name="TagArchiveButton" Classes="outline" Content="Archive" Command="{Binding ArchiveCommand}" IsVisible="{Binding CanArchive}"
+                    ToolTip.Tip="Hide it from pickers; it stays on its documents and in filters" />
+            <Button x:Name="TagRestoreButton" Classes="outline" Content="Restore" Command="{Binding RestoreCommand}" IsVisible="{Binding CanRestore}"
+                    ToolTip.Tip="Offer it in pickers again" />
+            <Button x:Name="TagDeleteButton" Classes="outline" Content="Delete" Command="{Binding DeleteCommand}" IsEnabled="{Binding CanDelete}"
+                    ToolTip.Tip="{Binding DeleteToolTip}" ToolTip.ShowOnDisabled="True" AutomationProperties.HelpText="{Binding DeleteToolTip}" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <ScrollViewer>
+      <StackPanel Margin="24,18" Spacing="12" MaxWidth="1180">
+        <Grid ColumnDefinitions="*,Auto,Auto">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="h1" Text="Tags" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Tags classify documents and filter search. Anyone who can change a document creates tags while tagging; here you rename, recolour, archive and delete them." />
+          </StackPanel>
+          <Button x:Name="MergeTagsButton" Grid.Column="1" Classes="outline" Margin="12,0,6,0" VerticalAlignment="Top" Content="Merge…"
+                  views:Planned.Feature="{x:Static planned:PlannedFeatures.MergeTags}" />
+          <Button x:Name="NewTagButton" Grid.Column="2" Classes="accent withIcon" views:ButtonIcon.Kind="Plus" VerticalAlignment="Top"
+                  Content="{Binding NewEntryText}" Command="{Binding NewEntryCommand}" />
+        </Grid>
+        <CheckBox x:Name="TagShowArchived" Content="Show archived" IsChecked="{Binding ShowArchived}" AutomationProperties.Name="Show archived tags" />
+        <TextBlock x:Name="TagListError" Classes="error" TextWrapping="Wrap" IsVisible="{Binding HasError}" Text="{Binding Error}" />
+        <Border Classes="card" Padding="0">
+          <StackPanel>
+            <Grid ColumnDefinitions="220,*,120,200" Margin="14,10">
+              <TextBlock Classes="label" Text="TAG" />
+              <TextBlock Grid.Column="1" Classes="label" Text="DESCRIPTION" />
+              <TextBlock Grid.Column="2" Classes="label" Text="DOCUMENTS" />
+              <TextBlock Grid.Column="3" Classes="label" Text="CREATED BY" />
+            </Grid>
+            <Border Height="1" Background="{DynamicResource ScCardBorderBrush}" />
+            <TextBlock x:Name="TagListEmpty" Classes="muted" Margin="14,12" TextWrapping="Wrap" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" />
+            <ItemsControl x:Name="TagRows" ItemsSource="{Binding Rows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:MetadataListRow">
+                  <Button x:Name="TagRow" Classes="listRow"
+                          Command="{Binding $parent[ItemsControl].((vm:TagListViewModel)DataContext).EditCommand}"
+                          CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding AccessibleName}">
+                    <Grid ColumnDefinitions="220,*,120,200">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
+                          <TextBlock Text="{Binding Name}" />
+                        </views:TagChipBorder>
+                        <TextBlock Classes="small muted" Text="archived" VerticalAlignment="Center" IsVisible="{Binding IsArchived}" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Classes="small" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding DescriptionText}" />
+                      <TextBlock Grid.Column="2" Classes="small" VerticalAlignment="Center" Text="{Binding DocumentsText}" />
+                      <TextBlock Grid.Column="3" Classes="small muted" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding CreatedText}" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

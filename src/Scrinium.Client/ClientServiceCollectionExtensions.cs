@@ -62,6 +62,8 @@ public static class ClientServiceCollectionExtensions
     services.AddTransient<SystemStatusViewModel>();
     services.AddTransient<SystemHealthViewModel>();
     services.AddTransient<SearchIndexViewModel>();
+    services.AddTransient<TagListViewModel>();
+    services.AddTransient<DocumentTypeListViewModel>();
     services.AddTransient<SettingsViewModel>();
     services.TryAddSingleton<IThirdPartyNotices>(_ => new FolderThirdPartyNotices(Path.Combine(AppContext.BaseDirectory, FolderThirdPartyNotices.FolderName)));
     services.AddTransient(provider => new HelpViewModel(

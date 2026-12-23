@@ -1,6 +1,6 @@
 namespace Scrinium.Client.ViewModels;
 
-/// <summary>The Settings area's built pages (ADMIN-1); the others are planned parts.</summary>
+/// <summary>The Settings area's built pages (ADMIN-1, POC-5); the others are planned parts.</summary>
 public enum SettingsPage
 {
   /// <summary>System status.</summary>
@@ -8,4 +8,10 @@ public enum SettingsPage
 
   /// <summary>Search index.</summary>
   SearchIndex,
+
+  /// <summary>Tags (POC-5).</summary>
+  Tags,
+
+  /// <summary>Document types (POC-5).</summary>
+  DocumentTypes,
 }

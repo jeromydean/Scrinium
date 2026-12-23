@@ -18,7 +18,7 @@
 # Before the checks, every PLAN item named by a planned part (UI-28, PlannedFeatures.cs) must still be
 # open in PLAN.md: when an item ships, its planned parts are enabled and their catalog entries removed.
 #
-# The 'access' check (SEC-1) also needs a second dev user, the witness: admin when the run is as user,
+# The 'access', 'system-health' and 'document-properties' checks also need a second dev user, the witness: admin when the run is as user,
 # user otherwise. Its token goes in SCRINIUM_LIVE_WITNESS_TOKEN.
 #
 # Exits 0 when every check passes, 1 when one fails or the stack isn't ready, 2 for bad arguments.

@@ -158,13 +158,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   /// <summary>Who is signed in and what they may do (<c>GET /api/me</c>), or <c>null</c> while unknown or signed out.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(CanUseAdmin), nameof(CanMaintainSystem))]
+  [NotifyPropertyChangedFor(nameof(CanUseAdmin), nameof(CanViewSystemHealth), nameof(CanManageMetadata), nameof(CanMaintainSystem))]
   public partial UserProfile? Profile { get; private set; }
 
   partial void OnProfileChanged(UserProfile? value)
   {
     Settings.CanMaintain = CanMaintainSystem;
-    SystemStatus.SetHealthBadge(CanUseAdmin);
+    Settings.CanViewSystem = CanViewSystemHealth;
+    Settings.CanManageMetadata = CanManageMetadata;
+    SystemStatus.SetHealthBadge(CanViewSystemHealth);
     if (!CanUseAdmin && IsSettingsShown)
     {
       ActiveArea = AppArea.Search;
@@ -173,8 +175,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
     UpdateAreaShown();
   }
 
-  /// <summary><c>true</c> when the rail shows Admin, which opens Settings: the caller has <c>system.health</c> (ADMIN-1). Everyone else has no Admin entry.</summary>
-  public bool CanUseAdmin => IsSignedIn && Profile?.Has(UserProfile.SystemHealth) == true;
+  /// <summary>
+  /// <c>true</c> when the rail shows Admin, which opens Settings: the caller has <c>system.health</c> (ADMIN-1) or
+  /// <c>metadata.manage</c> (POC-5). Everyone else has no Admin entry.
+  /// </summary>
+  public bool CanUseAdmin => CanViewSystemHealth || CanManageMetadata;
+
+  /// <summary><c>true</c> when the caller may see System status, Search index and the problems badge (<c>system.health</c>).</summary>
+  public bool CanViewSystemHealth => IsSignedIn && Profile?.Has(UserProfile.SystemHealth) == true;
+
+  /// <summary><c>true</c> when the caller keeps the tag and document type lists (<c>metadata.manage</c>, POC-5).</summary>
+  public bool CanManageMetadata => IsSignedIn && Profile?.Has(UserProfile.MetadataManage) == true;
 
   /// <summary><c>true</c> when the caller may rebuild, change settings and retry (<c>system.maintain</c>).</summary>
   public bool CanMaintainSystem => IsSignedIn && Profile?.Has(UserProfile.SystemMaintain) == true;
@@ -224,7 +235,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary><c>true</c> while a user is signed in.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(IsSignedOut))]
-  [NotifyPropertyChangedFor(nameof(CanUseDocuments), nameof(CanUseAdmin), nameof(CanMaintainSystem))]
+  [NotifyPropertyChangedFor(nameof(CanUseDocuments), nameof(CanUseAdmin), nameof(CanViewSystemHealth), nameof(CanManageMetadata), nameof(CanMaintainSystem))]
   public partial bool IsSignedIn { get; private set; }
 
   /// <summary><c>true</c> while nobody is signed in.</summary>
@@ -398,7 +409,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
   }
 
-  /// <summary>Shows the Settings area (the rail's Admin) for a caller with <c>system.health</c>.</summary>
+  /// <summary>Shows the Settings area (the rail's Admin) for a caller with <c>system.health</c> or <c>metadata.manage</c>.</summary>
   [RelayCommand]
   private void ShowSettings()
   {
@@ -412,7 +423,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
   [RelayCommand]
   private void ShowSystemStatus()
   {
-    if (CanUseAdmin)
+    if (CanViewSystemHealth)
     {
       Settings.Select(SettingsPage.SystemStatus);
       ActiveArea = AppArea.Settings;

@@ -33,9 +33,10 @@ public sealed class DockingWebViewCheck : ILiveCheck
 {
   /// <summary>
   /// Ten open documents may take at most this much memory, web view processes included. Raised by the
-  /// user on 2026-12-22 from 1.5 GB (POC-1 review point 6) after measuring 2.2 GB (about 180 MB a page).
+  /// user on 2026-12-22 from 1.5 GB (POC-1 review point 6) after measuring 2.2 GB (about 180 MB a page),
+  /// and again on 2026-12-23 from 2.5 GB to 3 GB after measuring 2.65 GB at the end of POC-5 (ISSUE-16).
   /// </summary>
-  public const long TenDocumentsLimit = 2560L * 1024 * 1024;
+  public const long TenDocumentsLimit = 3072L * 1024 * 1024;
 
   private const int DocumentCount = 10;
   private const int MinimumDarkPixels = 40;
@@ -96,7 +97,16 @@ public sealed class DockingWebViewCheck : ILiveCheck
 
     await session.WaitForAsync(() => session.ViewModel.IsProcessingShown && !IsShown(firstTab), "the Processing screen to hide the dock", ct);
     SaveCaptures(session, "docking-2a-processing");
-    session.PressKey(Avalonia.Input.Key.Escape, Avalonia.Input.PhysicalKey.Escape);
+    // A real key: the headless key input has no compositor on the real platform.
+    if (OperatingSystem.IsWindows())
+    {
+      NativeDesktop.PressEscape();
+    }
+    else
+    {
+      session.ViewModel.LeaveProcessing();
+    }
+
     await session.WaitForAsync(() => session.ViewModel.IsDockShown && IsShown(firstTab), "Escape to bring the dock back", ct);
     await ExpectSurvivedAsync(session, "docking-2b-back-from-processing", sync, loadIds, ct);
 

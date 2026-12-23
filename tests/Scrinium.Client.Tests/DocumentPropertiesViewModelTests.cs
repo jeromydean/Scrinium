@@ -347,6 +347,22 @@ public sealed class DocumentPropertiesViewModelTests
   }
 
   [Fact]
+  public async Task RefreshAddableTags_AllAppliedButMayCreate_EnablesAddWithOnlyTheCreateEntry()
+  {
+    DocumentPropertiesViewModel properties = Create(Details(tags: [Tag(Finance)]));
+    _api.Setup(a => a.GetAddableTagsAsync(BundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new AddableTags([], AddableTags.AllApplied, CanCreate: true));
+
+    await properties.OpenTagPickerCommand.ExecuteAsync(null);
+    properties.TagPicker.FilterText = "Intake";
+
+    Assert.True(properties.CanAddTag);
+    Assert.Equal("Add a tag", properties.AddTagTooltip);
+    Assert.True(properties.IsTagPickerOpen);
+    Assert.Empty(properties.TagPicker.Matches);
+    Assert.True(properties.TagPicker.IsCreateOffered);
+  }
+
+  [Fact]
   public async Task TagPicker_TagCreated_AddsItToTheDocumentAndRaisesTagCreated()
   {
     DocumentPropertiesViewModel properties = Create(Details());

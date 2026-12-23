@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Scrinium.Client;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Views;
@@ -23,6 +24,9 @@ public sealed class LiveSession
   public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(20);
 
   private static readonly TimeSpan WaitStep = TimeSpan.FromMilliseconds(50);
+
+  // How far into a result row DoubleClick clicks: past the check box, on the thumbnail.
+  private const double RowClickOffset = 80;
 
   private readonly TimeProvider _timeProvider;
   private readonly TextWriter _log;
@@ -156,12 +160,13 @@ public sealed class LiveSession
   /// Two real clicks on the same spot, close enough together for a double-click. The spot is near the
   /// control's left edge: a result row's first click opens the preview (UI-17), which narrows the
   /// results column, so the row's centre can end up under the preview while its left part stays put.
+  /// It is 80 px in, on the row's thumbnail: the row's first 40 px hold its check box (UI-26, POC-5).
   /// </summary>
   public void DoubleClick(Control control)
   {
     ArgumentNullException.ThrowIfNull(control);
     Dispatcher.UIThread.RunJobs();
-    Point center = control.TranslatePoint(new Point(Math.Min(24, control.Bounds.Width / 2), control.Bounds.Height / 2), Window)
+    Point center = control.TranslatePoint(new Point(Math.Min(RowClickOffset, control.Bounds.Width / 2), control.Bounds.Height / 2), Window)
       ?? throw new LiveCheckFailedException($"{control.Name ?? control.GetType().Name} is not in the window.");
     Window.MouseDown(center, MouseButton.Left);
     Window.MouseUp(center, MouseButton.Left);
@@ -315,6 +320,46 @@ public sealed class LiveSession
         && document.PageCount == upload.SheetCount,
       "the upload's tab to show its first page",
       ct);
+  }
+
+  /// <summary>A real mouse click in the middle of a control shown in a popup, sent to the popup's own top level.</summary>
+  /// <exception cref="LiveCheckFailedException">The control isn't shown in a popup.</exception>
+  public static void ClickInPopup(Control control)
+  {
+    ArgumentNullException.ThrowIfNull(control);
+    Dispatcher.UIThread.RunJobs();
+    TopLevel popup = TopLevel.GetTopLevel(control) ?? throw new LiveCheckFailedException($"{control.Name ?? control.GetType().Name} isn't shown.");
+    Point center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), popup)
+      ?? throw new LiveCheckFailedException($"{control.Name ?? control.GetType().Name} is not in its popup.");
+    popup.MouseDown(center, MouseButton.Left);
+    popup.MouseUp(center, MouseButton.Left);
+    Dispatcher.UIThread.RunJobs();
+  }
+
+  /// <summary>Clicks a text box shown in a popup and types <paramref name="text"/> into it.</summary>
+  /// <exception cref="LiveCheckFailedException">The text box isn't shown in a popup.</exception>
+  public static void TypeInPopup(TextBox box, string text)
+  {
+    ArgumentNullException.ThrowIfNull(box);
+    ClickInPopup(box);
+    TopLevel popup = TopLevel.GetTopLevel(box) ?? throw new LiveCheckFailedException($"{box.Name} isn't shown.");
+    popup.KeyTextInput(text);
+    Dispatcher.UIThread.RunJobs();
+  }
+
+  /// <summary>
+  /// Returns the controls of type <typeparamref name="T"/> shown in the popup named <paramref name="popupName"/>: none
+  /// while it is closed (a closed popup keeps its child).
+  /// </summary>
+  /// <exception cref="LiveCheckFailedException">There is no such popup.</exception>
+  public IReadOnlyList<T> InPopup<T>(string popupName)
+    where T : Control
+  {
+    Dispatcher.UIThread.RunJobs();
+    Avalonia.Controls.Primitives.Popup popup = Find<Avalonia.Controls.Primitives.Popup>(popupName);
+    return popup.IsOpen
+      ? [.. (popup.Child?.GetVisualDescendants() ?? []).OfType<T>().Where(c => c.IsEffectivelyVisible && TopLevel.GetTopLevel(c) is not null)]
+      : [];
   }
 
   /// <summary>Moves the real mouse pointer onto the middle of the control (e.g. to open its tooltip).</summary>

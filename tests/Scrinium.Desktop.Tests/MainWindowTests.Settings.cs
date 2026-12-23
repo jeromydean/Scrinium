@@ -125,8 +125,6 @@ public sealed partial class MainWindowTests
   [InlineData("NavSavedSearches", "Saved searches", "SEARCH-18")]
   [InlineData("NavUsersAndGroups", "Users and groups", "UI-22")]
   [InlineData("NavRoles", "Roles and permissions", "UI-22")]
-  [InlineData("NavTags", "Tags", "LATER-1")]
-  [InlineData("NavDocumentTypes", "Document types", "ING-2")]
   [InlineData("NavFields", "Fields", "FIELD-1")]
   [InlineData("NavAccessRules", "Access rules", "SEC-5")]
   [InlineData("NavRetention", "Retention and legal hold", "RET-1")]

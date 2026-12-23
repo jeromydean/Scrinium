@@ -214,6 +214,30 @@ public interface IScriniumApiClient
   /// <exception cref="ScriniumApiException">The API can't be reached or refused the request.</exception>
   Task<MetadataList<DocumentTypeSummary>?> GetDocumentTypesAsync(string? ifNoneMatch, CancellationToken ct = default);
 
+  /// <summary>Gets a list with use counts and creators, archived entries included (<c>GET /api/admin/tags</c> or <c>/document-types</c>, POC-5; needs <c>metadata.manage</c>).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<IReadOnlyList<AdminListEntry>> GetAdminListAsync(MetadataListKind kind, CancellationToken ct = default);
+
+  /// <summary>Creates a list entry (<c>POST /api/admin/tags</c> or <c>/document-types</c>, POC-5).</summary>
+  /// <exception cref="ScriniumApiException">The call failed, e.g. a name another entry has (409) or an invalid value (400).</exception>
+  Task<AdminListEntry> CreateAdminListEntryAsync(MetadataListKind kind, ListEntryChange entry, CancellationToken ct = default);
+
+  /// <summary>Changes a list entry's name, colour or description (<c>PATCH …/{id}</c>, POC-5).</summary>
+  /// <exception cref="ScriniumApiException">The call failed, e.g. a name another entry has (409).</exception>
+  Task<AdminListEntry> ChangeAdminListEntryAsync(MetadataListKind kind, Guid id, ListEntryChange change, CancellationToken ct = default);
+
+  /// <summary>Archives a list entry: it leaves the pickers but stays on its documents (<c>POST …/{id}/archive</c>, POC-5).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<AdminListEntry> ArchiveAdminListEntryAsync(MetadataListKind kind, Guid id, CancellationToken ct = default);
+
+  /// <summary>Restores an archived list entry (<c>POST …/{id}/restore</c>, POC-5).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<AdminListEntry> RestoreAdminListEntryAsync(MetadataListKind kind, Guid id, CancellationToken ct = default);
+
+  /// <summary>Deletes an unused list entry (<c>DELETE …/{id}</c>, POC-5).</summary>
+  /// <exception cref="ScriniumApiException">The call failed, e.g. the entry is in use (409).</exception>
+  Task DeleteAdminListEntryAsync(MetadataListKind kind, Guid id, CancellationToken ct = default);
+
   /// <summary>The System status page's snapshot (<c>GET /api/admin/health</c>, ADMIN-1; needs <c>system.health</c>).</summary>
   /// <exception cref="ScriniumApiException">The call failed.</exception>
   Task<HealthReport> GetHealthAsync(CancellationToken ct = default);
