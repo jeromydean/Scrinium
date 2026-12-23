@@ -88,7 +88,7 @@ How the pieces fit together, a glossary, and the reasons behind each choice: [do
 | `src/Scrinium.DocumentGenerator` | Console app that makes the synthetic sample document set (`docker/seed-sample-data.ps1`) |
 | `src/Scrinium.SearchBenchmark` | Benchmark of the search ACL filter at 10M sheets (`docker/search-benchmark.ps1`) |
 | `src/Scrinium.Client` | Typed API client and view models for the clients (no Avalonia reference) |
-| `src/Scrinium.Desktop` | Avalonia desktop app (`dotnet run --project src/Scrinium.Desktop`, optional `--api-url <url>`; `--hide-planned` hides the planned parts shown disabled, UI-28) |
+| `src/Scrinium.Desktop` | Avalonia desktop app (`dotnet run --project src/Scrinium.Desktop`). Settings in its `appsettings.json` (section `Scrinium`: `ApiBaseUrl`, `Authority`, `HidePlanned`, `UserGuideUrl`); the command line overrides them: `--api-url <url>`, `--authority <url>`, `--user-guide-url <url>`, and `--hide-planned` hides the planned parts shown disabled, UI-28 |
 | `src/Scrinium.Desktop.LiveCheck` | UI live check: drives the real desktop window against the running stack |
 | `tests/*.Tests` | xUnit tests, one project per production project |
 | `tests/Scrinium.Containers.Tests` | Tests against real PostgreSQL, OpenSearch, SeaweedFS and Tika (`docker/container-tests.ps1`) |

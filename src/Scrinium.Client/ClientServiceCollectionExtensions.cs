@@ -1,7 +1,9 @@
+using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Scrinium.Client.Authentication;
+using Scrinium.Client.Help;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 
@@ -23,7 +25,7 @@ public static class ClientServiceCollectionExtensions
   /// <see cref="IFilePicker"/>.
   /// </summary>
   /// <param name="services">The service collection.</param>
-  /// <param name="settings">The settings from <see cref="ClientArguments.Parse"/>.</param>
+  /// <param name="settings">The settings from <see cref="ClientArguments.Parse(string[], ClientSettings)"/>.</param>
   /// <returns><paramref name="services"/>.</returns>
   public static IServiceCollection AddScriniumClient(this IServiceCollection services, ClientSettings settings)
   {
@@ -35,6 +37,7 @@ public static class ClientServiceCollectionExtensions
       o.ApiBaseUrl = BaseAddress.Create(settings.ApiBaseUrl.ToString());
       o.Authority = settings.Authority;
       o.HidePlanned = settings.HidePlanned;
+      o.UserGuideUrl = settings.UserGuideUrl ?? ScriniumClientOptions.DefaultUserGuideUrl;
     });
     services.TryAddSingleton(TimeProvider.System);
     services.AddSingleton<ITokenStore, InMemoryTokenStore>();
@@ -58,6 +61,11 @@ public static class ClientServiceCollectionExtensions
     services.AddTransient<SystemHealthViewModel>();
     services.AddTransient<SearchIndexViewModel>();
     services.AddTransient<SettingsViewModel>();
+    services.TryAddSingleton<IThirdPartyNotices>(_ => new FolderThirdPartyNotices(Path.Combine(AppContext.BaseDirectory, FolderThirdPartyNotices.FolderName)));
+    services.AddTransient(provider => new HelpViewModel(
+      provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.UserGuideUrl,
+      provider.GetRequiredService<IThirdPartyNotices>(),
+      AppVersion.Of(Assembly.GetEntryAssembly() ?? typeof(HelpViewModel).Assembly)));
     // The Processing screen shows the same uploads as the main window's upload button and drop.
     services.AddTransient(provider =>
     {
@@ -73,7 +81,8 @@ public static class ClientServiceCollectionExtensions
         provider.GetRequiredService<DocumentWorkspaceViewModel>(),
         provider.GetRequiredService<SystemStatusViewModel>(),
         new ProcessingViewModel(apiClient, authentication, upload, provider.GetRequiredService<TimeProvider>()),
-        provider.GetRequiredService<SettingsViewModel>());
+        provider.GetRequiredService<SettingsViewModel>(),
+        provider.GetRequiredService<HelpViewModel>());
     });
     return services;
   }

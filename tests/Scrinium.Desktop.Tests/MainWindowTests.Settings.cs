@@ -136,7 +136,6 @@ public sealed partial class MainWindowTests
   [InlineData("NavImportSources", "Import sources", "IMPORT-1")]
   [InlineData("NavWorkflows", "Workflows", "LATER-2")]
   [InlineData("NavAuditLog", "Audit log", "AUDIT-2")]
-  [InlineData("NavAbout", "Licenses and about", "HELP-1")]
   public async Task SettingsNav_NotBuiltYet_IsDisabledAndNamesItsPlanItem(string name, string label, string planId)
   {
     Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.SystemHealth);

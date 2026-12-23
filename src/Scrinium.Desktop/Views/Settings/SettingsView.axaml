@@ -109,9 +109,6 @@
           <Button x:Name="NavAuditLog" Classes="nav" views:Planned.Feature="{x:Static planned:PlannedFeatures.SettingsAuditLog}">
             <StackPanel Orientation="Horizontal" Spacing="8"><mi:MaterialIcon Kind="ShieldSearch" /><TextBlock Text="Audit log" /></StackPanel>
           </Button>
-          <Button x:Name="NavAbout" Classes="nav" views:Planned.Feature="{x:Static planned:PlannedFeatures.SettingsAbout}">
-            <StackPanel Orientation="Horizontal" Spacing="8"><mi:MaterialIcon Kind="InformationOutline" /><TextBlock Text="Licenses and about" /></StackPanel>
-          </Button>
         </StackPanel>
       </ScrollViewer>
     </Border>

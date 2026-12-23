@@ -208,6 +208,7 @@ Resolve conflicts only when the user asks.
   - `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Instrumentation.AspNetCore`, `OpenTelemetry.Instrumentation.Http` and `OpenTelemetry.Exporter.OpenTelemetryProtocol` in the API, Worker and processing worker (OPS-3)
   - `Microsoft.Extensions.Http.Resilience` in production projects with typed `HttpClient`s
   - `Microsoft.Extensions.Diagnostics.HealthChecks` (and its `.Abstractions`) in production projects, for dependency checks and probes (ADMIN-1; approved by the user 2026-12-23)
+  - `Microsoft.Extensions.Configuration.Json` (and `Microsoft.Extensions.Configuration.Binder` if needed) in `Scrinium.Client` and `Scrinium.Desktop`, for the desktop app's `appsettings.json` (HELP-1; approved by the user 2026-12-23)
   - `PDFtoImage` (with `SkiaSharp` and the `bblanchon.PDFium.*` natives), `PDFsharp`, `SkiaSharp` and `BitMiracle.LibTiff.NET` in the processing worker (ING-1) and the bundle PDF assembler (ASM-2), never in the API
   - the CycloneDX .NET tool as a local tool in `dotnet-tools.json` (OPS-2)
   - `Bogus` (pinned, 35.6.5) in `Scrinium.DocumentGenerator` and `tests/Scrinium.DocumentGenerator.Tests` only, for the sample document set (TEST-5; approved by the user 2026-12-22)

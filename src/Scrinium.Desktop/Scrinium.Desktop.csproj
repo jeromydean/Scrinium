@@ -40,6 +40,11 @@
     <PackageReference Include="SkiaSharp.HarfBuzz" Version="3.119.4" />
   </ItemGroup>
 
+  <!-- The client's settings (ClientConfiguration); the command line overrides them. -->
+  <ItemGroup>
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- Third-party license and notice texts ship with the binaries (third-party/README.md). -->
   <ItemGroup>
     <None Include="..\..\third-party\**" LinkBase="third-party" CopyToOutputDirectory="PreserveNewest" />

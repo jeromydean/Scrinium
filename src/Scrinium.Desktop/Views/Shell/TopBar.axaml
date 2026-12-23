@@ -1,7 +1,7 @@
 <!-- UI-16: the top bar. The app name, the global search box (Ctrl+K reaches it from anywhere) with the
      syntax help (UI-15; the ? button or F1) and the Search button at its right end, Filters, Upload,
-     the uploads pane toggle and the signed-in user. UI-28: the scope picker, notifications and help
-     are planned parts, shown disabled. -->
+     the Help menu (HELP-1: keyboard shortcuts, search syntax, user guide, about) and the signed-in user.
+     UI-28: the scope picker and notifications are planned parts, shown disabled. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
@@ -135,8 +135,27 @@
         </Button>
         <Button x:Name="HelpButton"
                 Classes="ghost"
-                views:Planned.Feature="{x:Static planned:PlannedFeatures.Help}">
+                ToolTip.Tip="Help"
+                AutomationProperties.Name="Help">
           <mi:MaterialIcon Kind="HelpCircleOutline" />
+          <Button.Flyout>
+            <MenuFlyout Placement="BottomEdgeAlignedRight">
+              <MenuItem x:Name="HelpShortcutsItem" Header="Keyboard shortcuts" Click="OnShortcutsClick">
+                <MenuItem.Icon><mi:MaterialIcon Kind="KeyboardOutline" /></MenuItem.Icon>
+              </MenuItem>
+              <MenuItem x:Name="HelpSearchSyntaxItem" Header="Search syntax" Click="OnSearchSyntaxClick">
+                <MenuItem.Icon><mi:MaterialIcon Kind="CodeBraces" /></MenuItem.Icon>
+              </MenuItem>
+              <MenuItem x:Name="HelpUserGuideItem" Header="User guide" Click="OnUserGuideClick"
+                        ToolTip.Tip="{Binding Help.UserGuideUrl}">
+                <MenuItem.Icon><mi:MaterialIcon Kind="OpenInNew" /></MenuItem.Icon>
+              </MenuItem>
+              <Separator />
+              <MenuItem x:Name="HelpAboutItem" Header="About Scrinium" Click="OnAboutClick">
+                <MenuItem.Icon><mi:MaterialIcon Kind="InformationOutline" /></MenuItem.Icon>
+              </MenuItem>
+            </MenuFlyout>
+          </Button.Flyout>
         </Button>
 
         <Border Width="1" Margin="6,14" Background="{DynamicResource ScCardBorderBrush}" IsVisible="{Binding IsSignedIn}" />

@@ -22,6 +22,7 @@ using Moq;
 using Scrinium.Client;
 using Scrinium.Client.Api;
 using Scrinium.Client.Authentication;
+using Scrinium.Client.Help;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Viewer;
@@ -1754,7 +1755,8 @@ public sealed partial class MainWindowTests
     IOptions<ScriniumClientOptions>? options = null,
     TimeProvider? statusClock = null,
     TimeProvider? processingClock = null,
-    TimeProvider? settingsClock = null)
+    TimeProvider? settingsClock = null,
+    IThirdPartyNotices? notices = null)
   {
     AuthenticationService authentication = new(
       signInFlow ?? new Mock<ISignInFlow>().Object,
@@ -1772,7 +1774,8 @@ public sealed partial class MainWindowTests
       new DocumentWorkspaceViewModel(apiClient),
       new SystemStatusViewModel(apiClient, authentication, statusClock ?? new FakeTimeProvider()),
       new ProcessingViewModel(apiClient, authentication, upload, processingClock ?? new FakeTimeProvider()),
-      new SettingsViewModel(new SystemHealthViewModel(apiClient, settingsClock ?? new FakeTimeProvider()), new SearchIndexViewModel(apiClient, settingsClock ?? new FakeTimeProvider())));
+      new SettingsViewModel(new SystemHealthViewModel(apiClient, settingsClock ?? new FakeTimeProvider()), new SearchIndexViewModel(apiClient, settingsClock ?? new FakeTimeProvider())),
+      new HelpViewModel((options ?? ClientOptions).Value.UserGuideUrl, notices ?? new Mock<IThirdPartyNotices>().Object, "1.0.0 (abc1234)"));
     MainWindow window = new() { DataContext = viewModel };
 
     // WebView2 can't start on the headless platform's thread; the page areas show a placeholder.

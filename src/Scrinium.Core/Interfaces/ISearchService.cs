@@ -25,6 +25,20 @@ public interface ISearchService
   Task<SheetSearchResult> SearchSheetsAsync(SheetSearchRequest request, IEnumerable<string> tokens, CancellationToken ct = default);
 
   /// <summary>
+  /// Returns the bundles visible to any of <paramref name="tokens"/> whose page text is most like the given sheets'
+  /// (SEARCH-19), best first, one hit per bundle, never the request's own bundle. Hits have no snippet and no matching
+  /// pages; <see cref="SheetSearchResult.Total"/> is the number of hits. No tokens returns
+  /// <see cref="SheetSearchResult.Empty"/>.
+  /// </summary>
+  /// <param name="request">The bundle, its sheets to compare and how many bundles to return.</param>
+  /// <param name="tokens">The caller's access tokens.</param>
+  /// <param name="ct">Cancels the search.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="request"/> or <paramref name="tokens"/> is null.</exception>
+  /// <exception cref="ArgumentException">The request names no sheet.</exception>
+  /// <exception cref="ArgumentOutOfRangeException">The request's limit is below 1.</exception>
+  Task<SheetSearchResult> FindSimilarAsync(SimilarSearchRequest request, IEnumerable<string> tokens, CancellationToken ct = default);
+
+  /// <summary>
   /// Writes one batch to the index: indexes its sheets and bundles and deletes its sheet and bundle
   /// documents. The changes become searchable within about a second, without an explicit commit. Sends
   /// nothing when the batch is empty.

@@ -178,6 +178,33 @@ public sealed class LiveSession
     Dispatcher.UIThread.RunJobs();
   }
 
+  /// <summary>
+  /// A real key press (down and up) in another window, e.g. a dialog. When the key down closes the window (Esc), the
+  /// key up is not sent: the closed window can't take it.
+  /// </summary>
+  public static void PressKeyIn(Window window, Key key, PhysicalKey physicalKey)
+  {
+    ArgumentNullException.ThrowIfNull(window);
+    bool closed = false;
+    void OnClosed(object? sender, EventArgs e) => closed = true;
+    window.Closed += OnClosed;
+    try
+    {
+      window.KeyPress(key, RawInputModifiers.None, physicalKey, null);
+      Dispatcher.UIThread.RunJobs();
+      if (!closed)
+      {
+        window.KeyRelease(key, RawInputModifiers.None, physicalKey, null);
+      }
+    }
+    finally
+    {
+      window.Closed -= OnClosed;
+    }
+
+    Dispatcher.UIThread.RunJobs();
+  }
+
   /// <summary>Types text into the focused control.</summary>
   public void TypeText(string text)
   {
@@ -203,11 +230,16 @@ public sealed class LiveSession
 
   /// <summary>Renders the window and writes <c>&lt;name&gt;.png</c> to <see cref="OutputDirectory"/>.</summary>
   /// <returns>The PNG's full path.</returns>
-  public string SaveScreenshot(string name)
+  public string SaveScreenshot(string name) => SaveScreenshotOf(Window, name);
+
+  /// <summary>Renders <paramref name="window"/> (e.g. a dialog) and writes <c>&lt;name&gt;.png</c> to <see cref="OutputDirectory"/>.</summary>
+  /// <returns>The PNG's full path.</returns>
+  public string SaveScreenshotOf(Window window, string name)
   {
+    ArgumentNullException.ThrowIfNull(window);
     ArgumentException.ThrowIfNullOrWhiteSpace(name);
     Dispatcher.UIThread.RunJobs();
-    using (WriteableBitmap frame = Window.CaptureRenderedFrame()
+    using (WriteableBitmap frame = window.CaptureRenderedFrame()
       ?? throw new LiveCheckFailedException("The window rendered no frame."))
     {
       Directory.CreateDirectory(OutputDirectory);

@@ -48,6 +48,43 @@ public class ClientArgumentsTests
   }
 
   [Fact]
+  public void Parse_UserGuideUrlOption_ReturnsIt()
+  {
+    Assert.Equal(new Uri("https://docs.example/guide"), ClientArguments.Parse(["--user-guide-url", "https://docs.example/guide"]).UserGuideUrl);
+  }
+
+  [Fact]
+  public void Parse_NoUserGuideUrlOption_LeavesItUnset()
+  {
+    Assert.Null(ClientArguments.Parse([]).UserGuideUrl);
+  }
+
+  [Fact]
+  public void Parse_WithDefaults_OptionsOverrideThemAndTheRestAreKept()
+  {
+    ClientSettings fromFile = new(new Uri("https://file-api.example/"), new Uri("https://file-id.example/realms/x"), HidePlanned: false, new Uri("https://file-docs.example/"));
+
+    ClientSettings settings = ClientArguments.Parse(["--api-url", "https://cli-api.example", "--hide-planned"], fromFile);
+
+    Assert.Equal(new Uri("https://cli-api.example/"), settings.ApiBaseUrl);
+    Assert.Equal(fromFile.Authority, settings.Authority);
+    Assert.True(settings.HidePlanned);
+    Assert.Equal(fromFile.UserGuideUrl, settings.UserGuideUrl);
+  }
+
+  [Fact]
+  public void Parse_DefaultsHidePlannedWithoutTheFlag_KeepsHiding()
+  {
+    Assert.True(ClientArguments.Parse([], ClientSettings.Default with { HidePlanned = true }).HidePlanned);
+  }
+
+  [Fact]
+  public void Parse_NullDefaults_ThrowsArgumentNullException()
+  {
+    Assert.Throws<ArgumentNullException>(() => ClientArguments.Parse([], null!)); // null! tests the guard.
+  }
+
+  [Fact]
   public void Parse_BothOptions_ReturnsBoth()
   {
     ClientSettings settings = ClientArguments.Parse(["--authority", "https://id.example/realms/x", "--api-url", "https://api.example"]);
@@ -59,6 +96,7 @@ public class ClientArgumentsTests
   [Theory]
   [InlineData("--api-url")]
   [InlineData("--authority")]
+  [InlineData("--user-guide-url")]
   public void Parse_OptionLastWithoutValue_ThrowsArgumentException(string option)
   {
     Assert.Throws<ArgumentException>(() => ClientArguments.Parse([option]));
@@ -67,6 +105,7 @@ public class ClientArgumentsTests
   [Theory]
   [InlineData("--api-url")]
   [InlineData("--authority")]
+  [InlineData("--user-guide-url")]
   public void Parse_OptionBlankValue_ThrowsArgumentException(string option)
   {
     Assert.Throws<ArgumentException>(() => ClientArguments.Parse([option, " "]));
@@ -78,6 +117,7 @@ public class ClientArgumentsTests
   [InlineData("--api-url", "ftp://localhost/")]
   [InlineData("--authority", "/realms/scrinium")]
   [InlineData("--authority", "ftp://localhost/realms/scrinium")]
+  [InlineData("--user-guide-url", "docs/guide")]
   public void Parse_ValueNotAbsoluteHttp_ThrowsArgumentException(string option, string value)
   {
     ArgumentException ex = Assert.Throws<ArgumentException>(() => ClientArguments.Parse([option, value]));

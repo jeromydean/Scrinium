@@ -287,6 +287,17 @@ public sealed class ScriniumApiClient : IScriniumApiClient
       m => m.Files is not null && m.Files.All(f => f is { FileName: not null, Entries: not null } && f.Entries.All(e => e is { Key: not null, Value: not null })),
       ct);
 
+  public Task<SimilarDocuments> GetSimilarAsync(Guid bundleId, int limit, CancellationToken ct = default)
+  {
+    ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+    ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, IScriniumApiClient.SimilarLimit);
+    List<KeyValuePair<string, string>> parameters = [new("limit", limit.ToString(CultureInfo.InvariantCulture))];
+    return GetJsonAsync<SimilarDocuments>(
+      BundlesPath + Uri.EscapeDataString(bundleId.ToString()) + "/similar" + BuildQueryString(parameters),
+      s => s.Hits is not null && s.Hits.All(h => h is not null),
+      ct);
+  }
+
   public Task<SheetText> GetSheetTextAsync(Guid sheetId, CancellationToken ct = default) =>
     GetJsonAsync<SheetText>(
       SheetsPath + Uri.EscapeDataString(sheetId.ToString()) + "/text",

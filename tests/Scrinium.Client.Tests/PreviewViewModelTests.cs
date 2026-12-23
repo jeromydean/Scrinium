@@ -265,6 +265,140 @@ public sealed class PreviewViewModelTests
     Assert.Throws<ArgumentNullException>(() => new PreviewViewModel(null!)); // null! tests the guard.
   }
 
+  [Fact]
+  public async Task SelectSimilarTabCommand_Result_LoadsTheSimilarDocumentsOnceAndHidesThePage()
+  {
+    Mock<IScriniumApiClient> apiClient = ThreePages();
+    Guid otherBundle = Guid.NewGuid();
+    Guid otherSheet = Guid.NewGuid();
+    apiClient.Setup(c => c.GetSimilarAsync(BundleId, PreviewViewModel.SimilarCount, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SimilarDocuments(BundleId, [new SearchHit(otherSheet, otherBundle, 2, 10500, "Rental.pdf", "application/pdf", FileTitle: "Rental agreement")]));
+    using PreviewViewModel preview = new(apiClient.Object, TimeProvider.System);
+    await preview.ShowAsync(Item(SheetIds[0]));
+
+    await preview.SelectSimilarTabCommand.ExecuteAsync(null);
+    preview.SelectPreviewTabCommand.Execute(null);
+    await preview.SelectSimilarTabCommand.ExecuteAsync(null);
+
+    Assert.True(preview.IsSimilarTabSelected);
+    Assert.False(preview.IsPreviewTabSelected);
+    Assert.False(preview.IsHitsTabSelected);
+    Assert.False(preview.IsDetailsTabSelected);
+    SearchResultItem similar = Assert.Single(preview.Similar);
+    Assert.Equal("Rental agreement", similar.Title);
+    Assert.Equal(otherBundle, similar.BundleId);
+    Assert.Equal(otherSheet, similar.SheetId);
+    Assert.False(similar.HasMatchingPages);
+    Assert.Equal(string.Empty, preview.SimilarNote);
+    Assert.False(preview.IsSimilarLoading);
+    apiClient.Verify(c => c.GetSimilarAsync(BundleId, PreviewViewModel.SimilarCount, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task SelectSimilarTabCommand_NothingSimilar_ShowsTheNote()
+  {
+    Mock<IScriniumApiClient> apiClient = ThreePages();
+    apiClient.Setup(c => c.GetSimilarAsync(BundleId, It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(new SimilarDocuments(BundleId, []));
+    using PreviewViewModel preview = new(apiClient.Object);
+    await preview.ShowAsync(Item(SheetIds[0]));
+
+    await preview.SelectSimilarTabCommand.ExecuteAsync(null);
+
+    Assert.Empty(preview.Similar);
+    Assert.Equal(PreviewViewModel.NoSimilarNote, preview.SimilarNote);
+  }
+
+  [Fact]
+  public async Task SelectSimilarTabCommand_AnswerListsThePreviewedBundle_LeavesItOut()
+  {
+    Mock<IScriniumApiClient> apiClient = ThreePages();
+    apiClient.Setup(c => c.GetSimilarAsync(BundleId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SimilarDocuments(BundleId, [new SearchHit(SheetIds[1], BundleId, 2, 10423)]));
+    using PreviewViewModel preview = new(apiClient.Object);
+    await preview.ShowAsync(Item(SheetIds[0]));
+
+    await preview.SelectSimilarTabCommand.ExecuteAsync(null);
+
+    Assert.Empty(preview.Similar);
+  }
+
+  [Fact]
+  public async Task SelectSimilarTabCommand_Fails_ShowsTheErrorAndAsksAgainNextTime()
+  {
+    Mock<IScriniumApiClient> apiClient = ThreePages();
+    apiClient.SetupSequence(c => c.GetSimilarAsync(BundleId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new ScriniumApiException("The API cannot be reached."))
+      .ReturnsAsync(new SimilarDocuments(BundleId, []));
+    using PreviewViewModel preview = new(apiClient.Object);
+    await preview.ShowAsync(Item(SheetIds[0]));
+
+    await preview.SelectSimilarTabCommand.ExecuteAsync(null);
+
+    Assert.Equal("The API cannot be reached.", preview.SimilarError);
+    Assert.True(preview.HasSimilarError);
+    Assert.False(preview.IsSimilarLoading);
+
+    await preview.SelectSimilarTabCommand.ExecuteAsync(null);
+
+    Assert.Null(preview.SimilarError);
+    Assert.Equal(PreviewViewModel.NoSimilarNote, preview.SimilarNote);
+  }
+
+  [Fact]
+  public async Task SelectHitsTab_OnSimilar_LeavesSimilar()
+  {
+    Mock<IScriniumApiClient> apiClient = ThreePages();
+    apiClient.Setup(c => c.GetSimilarAsync(BundleId, It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(new SimilarDocuments(BundleId, []));
+    using PreviewViewModel preview = new(apiClient.Object);
+    await preview.ShowAsync(Item(SheetIds[0]));
+    await preview.SelectSimilarTabCommand.ExecuteAsync(null);
+
+    preview.SelectHitsTabCommand.Execute(null);
+
+    Assert.True(preview.IsHitsTabSelected);
+    Assert.False(preview.IsSimilarTabSelected);
+  }
+
+  [Fact]
+  public async Task ShowAsync_NextResult_ClearsSimilarAndAsksAgainForTheNewOne()
+  {
+    Mock<IScriniumApiClient> apiClient = ThreePages();
+    apiClient.Setup(c => c.GetSimilarAsync(BundleId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SimilarDocuments(BundleId, [new SearchHit(Guid.NewGuid(), Guid.NewGuid(), 1, 10500)]));
+    using PreviewViewModel preview = new(apiClient.Object);
+    await preview.ShowAsync(Item(SheetIds[0]));
+    await preview.SelectSimilarTabCommand.ExecuteAsync(null);
+
+    await preview.ShowAsync(Item(SheetIds[1]));
+
+    Assert.Empty(preview.Similar);
+    Assert.False(preview.IsSimilarTabSelected);
+    Assert.True(preview.IsPreviewTabSelected);
+
+    await preview.SelectSimilarTabCommand.ExecuteAsync(null);
+
+    Assert.Single(preview.Similar);
+    apiClient.Verify(c => c.GetSimilarAsync(BundleId, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+  }
+
+  [Fact]
+  public void SelectSimilarTabCommand_Closed_SelectsTheTabWithoutAsking()
+  {
+    Mock<IScriniumApiClient> apiClient = ThreePages();
+    using PreviewViewModel preview = new(apiClient.Object);
+
+    preview.SelectSimilarTabCommand.Execute(null);
+
+    Assert.True(preview.IsSimilarTabSelected);
+    apiClient.Verify(c => c.GetSimilarAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public void Constructor_NullTimeProvider_ThrowsArgumentNullException()
+  {
+    Assert.Throws<ArgumentNullException>(() => new PreviewViewModel(new Mock<IScriniumApiClient>().Object, null!)); // null! tests the guard.
+  }
+
   private static Mock<IScriniumApiClient> ThreePages()
   {
     Mock<IScriniumApiClient> apiClient = new();

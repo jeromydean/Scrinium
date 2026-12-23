@@ -22,7 +22,6 @@ public sealed partial class MainWindowTests
   [AvaloniaTheory]
   [InlineData("SearchScopeButton", nameof(PlannedFeatures.SearchScope))]
   [InlineData("NotificationsButton", nameof(PlannedFeatures.Notifications))]
-  [InlineData("HelpButton", nameof(PlannedFeatures.Help))]
   [InlineData("PlannedSavedSearches", nameof(PlannedFeatures.SavedSearches))]
   [InlineData("PlannedDocumentType", nameof(PlannedFeatures.DocumentType))]
   [InlineData("PlannedUploadedBy", nameof(PlannedFeatures.UploadedBy))]
@@ -31,7 +30,6 @@ public sealed partial class MainWindowTests
   [InlineData("GridViewButton", nameof(PlannedFeatures.GridView))]
   [InlineData("SaveSearchButton", nameof(PlannedFeatures.SaveSearch))]
   [InlineData("ExportResultsButton", nameof(PlannedFeatures.ExportResults))]
-  [InlineData("PreviewTabSimilar", nameof(PlannedFeatures.SimilarTab))]
   public async Task PlannedPart_SignedIn_IsDisabledWithItsToolTipAndName(string name, string feature)
   {
     (MainWindow window, MainWindowViewModel viewModel) = Show(NoResults(), SignedInFlow());
@@ -135,7 +133,7 @@ public sealed partial class MainWindowTests
         Find<Control>(window, "SearchScopeButton"),
         Find<Control>(window, "PlannedSavedSearches"),
         Find<Control>(window, "SaveSearchButton"),
-        Find<Control>(window, "PreviewTabSimilar"),
+        Find<Control>(window, "ExportResultsButton"),
         RowSelectBox(window, 0),
       ];
 

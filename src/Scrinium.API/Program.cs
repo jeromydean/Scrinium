@@ -141,6 +141,7 @@ namespace Scrinium.API
       app.MapStatusEndpoints();
       app.MapSearchEndpoints();
       app.MapBundleEndpoints();
+      app.MapSimilarEndpoints();
       app.MapRoleMappingEndpoints();
       app.MapAccessEndpoints();
 

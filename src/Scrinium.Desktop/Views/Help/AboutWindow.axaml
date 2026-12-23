@@ -1,0 +1,56 @@
+<!-- HELP-1: About Scrinium: the version, Scrinium's own license, and the third-party notices shipped in
+     third-party/ (the list on the left, the selected text on the right). A window of its own, like the
+     keyboard shortcuts. Esc or Close closes it. Its data context is HelpViewModel. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Scrinium.Client.ViewModels"
+        xmlns:help="using:Scrinium.Client.Help"
+        x:Class="Scrinium.Desktop.Views.Help.AboutWindow"
+        x:DataType="vm:HelpViewModel"
+        Title="About Scrinium"
+        Icon="avares://Scrinium.Desktop/Assets/scrinium.ico"
+        Width="860"
+        Height="620"
+        CanResize="True"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource ScWindowBackgroundBrush}">
+  <DockPanel Margin="20,18">
+    <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,14">
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <Image Source="avares://Scrinium.Desktop/Assets/logo-128.png" Width="40" Height="40" />
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Classes="h1" Text="Scrinium" />
+          <TextBlock x:Name="AboutVersionText" Classes="small muted" Text="{Binding VersionText}" />
+        </StackPanel>
+      </StackPanel>
+      <TextBlock x:Name="AboutLicenseText" Text="{x:Static vm:HelpViewModel.LicenseText}" TextWrapping="Wrap" Margin="0,8,0,0" />
+    </StackPanel>
+    <Button x:Name="CloseAboutButton" DockPanel.Dock="Bottom" Classes="outline" Content="Close"
+            HorizontalAlignment="Right" Margin="0,12,0,0" Click="OnCloseClick" />
+    <TextBlock x:Name="AboutNoticeError" DockPanel.Dock="Bottom" Classes="error" TextWrapping="Wrap" Margin="0,8,0,0"
+               Text="{Binding NoticeError}" IsVisible="{Binding HasNoticeError}" />
+    <Grid ColumnDefinitions="240,12,*">
+      <Border Classes="card" Padding="0">
+        <ListBox x:Name="NoticesList"
+                 ItemsSource="{Binding Notices}"
+                 SelectedItem="{Binding SelectedNotice}"
+                 AutomationProperties.Name="Third-party notices">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="help:ThirdPartyNotice">
+              <TextBlock Classes="small" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+      <Border Grid.Column="2" Classes="card" Padding="12">
+        <ScrollViewer HorizontalScrollBarVisibility="Auto">
+          <SelectableTextBlock x:Name="NoticeTextBlock"
+                               Text="{Binding NoticeText}"
+                               FontFamily="Consolas, Menlo, monospace"
+                               FontSize="12" />
+        </ScrollViewer>
+      </Border>
+    </Grid>
+  </DockPanel>
+</Window>

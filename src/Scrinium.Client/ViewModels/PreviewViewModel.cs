@@ -8,12 +8,23 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// The search's preview pane: the selected result's page, with its title and facts, and flipping
-/// through the bundle's pages; its Hits tab lists the bundle's matching pages (UI-18). Only the latest
-/// selection's answers are shown.
+/// through the bundle's pages; its Hits tab lists the bundle's matching pages (UI-18), its Details tab the
+/// bundle's facts (UI-14) and its Similar tab the documents like it (SEARCH-19). Only the latest selection's
+/// answers are shown.
 /// </summary>
 public sealed partial class PreviewViewModel : ObservableObject, IDisposable
 {
+  /// <summary>How many similar documents the Similar tab lists.</summary>
+  public const int SimilarCount = 10;
+
+  /// <summary>The Similar tab's note when no document is like the previewed one.</summary>
+  public const string NoSimilarNote = "No similar documents. Documents are compared by their page text.";
+
   private readonly IScriniumApiClient _apiClient;
+  private readonly TimeProvider _timeProvider;
+
+  // The generation whose similar documents were asked for, or -1; asked once per previewed result.
+  private int _similarGeneration = -1;
 
   // Bumped by every ShowAsync and Close; an answer for an older generation is dropped.
   private int _generation;
@@ -28,9 +39,18 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   /// <summary>Creates the preview.</summary>
   /// <exception cref="ArgumentNullException"><paramref name="apiClient"/> is null.</exception>
   public PreviewViewModel(IScriniumApiClient apiClient)
+    : this(apiClient, TimeProvider.System)
+  {
+  }
+
+  /// <summary>Creates the preview; the Similar tab's upload days are taken in <paramref name="timeProvider"/>'s local zone.</summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  public PreviewViewModel(IScriniumApiClient apiClient, TimeProvider timeProvider)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
+    ArgumentNullException.ThrowIfNull(timeProvider);
     _apiClient = apiClient;
+    _timeProvider = timeProvider;
   }
 
   /// <summary>The previewed result, or <c>null</c> while the pane is closed.</summary>
@@ -88,8 +108,32 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   [NotifyPropertyChangedFor(nameof(IsPreviewTabSelected))]
   public partial bool IsDetailsTabSelected { get; private set; }
 
-  /// <summary><c>true</c> while the page is shown (neither Hits nor Details).</summary>
-  public bool IsPreviewTabSelected => !IsHitsTabSelected && !IsDetailsTabSelected;
+  /// <summary><c>true</c> while the Similar tab (SEARCH-19) is shown instead of the page.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsPreviewTabSelected))]
+  public partial bool IsSimilarTabSelected { get; private set; }
+
+  /// <summary><c>true</c> while the page is shown (neither Hits, Details nor Similar).</summary>
+  public bool IsPreviewTabSelected => !IsHitsTabSelected && !IsDetailsTabSelected && !IsSimilarTabSelected;
+
+  /// <summary>The documents like the previewed one, best first, loaded when the Similar tab is first shown.</summary>
+  public ObservableCollection<SearchResultItem> Similar { get; } = [];
+
+  /// <summary><c>true</c> while the similar documents load.</summary>
+  [ObservableProperty]
+  public partial bool IsSimilarLoading { get; private set; }
+
+  /// <summary>Why the similar documents could not be loaded, or <c>null</c>. Showing the tab again retries.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasSimilarError))]
+  public partial string? SimilarError { get; private set; }
+
+  /// <summary><c>true</c> when <see cref="SimilarError"/> is set.</summary>
+  public bool HasSimilarError => SimilarError is not null;
+
+  /// <summary><see cref="NoSimilarNote"/> when the answer listed nothing; empty otherwise.</summary>
+  [ObservableProperty]
+  public partial string SimilarNote { get; private set; } = string.Empty;
 
   /// <summary>The previewed bundle's facts and file metadata for the Details tab (UI-14), loaded when the tab is first shown; <c>null</c> while closed.</summary>
   [ObservableProperty]
@@ -219,6 +263,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   {
     IsHitsTabSelected = false;
     IsDetailsTabSelected = false;
+    IsSimilarTabSelected = false;
   }
 
   /// <summary>Shows the Hits tab.</summary>
@@ -230,8 +275,24 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   private Task SelectDetailsTabAsync()
   {
     IsHitsTabSelected = false;
+    IsSimilarTabSelected = false;
     IsDetailsTabSelected = true;
     return Details?.LoadAsync() ?? Task.CompletedTask;
+  }
+
+  /// <summary>Shows the Similar tab and loads the documents like the previewed one the first time (or after a failure).</summary>
+  [RelayCommand]
+  private Task SelectSimilarTabAsync()
+  {
+    IsHitsTabSelected = false;
+    IsDetailsTabSelected = false;
+    IsSimilarTabSelected = true;
+    if (Item is not { } item || _similarGeneration == _generation)
+    {
+      return Task.CompletedTask;
+    }
+
+    return LoadSimilarAsync(item, _generation, _cancellation.Token);
   }
 
   partial void OnIsHitsTabSelectedChanged(bool value)
@@ -239,6 +300,56 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     if (value)
     {
       IsDetailsTabSelected = false;
+      IsSimilarTabSelected = false;
+    }
+  }
+
+  private async Task LoadSimilarAsync(SearchResultItem item, int generation, CancellationToken ct)
+  {
+    _similarGeneration = generation;
+    SimilarError = null;
+    SimilarNote = string.Empty;
+    IsSimilarLoading = true;
+    try
+    {
+      SimilarDocuments similar = await _apiClient.GetSimilarAsync(item.BundleId, SimilarCount, ct);
+      if (generation != _generation)
+      {
+        return;
+      }
+
+      TimeZoneInfo zone = _timeProvider.LocalTimeZone;
+      foreach (SearchHit hit in similar.Hits)
+      {
+        if (hit.BundleId != item.BundleId)
+        {
+          Similar.Add(SearchResultItem.From(hit, zone, showMatchingPages: false));
+        }
+      }
+
+      SimilarNote = Similar.Count == 0 ? NoSimilarNote : string.Empty;
+    }
+    catch (ScriniumApiException ex) when (generation == _generation)
+    {
+      SimilarError = ex.Message;
+
+      // Showing the tab again asks again.
+      _similarGeneration = -1;
+    }
+    catch (ScriniumApiException)
+    {
+      // Replaced by another result or closed; its error doesn't matter.
+    }
+    catch (OperationCanceledException) when (generation != _generation)
+    {
+      // Replaced by another result or closed.
+    }
+    finally
+    {
+      if (generation == _generation)
+      {
+        IsSimilarLoading = false;
+      }
     }
   }
 
@@ -357,6 +468,12 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     HitsNote = string.Empty;
     IsHitsTabSelected = false;
     IsDetailsTabSelected = false;
+    IsSimilarTabSelected = false;
+    Similar.Clear();
+    SimilarError = null;
+    SimilarNote = string.Empty;
+    IsSimilarLoading = false;
+    _similarGeneration = -1;
     OnPropertyChanged(nameof(HasHits));
     Facts = string.Empty;
     Pdf = null;

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Scrinium.Client;
@@ -17,7 +18,12 @@ internal static class Program
   [STAThread]
   public static int Main(string[] args)
   {
-    ClientSettings settings = ClientArguments.Parse(args);
+    // appsettings.json next to the app (optional), then the command line over it.
+    IConfiguration configuration = new ConfigurationBuilder()
+      .SetBasePath(AppContext.BaseDirectory)
+      .AddJsonFile(ClientConfiguration.FileName, optional: true)
+      .Build();
+    ClientSettings settings = ClientArguments.Parse(args, ClientConfiguration.Read(configuration));
 
     ServiceCollection services = new();
     services.AddScriniumClient(settings);

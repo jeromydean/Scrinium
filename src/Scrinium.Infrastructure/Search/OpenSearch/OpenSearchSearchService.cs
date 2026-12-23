@@ -48,6 +48,9 @@ public sealed class OpenSearchSearchService : ISearchService
   /// <summary>The name of the collapse's inner hits that list a bundle's matching sheets.</summary>
   public const string MatchingPagesInnerHits = "pages";
 
+  /// <summary>How many of the compared pages' most telling words a "similar" query uses (<c>max_query_terms</c>).</summary>
+  public const int SimilarMaxQueryTerms = 50;
+
   private const string TotalAggregation = "bundles";
 
   private static readonly string[] MatchingSheetSourceFields =
@@ -189,6 +192,104 @@ public sealed class OpenSearchSearchService : ISearchService
     }
 
     return body;
+  }
+
+  public async Task<SheetSearchResult> FindSimilarAsync(SimilarSearchRequest request, IEnumerable<string> tokens, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(request);
+    ArgumentNullException.ThrowIfNull(tokens);
+
+    JsonObject? body = BuildSimilarBody(request, tokens, _indexName);
+    if (body is null)
+    {
+      return SheetSearchResult.Empty;
+    }
+
+    using (StringContent content = new(body.ToJsonString(), Encoding.UTF8, "application/json"))
+    using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + "_search", content, ct))
+    {
+      response.EnsureSuccessStatusCode();
+      SheetSearchResult result = ParseSearchResponse(await response.Content.ReadAsStringAsync(ct));
+      return result with { Total = result.Hits.Count };
+    }
+  }
+
+  /// <summary>
+  /// Builds the <c>_search</c> body of "documents like this one" (SEARCH-19), or <c>null</c> when
+  /// <paramref name="tokens"/> has no usable token. A <c>more_like_this</c> query on the page text whose <c>like</c>
+  /// items are the bundle's sheet documents, each with the bundle as its routing, so OpenSearch reads their text
+  /// itself. The caller's access filter applies, the bundle itself is left out, and <c>collapse</c> keeps one hit
+  /// per bundle, its most similar sheet, best first.
+  /// </summary>
+  /// <remarks>
+  /// Every term counts from its first use on a page and its first page in the index (<c>min_term_freq</c> and
+  /// <c>min_doc_freq</c> 1), so short documents and a small index still find something; common words are already
+  /// gone (the page text analyzer drops English stop words). <c>minimum_should_match</c> stays at 30% of the chosen
+  /// terms, which keeps unrelated documents out.
+  /// </remarks>
+  /// <param name="request">The bundle, its sheets and the limit.</param>
+  /// <param name="tokens">The caller's access tokens.</param>
+  /// <param name="indexName">The index (or alias) the sheet documents are read from.</param>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  /// <exception cref="ArgumentException">The request names no sheet, or <paramref name="indexName"/> is blank.</exception>
+  /// <exception cref="ArgumentOutOfRangeException">The request's limit is below 1.</exception>
+  public static JsonObject? BuildSimilarBody(SimilarSearchRequest request, IEnumerable<string> tokens, string indexName)
+  {
+    ArgumentNullException.ThrowIfNull(request);
+    ArgumentNullException.ThrowIfNull(tokens);
+    ArgumentNullException.ThrowIfNull(request.SheetIds);
+    ArgumentException.ThrowIfNullOrWhiteSpace(indexName);
+    ArgumentOutOfRangeException.ThrowIfLessThan(request.Limit, 1);
+    if (request.SheetIds.Count == 0)
+    {
+      throw new ArgumentException("At least one sheet is needed to compare with.", nameof(request));
+    }
+
+    JsonObject? accessFilter = BuildTermsFilter(OpenSearchFields.AccessTokensField, tokens);
+    if (accessFilter is null)
+    {
+      return null;
+    }
+
+    string bundleId = request.BundleId.Value.ToString("D");
+    JsonArray like = new();
+    foreach (Identity sheetId in request.SheetIds.Distinct())
+    {
+      like.Add(new JsonObject
+      {
+        ["_index"] = indexName,
+        ["_id"] = OpenSearchDocumentIds.ForSheet(request.BundleId, sheetId),
+        ["routing"] = bundleId,
+      });
+    }
+
+    return new JsonObject
+    {
+      ["size"] = request.Limit,
+      ["query"] = new JsonObject
+      {
+        ["bool"] = new JsonObject
+        {
+          ["must"] = new JsonObject
+          {
+            ["more_like_this"] = new JsonObject
+            {
+              ["fields"] = new JsonArray(OpenSearchFields.PageTextField),
+              ["like"] = like,
+              ["min_term_freq"] = 1,
+              ["min_doc_freq"] = 1,
+              ["max_query_terms"] = SimilarMaxQueryTerms,
+            },
+          },
+          ["filter"] = new JsonArray(accessFilter),
+          ["must_not"] = new JsonArray(Term(OpenSearchFields.BundleIdField, bundleId)),
+        },
+      },
+      ["collapse"] = new JsonObject { ["field"] = OpenSearchFields.BundleIdField },
+      ["sort"] = new JsonArray(Sort("_score", "desc"), Sort(OpenSearchFields.BundleIdField, "asc"), Sort(OpenSearchFields.PositionField, "asc")),
+      ["_source"] = ToArray(SourceFields),
+      ["track_total_hits"] = false,
+    };
   }
 
   /// <summary>

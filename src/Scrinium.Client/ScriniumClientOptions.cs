@@ -21,6 +21,9 @@ public sealed class ScriniumClientOptions
   /// </summary>
   public static readonly Uri DefaultRedirectUri = new("http://127.0.0.1/signin-callback");
 
+  /// <summary>Where the Help menu's User guide leads when no other address is set (HELP-1): the project's README.</summary>
+  public static readonly Uri DefaultUserGuideUrl = new("https://github.com/jeromydean/Scrinium#readme");
+
   /// <summary>The API's base address; always ends with <c>/</c>.</summary>
   public Uri ApiBaseUrl { get; set; } = DefaultApiBaseUrl;
 
@@ -38,4 +41,7 @@ public sealed class ScriniumClientOptions
   /// clean screenshots. Off by default.
   /// </summary>
   public bool HidePlanned { get; set; }
+
+  /// <summary>Where the Help menu's User guide leads (HELP-1).</summary>
+  public Uri UserGuideUrl { get; set; } = DefaultUserGuideUrl;
 }

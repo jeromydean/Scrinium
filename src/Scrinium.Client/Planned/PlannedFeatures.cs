@@ -53,17 +53,12 @@ public static class PlannedFeatures
   public static PlannedFeature SettingsWorkflows { get; } = new("Workflows", "Rules that act when documents arrive or change", ["LATER-2"]);
   /// <summary>Settings: Audit log.</summary>
   public static PlannedFeature SettingsAuditLog { get; } = new("Audit log", "Who read and changed what, and when", ["AUDIT-2"]);
-  /// <summary>Settings: Licenses and about.</summary>
-  public static PlannedFeature SettingsAbout { get; } = new("Licenses and about", "The version, licenses and third-party notices", ["HELP-1"]);
   // Top bar
   /// <summary>The scope picker left of the search box.</summary>
   public static PlannedFeature SearchScope { get; } = new("Search scope", "Search all documents, a saved search, a record or a tag", ["SEARCH-21"]);
 
   /// <summary>The notifications bell.</summary>
   public static PlannedFeature Notifications { get; } = new("Notifications", "Failed uploads, mentions and tasks", ["NOTIFY-1"]);
-
-  /// <summary>The help menu.</summary>
-  public static PlannedFeature Help { get; } = new("Help", "Keyboard shortcuts, search syntax and about", ["HELP-1"]);
 
   // Filter panel
   /// <summary>The filter panel's saved searches.</summary>
@@ -93,10 +88,6 @@ public static class PlannedFeatures
 
   /// <summary>The check box on a result row.</summary>
   public static PlannedFeature SelectResult { get; } = new("Select this result", "Select results for bulk actions", ["UI-26"]);
-
-  // Preview
-  /// <summary>The preview's Similar tab.</summary>
-  public static PlannedFeature SimilarTab { get; } = new("Similar", "Documents like this one", ["SEARCH-19"]);
 
   // Viewer
   /// <summary>Downloading the document.</summary>
@@ -146,11 +137,10 @@ public static class PlannedFeatures
     Home, Saved, Tags, Inbox, Audit, Admin,
     SettingsPreferences, SettingsNotifications, SettingsSavedSearches, SettingsUsersAndGroups, SettingsRoles, SettingsTags,
     SettingsDocumentTypes, SettingsFields, SettingsAccessRules, SettingsRetention, SettingsImportSources, SettingsWorkflows,
-    SettingsAuditLog, SettingsAbout,
-    SearchScope, Notifications, Help,
+    SettingsAuditLog,
+    SearchScope, Notifications,
     SavedSearches, DocumentType, UploadedBy, TagsFilter,
     TableView, GridView, SaveSearch, ExportResults, SelectResult,
-    SimilarTab,
     Download,
     EditTitle, LinkToRecord, VersionsTab, NotesTab, HistoryTab, Classification, Fields, Retention,
     UploadFolder, ImportSources, UploadDefaults, AppliedAtUpload,

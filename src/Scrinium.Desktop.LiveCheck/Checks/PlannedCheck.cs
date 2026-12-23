@@ -42,6 +42,9 @@ public sealed class PlannedCheck : ILiveCheck
     LiveSession.Expect(selectBox.IsChecked != true, "The planned check box stays unticked.");
     // UI-14 shipped the preview's Details tab, UI-19 Open beside and New window: no longer planned.
     LiveSession.Expect(session.Find<Button>("PreviewTabDetails").IsEffectivelyEnabled, "The Details tab is enabled.");
+    // SEARCH-19 shipped the Similar tab, HELP-1 the Help menu: no longer planned.
+    LiveSession.Expect(session.Find<Button>("PreviewTabSimilar").IsEffectivelyEnabled, "The Similar tab is enabled.");
+    LiveSession.Expect(session.Find<Button>("HelpButton").IsEffectivelyEnabled, "The Help button is enabled.");
     // UI-19 shipped Open beside and New window: no longer planned.
     LiveSession.Expect(session.Find<Button>("PreviewOpenBesideButton").IsEffectivelyEnabled, "Open beside is enabled.");
     LiveSession.Expect(session.Find<Button>("PreviewNewWindowButton").IsEffectivelyEnabled, "New window is enabled.");

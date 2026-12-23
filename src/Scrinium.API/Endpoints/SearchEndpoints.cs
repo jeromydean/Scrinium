@@ -89,7 +89,7 @@ public static class SearchEndpoints
       .Distinct()
       .ToList();
     IReadOnlyDictionary<Identity, int> pageNumbers = await bundleReader.GetPageNumbersAsync(found, tokens, context.RequestAborted);
-    List<SearchHitResponse> hits = result.Hits.Select(h => ToResponse(h, pageNumbers)).ToList();
+    List<SearchHitResponse> hits = result.Hits.Select(h => ToHitResponse(h, pageNumbers)).ToList();
     return Results.Ok(new SearchResponse(
       result.Total,
       request.Offset,
@@ -117,8 +117,13 @@ public static class SearchEndpoints
       .ToList();
   }
 
-  private static SearchHitResponse ToResponse(SheetSearchHit hit, IReadOnlyDictionary<Identity, int> pageNumbers) =>
-    new(
+  /// <summary>A hit as the API returns it, with its page number from <paramref name="pageNumbers"/> (<c>null</c> when missing).</summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  public static SearchHitResponse ToHitResponse(SheetSearchHit hit, IReadOnlyDictionary<Identity, int> pageNumbers)
+  {
+    ArgumentNullException.ThrowIfNull(hit);
+    ArgumentNullException.ThrowIfNull(pageNumbers);
+    return new(
       hit.SheetId.Value,
       hit.BundleId.Value,
       pageNumbers.TryGetValue(hit.SheetId, out int pageNumber) ? pageNumber : null,
@@ -131,4 +136,5 @@ public static class SearchEndpoints
       hit.FileAuthor,
       ToMatchingPages(hit, pageNumbers),
       hit.MatchingSheetCount);
+  }
 }

@@ -93,6 +93,18 @@ public interface IScriniumApiClient
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
   Task<BundleMetadata> GetBundleMetadataAsync(Guid bundleId, CancellationToken ct = default);
 
+  /// <summary>Returns the documents most like a bundle by their page text (SEARCH-19), best first, never the bundle itself.</summary>
+  /// <param name="bundleId">The bundle.</param>
+  /// <param name="limit">How many documents to return, 1 to <see cref="SimilarLimit"/>.</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> is outside 1 to <see cref="SimilarLimit"/>.</exception>
+  /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+  Task<SimilarDocuments> GetSimilarAsync(Guid bundleId, int limit, CancellationToken ct = default);
+
+  /// <summary>The most documents <see cref="GetSimilarAsync"/> may ask for: the API's largest <c>limit</c>.</summary>
+  public const int SimilarLimit = 50;
+
   /// <summary>Returns a sheet's page text and where it came from (UI-14).</summary>
   /// <param name="sheetId">The sheet.</param>
   /// <param name="ct">Cancels the call.</param>

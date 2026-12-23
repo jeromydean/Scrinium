@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Client.Api;
 using Scrinium.Client.Authentication;
+using Scrinium.Client.Help;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 
@@ -146,15 +147,17 @@ public class MainWindowViewModelTests
     SystemStatusViewModel status = new(api, auth, TimeProvider.System);
     ProcessingViewModel processing = new(api, auth, upload, TimeProvider.System);
     SettingsViewModel settings = new(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System));
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents, status, processing, settings)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents, status, processing, settings)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents, status, processing, settings)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents, status, processing, settings)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents, status, processing, settings)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!, status, processing, settings)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, null!, processing, settings)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, null!, settings)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, null!)); // null! tests the guard.
+    HelpViewModel help = Help();
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents, status, processing, settings, help)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents, status, processing, settings, help)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents, status, processing, settings, help)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents, status, processing, settings, help)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents, status, processing, settings, help)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!, status, processing, settings, help)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, null!, processing, settings, help)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, null!, settings, help)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, null!, help)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, null!)); // null! tests the guard.
   }
 
   [Fact]
@@ -167,7 +170,7 @@ public class MainWindowViewModelTests
 
     Assert.Throws<ArgumentException>(() => new MainWindowViewModel(
       api, auth, Options, new SearchViewModel(api, TimeProvider.System), upload, new DocumentWorkspaceViewModel(api), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
-      new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System))));
+      new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System)), Help()));
   }
 
   [Fact]
@@ -230,6 +233,40 @@ public class MainWindowViewModelTests
 
     await viewModel.OpenMatchingPageCommand.ExecuteAsync(new MatchingPageLink(Guid.NewGuid(), Guid.NewGuid(), 2, string.Empty));
     await viewModel.OpenMatchingPageCommand.ExecuteAsync(null);
+
+    Assert.Empty(viewModel.Documents.Documents);
+  }
+
+  [Fact]
+  public async Task OpenSimilarCommand_SignedIn_OpensAtTheSimilarPageWithFindEmpty()
+  {
+    Guid bundleId = Guid.NewGuid();
+    Guid childId = Guid.NewGuid();
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetBundleSheetsAsync(bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new BundleSheets(bundleId, 10500, [new BundleSheet(bundleId, 1), new BundleSheet(childId, 2)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.Search.Query = "harbor";
+    await viewModel.Search.SearchCommand.ExecuteAsync(null);
+
+    await viewModel.OpenSimilarCommand.ExecuteAsync(new SearchResultItem("Document 10500", "Page 2", childId, bundleId));
+
+    DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
+    Assert.Same(document, viewModel.Documents.ActiveDocument);
+    Assert.Equal("Page 2 of 2", document.PageLabel);
+    Assert.True(string.IsNullOrEmpty(document.FindText));
+  }
+
+  [Fact]
+  public async Task OpenSimilarCommand_SignedOutOrNoItem_DoesNothing()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, new Mock<ISignInFlow>());
+
+    await viewModel.OpenSimilarCommand.ExecuteAsync(new SearchResultItem("Document 10500", "Page 1", Guid.NewGuid(), Guid.NewGuid()));
+    await viewModel.OpenSimilarCommand.ExecuteAsync(null);
 
     Assert.Empty(viewModel.Documents.Documents);
   }
@@ -1065,6 +1102,9 @@ public class MainWindowViewModelTests
       new DocumentWorkspaceViewModel(apiClient.Object),
       new SystemStatusViewModel(apiClient.Object, authentication, new FakeTimeProvider()),
       new ProcessingViewModel(apiClient.Object, authentication, upload, processingClock ?? new FakeTimeProvider()),
-      new SettingsViewModel(new SystemHealthViewModel(apiClient.Object, new FakeTimeProvider()), new SearchIndexViewModel(apiClient.Object, new FakeTimeProvider())));
+      new SettingsViewModel(new SystemHealthViewModel(apiClient.Object, new FakeTimeProvider()), new SearchIndexViewModel(apiClient.Object, new FakeTimeProvider())),
+      Help());
   }
+
+  private static HelpViewModel Help() => new(ScriniumClientOptions.DefaultUserGuideUrl, new Mock<IThirdPartyNotices>().Object, "1.0.0");
 }

@@ -2,35 +2,17 @@
      the page (pdf.js, like the viewer; the thumbnail stands in while it loads) and page flipping.
      UI-18: the Hits tab lists the bundle's matching pages; a click shows that page in the preview.
      UI-14: the Details tab shows the bundle's facts and file metadata (the inspector's Details content).
-     UI-28: the Similar tab (SEARCH-19) is a planned part. -->
+     SEARCH-19: the Similar tab lists the documents like this one by their page text; a click opens one. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Scrinium.Client.ViewModels"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              xmlns:viewer="using:Scrinium.Desktop.Viewer"
              xmlns:views="using:Scrinium.Desktop.Views"
-             xmlns:planned="using:Scrinium.Client.Planned"
              xmlns:documents="using:Scrinium.Desktop.Views.Documents"
              x:Class="Scrinium.Desktop.Views.Search.PreviewPane"
              x:DataType="vm:MainWindowViewModel">
   <UserControl.Styles>
-    <Style Selector="Border.tab">
-      <Setter Property="Padding" Value="0,0,0,8" />
-      <Setter Property="BorderThickness" Value="0,0,0,2" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="Border.tab > TextBlock">
-      <Setter Property="FontSize" Value="12.5" />
-      <Setter Property="Foreground" Value="{DynamicResource ScFaintForegroundBrush}" />
-    </Style>
-    <Style Selector="Border.tab.selected">
-      <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
-    </Style>
-    <Style Selector="Border.tab.selected > TextBlock">
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource ScForegroundBrush}" />
-    </Style>
     <Style Selector="Button.tab">
       <Setter Property="Padding" Value="0,0,0,8" />
       <Setter Property="MinHeight" Value="0" />
@@ -44,6 +26,10 @@
     <Style Selector="Button.tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+    </Style>
+    <Style Selector="Button.tab:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="Button.tab.selected">
       <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
@@ -138,9 +124,13 @@
                   Command="{Binding Search.Preview.SelectDetailsTabCommand}"
                   ToolTip.Tip="Document facts and file metadata"
                   AutomationProperties.Name="Details tab" />
-          <Border x:Name="PreviewTabSimilar" Classes="tab" views:Planned.Feature="{x:Static planned:PlannedFeatures.SimilarTab}">
-            <TextBlock Text="Similar" />
-          </Border>
+          <Button x:Name="PreviewTabSimilar"
+                  Classes="tab"
+                  Classes.selected="{Binding Search.Preview.IsSimilarTabSelected}"
+                  Content="Similar"
+                  Command="{Binding Search.Preview.SelectSimilarTabCommand}"
+                  ToolTip.Tip="Documents like this one, by their page text"
+                  AutomationProperties.Name="Similar tab" />
         </StackPanel>
       </StackPanel>
       <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource ScCardBorderBrush}" />
@@ -202,6 +192,40 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <TextBlock x:Name="PreviewHitsNote" Classes="small muted" Text="{Binding Search.Preview.HitsNote}" Margin="6,0" />
+            </StackPanel>
+          </ScrollViewer>
+          <ScrollViewer x:Name="PreviewSimilarPanel"
+                        HorizontalScrollBarVisibility="Disabled"
+                        IsVisible="{Binding Search.Preview.IsSimilarTabSelected}">
+            <StackPanel Spacing="6">
+              <ProgressBar x:Name="PreviewSimilarLoading" IsIndeterminate="True" IsVisible="{Binding Search.Preview.IsSimilarLoading}" />
+              <ItemsControl x:Name="PreviewSimilarList" ItemsSource="{Binding Search.Preview.Similar}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SearchResultItem">
+                    <Button Classes="hit"
+                            Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).OpenSimilarCommand}"
+                            CommandParameter="{Binding}"
+                            ToolTip.Tip="Open this document"
+                            AutomationProperties.Name="{Binding AccessibleName}">
+                      <Grid ColumnDefinitions="Auto,*">
+                        <mi:MaterialIcon Kind="{Binding ContentType, Converter={x:Static views:ContentTypeIconConverter.Instance}}"
+                                         Width="18" Height="18" Margin="0,1,10,0" VerticalAlignment="Top"
+                                         Foreground="{DynamicResource ScMutedForegroundBrush}" />
+                        <StackPanel Grid.Column="1" Spacing="2">
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Classes="small muted" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock x:Name="PreviewSimilarNote" Classes="small muted" Margin="6,0" TextWrapping="Wrap"
+                         Text="{Binding Search.Preview.SimilarNote}"
+                         IsVisible="{Binding Search.Preview.SimilarNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <TextBlock x:Name="PreviewSimilarError" Classes="error" Margin="6,0" TextWrapping="Wrap"
+                         Text="{Binding Search.Preview.SimilarError}"
+                         IsVisible="{Binding Search.Preview.HasSimilarError}" />
             </StackPanel>
           </ScrollViewer>
           <ScrollViewer x:Name="PreviewDetailsPanel"

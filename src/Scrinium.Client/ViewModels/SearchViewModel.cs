@@ -44,7 +44,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     _apiClient = apiClient;
     _timeProvider = timeProvider;
     Thumbnails = new ResultThumbnailLoader(apiClient);
-    Preview = new PreviewViewModel(apiClient);
+    Preview = new PreviewViewModel(apiClient, timeProvider);
     SelectedSort = SearchSortOption.All[0];
     Results.CollectionChanged += (_, _) => NotifyResultState();
     Filters.AppliesAtOnceChanged += OnFiltersAppliesAtOnce;

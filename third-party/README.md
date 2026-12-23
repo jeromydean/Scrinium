@@ -28,7 +28,7 @@ build output folders, the vendored pdf.js release and `docker-compose.yml`.
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | `communitytoolkit-mvvm.md`, `communitytoolkit-mvvm-third-party-notices.txt` |
 | MicroCom.Runtime | 0.11.7 | MIT | `microcom-runtime.txt` |
 | Tmds.DBus.Protocol | 0.94.1 | MIT | `tmds-dbus-protocol.txt` |
-| Microsoft.Extensions.* | 10.0.x | MIT | `dotnet.txt`, `dotnet-runtime-10.0-third-party-notices.txt` |
+| Microsoft.Extensions.* (including Microsoft.Extensions.Configuration.Json and its Configuration, FileExtensions and FileProviders dependencies, for `appsettings.json`; HELP-1) | 10.0.x | MIT | `dotnet.txt`, `dotnet-runtime-10.0-third-party-notices.txt` |
 | Material.Icons.Avalonia, Material.Icons (UI-12) | 3.0.2 | MIT | `material-icons.txt` |
 | Dock (`Dock.Avalonia`, `Dock.Avalonia.Themes.Fluent`, `Dock.Model.Mvvm` and their `Dock.*` dependencies; DOCK-1) | 12.2.0 | MIT | `dock.txt` |
 | LiveCharts2 (`LiveChartsCore.SkiaSharpView.Avalonia`, `LiveChartsCore.SkiaSharpView`, `LiveChartsCore`; CHART-1) | 2.2.0 | MIT | `livecharts.txt` |

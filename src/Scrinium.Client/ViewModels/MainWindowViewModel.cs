@@ -33,7 +33,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     DocumentWorkspaceViewModel documents,
     SystemStatusViewModel systemStatus,
     ProcessingViewModel processing,
-    SettingsViewModel settings)
+    SettingsViewModel settings,
+    HelpViewModel help)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(authentication);
@@ -44,6 +45,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     ArgumentNullException.ThrowIfNull(systemStatus);
     ArgumentNullException.ThrowIfNull(processing);
     ArgumentNullException.ThrowIfNull(settings);
+    ArgumentNullException.ThrowIfNull(help);
     if (!ReferenceEquals(processing.Upload, upload))
     {
       throw new ArgumentException("The Processing screen must show the same uploads as the window.", nameof(processing));
@@ -57,6 +59,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     SystemStatus = systemStatus;
     Processing = processing;
     Settings = settings;
+    Help = help;
     ApiBaseUrl = options.Value.ApiBaseUrl.ToString();
     ApiHost = options.Value.ApiBaseUrl.Authority;
     HidePlanned = options.Value.HidePlanned;
@@ -137,6 +140,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   /// <summary>The Settings area (ADMIN-1, the rail's Admin).</summary>
   public SettingsViewModel Settings { get; }
+
+  /// <summary>The top bar's Help menu (HELP-1).</summary>
+  public HelpViewModel Help { get; }
 
   /// <summary>What is shown right of the rail: the dock, the Processing screen (UI-20) or Settings (ADMIN-1). The dock stays loaded while hidden.</summary>
   [ObservableProperty]
@@ -344,6 +350,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
   [RelayCommand(AllowConcurrentExecutions = true)]
   private Task OpenResultAsync(SearchResultItem? item) =>
     item is null || !IsSignedIn ? Task.CompletedTask : Documents.OpenAsync(item.BundleId, item.SheetId, Search.AnsweredQuery);
+
+  /// <summary>
+  /// Opens a document from the preview's Similar tab (SEARCH-19) in a document tab at its most similar page, and
+  /// activates it. Find in the document starts empty: the search's query isn't why the document is listed.
+  /// </summary>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task OpenSimilarAsync(SearchResultItem? item) =>
+    item is null || !IsSignedIn ? Task.CompletedTask : Documents.OpenAsync(item.BundleId, item.SheetId);
 
   /// <summary>Opens a result's bundle at one of its matching pages (a page number in the row, UI-18).</summary>
   [RelayCommand(AllowConcurrentExecutions = true)]
