@@ -100,16 +100,30 @@ It uploads a unique PDF as `user` (so de-duplication never reuses an earlier fil
 
 ## Rebuilding the search index
 
-Deletes the OpenSearch index, creates it empty from the current mapping (`OpenSearchMapping`), and queues a `SheetIndexed` outbox message for every sheet. Use it when the Worker stops with "Field '…' of index 'scrinium' is …, not …. Rebuild the index." (a mapping change OpenSearch can't apply to an existing field), after any change to a field's type or analyzer, or whenever the index and PostgreSQL disagree.
+`scrinium` is an alias. Behind it is one concrete index, `scrinium-yyyyMMddHHmmss` (UTC). A rebuild (ADMIN-1) creates a new concrete index from the current mapping (`OpenSearchMapping`) and copies every sheet from PostgreSQL into it. It then gives the new index the live index's replicas and refresh interval, waits until it is as healthy as the live one, moves the alias in one step and deletes the old index. Search keeps answering from the old index the whole time.
+
+While it runs, the indexer writes each change to both indexes. The backfill reads each sheet under the same advisory locks the indexer takes, so a sheet that changes during the rebuild ends up in its current state in the new index.
+
+When to rebuild: the Worker logs "The search index mapping is out of date; index changes wait until an admin rebuilds the index: Field '…' of index '…' is …, not …. Rebuild the search index." (a change OpenSearch can't apply to an existing field), after any change to a field's type or analyzer, to change the number of shards, or whenever the index and PostgreSQL disagree.
 
 ```powershell
-# Stop the normal Worker first: the command doesn't coordinate with it.
+# From the command line; a running Worker is fine (only one rebuild runs at a time, and a Worker may take it over):
 dotnet run --project src/Scrinium.Worker -- rebuild-search-index
-# -> "Rebuild queued <n> sheets. Start the Worker to index them." (exit code 0; 1 and a message on stderr on failure)
-dotnet run --project src/Scrinium.Worker
+# -> "Rebuild done: <n> sheets in scrinium-<time>." (exit code 0; 1 and a message on stderr when it fails or is cancelled)
+
+# Or through the API, as a System administrator (permission system.maintain); a running Worker does the work:
+#   POST   /api/admin/search-index/rebuilds          body {} or {"shards":2,"replicas":1}; 202, 409 if one is active
+#   GET    /api/admin/search-index                   live index, counts, settings, mapping, active and recent rebuilds
+#   DELETE /api/admin/search-index/rebuilds/{id}     cancel: the new index is deleted, the alias stays
+#   PUT    /api/admin/search-index/settings          {"replicas":0,"refreshInterval":"1s"} on the live index
+#   GET    /api/admin/search-cluster                 nodes, shards and why a shard is unassigned
 ```
 
-Search returns incomplete results until the Worker has worked through the queue. The rebuild re-indexes from PostgreSQL; it doesn't re-extract file metadata.
+Notes:
+- **New changes wait while the mapping is out of date.** The search indexer stops claiming changes until a rebuild is building (then it writes them to the new index) or the mapping matches again. Nothing is lost: they stay in the outbox. The status bar shows "Search index needs a rebuild; new changes wait".
+- **Settings.** A rebuild keeps the live index's shards, replicas and refresh interval unless the API request names other shards or replicas. On one node, more than 0 replicas leaves the index yellow (the replica has nowhere to go); the settings answer warns about it.
+- **A Worker that stops mid-rebuild** loses its 2-minute lease, and the next Worker (or the command) resumes from the last saved bundle.
+- It re-indexes from PostgreSQL; it doesn't re-extract file metadata. Sheets it can't build (a missing source file) are skipped and logged, as the indexer does.
 
 ## Worker and outbox
 
@@ -131,7 +145,7 @@ dotnet run --project src/Scrinium.Worker --no-build                            #
 dotnet run --project src/Scrinium.Worker --no-build -- --Outbox:BatchSize=10   # terminal 2
 ```
 
-Several Workers can run side by side: the indexer's advisory locks (ARCH-2c) keep one from writing a sheet's older state over a newer one in the index. `rebuild-search-index` still repairs an index that drifted for any other reason.
+Several Workers can run side by side: the indexer's advisory locks (ARCH-2c) keep one from writing a sheet's older state over a newer one in the index. A rebuild (see "Rebuilding the search index") still repairs an index that drifted for any other reason.
 
 **Dead letters:** a delivery that failed 5 times is no longer retried. The Worker logs an error when that happens, and a warning with the count at every hourly retention run. List them with:
 
@@ -139,7 +153,7 @@ Several Workers can run side by side: the indexer's advisory locks (ARCH-2c) kee
 podman exec scrinium-postgres psql -U scrinium -d scrinium -c "select * from outbox_dead_letters"
 ```
 
-There is no retry command yet; after fixing the cause, `rebuild-search-index` re-indexes everything.
+There is no retry command yet; after fixing the cause, a rebuild re-indexes everything.
 
 ## Processing worker and ingestion jobs
 
@@ -200,13 +214,13 @@ What Tika answers for each kind of file (measured, not guessed) is in `docs/benc
 
 ## OpenSearch
 
-The search index (SEARCH-14; chosen over Solr in SEARCH-12, see `docs/OPENSEARCH_EVALUATION.md`). `up.ps1` starts it with the rest of the stack; the Worker creates the `scrinium` index (`OpenSearchIndexInitializer`) on start, and adds mapped fields it lacks.
+The search index (SEARCH-14; chosen over Solr in SEARCH-12, see `docs/OPENSEARCH_EVALUATION.md`). `up.ps1` starts it with the rest of the stack; on its first start the Worker creates the `scrinium` alias and a concrete index `scrinium-<time>` behind it (`OpenSearchIndexInitializer`), and on every start it adds mapped fields the live index lacks.
 
 - **`vm.max_map_count`:** OpenSearch refuses to start below 262144. On Windows the setting belongs to the Podman machine, not to Windows. Check it with `podman machine ssh "sysctl vm.max_map_count"` (this machine had 1048576 on 2026-12-21). If it is lower, set it until the next restart with `podman machine ssh "sudo sysctl -w vm.max_map_count=262144"`. To keep it, add `vm.max_map_count=262144` to `/etc/sysctl.d/99-opensearch.conf` inside the machine.
 - **Security plugin off (dev only):** `DISABLE_SECURITY_PLUGIN=true` and `DISABLE_INSTALL_DEMO_CONFIG=true` run the single local node over plain HTTP without a login. Otherwise OpenSearch 2.12+ needs `OPENSEARCH_INITIAL_ADMIN_PASSWORD` and TLS. Never run a shared or reachable node like this. SEC-4 covers TLS; the client has no cluster login yet (PLAN.md).
 - **Heap:** 1 GiB in compose (`OPENSEARCH_JAVA_OPTS`), 512 MiB in the container tests.
 - **Data:** volume `scrinium_opensearch-data`; `down.ps1 -Volumes` deletes it with the rest.
-- **Look inside:** `curl "http://localhost:9200/scrinium/_count"`, or `curl "http://localhost:9200/scrinium/_mapping?pretty"`. Every document is routed by its bundle id, so a get by id needs `?routing=<bundleId>`.
+- **Look inside:** `curl "http://localhost:9200/scrinium/_count"`, `curl "http://localhost:9200/scrinium/_mapping?pretty"`, or `curl "http://localhost:9200/_cat/aliases/scrinium?v"` for the concrete index behind the alias. Every document is routed by its bundle id, so a get by id needs `?routing=<bundleId>`.
 - **Dashboards:** http://localhost:5601/ (`opensearch-dashboards`; it requires the same major.minor version as the node, so bump both together). Dev Tools runs the same queries as `curl` (e.g. `GET scrinium/_mapping`). `up.ps1` creates the index pattern `scrinium` (time field `uploaded_at`) and makes it the default, so Discover works right away. The pattern lives in the `.kibana` index on the node; `down.ps1 -Volumes` deletes it and the next `up.ps1` creates it again. If a new field is missing in Discover, refresh the field list under Dashboards Management > Index patterns.
 
 ## Container tests
@@ -316,7 +330,9 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 
   Both steps matter: `podman compose` talks to the machine's Docker API socket, which follows `--rootful`, not the default connection. Images and volumes live in a separate store per mode, so the next `up.ps1` downloads the images again. User-mode networking (`--user-mode-networking`) alone does **not** fix this.
 
-- **Worker stops on start with "Field '…' of index 'scrinium' is …, not …".** The index has a field whose type or analyzer the code no longer uses, and OpenSearch can't change a mapped field. Stop the Worker, run `dotnet run --project src/Scrinium.Worker -- rebuild-search-index` (see "Rebuilding the search index"), then start the Worker again.
+- **Worker logs "The search index mapping is out of date; index changes wait…".** The live index has a field whose type or analyzer the code no longer uses, and OpenSearch can't change a mapped field. Search still works, but new changes wait. Run a rebuild (see "Rebuilding the search index"); the Worker resumes by itself once it is building.
+- **Worker stops on start with "OpenSearch has an index named 'scrinium', which is now the alias's name".** The data is from before the alias (ADMIN-1). Reset the dev stack: `.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`.
+- **A rebuild fails with "The new index stayed yellow (the live index is green)".** The new index's replicas couldn't be placed. `GET /api/admin/search-cluster` says why for each unassigned shard; lower the replicas or add nodes, then rebuild again.
 - **Low memory.** OpenSearch and Keycloak heaps are capped (1 GiB / 512 MB); give the Podman machine at least 4 GB. If containers get killed, raise the machine's memory: `podman machine set --memory 4096` (while stopped).
 - **pgAdmin server login fails after changing `POSTGRES_USER`.** Update `Username` in [`pgadmin/servers.json`](pgadmin/servers.json) to match, then `.\docker\down.ps1` and `.\docker\up.ps1`.
 

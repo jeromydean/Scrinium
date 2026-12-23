@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
+using Scrinium.Core.Search;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Infrastructure.Search.OpenSearch;
@@ -69,6 +70,7 @@ public sealed class OpenSearchSearchService : ISearchService
   ];
 
   private readonly HttpClient _httpClient;
+  private readonly string _indexName;
   private readonly string _indexPath;
 
   /// <summary>Creates the service for one index.</summary>
@@ -81,6 +83,7 @@ public sealed class OpenSearchSearchService : ISearchService
     ArgumentNullException.ThrowIfNull(httpClient);
     ArgumentException.ThrowIfNullOrWhiteSpace(indexName);
     _httpClient = httpClient;
+    _indexName = indexName;
     _indexPath = Uri.EscapeDataString(indexName) + "/";
   }
 
@@ -284,20 +287,42 @@ public sealed class OpenSearchSearchService : ISearchService
     return distinct.Count == 0 ? null : Terms(field, distinct.Select(v => JsonValue.Create(v)));
   }
 
+  /// <summary>Writes the batch to the live index through the alias; see <see cref="UpdateAsync(SearchIndexBatch, IndexTargets, CancellationToken)"/>.</summary>
+  public Task UpdateAsync(SearchIndexBatch batch, CancellationToken ct = default) => UpdateAsync(batch, IndexTargets.LiveOnly, ct);
+
   /// <summary>
-  /// Writes the batch: one <c>_bulk</c> for the sheet documents to index and delete, then, when bundles
-  /// were deleted, a <c>_refresh</c> (so the query sees every sheet written so far) and one
+  /// Writes the batch: one <c>_bulk</c> for the sheet documents to index and delete (on the one index's path, or
+  /// on the node's <c>_bulk</c> with <c>_index</c> on every action when there are two), then, when bundles were
+  /// deleted, per index a <c>_refresh</c> (so the query sees every sheet written so far) and one
   /// <c>_delete_by_query</c> per bundle on <c>bundle_id</c>, routed to the bundle's shard. Any failure throws.
   /// </summary>
-  public async Task UpdateAsync(SearchIndexBatch batch, CancellationToken ct = default)
+  public async Task UpdateAsync(SearchIndexBatch batch, IndexTargets targets, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(batch);
+    ArgumentNullException.ThrowIfNull(targets);
 
-    string? body = OpenSearchBulk.BuildBody(batch);
+    List<string> indexes = [];
+    if (targets.Live)
+    {
+      indexes.Add(_indexName);
+    }
+
+    if (targets.RebuildIndex is { } rebuildIndex && !string.Equals(rebuildIndex, _indexName, StringComparison.Ordinal))
+    {
+      indexes.Add(rebuildIndex);
+    }
+
+    if (indexes.Count == 0)
+    {
+      return;
+    }
+
+    string? body = indexes.Count == 1 ? OpenSearchBulk.BuildBody(batch) : OpenSearchBulk.BuildBody(batch, indexes);
     if (body is not null)
     {
+      string url = indexes.Count == 1 ? IndexPath(indexes[0]) + "_bulk" : "_bulk";
       using (StringContent content = new(body, Encoding.UTF8, "application/x-ndjson"))
-      using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + "_bulk", content, ct))
+      using (HttpResponseMessage response = await _httpClient.PostAsync(url, content, ct))
       {
         response.EnsureSuccessStatusCode();
         OpenSearchBulk.ThrowIfAnyItemFailed(await response.Content.ReadAsStringAsync(ct));
@@ -310,16 +335,23 @@ public sealed class OpenSearchSearchService : ISearchService
       return;
     }
 
-    using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + "_refresh", null, ct))
+    foreach (string index in indexes)
     {
-      response.EnsureSuccessStatusCode();
-    }
+      string indexPath = IndexPath(index);
+      using (HttpResponseMessage response = await _httpClient.PostAsync(indexPath + "_refresh", null, ct))
+      {
+        response.EnsureSuccessStatusCode();
+      }
 
-    foreach (Identity bundleId in bundleDeletes)
-    {
-      await DeleteBundleSheetsAsync(bundleId, ct);
+      foreach (Identity bundleId in bundleDeletes)
+      {
+        await DeleteBundleSheetsAsync(indexPath, bundleId, ct);
+      }
     }
   }
+
+  private string IndexPath(string index) =>
+    string.Equals(index, _indexName, StringComparison.Ordinal) ? _indexPath : Uri.EscapeDataString(index) + "/";
 
   /// <summary>The <c>_delete_by_query</c> URL (relative to the index) that deletes a bundle's sheets.</summary>
   /// <exception cref="ArgumentNullException"><paramref name="bundleId"/> is null.</exception>
@@ -339,10 +371,10 @@ public sealed class OpenSearchSearchService : ISearchService
 
   // A version conflict means another write got there first (conflicts=proceed counts it and goes on);
   // any entry in "failures" means a sheet may still be in the index, so the message is retried.
-  private async Task DeleteBundleSheetsAsync(Identity bundleId, CancellationToken ct)
+  private async Task DeleteBundleSheetsAsync(string indexPath, Identity bundleId, CancellationToken ct)
   {
     using (StringContent content = new(BuildDeleteByQueryBody(bundleId).ToJsonString(), Encoding.UTF8, "application/json"))
-    using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + BuildDeleteByQueryUrl(bundleId), content, ct))
+    using (HttpResponseMessage response = await _httpClient.PostAsync(indexPath + BuildDeleteByQueryUrl(bundleId), content, ct))
     {
       response.EnsureSuccessStatusCode();
       using (JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)))

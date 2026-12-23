@@ -2,10 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Scrinium.Core.Audit;
+using Scrinium.Core.Health;
 using Scrinium.Core.Interfaces;
 using Scrinium.Infrastructure.Audit;
 using Scrinium.Infrastructure.Conversion.Gotenberg;
 using Scrinium.Infrastructure.Extraction.Tika;
+using Scrinium.Infrastructure.Health;
 using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Outbox;
@@ -124,8 +126,16 @@ public static class Program
     builder.Services.AddSingleton<PostgresNotifySignal>();
     builder.Services.AddSingleton<IOutboxSignal>(sp => sp.GetRequiredService<PostgresNotifySignal>());
     builder.Services.AddHostedService<NotifySignalListener>();
-    builder.Services.AddSingleton(OutboxWorkerId.Create(Environment.MachineName, Guid.NewGuid()));
+    OutboxWorkerId workerId = OutboxWorkerId.Create(Environment.MachineName, Guid.NewGuid());
+    builder.Services.AddSingleton(workerId);
     builder.Services.AddHostedService<ProcessingWorker>();
+
+    // 6. Health (ADMIN-1): the processing worker's heartbeat and checks.
+    builder.Services.AddScriniumHealth(builder.Configuration, ServiceKind.Processing, workerId.Value)
+      .AddPostgres()
+      .AddBlobStorage()
+      .AddTika(builder.Configuration.GetValue<string>("Extraction:Tika:BaseUrl") ?? string.Empty)
+      .AddGotenberg(builder.Configuration.GetValue<string>("Conversion:Gotenberg:BaseUrl") ?? string.Empty);
 
     using (IHost host = builder.Build())
     {

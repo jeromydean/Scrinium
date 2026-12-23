@@ -15,6 +15,6 @@ public static class StatusEndpoints
   private static async Task<IResult> GetIndexStatusAsync(HttpContext context, IIndexStatusService indexStatus)
   {
     IndexStatus status = await indexStatus.GetAsync(context.RequestAborted);
-    return Results.Ok(new IndexStatusResponse(status.PendingChanges, status.FailedChanges, status.UpToDate));
+    return Results.Ok(new IndexStatusResponse(status.PendingChanges, status.FailedChanges, status.UpToDate, status.NeedsRebuild));
   }
 }

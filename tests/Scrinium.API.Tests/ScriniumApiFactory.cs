@@ -16,6 +16,7 @@ using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Health;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
@@ -118,6 +119,12 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
   /// <summary>Replaces the search index (OpenSearch). Call <c>Reset()</c> before each test that sets it up or verifies it.</summary>
   public Mock<ISearchService> Search { get; } = new();
 
+  /// <summary>Replaces OpenSearch's index admin calls (ADMIN-1); unset calls return defaults.</summary>
+  public Mock<ISearchIndexAdmin> SearchAdmin { get; } = new();
+
+  /// <summary>Replaces OpenSearch's index and cluster reads (ADMIN-1); unset calls return defaults.</summary>
+  public Mock<ISearchClusterReader> SearchCluster { get; } = new();
+
   /// <summary>A context on the API's database, for assertions. Dispose it.</summary>
   public ScriniumDbContext CreateDbContext()
   {
@@ -171,6 +178,21 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
 
       services.RemoveAll<ISearchService>();
       services.AddSingleton(Search.Object);
+
+      services.RemoveAll<ISearchIndexAdmin>();
+      services.AddSingleton(SearchAdmin.Object);
+      services.RemoveAll<ISearchClusterReader>();
+      services.AddSingleton(SearchCluster.Object);
+
+      // The health checks answer healthy without calling PostgreSQL, OpenSearch, SeaweedFS or the identity provider.
+      FixedDependencyCheck.Replace(services);
+
+      // No heartbeat: it would write to the shared SQLite connection while a test uses it. Tests seed heartbeat rows.
+      foreach (ServiceDescriptor heartbeat in services.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(HeartbeatService)).ToList())
+      {
+        services.Remove(heartbeat);
+      }
+
 
       // A static configuration replaces Keycloak's discovery document: the issuer and signing
       // keys come from here, so the handler never fetches metadata over the network.

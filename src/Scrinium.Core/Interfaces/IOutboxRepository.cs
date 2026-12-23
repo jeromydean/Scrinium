@@ -15,15 +15,6 @@ public interface IOutboxRepository
   Task AddRangeAsync(IReadOnlyCollection<OutboxMessage> messages, CancellationToken ct = default);
 
   /// <summary>
-  /// Queues a <c>BundleIndexed</c> message for every bundle and a <c>SheetIndexed</c> message for every
-  /// sheet, saving <paramref name="batchSize"/> messages per transaction, each done by <paramref name="actor"/>.
-  /// Used by the search index rebuild.
-  /// </summary>
-  /// <returns>The number of messages queued (one per bundle plus one per sheet).</returns>
-  /// <exception cref="ArgumentNullException"><paramref name="actor"/> is null.</exception>
-  Task<int> AddIndexMessagesForAllAsync(int batchSize, Actor actor, CancellationToken ct = default);
-
-  /// <summary>
   /// Claims up to <paramref name="batchSize"/> of <paramref name="consumer"/>'s oldest pending deliveries
   /// that have failed fewer than <paramref name="maxAttempts"/> times and that no other Worker holds a
   /// live lease on, locking them for <paramref name="lease"/>. Deliveries another Worker is claiming at

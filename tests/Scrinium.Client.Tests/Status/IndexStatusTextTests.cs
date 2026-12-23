@@ -16,6 +16,14 @@ public class IndexStatusTextTests
     Assert.Equal((kind, text), IndexStatusText.For(new IndexStatus(pending, failed, pending == 0)));
   }
 
+  [Theory]
+  [InlineData(0, 0)]
+  [InlineData(12, 3)]
+  public void For_NeedsRebuild_SaysSoWhateverTheCounts(int pending, int failed)
+  {
+    Assert.Equal((IndexStatusKind.Failed, IndexStatusText.NeedsRebuild), IndexStatusText.For(new IndexStatus(pending, failed, pending == 0, NeedsRebuild: true)));
+  }
+
   [Fact]
   public void For_Null_ThrowsArgumentNullException()
   {

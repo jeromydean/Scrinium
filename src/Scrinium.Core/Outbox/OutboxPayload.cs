@@ -21,6 +21,15 @@ public static class OutboxPayload
     return JsonSerializer.Serialize(new EntityPayload(id.Value), SerializerOptions);
   }
 
+  /// <summary>Creates a payload from any record, serialized with web defaults (camelCase names).</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
+  public static string For<T>(T value)
+    where T : notnull
+  {
+    ArgumentNullException.ThrowIfNull(value);
+    return JsonSerializer.Serialize(value, SerializerOptions);
+  }
+
   /// <summary>Reads the entity identity from a payload created by <see cref="ForEntity"/>.</summary>
   /// <param name="payload">The JSON payload.</param>
   /// <param name="id">The parsed identity, or <c>null</c> when the payload is invalid.</param>

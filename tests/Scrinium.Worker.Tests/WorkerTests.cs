@@ -9,8 +9,11 @@ using Scrinium.Core.Constants;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
+using Scrinium.Core.Search;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Outbox;
+using Scrinium.Infrastructure.Search;
+using Scrinium.Worker.Handlers;
 
 namespace Scrinium.Worker.Tests;
 
@@ -27,6 +30,8 @@ public class WorkerTests
   private readonly Mock<IOutboxRepository> _outbox = new();
   private readonly Mock<IOutboxConsumer> _consumer = new();
   private readonly Mock<IOutboxRetention> _retention = new();
+  private readonly Mock<ISearchIndexRebuildRepository> _rebuilds = new();
+  private readonly SearchMappingState _mapping = new();
   private readonly RecordingLogger<Worker> _logger = new();
   private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 20, 9, 0, 0, TimeSpan.Zero));
   private readonly OutboxSignalLatch _signal;
@@ -37,7 +42,7 @@ public class WorkerTests
     _retention
       .Setup(r => r.RunAsync(It.IsAny<CancellationToken>()))
       .ReturnsAsync(new OutboxRetentionResult(0, 0));
-    _consumer.Setup(c => c.Name).Returns("indexer");
+    _consumer.Setup(c => c.Name).Returns(OutboxSubscriptions.SearchIndexer);
     _consumer
       .Setup(c => c.HandleBatchAsync(It.IsAny<IReadOnlyList<OutboxMessage>>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((IReadOnlyList<OutboxMessage> messages, CancellationToken _) => messages.Select(m => DeliveryOutcome.Success(m.Id)).ToList());
@@ -67,6 +72,65 @@ public class WorkerTests
     _outbox.Verify(
       r => r.ClaimAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
       Times.Never);
+  }
+
+  [Fact]
+  public async Task ExecuteAsync_SchemaReady_MarksTheMappingUpToDate()
+  {
+    CallCounter claims = SetupClaims();
+
+    await RunUntilAsync(() => claims.WaitForAsync(1));
+
+    Assert.Equal(SearchMappingStatus.UpToDate, _mapping.Status);
+  }
+
+  [Fact]
+  public async Task ExecuteAsync_MappingOutOfDate_KeepsRunningChecksAgainAndDispatchesNothingToTheIndexer()
+  {
+    CallCounter checks = CountSchemaChecks(_ => throw new SearchMappingOutOfDateException("Field 'bundle_id' changed."));
+
+    await RunUntilAsync(async () =>
+    {
+      await checks.WaitForAsync(1);
+      _signal.Set();
+      await checks.WaitForAsync(2);
+    });
+
+    Assert.Equal(SearchMappingStatus.OutOfDate, _mapping.Status);
+    Assert.Equal("Field 'bundle_id' changed.", _mapping.Problem);
+    _outbox.Verify(
+      r => r.ClaimAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
+      Times.Never);
+    Assert.Single(_logger.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("rebuilds the index", StringComparison.Ordinal));
+  }
+
+  [Fact]
+  public async Task ExecuteAsync_MappingOutOfDateWhileARebuildBuilds_DispatchesToTheIndexer()
+  {
+    CountSchemaChecks(_ => throw new SearchMappingOutOfDateException("Field 'bundle_id' changed."));
+    _rebuilds.Setup(r => r.GetActiveAsync(It.IsAny<CancellationToken>())).ReturnsAsync(TestRebuilds.InState(SearchIndexRebuildState.Building));
+    CallCounter claims = SetupClaims();
+
+    await RunUntilAsync(() => claims.WaitForAsync(1));
+
+    Assert.Equal(SearchMappingStatus.OutOfDate, _mapping.Status);
+  }
+
+  [Fact]
+  public async Task ExecuteAsync_MappingFixedByARebuild_ResumesDispatching()
+  {
+    CallCounter checks = CountSchemaChecks(call => call == 1 ? throw new SearchMappingOutOfDateException("Field 'bundle_id' changed.") : Task.CompletedTask);
+    CallCounter claims = SetupClaims();
+
+    await RunUntilAsync(async () =>
+    {
+      await checks.WaitForAsync(1);
+      _signal.Set();
+      await claims.WaitForAsync(1);
+    });
+
+    Assert.Equal(SearchMappingStatus.UpToDate, _mapping.Status);
+    Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("resume", StringComparison.Ordinal));
   }
 
   [Fact]
@@ -188,6 +252,15 @@ public class WorkerTests
     Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Error);
   }
 
+  private CallCounter CountSchemaChecks(Func<int, Task> answer)
+  {
+    CallCounter counter = new();
+    _schema
+      .Setup(s => s.EnsureSchemaAsync(It.IsAny<CancellationToken>()))
+      .Returns(() => answer(counter.Increment()));
+    return counter;
+  }
+
   private CallCounter CountRetentionRuns(OutboxRetentionResult result)
   {
     CallCounter counter = new();
@@ -227,7 +300,8 @@ public class WorkerTests
       services.GetRequiredService<IServiceScopeFactory>(),
       _signal,
       Options.Create(new OutboxOptions { BatchSize = BatchSize, PollInterval = PollInterval }),
-      _time))
+      _time,
+      _mapping))
     {
       await worker.StartAsync(CancellationToken.None);
       try
@@ -251,6 +325,9 @@ public class WorkerTests
     services.AddSingleton(_retention.Object);
     services.AddSingleton(Options.Create(new OutboxOptions { BatchSize = BatchSize, PollInterval = PollInterval }));
     services.AddSingleton(new OutboxWorkerId("test-worker"));
+    services.AddSingleton(_rebuilds.Object);
+    services.AddSingleton(_mapping);
+    services.AddScoped<IOutboxConsumerGate, SearchIndexerGate>();
     services.AddScoped<OutboxDispatcher>();
     return services.BuildServiceProvider();
   }

@@ -2,8 +2,10 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Time.Testing;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Search;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Search.OpenSearch;
@@ -16,6 +18,7 @@ namespace Scrinium.Containers.Tests;
 public sealed class OpenSearchIndexTests
 {
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 20, 9, 0, 0, TimeSpan.Zero);
+  private static readonly DateTimeOffset Now = new(2026, 12, 23, 9, 30, 0, TimeSpan.Zero);
 
   private readonly OpenSearchFixture _openSearch;
 
@@ -25,13 +28,17 @@ public sealed class OpenSearchIndexTests
   }
 
   [ContainerFact]
-  public async Task EnsureSchemaAsync_NoIndex_CreatesItStrictWithRoutingRequiredAndEveryField()
+  public async Task EnsureSchemaAsync_NoIndex_CreatesAConcreteIndexBehindTheAliasStrictWithRoutingRequiredAndEveryField()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     (HttpClient client, string index) = await NewIndexAsync(ct);
     using (client)
     {
-      await new OpenSearchIndexInitializer(client, index).EnsureSchemaAsync(ct);
+      await Initializer(client, index).EnsureSchemaAsync(ct);
+
+      OpenSearchIndexAdmin admin = new(client, index);
+      string? live = await admin.GetLiveIndexAsync(ct);
+      Assert.Equal(SearchIndexNames.Concrete(index, Now), live);
 
       JsonNode mappings = await GetMappingsAsync(client, index, ct);
       Assert.Equal("strict", mappings["dynamic"]?.GetValue<string>());
@@ -42,7 +49,7 @@ public sealed class OpenSearchIndexTests
   }
 
   [ContainerFact]
-  public async Task EnsureSchemaAsync_IndexLacksAField_AddsItAndKeepsTheOthers()
+  public async Task EnsureSchemaAsync_ConcreteIndexWithTheAliasName_ThrowsSayingResetTheDevStack()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     (HttpClient client, string index) = await NewIndexAsync(ct);
@@ -50,7 +57,22 @@ public sealed class OpenSearchIndexTests
     {
       await CreateIndexAsync(client, index, new JsonObject { [OpenSearchFields.BundleIdField] = new JsonObject { ["type"] = "keyword" } }, ct);
 
-      await new OpenSearchIndexInitializer(client, index).EnsureSchemaAsync(ct);
+      InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Initializer(client, index).EnsureSchemaAsync(ct));
+
+      Assert.Contains("Reset the dev stack", ex.Message, StringComparison.Ordinal);
+    }
+  }
+
+  [ContainerFact]
+  public async Task EnsureSchemaAsync_IndexLacksAField_AddsItAndKeepsTheOthers()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    (HttpClient client, string index) = await NewIndexAsync(ct);
+    using (client)
+    {
+      await CreateIndexAsync(client, index + "-20260101000000", new JsonObject { [OpenSearchFields.BundleIdField] = new JsonObject { ["type"] = "keyword" } }, ct, alias: index);
+
+      await Initializer(client, index).EnsureSchemaAsync(ct);
 
       JsonObject properties = Assert.IsType<JsonObject>((await GetMappingsAsync(client, index, ct))["properties"]);
       Assert.Equal("keyword", properties[OpenSearchFields.AccessTokensField]?["type"]?.GetValue<string>());
@@ -59,34 +81,18 @@ public sealed class OpenSearchIndexTests
   }
 
   [ContainerFact]
-  public async Task EnsureSchemaAsync_FieldWithAnotherType_ThrowsInvalidOperationException()
+  public async Task EnsureSchemaAsync_FieldWithAnotherType_ThrowsSearchMappingOutOfDateException()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     (HttpClient client, string index) = await NewIndexAsync(ct);
     using (client)
     {
       // What schemaless guessing would do: bundle_id as text, which collapse can't use.
-      await CreateIndexAsync(client, index, new JsonObject { [OpenSearchFields.BundleIdField] = new JsonObject { ["type"] = "text" } }, ct);
+      await CreateIndexAsync(client, index + "-20260101000000", new JsonObject { [OpenSearchFields.BundleIdField] = new JsonObject { ["type"] = "text" } }, ct, alias: index);
 
-      InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() => new OpenSearchIndexInitializer(client, index).EnsureSchemaAsync(ct));
+      SearchMappingOutOfDateException ex = await Assert.ThrowsAsync<SearchMappingOutOfDateException>(() => Initializer(client, index).EnsureSchemaAsync(ct));
 
-      Assert.Contains(OpenSearchFields.BundleIdField, ex.Message, StringComparison.Ordinal);
-    }
-  }
-
-  [ContainerFact]
-  public async Task ResetAsync_FieldWithAnotherType_RecreatesTheIndexWithTheCurrentMapping()
-  {
-    CancellationToken ct = TestContext.Current.CancellationToken;
-    (HttpClient client, string index) = await NewIndexAsync(ct);
-    using (client)
-    {
-      await CreateIndexAsync(client, index, new JsonObject { [OpenSearchFields.BundleIdField] = new JsonObject { ["type"] = "text" } }, ct);
-
-      await new OpenSearchIndexInitializer(client, index).ResetAsync(ct);
-
-      JsonObject properties = Assert.IsType<JsonObject>((await GetMappingsAsync(client, index, ct))["properties"]);
-      Assert.Equal("keyword", properties[OpenSearchFields.BundleIdField]?["type"]?.GetValue<string>());
+      Assert.Equal(OpenSearchFields.BundleIdField, ex.Field);
     }
   }
 
@@ -97,7 +103,7 @@ public sealed class OpenSearchIndexTests
     (HttpClient client, string index) = await NewIndexAsync(ct);
     using (client)
     {
-      await new OpenSearchIndexInitializer(client, index).EnsureSchemaAsync(ct);
+      await Initializer(client, index).EnsureSchemaAsync(ct);
       string body = JsonSerializer.Serialize(new { analyzer = OpenSearchMapping.FileNameAnalyzer, text = "Café_Invoice 2024-03 (copy) [v2].PDF" });
 
       using (StringContent content = new(body, Encoding.UTF8, "application/json"))
@@ -148,7 +154,7 @@ public sealed class OpenSearchIndexTests
     (HttpClient client, string index) = await NewIndexAsync(ct);
     using (client)
     {
-      await new OpenSearchIndexInitializer(client, index).EnsureSchemaAsync(ct);
+      await Initializer(client, index).EnsureSchemaAsync(ct);
       OpenSearchSearchService service = new(client, index);
       Identity bundleId = Identity.FromGuid(Guid.NewGuid());
 
@@ -174,7 +180,7 @@ public sealed class OpenSearchIndexTests
     using (client)
     {
       client.Timeout = TimeSpan.FromMinutes(5);
-      await new OpenSearchIndexInitializer(client, index, refreshInterval: "-1").EnsureSchemaAsync(ct);
+      await new OpenSearchIndexInitializer(client, index, new FakeTimeProvider(Now), refreshInterval: "-1").EnsureSchemaAsync(ct);
       string token = "user_count";
       await LoadSheetsAsync(client, index, bundles, token, ct);
       OpenSearchSearchService service = new(client, index);
@@ -235,6 +241,8 @@ public sealed class OpenSearchIndexTests
     }
   }
 
+  private static OpenSearchIndexInitializer Initializer(HttpClient client, string alias) => new(client, alias, new FakeTimeProvider(Now));
+
   // A client for the node and a fresh index name of this class; the index doesn't exist yet.
   private async Task<(HttpClient Client, string Index)> NewIndexAsync(CancellationToken ct)
   {
@@ -244,10 +252,15 @@ public sealed class OpenSearchIndexTests
 
   // A strict index with the application's settings (analyzers included) but only the given fields,
   // created by hand (not by the initializer).
-  private static async Task CreateIndexAsync(HttpClient client, string index, JsonObject properties, CancellationToken ct)
+  private static async Task CreateIndexAsync(HttpClient client, string index, JsonObject properties, CancellationToken ct, string? alias = null)
   {
     JsonObject body = OpenSearchMapping.BuildCreateIndexBody();
     body["mappings"] = new JsonObject { ["dynamic"] = "strict", ["properties"] = properties };
+    if (alias is not null)
+    {
+      body["aliases"] = new JsonObject { [alias] = new JsonObject() };
+    }
+
     using (StringContent content = new(body.ToJsonString(), Encoding.UTF8, "application/json"))
     using (HttpResponseMessage response = await client.PutAsync(Uri.EscapeDataString(index), content, ct))
     {
@@ -257,8 +270,9 @@ public sealed class OpenSearchIndexTests
 
   private static async Task<JsonNode> GetMappingsAsync(HttpClient client, string index, CancellationToken ct)
   {
-    JsonNode? root = JsonNode.Parse(await client.GetStringAsync(Uri.EscapeDataString(index) + "/_mapping", ct));
-    JsonNode? mappings = root?[index]?["mappings"];
+    // Keyed by the concrete index, also when asked through the alias.
+    JsonObject? root = JsonNode.Parse(await client.GetStringAsync(Uri.EscapeDataString(index) + "/_mapping", ct)) as JsonObject;
+    JsonNode? mappings = root is { Count: 1 } ? root.First().Value?["mappings"] : null;
     Assert.NotNull(mappings);
     return mappings;
   }

@@ -7,6 +7,12 @@ namespace Scrinium.Core.Tests;
 public class OutboxPayloadTests
 {
   [Fact]
+  public void For_Record_SerializesItWithCamelCaseNames()
+  {
+    Assert.Equal("""{"index":"scrinium-1","newReplicas":2}""", OutboxPayload.For(new { Index = "scrinium-1", NewReplicas = 2 }));
+  }
+
+  [Fact]
   public void ForEntity_RoundTrip_ReturnsSameId()
   {
     Identity id = Identity.FromGuid(Guid.NewGuid());

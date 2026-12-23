@@ -7,7 +7,7 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// <summary>
 /// Builds <c>_bulk</c> request bodies from a <see cref="SearchIndexBatch"/> and checks their responses.
 /// Every action carries <c>routing=bundleId</c>. A batch's bundle deletes are not in the bulk body: they
-/// need a <c>_delete_by_query</c> (see <see cref="OpenSearchSearchService.UpdateAsync"/>).
+/// need a <c>_delete_by_query</c> (see <see cref="OpenSearchSearchService.UpdateAsync(SearchIndexBatch, Core.Search.IndexTargets, CancellationToken)"/>).
 /// </summary>
 public static class OpenSearchBulk
 {
@@ -21,7 +21,27 @@ public static class OpenSearchBulk
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="batch"/> is null.</exception>
   /// <exception cref="ArgumentException">A document is both indexed and deleted.</exception>
-  public static string? BuildBody(SearchIndexBatch batch)
+  public static string? BuildBody(SearchIndexBatch batch) => Build(batch, [null]);
+
+  /// <summary>
+  /// Builds the NDJSON body for the node's <c>_bulk</c> that writes the batch to every index in
+  /// <paramref name="indexes"/> (ADMIN-1: the live alias and a rebuild's target): each action is repeated per
+  /// index with its <c>_index</c>. Returns <c>null</c> when the batch indexes and deletes no sheet document.
+  /// </summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  /// <exception cref="ArgumentException"><paramref name="indexes"/> is empty or has a blank name, or a document is both indexed and deleted.</exception>
+  public static string? BuildBody(SearchIndexBatch batch, IReadOnlyList<string> indexes)
+  {
+    ArgumentNullException.ThrowIfNull(indexes);
+    if (indexes.Count == 0 || indexes.Any(string.IsNullOrWhiteSpace))
+    {
+      throw new ArgumentException("Name at least one index, none blank.", nameof(indexes));
+    }
+
+    return Build(batch, [.. indexes.Distinct(StringComparer.Ordinal)]);
+  }
+
+  private static string? Build(SearchIndexBatch batch, IReadOnlyList<string?> indexes)
   {
     ArgumentNullException.ThrowIfNull(batch);
 
@@ -47,15 +67,18 @@ public static class OpenSearchBulk
     }
 
     StringBuilder body = new();
-    foreach ((string id, string routing, Dictionary<string, object> document) in documents)
+    foreach (string? index in indexes)
     {
-      AppendLine(body, new { index = new BulkTarget(id, routing) });
-      AppendLine(body, document);
-    }
+      foreach ((string id, string routing, Dictionary<string, object> document) in documents)
+      {
+        AppendLine(body, new { index = new BulkTarget(index, id, routing) });
+        AppendLine(body, document);
+      }
 
-    foreach ((string id, string routing) in deletes.Distinct())
-    {
-      AppendLine(body, new { delete = new BulkTarget(id, routing) });
+      foreach ((string id, string routing) in deletes.Distinct())
+      {
+        AppendLine(body, new { delete = new BulkTarget(index, id, routing) });
+      }
     }
 
     return body.ToString();
@@ -116,14 +139,16 @@ public static class OpenSearchBulk
     string reason = result.TryGetProperty("error", out JsonElement error)
       ? error.ValueKind == JsonValueKind.Object && error.TryGetProperty("reason", out JsonElement r) ? r.ToString() : error.ToString()
       : "no reason given";
-    return action + " " + id + " (" + status + "): " + reason;
+    string index = result.TryGetProperty("_index", out JsonElement indexElement) ? " in " + indexElement : string.Empty;
+    return action + " " + id + index + " (" + status + "): " + reason;
   }
 
   private static void AppendLine(StringBuilder body, object value) =>
     body.Append(JsonSerializer.Serialize(value)).Append('\n');
 
-  // Serialized as {"_id":"…","routing":"…"}.
+  // Serialized as {"_index":"…","_id":"…","routing":"…"}, without _index when the body is sent to an index's own _bulk.
   private sealed record BulkTarget(
+    [property: System.Text.Json.Serialization.JsonPropertyName("_index"), System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Index,
     [property: System.Text.Json.Serialization.JsonPropertyName("_id")] string Id,
     [property: System.Text.Json.Serialization.JsonPropertyName("routing")] string Routing);
 }

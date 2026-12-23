@@ -268,27 +268,6 @@ public sealed class OpenSearchSearchTests
   }
 
   [ContainerFact]
-  public async Task ResetAsync_IndexedCore_EmptiesTheCore()
-  {
-    CancellationToken ct = TestContext.Current.CancellationToken;
-    using (HttpClient client = await ClientAsync(ct))
-    {
-      OpenSearchSearchService service = new(client, _index);
-      TestBundle bundle = TestBundle.Create([_token], "Page about " + _word, "More");
-      await service.UpdateAsync(bundle.Batch, ct);
-      await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
-
-      await new OpenSearchIndexInitializer(client, _index).ResetAsync(ct);
-
-      // The reset deletes and recreates the index, so it is empty at once.
-      using (JsonDocument doc = JsonDocument.Parse(await client.GetStringAsync(Uri.EscapeDataString(_index) + "/_count", ct)))
-      {
-        Assert.Equal(0, doc.RootElement.GetProperty("count").GetInt64());
-      }
-    }
-  }
-
-  [ContainerFact]
   public async Task SearchSheetsAsync_EachSort_OrdersTheBundlesAndPagesInThatOrder()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
@@ -917,7 +896,7 @@ public sealed class OpenSearchSearchTests
     return result;
   }
 
-  // The class's index with the application's mapping (EnsureSchemaAsync changes nothing after the first call).
+  // The class's alias with the application's mapping behind it (EnsureSchemaAsync changes nothing after the first call).
   private async Task<HttpClient> ClientAsync(CancellationToken ct)
   {
     OpenSearchTestIndex index = await _openSearch.IndexForAsync(GetType(), ct);
@@ -925,7 +904,7 @@ public sealed class OpenSearchSearchTests
     HttpClient client = index.CreateClient();
     try
     {
-      await new OpenSearchIndexInitializer(client, _index).EnsureSchemaAsync(ct);
+      await new OpenSearchIndexInitializer(client, _index, TimeProvider.System).EnsureSchemaAsync(ct);
       return client;
     }
     catch

@@ -9,6 +9,12 @@ namespace Scrinium.Core.Uploads;
 /// <param name="OldestPendingAt">The creation time of the oldest pending delivery (UTC), or <c>null</c> when none is pending.</param>
 public sealed record IndexStatus(int PendingChanges, int FailedChanges, DateTime? OldestPendingAt)
 {
+  /// <summary>
+  /// <c>true</c> when the live index's mapping is out of date (ADMIN-1): new changes wait until an admin
+  /// rebuilds the index.
+  /// </summary>
+  public bool NeedsRebuild { get; init; }
+
   /// <summary><c>true</c> when no change waits for the index.</summary>
   public bool UpToDate => PendingChanges == 0;
 

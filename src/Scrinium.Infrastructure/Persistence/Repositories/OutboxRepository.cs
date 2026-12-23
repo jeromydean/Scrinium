@@ -57,44 +57,6 @@ public sealed class OutboxRepository : IOutboxRepository
     await _dbContext.SaveChangesAsync(ct);
   }
 
-  public async Task<int> AddIndexMessagesForAllAsync(int batchSize, Actor actor, CancellationToken ct = default)
-  {
-    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-    ArgumentNullException.ThrowIfNull(actor);
-
-    // Ids only: a million sheets is a few dozen MB, far less than loading the sheets.
-    List<Identity> bundleIds = await _dbContext.Bundles.AsNoTracking().Select(b => b.Id).ToListAsync(ct);
-    List<SheetInBundle> sheets = await _dbContext.Sheets.AsNoTracking().Select(s => new SheetInBundle(s.Id, s.BundleId)).ToListAsync(ct);
-
-    // Bundles first, so a fresh index has the documents the sheets join to as early as possible.
-    IEnumerable<(string Type, string Payload)> events = bundleIds
-      .Select(id => (OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(id)))
-      .Concat(sheets.Select(s => (OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(s.SheetId, s.BundleId))));
-
-    foreach ((string Type, string Payload)[] batch in events.Chunk(batchSize))
-    {
-      DateTimeOffset now = _timeProvider.GetUtcNow();
-      List<OutboxMessage> messages = batch
-        .Select(e => new OutboxMessage(_idGenerator.NewId(), e.Type, e.Payload, now.UtcDateTime, actor, now))
-        .ToList();
-      await _dbContext.OutboxMessages.AddRangeAsync(messages, ct);
-      await _dbContext.SaveChangesAsync(ct);
-
-      // Stop tracking the saved batch so memory stays flat across batches.
-      foreach (OutboxMessage message in messages)
-      {
-        foreach (OutboxDelivery delivery in message.Deliveries)
-        {
-          _dbContext.Entry(delivery).State = EntityState.Detached;
-        }
-
-        _dbContext.Entry(message).State = EntityState.Detached;
-      }
-    }
-
-    return bundleIds.Count + sheets.Count;
-  }
-
   public async Task<IReadOnlyList<OutboxMessage>> ClaimAsync(string consumer, string worker, int batchSize, int maxAttempts, TimeSpan lease, CancellationToken ct = default)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(consumer);

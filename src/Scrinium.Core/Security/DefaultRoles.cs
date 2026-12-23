@@ -11,7 +11,7 @@ public static class DefaultRoles
 
   /// <summary>Runs the system: sees and retries everyone's uploads; never reads content it has no ACL entry for.</summary>
   public static RoleDefinition SystemAdministrator { get; } =
-    new("system-admin", "System administrator", Set(Permissions.UploadsViewAll, Permissions.UploadsRetryAll, Permissions.SystemHealth));
+    new("system-admin", "System administrator", Set(Permissions.UploadsViewAll, Permissions.UploadsRetryAll, Permissions.SystemHealth, Permissions.SystemMaintain));
 
   /// <summary>Manages access: repairs any bundle's ACL and manages role mappings.</summary>
   public static RoleDefinition AccessAdministrator { get; } =

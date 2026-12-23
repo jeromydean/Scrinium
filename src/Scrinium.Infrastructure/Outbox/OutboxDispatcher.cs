@@ -21,6 +21,7 @@ public sealed partial class OutboxDispatcher
 
   private readonly IOutboxRepository _outboxRepository;
   private readonly IReadOnlyList<IOutboxConsumer> _consumers;
+  private readonly IReadOnlyList<IOutboxConsumerGate> _gates;
   private readonly OutboxOptions _options;
   private readonly OutboxWorkerId _workerId;
   private readonly ILogger<OutboxDispatcher> _logger;
@@ -28,24 +29,27 @@ public sealed partial class OutboxDispatcher
   public OutboxDispatcher(
     IOutboxRepository outboxRepository,
     IEnumerable<IOutboxConsumer> consumers,
+    IEnumerable<IOutboxConsumerGate> gates,
     IOptions<OutboxOptions> options,
     OutboxWorkerId workerId,
     ILogger<OutboxDispatcher> logger)
   {
     ArgumentNullException.ThrowIfNull(outboxRepository);
     ArgumentNullException.ThrowIfNull(consumers);
+    ArgumentNullException.ThrowIfNull(gates);
     ArgumentNullException.ThrowIfNull(options);
     ArgumentNullException.ThrowIfNull(workerId);
     ArgumentNullException.ThrowIfNull(logger);
 
     _outboxRepository = outboxRepository;
     _consumers = consumers.ToList();
+    _gates = gates.ToList();
     _options = options.Value;
     _workerId = workerId;
     _logger = logger;
   }
 
-  /// <summary>Claims and processes up to one batch for each consumer.</summary>
+  /// <summary>Claims and processes up to one batch for each consumer whose gates (<see cref="IOutboxConsumerGate"/>) are all open.</summary>
   /// <returns><c>true</c> when any consumer's claim filled the batch, so more work is likely waiting.</returns>
   public async Task<bool> DispatchBatchAsync(CancellationToken ct)
   {
@@ -53,6 +57,11 @@ public sealed partial class OutboxDispatcher
     foreach (IOutboxConsumer consumer in _consumers)
     {
       ct.ThrowIfCancellationRequested();
+      if (!await IsOpenAsync(consumer.Name, ct))
+      {
+        continue;
+      }
+
       IReadOnlyList<OutboxMessage> messages = await _outboxRepository.ClaimAsync(
         consumer.Name, _workerId.Value, _options.BatchSize, MaxAttempts, _options.LeaseDuration, ct);
       if (messages.Count == 0)
@@ -68,6 +77,19 @@ public sealed partial class OutboxDispatcher
     }
 
     return anyFull;
+  }
+
+  private async Task<bool> IsOpenAsync(string consumer, CancellationToken ct)
+  {
+    foreach (IOutboxConsumerGate gate in _gates)
+    {
+      if (string.Equals(gate.Consumer, consumer, StringComparison.Ordinal) && !await gate.IsOpenAsync(ct))
+      {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   private async Task<IReadOnlyList<DeliveryOutcome>> HandleAsync(IOutboxConsumer consumer, IReadOnlyList<OutboxMessage> messages, CancellationToken ct)

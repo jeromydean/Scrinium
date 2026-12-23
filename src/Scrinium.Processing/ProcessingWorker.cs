@@ -3,6 +3,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Scrinium.Core.Interfaces;
+using Scrinium.Infrastructure.Health;
 using Scrinium.Infrastructure.Outbox;
 using Scrinium.Infrastructure.Services.Processing;
 
@@ -21,6 +22,7 @@ public sealed partial class ProcessingWorker : BackgroundService
   private readonly IOutboxSignal _signal;
   private readonly OutboxWorkerId _workerId;
   private readonly ProcessingOptions _options;
+  private readonly CurrentWork _work;
   private readonly ILogger<ProcessingWorker> _logger;
 
   public ProcessingWorker(
@@ -28,17 +30,20 @@ public sealed partial class ProcessingWorker : BackgroundService
     IOutboxSignal signal,
     OutboxWorkerId workerId,
     IOptions<ProcessingOptions> options,
+    CurrentWork work,
     ILogger<ProcessingWorker> logger)
   {
     ArgumentNullException.ThrowIfNull(scopeFactory);
     ArgumentNullException.ThrowIfNull(signal);
     ArgumentNullException.ThrowIfNull(workerId);
     ArgumentNullException.ThrowIfNull(options);
+    ArgumentNullException.ThrowIfNull(work);
     ArgumentNullException.ThrowIfNull(logger);
     _scopeFactory = scopeFactory;
     _signal = signal;
     _workerId = workerId;
     _options = options.Value;
+    _work = work;
     _logger = logger;
   }
 
@@ -56,6 +61,8 @@ public sealed partial class ProcessingWorker : BackgroundService
       bool claimed = false;
       try
       {
+        // Counted for the heartbeat while the slot claims and works (a claim that finds nothing takes milliseconds).
+        using (_work.BeginJob())
         using (IServiceScope scope = _scopeFactory.CreateScope())
         {
           // Requested renditions first: someone is waiting for them, and they are quick (RENDER-1).

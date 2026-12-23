@@ -1,51 +1,97 @@
 using Microsoft.Extensions.Logging;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Search;
 
 namespace Scrinium.Infrastructure.Search;
 
 /// <summary>
-/// Rebuilds the search index from PostgreSQL: empties the index and brings its schema up to date, then
-/// queues every sheet for indexing through the outbox. Run it with the normal Worker stopped; starting
-/// the Worker afterwards indexes the queued bundles and sheets.
+/// The <c>rebuild-search-index</c> command (ADMIN-1): asks for a rebuild with the live index's settings (or joins
+/// the one already active) and runs it in this process with <see cref="SearchIndexRebuildRunner"/>. A running Worker
+/// may hold it instead (the lease keeps them apart); then this follows its progress until it ends.
 /// </summary>
 public sealed partial class SearchIndexRebuilder
 {
-  /// <summary>Outbox messages saved per transaction.</summary>
-  public const int BatchSize = 1000;
+  /// <summary>How often a rebuild held by another process is checked.</summary>
+  public static readonly TimeSpan FollowInterval = TimeSpan.FromSeconds(2);
 
-  private readonly ISearchSchemaInitializer _schema;
-  private readonly IOutboxRepository _outbox;
-  private readonly IRequestOrigin _origin;
+  private readonly SearchIndexRebuildRequester _requester;
+  private readonly ISearchIndexRebuildRepository _rebuilds;
+  private readonly SearchIndexRebuildRunner _runner;
+  private readonly TimeProvider _timeProvider;
   private readonly ILogger<SearchIndexRebuilder> _logger;
 
-  public SearchIndexRebuilder(ISearchSchemaInitializer schema, IOutboxRepository outbox, IRequestOrigin origin, ILogger<SearchIndexRebuilder> logger)
+  /// <summary>Creates the command.</summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  public SearchIndexRebuilder(
+    SearchIndexRebuildRequester requester,
+    ISearchIndexRebuildRepository rebuilds,
+    SearchIndexRebuildRunner runner,
+    TimeProvider timeProvider,
+    ILogger<SearchIndexRebuilder> logger)
   {
-    ArgumentNullException.ThrowIfNull(schema);
-    ArgumentNullException.ThrowIfNull(outbox);
-    ArgumentNullException.ThrowIfNull(origin);
+    ArgumentNullException.ThrowIfNull(requester);
+    ArgumentNullException.ThrowIfNull(rebuilds);
+    ArgumentNullException.ThrowIfNull(runner);
+    ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(logger);
-    _schema = schema;
-    _outbox = outbox;
-    _origin = origin;
+    _requester = requester;
+    _rebuilds = rebuilds;
+    _runner = runner;
+    _timeProvider = timeProvider;
     _logger = logger;
   }
 
-  /// <summary>Empties and resets the index, then queues every bundle and sheet. Nothing is queued when the reset fails.</summary>
-  /// <param name="ct">Cancels the rebuild.</param>
-  /// <returns>The number of bundles and sheets queued.</returns>
-  public async Task<int> RebuildAsync(CancellationToken ct = default)
+  /// <summary>Requests (or joins) a rebuild and runs or follows it to its end.</summary>
+  /// <param name="worker">This process's lease owner.</param>
+  /// <param name="ct">Stops the command; a rebuild it was running is left for the next claimer.</param>
+  /// <returns>How the rebuild ended.</returns>
+  /// <exception cref="ArgumentException"><paramref name="worker"/> is blank.</exception>
+  public async Task<SearchIndexRebuild> RebuildAsync(string worker, CancellationToken ct = default)
   {
-    LogResetting(_logger);
-    await _schema.ResetAsync(ct);
+    ArgumentException.ThrowIfNullOrWhiteSpace(worker);
 
-    int queued = await _outbox.AddIndexMessagesForAllAsync(BatchSize, await _origin.GetActorAsync(ct), ct);
-    LogQueued(_logger, queued);
-    return queued;
+    SearchIndexRebuild? rebuild = await _requester.RequestAsync(null, null, ct);
+    if (rebuild is null)
+    {
+      rebuild = await _rebuilds.GetActiveAsync(ct);
+      if (rebuild is null)
+      {
+        // The active one ended between the two reads: ask again.
+        rebuild = await _requester.RequestAsync(null, null, ct)
+          ?? throw new InvalidOperationException("Another rebuild started at the same time; run the command again.");
+      }
+      else
+      {
+        LogJoined(_logger, rebuild.Id.Value);
+      }
+    }
+
+    while (true)
+    {
+      SearchIndexRebuild? claimed = await _rebuilds.ClaimAsync(worker, SearchIndexRebuildRunner.Lease, ct);
+      if (claimed is not null && claimed.Id == rebuild.Id)
+      {
+        await _runner.RunAsync(claimed, worker, ct);
+      }
+      else
+      {
+        await Task.Delay(FollowInterval, _timeProvider, ct);
+      }
+
+      SearchIndexRebuild current = await _rebuilds.GetAsync(rebuild.Id, ct)
+        ?? throw new InvalidOperationException("Rebuild " + rebuild.Id.Value + " disappeared.");
+      if (!current.IsActive)
+      {
+        return current;
+      }
+
+      LogProgress(_logger, current.State, current.Done, current.Total);
+    }
   }
 
-  [LoggerMessage(Level = LogLevel.Information, Message = "Emptying the search index and resetting its schema.")]
-  private static partial void LogResetting(ILogger logger);
+  [LoggerMessage(Level = LogLevel.Information, Message = "A rebuild ({Id}) was already active; this command joins it")]
+  private static partial void LogJoined(ILogger logger, Guid id);
 
-  [LoggerMessage(Level = LogLevel.Information, Message = "Queued {Count} bundles and sheets for indexing.")]
-  private static partial void LogQueued(ILogger logger, int count);
+  [LoggerMessage(Level = LogLevel.Information, Message = "Rebuild {State}: {Done} of {Total} sheets copied")]
+  private static partial void LogProgress(ILogger logger, SearchIndexRebuildState state, long done, long total);
 }

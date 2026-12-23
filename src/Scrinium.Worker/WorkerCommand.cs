@@ -18,8 +18,9 @@ public sealed record WorkerCommand(WorkerCommandKind Kind, IReadOnlyList<string>
     """
     Usage: Scrinium.Worker [command] [host options]
       (no command)            Run the Worker: process the outbox and keep the search index in sync.
-      rebuild-search-index    Empty the search index, update its schema and queue every sheet for
-                              indexing, then exit. Stop the normal Worker first.
+      rebuild-search-index    Rebuild the search index into a new index with the live index's
+                              settings, move the alias to it, then exit. Search keeps working,
+                              and a running Worker may take the rebuild over.
     """;
 
   /// <summary>Parses the process arguments.</summary>

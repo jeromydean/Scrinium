@@ -183,68 +183,6 @@ public sealed class OutboxRepositoryTests : IDisposable
       () => _repository.ClaimAsync(Consumer, WorkerA, 10, 5, TimeSpan.Zero, TestContext.Current.CancellationToken));
   }
 
-  [Fact]
-  public async Task AddIndexMessagesForAllAsync_AcrossSeveralBatches_QueuesOneEventPerBundleAndPerSheet()
-  {
-    (Identity bundleId, List<Identity> sheetIds) = AddBundleWithSheets(4);
-
-    int queued = await _repository.AddIndexMessagesForAllAsync(2, TestActors.System, TestContext.Current.CancellationToken);
-
-    Assert.Equal(5, queued);
-    List<OutboxMessage> messages = _database.Context.OutboxMessages.ToList();
-    OutboxMessage bundleEvent = Assert.Single(messages, m => m.Type == OutboxMessageTypes.BundleIndexed);
-    Assert.Equal(OutboxPayload.ForEntity(bundleId), bundleEvent.Payload);
-    List<string> sheetPayloads = messages.Where(m => m.Type == OutboxMessageTypes.SheetIndexed).Select(m => m.Payload).ToList();
-    Assert.Equal(sheetIds.Select(id => OutboxPayload.ForSheet(id, bundleId)).Order(), sheetPayloads.Order());
-  }
-
-  [Fact]
-  public async Task AddIndexMessagesForAllAsync_AcrossSeveralBatches_SavesASearchIndexerDeliveryPerMessage()
-  {
-    AddBundleWithSheets(4);
-
-    await _repository.AddIndexMessagesForAllAsync(2, TestActors.System, TestContext.Current.CancellationToken);
-
-    List<OutboxDelivery> deliveries = await _database.Context.OutboxDeliveries.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
-    Assert.Equal(5, deliveries.Count);
-    Assert.All(deliveries, d => Assert.Equal(Consumer, d.Consumer));
-    Assert.Equal(5, deliveries.Select(d => d.MessageId).Distinct().Count());
-  }
-
-  [Fact]
-  public async Task AddIndexMessagesForAllAsync_AcrossSeveralBatches_TakesIdsFromTheGeneratorTimeFromTheClockAndTheGivenActor()
-  {
-    AddBundleWithSheets(2);
-
-    await _repository.AddIndexMessagesForAllAsync(2, TestActors.System, TestContext.Current.CancellationToken);
-
-    List<OutboxMessage> messages = await _database.Context.OutboxMessages.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
-    Assert.Equal(
-      [SequentialIdGenerator.Expected(1), SequentialIdGenerator.Expected(2), SequentialIdGenerator.Expected(3)],
-      messages.Select(m => m.Id).OrderBy(id => id.Value));
-    Assert.All(messages, m => Assert.Equal(Now.UtcDateTime, m.CreatedAt));
-    Assert.All(messages, m => TestActors.AssertRecorded(TestActors.System, Now, m));
-  }
-
-  [Fact]
-  public async Task AddIndexMessagesForAllAsync_NothingStored_QueuesNothing()
-  {
-    int queued = await _repository.AddIndexMessagesForAllAsync(1000, TestActors.System, TestContext.Current.CancellationToken);
-
-    Assert.Equal(0, queued);
-    Assert.Empty(_database.Context.OutboxMessages);
-    Assert.Empty(_database.Context.OutboxDeliveries);
-  }
-
-  [Theory]
-  [InlineData(0)]
-  [InlineData(-1)]
-  public async Task AddIndexMessagesForAllAsync_BatchSizeNotPositive_ThrowsArgumentOutOfRangeException(int batchSize)
-  {
-    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-      () => _repository.AddIndexMessagesForAllAsync(batchSize, TestActors.System, TestContext.Current.CancellationToken));
-  }
-
   public void Dispose() => _database.Dispose();
 
   private async Task<OutboxMessage> AddAsync()

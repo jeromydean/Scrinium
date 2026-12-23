@@ -1,6 +1,6 @@
 # Skewed scans get no OCR text
 
-Investigation of 2026-12-22. **Status:** findings and a proposed design; nothing is implemented. **PLAN item:** none yet. Suggested: **ING-10** "Deskew pages before OCR" under "3. Ingestion" (ING-9 is taken). The decisions the user has to make before the work starts are listed under "Decisions for the user".
+Investigation of 2026-12-22. **Status:** findings and a proposed design; nothing is implemented. **PLAN item:** **ING-10** "Deskew pages before OCR" under "3. Ingestion" (added 2026-12-23). The decisions the user has to make before the work starts are listed under "Decisions for the user".
 
 A future session implementing this should read this whole file, then write `docs/tasks/ING-10.md` from `docs/TASK_TEMPLATE.md` and stop for review, as AGENTS.md "Plan tracking" says.
 

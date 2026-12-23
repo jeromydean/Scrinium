@@ -270,37 +270,6 @@ public sealed class RepositoryTests
   }
 
   [ContainerFact]
-  public async Task OutboxRepositoryAddIndexMessagesForAllAsync_BundlesAndSheetsAcrossBatches_QueuesOneMessageWithADeliveryEach()
-  {
-    CancellationToken ct = TestContext.Current.CancellationToken;
-    PostgresTestDatabase database = await DatabaseAsync(ct);
-    Seeded seeded = await AddBundleAsync(database, pages: 5, ["user_test-a"], ct);
-
-    int queued;
-    int expected;
-    await using (ScriniumDbContext context = database.CreateContext())
-    {
-      expected = await context.Sheets.CountAsync(ct) + await context.Bundles.CountAsync(ct);
-      queued = await new OutboxRepository(context, new UuidV7IdGenerator(_time), _time).AddIndexMessagesForAllAsync(2, TestActors.System, ct);
-    }
-
-    // The class's other tests add bundles and sheets to the same database; every one is queued.
-    Assert.Equal(expected, queued);
-    await using (ScriniumDbContext context = database.CreateContext())
-    {
-      List<OutboxMessage> messages = await context.OutboxMessages.AsNoTracking().Include(m => m.Deliveries).ToListAsync(ct);
-      OutboxMessage bundleMessage = Assert.Single(messages, m => m.Type == OutboxMessageTypes.BundleIndexed && EntityIdOf(m) == seeded.Bundle.Id);
-      Assert.All(seeded.Sheets, sheet =>
-      {
-        OutboxMessage message = Assert.Single(messages, m => m.Type == OutboxMessageTypes.SheetIndexed && SheetKeyOf(m) == new SheetDocumentKey(seeded.Bundle.Id, sheet.Id));
-        Assert.Equal(Now.UtcDateTime, message.CreatedAt);
-        Assert.Equal(OutboxSubscriptions.SearchIndexer, Assert.Single(message.Deliveries).Consumer);
-      });
-      Assert.Equal(OutboxSubscriptions.SearchIndexer, Assert.Single(bundleMessage.Deliveries).Consumer);
-    }
-  }
-
-  [ContainerFact]
   public async Task SourceFileRepositoryAddAsync_SecondConversionOfTheSameOriginal_IsRefusedByTheUniqueIndex()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;

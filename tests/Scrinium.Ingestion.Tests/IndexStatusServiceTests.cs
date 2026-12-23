@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
+using Scrinium.Core.Health;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
 using Scrinium.Core.Uploads;
@@ -62,6 +63,30 @@ public sealed class IndexStatusServiceTests : IDisposable
     Assert.Equal(1, (await GetAsync()).PendingChanges);
   }
 
+  [Fact]
+  public async Task GetAsync_NewestRunningWorkerReportsTheMappingOutOfDate_NeedsRebuild()
+  {
+    await AddHeartbeatAsync("old", Start.AddMinutes(-2), CheckStatus.Healthy);
+    await AddHeartbeatAsync("new", Start.AddMinutes(-1), CheckStatus.Unhealthy);
+
+    Assert.True((await GetAsync()).NeedsRebuild);
+  }
+
+  [Fact]
+  public async Task GetAsync_NewerOutOfDateReportCameFromAStoppedWorker_IgnoresIt()
+  {
+    await AddHeartbeatAsync("running", Start.AddMinutes(-2), CheckStatus.Healthy);
+    await AddHeartbeatAsync("stopped", Start.AddMinutes(-1), CheckStatus.Unhealthy, stopped: true);
+
+    Assert.False((await GetAsync()).NeedsRebuild);
+  }
+
+  [Fact]
+  public async Task GetAsync_NoWorkerHeartbeats_DoesNotNeedARebuild()
+  {
+    Assert.False((await GetAsync()).NeedsRebuild);
+  }
+
   public void Dispose()
   {
     _cache.Dispose();
@@ -78,5 +103,19 @@ public sealed class IndexStatusServiceTests : IDisposable
     await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
     Db.ChangeTracker.Clear();
     return id;
+  }
+
+  private async Task AddHeartbeatAsync(string id, DateTime seenAt, CheckStatus mapping, bool stopped = false)
+  {
+    HeartbeatReport report = new(id, ServiceKind.Worker, "host", "1.0.0", Start.AddHours(-1), seenAt, "m", [new CheckedDependency(DependencyCheckNames.IndexMapping, mapping, TimeSpan.Zero, "Checked.", CheckedDependency.NoData)], null);
+    ServiceHeartbeat heartbeat = ServiceHeartbeat.Create(report, seenAt);
+    if (stopped)
+    {
+      heartbeat.MarkStopped(seenAt);
+    }
+
+    Db.ServiceHeartbeats.Add(heartbeat);
+    await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    Db.ChangeTracker.Clear();
   }
 }

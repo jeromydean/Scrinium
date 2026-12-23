@@ -6,8 +6,10 @@ using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
+using Scrinium.Core.Search;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Search;
 using Scrinium.Worker.Handlers;
 
 namespace Scrinium.Worker.Tests;
@@ -27,7 +29,10 @@ public class SearchIndexConsumerTests
   private readonly Mock<ISourceFileRepository> _files = new();
   private readonly Mock<ISearchService> _search = new();
   private readonly Mock<IIndexWriteLock> _writeLock = new();
+  private readonly Mock<ISearchIndexRebuildRepository> _rebuilds = new();
+  private readonly SearchMappingState _mapping = new();
   private readonly List<SearchIndexBatch> _updates = [];
+  private readonly List<IndexTargets> _targets = [];
   private readonly List<IReadOnlyCollection<Identity>> _lockedKeys = [];
   private readonly List<string> _steps = [];
   private readonly SearchIndexConsumer _consumer;
@@ -51,13 +56,20 @@ public class SearchIndexConsumerTests
     _files.Setup(r => r.GetMetadataForFilesAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((IReadOnlyCollection<Identity> ids, CancellationToken _) =>
         (IReadOnlyDictionary<Identity, IReadOnlyList<SourceFileMetadata>>)ids.Where(_metadataRows.ContainsKey).ToDictionary(id => id, id => _metadataRows[id]));
-    _search.Setup(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<CancellationToken>()))
-      .Callback<SearchIndexBatch, CancellationToken>((batch, _) =>
+    _search.Setup(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<IndexTargets>(), It.IsAny<CancellationToken>()))
+      .Callback<SearchIndexBatch, IndexTargets, CancellationToken>((batch, targets, _) =>
       {
         _steps.Add("update");
         _updates.Add(batch);
+        _targets.Add(targets);
       })
       .Returns(Task.CompletedTask);
+    _rebuilds.Setup(r => r.GetActiveAsync(It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() =>
+      {
+        _steps.Add("rebuild");
+        return null;
+      });
     _writeLock.Setup(l => l.AcquireAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((IReadOnlyCollection<Identity> keys, CancellationToken _) =>
       {
@@ -65,7 +77,8 @@ public class SearchIndexConsumerTests
         _lockedKeys.Add(keys.ToList());
         return new RecordingRelease(_steps);
       });
-    _consumer = new SearchIndexConsumer(_sheets.Object, _bundles.Object, _files.Object, _search.Object, _writeLock.Object, NullLogger<SearchIndexConsumer>.Instance);
+    _mapping.SetUpToDate();
+    _consumer = CreateConsumer();
   }
 
   [Fact]
@@ -316,7 +329,7 @@ public class SearchIndexConsumerTests
 
     await HandleAsync(Indexed(sheet), Indexed(sheet), BundleEvent(otherBundle));
 
-    Assert.Equal(["acquire", "read", "update", "release"], _steps);
+    Assert.Equal(["acquire", "read", "rebuild", "update", "release"], _steps);
     Assert.Equal([sheet.Id, otherBundle], Assert.Single(_lockedKeys));
   }
 
@@ -326,14 +339,14 @@ public class SearchIndexConsumerTests
     Sheet sheet = AddSheet(AddBundle(), AddOriginal("a.pdf"));
     using (CancellationTokenSource cts = new())
     {
-      _search.Setup(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<CancellationToken>()))
+      _search.Setup(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<IndexTargets>(), It.IsAny<CancellationToken>()))
         .Callback(cts.Cancel)
         .ThrowsAsync(new OperationCanceledException());
 
       await Assert.ThrowsAsync<OperationCanceledException>(() => _consumer.HandleBatchAsync([Indexed(sheet)], cts.Token));
     }
 
-    Assert.Equal(["acquire", "read", "release"], _steps);
+    Assert.Equal(["acquire", "read", "rebuild", "release"], _steps);
   }
 
   [Fact]
@@ -473,7 +486,7 @@ public class SearchIndexConsumerTests
     Sheet good = AddSheet(bundle, file, position: 1024);
     Sheet bad = AddSheet(bundle, file, position: 2048);
     Identity deletedBundle = Identity.FromGuid(Guid.NewGuid());
-    _search.Setup(s => s.UpdateAsync(It.Is<SearchIndexBatch>(b => b.Sheets.Any(e => e.Sheet.Id == bad.Id)), It.IsAny<CancellationToken>()))
+    _search.Setup(s => s.UpdateAsync(It.Is<SearchIndexBatch>(b => b.Sheets.Any(e => e.Sheet.Id == bad.Id)), It.IsAny<IndexTargets>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new HttpRequestException("The index said no."));
     OutboxMessage goodMessage = Indexed(good);
     OutboxMessage badMessage = Indexed(bad);
@@ -490,7 +503,7 @@ public class SearchIndexConsumerTests
         DeliveryOutcome.Success(bundleMessage.Id),
       ],
       outcomes);
-    _search.Verify(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<CancellationToken>()), Times.Exactly(4));
+    _search.Verify(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<IndexTargets>(), It.IsAny<CancellationToken>()), Times.Exactly(4));
     Assert.Contains(_updates, u => u.Sheets.Count == 1 && u.Sheets[0].Sheet.Id == good.Id && u.BundleDeletes.Count == 0);
     Assert.Contains(_updates, u => u.Sheets.Count == 0 && u.BundleDeletes.SequenceEqual(new[] { deletedBundle }));
   }
@@ -499,14 +512,14 @@ public class SearchIndexConsumerTests
   public async Task HandleBatchAsync_IndexRejectsASingleSheet_FailsItWithoutARetry()
   {
     Sheet sheet = AddSheet(AddBundle(), AddOriginal("a.pdf"));
-    _search.Setup(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<CancellationToken>()))
+    _search.Setup(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<IndexTargets>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new HttpRequestException("The index is down."));
     OutboxMessage message = Indexed(sheet);
 
     IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(message);
 
     Assert.Equal([DeliveryOutcome.Failure(message.Id, "The index is down.")], outcomes);
-    _search.Verify(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<CancellationToken>()), Times.Once);
+    _search.Verify(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<IndexTargets>(), It.IsAny<CancellationToken>()), Times.Once);
   }
 
   [Fact]
@@ -537,9 +550,87 @@ public class SearchIndexConsumerTests
   public void Constructor_NullDependency_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clauses.
-    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, null!, _files.Object, _search.Object, _writeLock.Object, NullLogger<SearchIndexConsumer>.Instance));
-    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, _files.Object, _search.Object, null!, NullLogger<SearchIndexConsumer>.Instance));
+    SheetIndexEntryBuilder builder = new(_files.Object);
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, null!, builder, _search.Object, _writeLock.Object, _rebuilds.Object, _mapping, NullLogger<SearchIndexConsumer>.Instance));
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, builder, _search.Object, null!, _rebuilds.Object, _mapping, NullLogger<SearchIndexConsumer>.Instance));
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, builder, _search.Object, _writeLock.Object, null!, _mapping, NullLogger<SearchIndexConsumer>.Instance));
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, builder, _search.Object, _writeLock.Object, _rebuilds.Object, null!, NullLogger<SearchIndexConsumer>.Instance));
   }
+
+  [Fact]
+  public async Task HandleBatchAsync_NoRebuild_WritesOnlyTheLiveIndex()
+  {
+    Sheet sheet = AddSheet(AddBundle(), AddOriginal("a.pdf"));
+
+    await HandleAsync(Indexed(sheet));
+
+    Assert.Equal(IndexTargets.LiveOnly, Assert.Single(_targets));
+  }
+
+  [Theory]
+  [InlineData(SearchIndexRebuildState.Building)]
+  [InlineData(SearchIndexRebuildState.Finishing)]
+  public async Task HandleBatchAsync_RebuildBuildingOrFinishing_WritesTheLiveIndexAndTheTarget(SearchIndexRebuildState state)
+  {
+    Sheet sheet = AddSheet(AddBundle(), AddOriginal("a.pdf"));
+    SetActiveRebuild(state, "scrinium-20261223100000");
+
+    await HandleAsync(Indexed(sheet));
+
+    Assert.Equal(new IndexTargets(true, "scrinium-20261223100000"), Assert.Single(_targets));
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_RebuildOnlyRequested_WritesOnlyTheLiveIndex()
+  {
+    Sheet sheet = AddSheet(AddBundle(), AddOriginal("a.pdf"));
+    SetActiveRebuild(SearchIndexRebuildState.Requested, null);
+
+    await HandleAsync(Indexed(sheet));
+
+    Assert.Equal(IndexTargets.LiveOnly, Assert.Single(_targets));
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_MappingOutOfDateAndRebuildBuilding_WritesOnlyTheTarget()
+  {
+    Sheet sheet = AddSheet(AddBundle(), AddOriginal("a.pdf"));
+    _mapping.SetOutOfDate("Field 'x' changed.");
+    SetActiveRebuild(SearchIndexRebuildState.Building, "scrinium-20261223100000");
+
+    await HandleAsync(Indexed(sheet));
+
+    Assert.Equal(new IndexTargets(false, "scrinium-20261223100000"), Assert.Single(_targets));
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_MappingOutOfDateAndNoRebuild_FailsTheMessagesWithoutWriting()
+  {
+    Sheet sheet = AddSheet(AddBundle(), AddOriginal("a.pdf"));
+    _mapping.SetOutOfDate("Field 'x' changed.");
+    OutboxMessage message = Indexed(sheet);
+
+    IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(message);
+
+    Assert.False(Assert.Single(outcomes).Succeeded);
+    Assert.Empty(_updates);
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_AnySheet_ReadsTheActiveRebuildWhileHoldingTheLock()
+  {
+    Sheet sheet = AddSheet(AddBundle(), AddOriginal("a.pdf"));
+
+    await HandleAsync(Indexed(sheet));
+
+    Assert.Equal(["acquire", "read", "rebuild", "update", "release"], _steps);
+  }
+
+  private SearchIndexConsumer CreateConsumer() =>
+    new(_sheets.Object, _bundles.Object, new SheetIndexEntryBuilder(_files.Object), _search.Object, _writeLock.Object, _rebuilds.Object, _mapping, NullLogger<SearchIndexConsumer>.Instance);
+
+  private void SetActiveRebuild(SearchIndexRebuildState state, string? target) =>
+    _rebuilds.Setup(r => r.GetActiveAsync(It.IsAny<CancellationToken>())).ReturnsAsync(TestRebuilds.InState(state, target));
 
   private Task<IReadOnlyList<DeliveryOutcome>> HandleAsync(params OutboxMessage[] messages) =>
     _consumer.HandleBatchAsync(messages, TestContext.Current.CancellationToken);

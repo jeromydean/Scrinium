@@ -17,7 +17,7 @@ public sealed class DefaultRolesTests
     Assert.Empty(DefaultRoles.User.Permissions);
     Assert.Equal([Permissions.DocumentsUpload], DefaultRoles.Contributor.Permissions.Order(StringComparer.Ordinal));
     Assert.Equal(
-      new[] { Permissions.SystemHealth, Permissions.UploadsRetryAll, Permissions.UploadsViewAll }.Order(StringComparer.Ordinal),
+      new[] { Permissions.SystemHealth, Permissions.SystemMaintain, Permissions.UploadsRetryAll, Permissions.UploadsViewAll }.Order(StringComparer.Ordinal),
       DefaultRoles.SystemAdministrator.Permissions.Order(StringComparer.Ordinal));
     Assert.Equal(
       new[] { Permissions.AccessManageAny, Permissions.RolesManage }.Order(StringComparer.Ordinal),
@@ -49,7 +49,7 @@ public sealed class DefaultRolesTests
     IReadOnlySet<string> permissions = DefaultRoles.PermissionsOf(["user", "contributor", "system-admin", "access-admin", "contributor"]);
 
     Assert.Equal(
-      new[] { Permissions.AccessManageAny, Permissions.DocumentsUpload, Permissions.RolesManage, Permissions.SystemHealth, Permissions.UploadsRetryAll, Permissions.UploadsViewAll }.Order(StringComparer.Ordinal),
+      new[] { Permissions.AccessManageAny, Permissions.DocumentsUpload, Permissions.RolesManage, Permissions.SystemHealth, Permissions.SystemMaintain, Permissions.UploadsRetryAll, Permissions.UploadsViewAll }.Order(StringComparer.Ordinal),
       permissions.Order(StringComparer.Ordinal));
   }
 

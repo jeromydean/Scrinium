@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Scrinium.Core.Models;
+using Scrinium.Core.Search;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Search.OpenSearch;
 
@@ -337,6 +338,54 @@ public class OpenSearchSearchServiceTests
     Assert.Equal(HttpMethod.Post, method);
     Assert.Equal("http://opensearch.test/scrinium/_bulk", uri.ToString());
     Assert.Equal(2, body!.TrimEnd('\n').Split('\n').Length); // The service always sends a body.
+  }
+
+  [Fact]
+  public async Task UpdateAsync_LiveAndRebuildTargets_PostsOneBulkToTheNodeNamingBothIndexes()
+  {
+    RecordingHttpMessageHandler handler = new("""{"errors":false,"items":[]}""");
+
+    await CreateService(handler).UpdateAsync(new SearchIndexBatch([Entry()], [], []), new IndexTargets(true, "scrinium-20261223100000"), TestContext.Current.CancellationToken);
+
+    (_, Uri uri, string? body) = Assert.Single(handler.Requests);
+    Assert.Equal("http://opensearch.test/_bulk", uri.ToString());
+    string[] lines = body!.TrimEnd('\n').Split('\n'); // The service always sends a body.
+    Assert.Equal(4, lines.Length);
+    List<string?> indexes = [.. new[] { lines[0], lines[2] }.Select(l => JsonNode.Parse(l)?["index"]?["_index"]?.GetValue<string>())];
+    Assert.Equal(["scrinium", "scrinium-20261223100000"], indexes);
+  }
+
+  [Fact]
+  public async Task UpdateAsync_TargetOnly_PostsToTheTargetsBulk()
+  {
+    RecordingHttpMessageHandler handler = new("""{"errors":false,"items":[]}""");
+
+    await CreateService(handler).UpdateAsync(new SearchIndexBatch([Entry()], [], []), IndexTargets.Only("scrinium-20261223100000"), TestContext.Current.CancellationToken);
+
+    Assert.Equal("http://opensearch.test/scrinium-20261223100000/_bulk", Assert.Single(handler.Requests).Uri.ToString());
+  }
+
+  [Fact]
+  public async Task UpdateAsync_BundleDeleteWithTwoTargets_RefreshesAndDeletesInEachIndex()
+  {
+    RecordingHttpMessageHandler handler = new("""{"failures":[]}""");
+    Identity bundle = Identity.FromGuid(Guid.NewGuid());
+
+    await CreateService(handler).UpdateAsync(new SearchIndexBatch([], [], [bundle]), new IndexTargets(true, "scrinium-2"), TestContext.Current.CancellationToken);
+
+    Assert.Equal(
+      ["/scrinium/_refresh", "/scrinium/_delete_by_query", "/scrinium-2/_refresh", "/scrinium-2/_delete_by_query"],
+      handler.Requests.Select(r => r.Uri.AbsolutePath));
+  }
+
+  [Fact]
+  public async Task UpdateAsync_NoTargets_SendsNothing()
+  {
+    RecordingHttpMessageHandler handler = new();
+
+    await CreateService(handler).UpdateAsync(new SearchIndexBatch([Entry()], [], []), new IndexTargets(false, null), TestContext.Current.CancellationToken);
+
+    Assert.Empty(handler.Requests);
   }
 
   [Fact]

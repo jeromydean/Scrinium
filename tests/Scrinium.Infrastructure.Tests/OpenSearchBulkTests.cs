@@ -10,6 +10,9 @@ public class OpenSearchBulkTests
 {
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
 
+  // The action lines of a two-index body for one indexed and one deleted sheet.
+  private static readonly int[] ActionLines = [0, 2, 3, 5];
+
   [Fact]
   public void BuildBody_Sheet_IsIndexedRoutedByItsBundleWithItsBundlesTokens()
   {
@@ -38,6 +41,47 @@ public class OpenSearchBulkTests
     string[] lines = Lines(body);
     // A bundle's sheets go by _delete_by_query (OpenSearchSearchService), not by id.
     AssertAction(Assert.Single(lines), "delete", oldBundle.Value + "!" + sheet.Value, oldBundle.Value.ToString());
+  }
+
+  [Fact]
+  public void BuildBody_TwoIndexes_RepeatsEveryActionWithEachIndexName()
+  {
+    (Bundle bundle, SheetIndexEntry sheet) = CreateBundle();
+    SheetDocumentKey gone = new(bundle.Id, Identity.FromGuid(Guid.NewGuid()));
+
+    string? body = OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [gone], []), ["scrinium", "scrinium-20261223100000"]);
+
+    string[] lines = Lines(body);
+    Assert.Equal(6, lines.Length);
+    List<string?> indexes = [.. ActionLines.Select(i => IndexOf(lines[i]))];
+    Assert.Equal(["scrinium", "scrinium", "scrinium-20261223100000", "scrinium-20261223100000"], indexes);
+  }
+
+  [Fact]
+  public void BuildBody_OneIndex_LeavesTheIndexOutOfTheActions()
+  {
+    (_, SheetIndexEntry sheet) = CreateBundle();
+
+    string[] lines = Lines(OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [], [])));
+
+    Assert.Null(IndexOf(lines[0]));
+  }
+
+  [Fact]
+  public void BuildBody_NoIndexes_ThrowsArgumentException()
+  {
+    (_, SheetIndexEntry sheet) = CreateBundle();
+
+    Assert.Throws<ArgumentException>(() => OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [], []), []));
+  }
+
+  private static string? IndexOf(string actionLine)
+  {
+    using (JsonDocument doc = JsonDocument.Parse(actionLine))
+    {
+      JsonElement target = doc.RootElement.EnumerateObject().First().Value;
+      return target.TryGetProperty("_index", out JsonElement index) ? index.GetString() : null;
+    }
   }
 
   [Fact]

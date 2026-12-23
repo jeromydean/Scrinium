@@ -1,63 +1,80 @@
 using System.Net;
-using System.Text;
 using System.Text.Json.Nodes;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Search;
 
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
 /// <summary>
-/// Creates the OpenSearch index from <see cref="OpenSearchMapping"/>. The
-/// <see cref="HttpClient.BaseAddress"/> must point at the node, like <see cref="OpenSearchSearchService"/>'s.
-/// OpenSearch can add fields to a live index but can't change a field's type, and its analyzers are fixed
-/// when the index is created, so a field with another definition (or one whose analyzer the index lacks)
-/// needs <see cref="ResetAsync"/>, which deletes and recreates the index.
+/// Makes sure the live search index exists behind its alias (ADMIN-1) with every field of
+/// <see cref="OpenSearchMapping"/>. The <see cref="HttpClient.BaseAddress"/> must point at the node. On the
+/// first start it creates the first concrete index (<see cref="SearchIndexNames.Concrete"/>) with the alias in
+/// the same request. OpenSearch can add fields to a live index but can't change a field's type, and its
+/// analyzers are fixed when the index is created, so a field with another definition throws
+/// <see cref="SearchMappingOutOfDateException"/>: only a rebuild fixes it.
 /// </summary>
 public sealed class OpenSearchIndexInitializer : ISearchSchemaInitializer
 {
   private readonly HttpClient _httpClient;
-  private readonly string _indexName;
-  private readonly string _indexPath;
+  private readonly string _alias;
+  private readonly string _aliasPath;
+  private readonly TimeProvider _timeProvider;
   private readonly int _shards;
   private readonly int _replicas;
   private readonly string _refreshInterval;
 
-  /// <summary>Creates the initializer for one index.</summary>
+  /// <summary>Creates the initializer for one alias.</summary>
   /// <param name="httpClient">A client whose base address is the node.</param>
-  /// <param name="indexName">The index name.</param>
-  /// <param name="shards">Primary shards when the index is created.</param>
-  /// <param name="replicas">Replicas of each primary when the index is created.</param>
-  /// <param name="refreshInterval">The index's refresh interval when it is created.</param>
-  /// <exception cref="ArgumentNullException"><paramref name="httpClient"/> is null.</exception>
-  /// <exception cref="ArgumentException"><paramref name="indexName"/> or <paramref name="refreshInterval"/> is blank.</exception>
+  /// <param name="alias">The alias search and the indexer use.</param>
+  /// <param name="timeProvider">Names the first concrete index.</param>
+  /// <param name="shards">Primary shards of the first index.</param>
+  /// <param name="replicas">Replicas of each primary of the first index.</param>
+  /// <param name="refreshInterval">The first index's refresh interval.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="httpClient"/> or <paramref name="timeProvider"/> is null.</exception>
+  /// <exception cref="ArgumentException"><paramref name="alias"/> or <paramref name="refreshInterval"/> is blank.</exception>
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="shards"/> is below 1 or <paramref name="replicas"/> is negative.</exception>
-  public OpenSearchIndexInitializer(HttpClient httpClient, string indexName, int shards = 1, int replicas = 0, string refreshInterval = "1s")
+  public OpenSearchIndexInitializer(HttpClient httpClient, string alias, TimeProvider timeProvider, int shards = 1, int replicas = 0, string refreshInterval = "1s")
   {
     ArgumentNullException.ThrowIfNull(httpClient);
-    ArgumentException.ThrowIfNullOrWhiteSpace(indexName);
+    ArgumentException.ThrowIfNullOrWhiteSpace(alias);
+    ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentOutOfRangeException.ThrowIfLessThan(shards, 1);
     ArgumentOutOfRangeException.ThrowIfNegative(replicas);
     ArgumentException.ThrowIfNullOrWhiteSpace(refreshInterval);
     _httpClient = httpClient;
-    _indexName = indexName;
-    _indexPath = Uri.EscapeDataString(indexName);
+    _alias = alias;
+    _aliasPath = Uri.EscapeDataString(alias);
+    _timeProvider = timeProvider;
     _shards = shards;
     _replicas = replicas;
     _refreshInterval = refreshInterval;
   }
 
   /// <summary>
-  /// Creates the index when it doesn't exist; otherwise adds the mapped fields it lacks. Throws
-  /// <see cref="InvalidOperationException"/> when a field exists with another type or analyzer.
+  /// Creates the first concrete index and the alias when there is no alias; otherwise adds the mapped fields the
+  /// live index lacks. Throws <see cref="InvalidOperationException"/> when a concrete index has the alias's name,
+  /// and <see cref="SearchMappingOutOfDateException"/> when a field exists with another type or analyzer.
   /// </summary>
   public async Task EnsureSchemaAsync(CancellationToken ct = default)
   {
-    JsonObject? properties = await GetPropertiesAsync(ct);
-    if (properties is null)
+    string? live = await OpenSearchHttp.GetAliasTargetAsync(_httpClient, _aliasPath, ct);
+    if (live is null)
     {
-      await CreateAsync(ct);
+      if (await OpenSearchHttp.ExistsAsync(_httpClient, _aliasPath, ct))
+      {
+        throw new InvalidOperationException(
+          "OpenSearch has an index named '" + _alias + "', which is now the alias's name. Reset the dev stack (.\\docker\\down.ps1 -Volumes, then .\\docker\\up.ps1).");
+      }
+
+      string first = SearchIndexNames.Concrete(_alias, _timeProvider.GetUtcNow());
+      JsonObject body = OpenSearchMapping.BuildCreateIndexBody(_shards, _replicas, _refreshInterval);
+      body["aliases"] = new JsonObject { [_alias] = new JsonObject() };
+      await OpenSearchHttp.SendAsync(_httpClient, HttpMethod.Put, Uri.EscapeDataString(first), body, ct);
       return;
     }
 
+    string livePath = Uri.EscapeDataString(live);
+    JsonObject properties = await GetPropertiesAsync(livePath, ct);
     JsonObject missing = new();
     foreach (OpenSearchFieldMapping field in OpenSearchMapping.Fields)
     {
@@ -67,65 +84,28 @@ public sealed class OpenSearchIndexInitializer : ISearchSchemaInitializer
       }
       else if (!field.Matches(existing))
       {
-        throw new InvalidOperationException(
-          "Field '" + field.Name + "' of index '" + _indexName + "' is " + existing.ToJsonString() + ", not " + field.ToJson().ToJsonString() + ". Rebuild the index.");
+        throw new SearchMappingOutOfDateException(
+          "Field '" + field.Name + "' of index '" + live + "' is " + existing.ToJsonString() + ", not " + field.ToJson().ToJsonString() + ". Rebuild the search index.")
+        {
+          Field = field.Name,
+        };
       }
     }
 
     if (missing.Count > 0)
     {
-      await SendAsync(HttpMethod.Put, _indexPath + "/_mapping", new JsonObject { ["properties"] = missing }, ct);
+      await OpenSearchHttp.SendAsync(_httpClient, HttpMethod.Put, livePath + "/_mapping", new JsonObject { ["properties"] = missing }, ct);
     }
   }
 
-  /// <summary>Deletes the index (if it exists) and creates it empty from the current mapping.</summary>
-  public async Task ResetAsync(CancellationToken ct = default)
+  // The live index's mapped fields.
+  private async Task<JsonObject> GetPropertiesAsync(string livePath, CancellationToken ct)
   {
-    using (HttpResponseMessage response = await _httpClient.DeleteAsync(_indexPath, ct))
-    {
-      if (response.StatusCode != HttpStatusCode.NotFound)
-      {
-        response.EnsureSuccessStatusCode();
-      }
-    }
+    (HttpStatusCode _, string body) = await OpenSearchHttp.SendAsync(_httpClient, HttpMethod.Get, livePath + "/_mapping", null, ct);
 
-    await CreateAsync(ct);
-  }
-
-  // The index's mapped fields, or null when the index doesn't exist.
-  private async Task<JsonObject?> GetPropertiesAsync(CancellationToken ct)
-  {
-    using (HttpResponseMessage response = await _httpClient.GetAsync(_indexPath + "/_mapping", ct))
-    {
-      if (response.StatusCode == HttpStatusCode.NotFound)
-      {
-        return null;
-      }
-
-      response.EnsureSuccessStatusCode();
-
-      // { "<index>": { "mappings": { "properties": { … } } } }; the key is the concrete index's name.
-      JsonNode? root = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
-      JsonObject? index = root is JsonObject indices && indices.Count > 0 ? indices.First().Value as JsonObject : null;
-      return index?["mappings"]?["properties"] as JsonObject ?? new JsonObject();
-    }
-  }
-
-  private Task CreateAsync(CancellationToken ct) =>
-    SendAsync(HttpMethod.Put, _indexPath, OpenSearchMapping.BuildCreateIndexBody(_shards, _replicas, _refreshInterval), ct);
-
-  private async Task SendAsync(HttpMethod method, string url, JsonObject body, CancellationToken ct)
-  {
-    using (HttpRequestMessage request = new(method, url) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") })
-    using (HttpResponseMessage response = await _httpClient.SendAsync(request, ct))
-    {
-      if (!response.IsSuccessStatusCode)
-      {
-        throw new HttpRequestException(
-          method + " " + url + " failed with " + (int)response.StatusCode + ": " + await response.Content.ReadAsStringAsync(ct),
-          null,
-          response.StatusCode);
-      }
-    }
+    // { "<index>": { "mappings": { "properties": { … } } } }
+    JsonNode? root = JsonNode.Parse(body);
+    JsonObject? index = root is JsonObject indices && indices.Count > 0 ? indices.First().Value as JsonObject : null;
+    return index?["mappings"]?["properties"] as JsonObject ?? new JsonObject();
   }
 }

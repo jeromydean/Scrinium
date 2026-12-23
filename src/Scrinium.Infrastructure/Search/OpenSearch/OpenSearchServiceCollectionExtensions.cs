@@ -9,7 +9,7 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 public static class OpenSearchServiceCollectionExtensions
 {
   /// <summary>
-  /// Registers <see cref="ISearchService"/> (and, with <paramref name="withIndexInitializer"/>,
+  /// Registers <see cref="ISearchService"/>, <see cref="ISearchIndexAdmin"/>, <see cref="ISearchClusterReader"/> (and, with <paramref name="withIndexInitializer"/>,
   /// <see cref="ISearchSchemaInitializer"/>) as typed clients of the node in <see cref="OpenSearchOptions"/>,
   /// read from <paramref name="configuration"/>'s <see cref="OpenSearchOptions.SectionName"/> section,
   /// with the standard resilience of <see cref="HttpResilience.SearchSection"/>.
@@ -34,12 +34,24 @@ public static class OpenSearchServiceCollectionExtensions
       return new OpenSearchSearchService(client, options.Index);
     }).AddScriniumResilience(configuration, HttpResilience.SearchSection);
 
+    services.AddHttpClient<ISearchIndexAdmin, OpenSearchIndexAdmin>(client =>
+    {
+      client.BaseAddress = baseAddress;
+      return new OpenSearchIndexAdmin(client, options.Index);
+    }).AddScriniumResilience(configuration, HttpResilience.SearchSection);
+
+    services.AddHttpClient<ISearchClusterReader, OpenSearchClusterReader>(client =>
+    {
+      client.BaseAddress = baseAddress;
+      return new OpenSearchClusterReader(client, options.Index);
+    }).AddScriniumResilience(configuration, HttpResilience.SearchSection);
+
     if (withIndexInitializer)
     {
-      services.AddHttpClient<ISearchSchemaInitializer, OpenSearchIndexInitializer>(client =>
+      services.AddHttpClient<ISearchSchemaInitializer, OpenSearchIndexInitializer>((client, sp) =>
       {
         client.BaseAddress = baseAddress;
-        return new OpenSearchIndexInitializer(client, options.Index, options.Shards, options.Replicas);
+        return new OpenSearchIndexInitializer(client, options.Index, sp.GetService<TimeProvider>() ?? TimeProvider.System, options.Shards, options.Replicas);
       }).AddScriniumResilience(configuration, HttpResilience.SearchSection);
     }
 

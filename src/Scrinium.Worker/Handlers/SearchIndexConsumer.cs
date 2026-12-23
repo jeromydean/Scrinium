@@ -3,7 +3,9 @@ using Scrinium.Core.Constants;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
+using Scrinium.Core.Search;
 using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Search;
 
 namespace Scrinium.Worker.Handlers;
 
@@ -25,17 +27,24 @@ namespace Scrinium.Worker.Handlers;
 /// <para>
 /// The batch's sheets and bundles are locked (<see cref="IIndexWriteLock"/>) from before their state is
 /// read until the index update returns, so two Workers can't write one entity's old state over its new
-/// state. A batch costs at most six reads (the bundles' sheet ids, sheets, bundles, files, missing
-/// originals, metadata).
+/// state. A batch costs at most seven reads (the bundles' sheet ids, sheets, bundles, files, missing
+/// originals, metadata, the active rebuild).
+/// </para>
+/// <para>
+/// During a search index rebuild (ADMIN-1) every write also goes to the rebuild's target from the moment it is
+/// building; while the live index's mapping is out of date only the target is written (the Worker's gate keeps
+/// the indexer idle until a rebuild is building).
 /// </para>
 /// </remarks>
 public sealed partial class SearchIndexConsumer : IOutboxConsumer
 {
   private readonly ISheetRepository _sheetRepository;
   private readonly IBundleRepository _bundleRepository;
-  private readonly ISourceFileRepository _sourceFileRepository;
+  private readonly SheetIndexEntryBuilder _entryBuilder;
   private readonly ISearchService _searchService;
   private readonly IIndexWriteLock _writeLock;
+  private readonly ISearchIndexRebuildRepository _rebuilds;
+  private readonly SearchMappingState _mapping;
   private readonly ILogger<SearchIndexConsumer> _logger;
 
   /// <summary>Creates the consumer.</summary>
@@ -43,22 +52,28 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
   public SearchIndexConsumer(
     ISheetRepository sheetRepository,
     IBundleRepository bundleRepository,
-    ISourceFileRepository sourceFileRepository,
+    SheetIndexEntryBuilder entryBuilder,
     ISearchService searchService,
     IIndexWriteLock writeLock,
+    ISearchIndexRebuildRepository rebuilds,
+    SearchMappingState mapping,
     ILogger<SearchIndexConsumer> logger)
   {
     ArgumentNullException.ThrowIfNull(sheetRepository);
     ArgumentNullException.ThrowIfNull(bundleRepository);
-    ArgumentNullException.ThrowIfNull(sourceFileRepository);
+    ArgumentNullException.ThrowIfNull(entryBuilder);
     ArgumentNullException.ThrowIfNull(searchService);
     ArgumentNullException.ThrowIfNull(writeLock);
+    ArgumentNullException.ThrowIfNull(rebuilds);
+    ArgumentNullException.ThrowIfNull(mapping);
     ArgumentNullException.ThrowIfNull(logger);
     _sheetRepository = sheetRepository;
     _bundleRepository = bundleRepository;
-    _sourceFileRepository = sourceFileRepository;
+    _entryBuilder = entryBuilder;
     _searchService = searchService;
     _writeLock = writeLock;
+    _rebuilds = rebuilds;
+    _mapping = mapping;
     _logger = logger;
   }
 
@@ -162,12 +177,8 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
         ? new()
         : (await _bundleRepository.GetByIdsAsync(neededBundleIds, ct)).ToDictionary(b => b.Id);
 
-      // Problems with a sheet's file or bundle, by sheet id; charged to the event that wanted the sheet.
-      Dictionary<Identity, string> sheetProblems = new();
-      Dictionary<Identity, SourceFile> originals = await LoadOriginalsAsync(sheets.Values.ToList(), sheetProblems, ct);
-      IReadOnlyDictionary<Identity, IReadOnlyList<SourceFileMetadata>> metadata = originals.Count == 0
-        ? new Dictionary<Identity, IReadOnlyList<SourceFileMetadata>>()
-        : await _sourceFileRepository.GetMetadataForFilesAsync(originals.Values.Select(f => f.Id).Distinct().ToList(), ct);
+      // Entries of every loaded sheet; problems with a sheet's file or bundle are charged to the event that wanted it.
+      SheetIndexEntries built = await _entryBuilder.BuildAsync(sheets.Values.ToList(), bundles, ct);
 
       List<IndexPart> parts = [];
       foreach (Identity sheetId in sheetIds)
@@ -180,11 +191,11 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
           .Distinct()
           .ToList();
 
-        SheetIndexEntry? entry = sheet is null ? null : BuildEntry(sheet, bundles, originals, metadata, sheetProblems);
+        SheetIndexEntry? entry = sheet is null ? null : built.Entries.GetValueOrDefault(sheetId);
         if (sheet is not null && entry is null)
         {
           // Its file, original or bundle is missing; the error says which. Its stale documents wait for the retry.
-          errors[sheetId] = sheetProblems[sheetId];
+          errors[sheetId] = built.Problems[sheetId];
           continue;
         }
 
@@ -210,13 +221,13 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
             continue;
           }
 
-          if (BuildEntry(sheet, bundles, originals, metadata, sheetProblems) is SheetIndexEntry entry)
+          if (built.Entries.TryGetValue(sheetId, out SheetIndexEntry? entry))
           {
             entries.Add(entry);
           }
           else
           {
-            errors[bundleId] = sheetProblems[sheetId];
+            errors[bundleId] = built.Problems[sheetId];
           }
         }
 
@@ -233,80 +244,6 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
     }
   }
 
-  // The sheet's index entry, or null with the reason in problems (its file, original or bundle is missing).
-  private static SheetIndexEntry? BuildEntry(
-    Sheet sheet,
-    Dictionary<Identity, Bundle> bundles,
-    Dictionary<Identity, SourceFile> originals,
-    IReadOnlyDictionary<Identity, IReadOnlyList<SourceFileMetadata>> metadata,
-    Dictionary<Identity, string> problems)
-  {
-    if (!originals.TryGetValue(sheet.Id, out SourceFile? original))
-    {
-      return null;
-    }
-
-    if (!bundles.TryGetValue(sheet.BundleId, out Bundle? bundle))
-    {
-      problems[sheet.Id] = $"Bundle {sheet.BundleId.Value} of sheet {sheet.Id.Value} was not found.";
-      return null;
-    }
-
-    List<MetadataEntry> entries = metadata.TryGetValue(original.Id, out IReadOnlyList<SourceFileMetadata>? rows)
-      ? rows.Select(r => new MetadataEntry(r.Key, r.Value)).ToList()
-      : [];
-    return new SheetIndexEntry(sheet, bundle.DocumentNumber, original, entries, bundle.AllowedAccessTokens);
-  }
-
-  // Maps each sheet id to its original file: its own source file, or the file a conversion was made from.
-  // A sheet whose file (or original) is missing gets an error instead.
-  private async Task<Dictionary<Identity, SourceFile>> LoadOriginalsAsync(List<Sheet> sheets, Dictionary<Identity, string> errors, CancellationToken ct)
-  {
-    Dictionary<Identity, SourceFile> originals = new();
-    if (sheets.Count == 0)
-    {
-      return originals;
-    }
-
-    Dictionary<Identity, SourceFile> files = (await _sourceFileRepository.GetByIdsAsync(sheets.Select(s => s.SourceFileId).Distinct().ToList(), ct))
-      .ToDictionary(f => f.Id);
-    List<Identity> missingOriginalIds = files.Values
-      .Select(f => f.ConvertedFromId)
-      .OfType<Identity>()
-      .Where(id => !files.ContainsKey(id))
-      .Distinct()
-      .ToList();
-    if (missingOriginalIds.Count > 0)
-    {
-      foreach (SourceFile original in await _sourceFileRepository.GetByIdsAsync(missingOriginalIds, ct))
-      {
-        files[original.Id] = original;
-      }
-    }
-
-    foreach (Sheet sheet in sheets)
-    {
-      if (!files.TryGetValue(sheet.SourceFileId, out SourceFile? file))
-      {
-        errors[sheet.Id] = $"Source file {sheet.SourceFileId.Value} of sheet {sheet.Id.Value} was not found.";
-      }
-      else if (file.ConvertedFromId is not Identity originalId)
-      {
-        originals[sheet.Id] = file;
-      }
-      else if (files.TryGetValue(originalId, out SourceFile? original))
-      {
-        originals[sheet.Id] = original;
-      }
-      else
-      {
-        errors[sheet.Id] = $"Original file {originalId.Value} of conversion {file.Id.Value} was not found.";
-      }
-    }
-
-    return originals;
-  }
-
   // Sends every part as one update. If the index rejects it, sends each part on its own and records only
   // the parts that still fail, so one document the index refuses doesn't push the others to their last attempt.
   private async Task UpdateAsync(List<IndexPart> parts, Dictionary<Identity, string> errors, CancellationToken ct)
@@ -317,9 +254,23 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
       return;
     }
 
+    // Read under the locks, so the rebuild's backfill and this batch can't both miss a change (ADMIN-1).
+    IndexTargets targets = IndexTargets.For(_mapping.Status == SearchMappingStatus.OutOfDate, await _rebuilds.GetActiveAsync(ct));
+
+    if (targets.IsEmpty)
+    {
+      // The mapping went out of date after the gate let this batch through, and no rebuild is building yet.
+      foreach (IndexPart part in writing)
+      {
+        errors[part.EntityId] = "The search index mapping is out of date; the change waits for a rebuild.";
+      }
+
+      return;
+    }
+
     try
     {
-      await _searchService.UpdateAsync(Merge(writing), ct);
+      await _searchService.UpdateAsync(Merge(writing), targets, ct);
       return;
     }
     catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -337,7 +288,7 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
     {
       try
       {
-        await _searchService.UpdateAsync(part.Batch, ct);
+        await _searchService.UpdateAsync(part.Batch, targets, ct);
       }
       catch (Exception ex) when (!ct.IsCancellationRequested)
       {

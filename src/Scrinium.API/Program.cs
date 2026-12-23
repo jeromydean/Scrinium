@@ -3,15 +3,19 @@ using Microsoft.EntityFrameworkCore;
 using Scrinium.API.Audit;
 using Scrinium.API.Authentication;
 using Scrinium.API.Endpoints;
+using Scrinium.API.Health;
 using Scrinium.API.Network;
 using Scrinium.Core.Audit;
+using Scrinium.Core.Health;
 using Scrinium.Core.Interfaces;
 using Scrinium.Infrastructure.Audit;
+using Scrinium.Infrastructure.Health;
 using Scrinium.Infrastructure.Http;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Outbox;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
+using Scrinium.Infrastructure.Search;
 using Scrinium.Infrastructure.Search.OpenSearch;
 using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Services.Uploads;
@@ -55,6 +59,10 @@ namespace Scrinium.API
       builder.Services.AddScoped<IAclRepository, AclRepository>();
       builder.Services.AddScoped<IPrincipalRepository, PrincipalRepository>();
       builder.Services.AddScoped<IRoleMappingRepository, RoleMappingRepository>();
+      builder.Services.AddScoped<ISearchIndexRebuildRepository, SearchIndexRebuildRepository>();
+      builder.Services.AddScoped<ISearchRebuildSource, SearchRebuildSource>();
+      builder.Services.AddScoped<SearchIndexRebuildRequester>();
+      builder.Services.AddScoped<IAdminEventWriter, AdminEventWriter>();
       builder.Services.AddScoped<IBundleAccessService, BundleAccessService>();
       builder.Services.AddScoped<IDocumentNumberAllocator, PostgresDocumentNumberAllocator>();
       builder.Services.AddScoped<IIngestionJobRepository, IngestionJobRepository>();
@@ -84,6 +92,19 @@ namespace Scrinium.API
       builder.Services.AddScoped<IRenditionRequestRepository, RenditionRequestRepository>();
       builder.Services.AddScoped<IBundleReader, BundleReader>();
 
+      // 7. Health (ADMIN-1): the API's own checks, its heartbeat, the probes and the admin health page.
+      ScriniumHealthChecks health = builder.Services.AddScriniumHealth(builder.Configuration, ServiceKind.Api, OutboxWorkerId.Create(Environment.MachineName, Guid.NewGuid()).Value)
+        .AddPostgres(DependencyCheckNames.ReadyTag)
+        .AddOpenSearch(OpenSearchServiceCollectionExtensions.Read(builder.Configuration).BaseUrl ?? string.Empty, DependencyCheckNames.ReadyTag)
+        .AddBlobStorage(DependencyCheckNames.ReadyTag);
+      foreach (IdentityProviderOptions provider in builder.Configuration.GetSection(ScriniumAuthenticationOptions.SectionName).Get<ScriniumAuthenticationOptions>()?.Providers ?? [])
+      {
+        health.AddIdentityProvider(provider.Name, provider.Issuer);
+      }
+
+      builder.Services.AddSingleton<DependencyCheckCache>();
+      builder.Services.AddScoped<ISystemHealthService, SystemHealthService>();
+
       WebApplication app = builder.Build();
 
       // Configure the HTTP request pipeline. Forwarded headers first, so everything after sees the caller's address.
@@ -100,6 +121,13 @@ namespace Scrinium.API
       app.UseScriniumPrincipal();
       app.UseAuthorization();
 
+      // Probes: anonymous, status only ("Healthy" or "Unhealthy"; slow counts as healthy). Live runs no check.
+      app.MapHealthChecks("/health/live", HealthProbes.Options(_ => false)).AllowAnonymous();
+      app.MapHealthChecks("/health/ready", HealthProbes.Options(check => check.Tags.Contains(DependencyCheckNames.ReadyTag))).AllowAnonymous();
+
+      app.MapMeEndpoints();
+      app.MapAdminHealthEndpoints();
+      app.MapAdminSearchIndexEndpoints();
       app.MapDocumentEndpoints();
       app.MapUploadEndpoints();
       app.MapStatusEndpoints();

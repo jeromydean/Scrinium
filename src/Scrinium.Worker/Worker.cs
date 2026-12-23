@@ -4,7 +4,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Outbox;
+using Scrinium.Core.Search;
 using Scrinium.Infrastructure.Outbox;
+using Scrinium.Infrastructure.Search;
 
 namespace Scrinium.Worker;
 
@@ -12,8 +14,11 @@ namespace Scrinium.Worker;
 /// Reads the outbox. Consumers and repositories are scoped, so they are resolved from a new scope for
 /// every batch instead of being injected into this singleton. When a batch was full it goes again at
 /// once; otherwise it waits for an <see cref="IOutboxSignal"/> or the poll interval, whichever comes
-/// first. Retention runs at most once per <see cref="RetentionInterval"/>. Nothing is dispatched until
-/// the search schema is in place, so no document is indexed with guessed field types.
+/// first. Retention runs at most once per <see cref="RetentionInterval"/>. The search indexer is held back
+/// (<see cref="Handlers.SearchIndexerGate"/>) until the live index's mapping was checked, so no document is
+/// indexed with guessed field types. While the mapping is out of date (ADMIN-1) the Worker keeps running: it
+/// checks the mapping again every loop, reports it through <see cref="SearchMappingState"/>, and the indexer
+/// writes only to a rebuild's target until the rebuild swaps the alias.
 /// </summary>
 public sealed partial class Worker : BackgroundService
 {
@@ -25,6 +30,7 @@ public sealed partial class Worker : BackgroundService
   private readonly IOutboxSignal _signal;
   private readonly OutboxOptions _options;
   private readonly TimeProvider _timeProvider;
+  private readonly SearchMappingState _mapping;
   private DateTimeOffset? _lastRetention;
 
   public Worker(
@@ -32,25 +38,26 @@ public sealed partial class Worker : BackgroundService
     IServiceScopeFactory scopeFactory,
     IOutboxSignal signal,
     IOptions<OutboxOptions> options,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    SearchMappingState mapping)
   {
     ArgumentNullException.ThrowIfNull(logger);
     ArgumentNullException.ThrowIfNull(scopeFactory);
     ArgumentNullException.ThrowIfNull(signal);
     ArgumentNullException.ThrowIfNull(options);
     ArgumentNullException.ThrowIfNull(timeProvider);
+    ArgumentNullException.ThrowIfNull(mapping);
 
     _logger = logger;
     _scopeFactory = scopeFactory;
     _signal = signal;
     _options = options.Value;
     _timeProvider = timeProvider;
+    _mapping = mapping;
   }
 
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
-    bool schemaReady = false;
-
     while (!stoppingToken.IsCancellationRequested)
     {
       bool moreWaiting = false;
@@ -58,11 +65,9 @@ public sealed partial class Worker : BackgroundService
       {
         using (IServiceScope scope = _scopeFactory.CreateScope())
         {
-          if (!schemaReady)
+          if (_mapping.Status != SearchMappingStatus.UpToDate)
           {
-            ISearchSchemaInitializer schema = scope.ServiceProvider.GetRequiredService<ISearchSchemaInitializer>();
-            await schema.EnsureSchemaAsync(stoppingToken);
-            schemaReady = true;
+            await CheckMappingAsync(scope.ServiceProvider.GetRequiredService<ISearchSchemaInitializer>(), stoppingToken);
           }
 
           OutboxDispatcher dispatcher = scope.ServiceProvider.GetRequiredService<OutboxDispatcher>();
@@ -92,6 +97,28 @@ public sealed partial class Worker : BackgroundService
       catch (OperationCanceledException)
       {
         break;
+      }
+    }
+  }
+
+  // An out-of-date mapping no longer stops the Worker: the indexer waits for a rebuild instead.
+  private async Task CheckMappingAsync(ISearchSchemaInitializer schema, CancellationToken stoppingToken)
+  {
+    try
+    {
+      await schema.EnsureSchemaAsync(stoppingToken);
+      if (_mapping.Status == SearchMappingStatus.OutOfDate)
+      {
+        LogMappingFixed(_logger);
+      }
+
+      _mapping.SetUpToDate();
+    }
+    catch (SearchMappingOutOfDateException ex)
+    {
+      if (_mapping.SetOutOfDate(ex.Message))
+      {
+        LogMappingOutOfDate(_logger, ex.Message);
       }
     }
   }
@@ -132,6 +159,12 @@ public sealed partial class Worker : BackgroundService
       LogRetentionFailed(_logger, ex);
     }
   }
+
+  [LoggerMessage(Level = LogLevel.Error, Message = "The search index mapping is out of date; index changes wait until an admin rebuilds the index: {Problem}")]
+  private static partial void LogMappingOutOfDate(ILogger logger, string problem);
+
+  [LoggerMessage(Level = LogLevel.Information, Message = "The search index mapping is up to date again; index changes resume")]
+  private static partial void LogMappingFixed(ILogger logger);
 
   [LoggerMessage(Level = LogLevel.Error, Message = "Error occurred while processing outbox messages.")]
   private static partial void LogBatchFailed(ILogger logger, Exception exception);

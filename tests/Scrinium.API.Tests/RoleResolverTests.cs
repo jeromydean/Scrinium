@@ -44,7 +44,7 @@ public sealed class RoleResolverTests
 
     Assert.Equal([UserRole, ContributorRole, SystemAdminRole], roles.RoleIds);
     Assert.Equal(
-      new[] { Permissions.DocumentsUpload, Permissions.SystemHealth, Permissions.UploadsRetryAll, Permissions.UploadsViewAll }.Order(StringComparer.Ordinal),
+      new[] { Permissions.DocumentsUpload, Permissions.SystemHealth, Permissions.SystemMaintain, Permissions.UploadsRetryAll, Permissions.UploadsViewAll }.Order(StringComparer.Ordinal),
       roles.Permissions.Order(StringComparer.Ordinal));
   }
 

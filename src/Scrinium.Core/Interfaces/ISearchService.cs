@@ -1,4 +1,5 @@
 using Scrinium.Core.Models;
+using Scrinium.Core.Search;
 using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Core.Interfaces;
@@ -34,4 +35,13 @@ public interface ISearchService
   /// <exception cref="ArgumentException">A document is both indexed and deleted.</exception>
   /// <exception cref="HttpRequestException">The index rejected the update.</exception>
   Task UpdateAsync(SearchIndexBatch batch, CancellationToken ct = default);
+
+  /// <summary>
+  /// Writes one batch to the indexes in <paramref name="targets"/> (ADMIN-1): the live index through the alias,
+  /// a rebuild's target, or both in one request. A failed item on either fails the update.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="batch"/> or <paramref name="targets"/> is null.</exception>
+  /// <exception cref="ArgumentException">A document is both indexed and deleted.</exception>
+  /// <exception cref="HttpRequestException">An index rejected the update.</exception>
+  Task UpdateAsync(SearchIndexBatch batch, IndexTargets targets, CancellationToken ct = default);
 }

@@ -41,6 +41,24 @@ public class OutboxDispatcherTests
   }
 
   [Fact]
+  public async Task DispatchBatchAsync_GateOfOneConsumerClosed_ClaimsOnlyForTheOther()
+  {
+    Mock<IOutboxConsumer> audit = new();
+    audit.Setup(c => c.Name).Returns("audit");
+    Mock<IOutboxConsumerGate> closed = new();
+    closed.Setup(g => g.Consumer).Returns("indexer");
+    closed.Setup(g => g.IsOpenAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+    Mock<IOutboxConsumerGate> open = new();
+    open.Setup(g => g.Consumer).Returns("audit");
+    open.Setup(g => g.IsOpenAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+    await CreateDispatcher([closed.Object, open.Object], _consumer.Object, audit.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
+
+    _repository.Verify(r => r.ClaimAsync("indexer", It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()), Times.Never);
+    _repository.Verify(r => r.ClaimAsync("audit", WorkerId.Value, BatchSize, OutboxDispatcher.MaxAttempts, Lease, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
   public async Task DispatchBatchAsync_NothingClaimed_DoesNotCallConsumerAndReturnsFalse()
   {
     bool full = await CreateDispatcher(_consumer.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
@@ -159,7 +177,7 @@ public class OutboxDispatcherTests
   {
     // null! deliberately violates the contract to test the guard clause.
     Assert.Throws<ArgumentNullException>(() => new OutboxDispatcher(
-      null!, [], Options.Create(new OutboxOptions()), WorkerId, NullLogger<OutboxDispatcher>.Instance));
+      null!, [], [], Options.Create(new OutboxOptions()), WorkerId, NullLogger<OutboxDispatcher>.Instance));
   }
 
   private static OutboxMessage NewMessage() => new(Identity.FromGuid(Guid.NewGuid()), OutboxMessageTypes.SheetIndexed, "{}", new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc), TestActors.System, new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc));
@@ -185,10 +203,13 @@ public class OutboxDispatcherTests
       .ReturnsAsync(attemptsAfter);
   }
 
-  private OutboxDispatcher CreateDispatcher(params IOutboxConsumer[] consumers) =>
+  private OutboxDispatcher CreateDispatcher(params IOutboxConsumer[] consumers) => CreateDispatcher([], consumers);
+
+  private OutboxDispatcher CreateDispatcher(IOutboxConsumerGate[] gates, params IOutboxConsumer[] consumers) =>
     new(
       _repository.Object,
       consumers,
+      gates,
       Options.Create(new OutboxOptions { BatchSize = BatchSize, LeaseDuration = Lease }),
       WorkerId,
       NullLogger<OutboxDispatcher>.Instance);

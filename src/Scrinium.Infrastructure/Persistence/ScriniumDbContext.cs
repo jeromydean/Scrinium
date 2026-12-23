@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Scrinium.Core.Audit;
+using Scrinium.Core.Health;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Search;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 
@@ -24,6 +26,8 @@ public class ScriniumDbContext : DbContext
   public DbSet<IngestionJobEvent> IngestionJobEvents => Set<IngestionJobEvent>();
   public DbSet<IngestionJob> IngestionJobs => Set<IngestionJob>();
   public DbSet<RenditionRequest> RenditionRequests => Set<RenditionRequest>();
+  public DbSet<ServiceHeartbeat> ServiceHeartbeats => Set<ServiceHeartbeat>();
+  public DbSet<SearchIndexRebuild> SearchIndexRebuilds => Set<SearchIndexRebuild>();
 
   public ScriniumDbContext(DbContextOptions<ScriniumDbContext> options) : base(options)
   {
@@ -298,6 +302,37 @@ public class ScriniumDbContext : DbContext
 
       // The claim scans pending requests by when they are due.
       entity.HasIndex(e => e.NotBefore).HasFilter(PendingRenditionFilter);
+    });
+
+    modelBuilder.Entity<ServiceHeartbeat>(entity =>
+    {
+      // One row per process (ADMIN-1), rewritten every heartbeat interval.
+      entity.HasKey(e => e.InstanceId);
+      entity.Property(e => e.InstanceId).HasMaxLength(ServiceHeartbeat.MaxInstanceIdLength);
+      entity.Property(e => e.Service).HasConversion<string>().HasMaxLength(StateNameLength);
+      entity.Property(e => e.Host).IsRequired().HasMaxLength(ServiceHeartbeat.MaxHostLength);
+      entity.Property(e => e.Version).IsRequired().HasMaxLength(ServiceHeartbeat.MaxVersionLength);
+      entity.Property(e => e.MigrationId).HasMaxLength(ServiceHeartbeat.MaxMigrationIdLength);
+      entity.Property(e => e.Checks).IsRequired();
+      entity.Property(e => e.CurrentWork).HasMaxLength(ServiceHeartbeat.MaxCurrentWorkLength);
+    });
+
+    modelBuilder.Entity<SearchIndexRebuild>(entity =>
+    {
+      // ADMIN-1. At most one active row: on PostgreSQL a partial unique index over the active states, made in
+      // the migration (EF can't model an index over a constant).
+      entity.HasKey(e => e.Id);
+      entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.RequestedBy).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.LastKey).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+      entity.Property(e => e.State).HasConversion<string>().HasMaxLength(StateNameLength);
+      entity.Property(e => e.TargetIndex).HasMaxLength(SearchIndexRebuild.MaxIndexNameLength);
+      entity.Property(e => e.RefreshInterval).IsRequired().HasMaxLength(SearchIndexRebuild.MaxRefreshIntervalLength);
+      entity.Property(e => e.LastError).HasMaxLength(SearchIndexRebuild.MaxErrorLength);
+      entity.Property(e => e.LockedBy).HasMaxLength(SearchIndexRebuild.MaxLockedByLength);
+      entity.Ignore(e => e.IsActive);
+      entity.Ignore(e => e.WritesToTarget);
+      entity.HasIndex(e => e.RequestedAt);
     });
   }
 }

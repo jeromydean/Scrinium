@@ -30,4 +30,25 @@ public static class OutboxMessageTypes
   /// <see cref="Outbox.OutboxPayload.ForEntity"/> with the bundle id.
   /// </summary>
   public const string BundleAccessChanged = "BundleAccessChanged";
+
+  /// <summary>
+  /// An admin asked for a search index rebuild (ADMIN-1). Kept for the log (AUDIT-1 adds a reader). The payload is
+  /// <see cref="Outbox.OutboxPayload.ForEntity"/> with the rebuild id.
+  /// </summary>
+  public const string SearchIndexRebuildRequested = "SearchIndexRebuildRequested";
+
+  /// <summary>An admin cancelled a search index rebuild (ADMIN-1). The payload is <see cref="Outbox.OutboxPayload.ForEntity"/> with the rebuild id.</summary>
+  public const string SearchIndexRebuildCancelled = "SearchIndexRebuildCancelled";
+
+  /// <summary>
+  /// A search index rebuild ended: done, failed or cancelled (ADMIN-1), written by the Worker that ran it. The
+  /// payload is <see cref="Outbox.OutboxPayload.For{T}"/> with the rebuild id and its outcome.
+  /// </summary>
+  public const string SearchIndexRebuildFinished = "SearchIndexRebuildFinished";
+
+  /// <summary>
+  /// An admin changed the live search index's replicas or refresh interval (ADMIN-1). The payload is
+  /// <see cref="Outbox.OutboxPayload.For{T}"/> with the old and new values.
+  /// </summary>
+  public const string SearchIndexSettingsChanged = "SearchIndexSettingsChanged";
 }

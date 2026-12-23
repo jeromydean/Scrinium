@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Scrinium.Core.Health;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
@@ -11,6 +12,7 @@ namespace Scrinium.Infrastructure.Outbox;
 /// Reads the search indexer's outbox backlog (UI-29, API-2): pending deliveries (still tried), dead ones
 /// (<see cref="OutboxDispatcher.MaxAttempts"/> reached) and the oldest pending one's time. The queries use
 /// the partial index on pending deliveries; answers come from <see cref="IndexStatusCache"/> while fresh.
+/// <see cref="IndexStatus.NeedsRebuild"/> comes from the running Workers' heartbeats (ADMIN-1).
 /// </summary>
 public sealed class IndexStatusService : IIndexStatusService
 {
@@ -38,6 +40,12 @@ public sealed class IndexStatusService : IIndexStatusService
     int liveCount = await live.CountAsync(ct);
     int deadCount = await pending.CountAsync(d => d.Attempts >= OutboxDispatcher.MaxAttempts, ct);
     DateTime? oldest = liveCount == 0 ? null : await live.MinAsync(d => (DateTime?)d.CreatedAt, ct);
-    return new IndexStatus(liveCount, deadCount, oldest is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null);
+    List<ServiceHeartbeat> workers = await _dbContext.ServiceHeartbeats.AsNoTracking()
+      .Where(h => h.Service == ServiceKind.Worker && h.StoppedAt == null)
+      .ToListAsync(ct);
+    return new IndexStatus(liveCount, deadCount, oldest is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null)
+    {
+      NeedsRebuild = IndexMappingReport.NeedsRebuild(workers),
+    };
   }
 }

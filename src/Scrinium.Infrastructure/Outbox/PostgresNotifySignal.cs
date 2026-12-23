@@ -25,6 +25,7 @@ public sealed partial class PostgresNotifySignal : IOutboxSignal
   private readonly OutboxSignalLatch _latch;
   private readonly TimeProvider _timeProvider;
   private readonly ILogger<PostgresNotifySignal> _logger;
+  private bool _listening;
 
   public PostgresNotifySignal(
     NotifyChannel channel,
@@ -61,6 +62,9 @@ public sealed partial class PostgresNotifySignal : IOutboxSignal
   /// <summary>The channel this signal listens on.</summary>
   public NotifyChannel Channel => _channel;
 
+  /// <summary><c>true</c> while the <c>LISTEN</c> connection is open (the Worker's health check, ADMIN-1).</summary>
+  public bool IsListening => Volatile.Read(ref _listening);
+
   /// <inheritdoc />
   public Task<bool> WaitAsync(TimeSpan timeout, CancellationToken ct) => _latch.WaitAsync(timeout, ct);
 
@@ -92,6 +96,7 @@ public sealed partial class PostgresNotifySignal : IOutboxSignal
 
           connectedBefore = true;
           lost = false;
+          Volatile.Write(ref _listening, true);
 
           // Work written while nobody was listening sent no notification we saw: look now.
           _latch.Set();
@@ -104,10 +109,12 @@ public sealed partial class PostgresNotifySignal : IOutboxSignal
       }
       catch (OperationCanceledException) when (ct.IsCancellationRequested)
       {
+        Volatile.Write(ref _listening, false);
         return;
       }
       catch (Exception ex)
       {
+        Volatile.Write(ref _listening, false);
         if (!lost)
         {
           LogConnectionLost(_logger, ex, _channel.Name, ReconnectDelay);

@@ -21,13 +21,16 @@ public static class Permissions
   /// <summary>List, add and remove role mappings made by admins.</summary>
   public const string RolesManage = "roles.manage";
 
-  /// <summary>See the system's health (reserved for POC-4).</summary>
+  /// <summary>View System status and Search index in the admin area (ADMIN-1).</summary>
   public const string SystemHealth = "system.health";
+
+  /// <summary>Rebuild the search index, change its settings and retry dead letters (ADMIN-1).</summary>
+  public const string SystemMaintain = "system.maintain";
 
   /// <summary>Upload as a machine (the Import service): the document gets the service's default group, never the service.</summary>
   public const string UploadsService = "uploads.service";
 
   /// <summary>Every permission.</summary>
   public static IReadOnlyList<string> All { get; } =
-    [DocumentsUpload, UploadsViewAll, UploadsRetryAll, AccessManageAny, RolesManage, SystemHealth, UploadsService];
+    [DocumentsUpload, UploadsViewAll, UploadsRetryAll, AccessManageAny, RolesManage, SystemHealth, SystemMaintain, UploadsService];
 }

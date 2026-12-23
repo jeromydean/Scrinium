@@ -1,0 +1,208 @@
+# POC-5: Document properties (title, type, tags)
+
+**PLAN item:** Roadmap §0, milestone POC-5: ING-2 (narrowed to the document type), TITLE-1, LATER-1, UI-26 (the result checkboxes and selection bar, which come with the first bulk action) and UI-21's tag and set type actions (both added by the user 2026-12-23) (one spec for the milestone). **Status:** draft, waiting for the user's review. Written 2026-12-23 while POC-4 was being built; the user answered the open questions the same day and, after an end-user review of the draft, added type and tags at upload, bulk tagging and the visibility fixes (**Decided at review**). Choices this spec makes on its own are in **Choices to review**. Anything settled during the build goes in **Decided during build**.
+
+**Goal:** A person with Write on a document gives it a title, a document type and tags in the inspector, picks a type and tags as they upload, or tags and types many selected search results at once. Each field saves on its own, and the inspector tells them when someone else changed the same document. Search finds documents by title, filters by type and tags, and shows them on every result. A Records manager keeps the lists of tags and document types in Settings. Every change is an outbox event with AUDIT-0's who, when and from where.
+
+**Needs:** POC-3 (permissions, `ICurrentPrincipal`, AUDIT-0's actor) and **POC-4** (the Settings area and its navigation, `GET /api/me` with the caller's permissions, the index behind an alias with `EnsureSchemaAsync` adding new fields). If POC-4 changed a name this spec uses, follow POC-4's code and note it in **Decided during build**.
+
+**How to build it:** six slices, in this order. Each passes the Definition of done on its own. Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev stack after slice 2 (`.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`) and say so in the task notes.
+
+1. **Lists and permissions:** tags and document types, the Records manager role, the list API, the doc updates.
+2. **Properties on the bundle:** title, type and tags stored, edited through the API with optimistic concurrency, indexed and searchable, shown with the title fallback.
+3. **Search filters:** type and tag filters in the API and the filter panel (no counts), with type and tags on result rows.
+4. **Inspector editing:** the Details tab's title, Classification section, "Saved · Undo" and the conflict notices.
+5. **Type and tags at upload, and bulk tagging** (UI-26's selection).
+6. **Settings pages** for tags and document types, and the live check.
+
+## What exists (read before writing code)
+
+- **Bundle** (`Core/Models/Bundle.cs`): id, document number, created, updated, ACL entries loaded by the repository. No title, type or tags.
+- **Title fallback today:** `Core/Models/BundleTitle.Display` (API) and `Client/DocumentTitle.ForResult` / `ForTab` (file's `dc:title`, else "Document 10423 · Invoice.pdf"), both marked as TITLE-1's fallback.
+- **ACL edits** (`Infrastructure/Services/BundleAccessService.ReplaceAsync`) are the pattern for a bundle change: transaction, `IBundleRepository.LockAsync`, check the caller's level with `AccessDecision`, change the rows, then `BundleIndexed` (the indexer re-indexes every sheet of the bundle) plus an audit event, with `IRequestOrigin.GetActorAsync`. A bundle the caller can't see answers 404, never 403.
+- **Index document** (`Infrastructure/Search/OpenSearch/OpenSearchSheetDocument.From(SheetIndexEntry)`), field names in `OpenSearchFields`; `SearchIndexConsumer` builds `SheetIndexEntry` from the bundle. The search box text goes through `OpenSearchMainQuery`; filters are parsed by `API/Endpoints/SearchRequestParser` into `SheetSearchFilters`.
+- **Outbox:** `OutboxMessageTypes`, `OutboxSubscriptions` (an event type with no entry throws, so audit-only events get an entry with no consumers), `OutboxPayload`.
+- **Permissions and roles:** `Core/Security/Permissions`, `DefaultRoles`; dev mappings in `src/Scrinium.API/appsettings.Development.json` (`Authentication:RoleMappings`; group `…0a01` is `scrinium-admins`).
+- **Promote** (`SheetHierarchyService.PromoteAsync`) makes a new bundle from a sheet; `MoveToBundleAsync` moves a sheet into another bundle.
+- **Desktop:** `InspectorViewModel` (Details, Text, Access tabs), `SearchFiltersViewModel`, `SearchResultItem`. Planned parts in `Client/Planned/PlannedFeatures.cs`: `EditTitle` (TITLE-1), `Classification` (ING-2, LATER-1), `DocumentType` filter (ING-2), `TagsFilter` (LATER-1), rail `Tags` (LATER-1, UI-22), and POC-4's Settings entries Tags (LATER-1) and Document types (ING-2).
+- **Concept:** `design/ui-revamp/03-document-tabs-light.png` (inspector Classification), `02-search-light.png` (filter panel, tag chips on rows), `08-settings-tags-light.png` (Settings → Tags).
+
+## Decided at review (the user, 2026-12-23; don't revisit)
+
+1. **No document date.** The bundle gets no date of its own. Upload date and the file's created and modified dates already exist; the date a document is about comes from FIELD-1's typed date fields (POC-7), and UI-24 settles which date its timeline uses. ING-2 is narrowed to the document type. Correspondent stays a record type (REC-1).
+2. **Document types are a flat list.** A bundle has at most one type, stored as the type's id, so a hierarchy could come later without changing stored data.
+3. **The lists are kept by admins only:** a new permission `metadata.manage` in a new default role, **Records manager**. People with Write on a document pick from the lists; they can't add to them. The dev stack maps `scrinium-admins` to the role in configuration; the bootstrap group (Access and System administrator) is unchanged.
+4. **Removing a tag or type: archive, or delete when unused.** Archived ones disappear from pickers but stay on their documents and in filters, and can be restored. Delete is refused while any document uses it. Merging tags is a later item (TAG-1, new).
+5. **Filters now, counts in POC-6.** POC-5 adds type and tag filters to the API and the filter panel without counts; POC-6 adds counts to them.
+6. **Each field saves on its own.** Picking a type saves it; adding or removing a tag saves it; the title saves on Enter or when focus leaves the field; Esc cancels. One event per change.
+7. **Optimistic concurrency, no locks.** No padlock and no "is editing" presence. Title and type (and FIELD-1's fields later) carry a version checked on every save (`ETag` / `If-Match`). Tags are added and removed one at a time and are not version-checked.
+8. **People are always told when a save is refused or overtaken:**
+   - same field changed by someone else: the field stays in edit mode with the user's text; a warning under it names who changed it to what, and when; **Use mine** saves again against the new version, **Keep theirs** drops the user's text;
+   - a different field changed: the save goes through silently, the other field updates, and a note under the title says who also changed what;
+   - the document is gone or access was lost: "You can no longer change this document", the fields turn read-only;
+   - network or server error: the text stays and the notice offers Retry.
+
+   Notices are announced to screen readers. Nothing polls: the inspector reloads the document's properties when its tab is opened or activated and when an edit starts.
+9. **Tags will route documents between departments; POC-5 prepares for it, a new milestone builds it.** The user's use: a department hands a document to the next one by tagging it, and two departments may work it at once (two tags). That needs tags that grant access, so a new milestone after POC-5, **POC-5b: routing tags** (item SEC-5a, split out of SEC-5), builds: a rule per tag set by an Access administrator (the tag grants a fixed group a fixed level while present), per-tag delegation of who may add and who may remove it, removal taking back exactly what the tag granted (`AclSource.TagRule` with the rule id, POC-3), and audit. In POC-5 tags grant nothing, but every tag change asks one policy whether this caller may **add** or **remove** this tag, and the client shows only what the policy allows, so POC-5b plugs in without changing POC-5's code paths.
+10. **From the end-user review (the user, 2026-12-23):**
+    - **Visible, not hidden:** controls a person can't use are shown disabled with a tooltip that says why ("No tags yet; a Records manager adds them in Settings → Tags", "You can view this document but not change it"), never hidden. Every save shows **"Saved · Undo"** for a few seconds; Undo saves the previous value (through the same version check). The title is edited with the pencil or F2 only, never by clicking the title, so selecting and copying it stays safe.
+    - **Filter clarity:** the Tags filter is labelled "Any of these tags"; a tag chip anywhere (result row, preview, inspector) filters search by that tag when clicked; the filter panel has "Show archived" for tags and types.
+    - **Type and tags at upload** for people (Import services stay IMPORT-2), checked by the same `TagChangePolicy`.
+    - **Bulk tagging:** select search results and add or remove tags or set the type on all of them at once. This builds UI-26's checkboxes and selection bar.
+
+## Slice 1: Lists and permissions
+
+1. **Docs first** (the user's decisions above): in `docs/ARCHITECTURE.md` reword the UI revamp row "Document type and document date on the bundle…" to the type only (date dropped; FIELD-1 and UI-24), and add rows for "No locks for properties: optimistic concurrency" (decision 7) and "Lists kept by Records managers" (decision 3); add glossary entries Title, Tag, Document type, Properties version. In `PLAN.md` narrow ING-2's line, add to UI-24 "decides which date the timeline uses (no bundle date, POC-5)", add **TAG-1** (merge tags) under "After the POC", move **UI-26** into POC-5's milestone (its selection bar ships with Tag and Set type; the other bar actions stay planned under their own items), narrow **UI-21** to the bulk actions left (change access, download, merge and move), add the milestone **POC-5b: routing tags** after POC-5 with item **SEC-5a** (decision 9; needs a spec) and narrow SEC-5's line to what is left (default access at upload from tags, "apply to existing documents", restricting tags, precedence), and add to NOTIFY-1 "push 'document changed' so an open inspector refreshes (POC-5's version)".
+2. **Permission and role:** `Permissions.MetadataManage = "metadata.manage"` (XML: keep the lists of tags and document types; grants no document content). `DefaultRoles.RecordsManager` (`records-manager`, "Records manager") with it. Dev: add `records-manager` to the `scrinium-admins` mapping in `appsettings.Development.json`.
+3. **Models** (Core, EF, one migration):
+   - `Tag`: `Id` (GUID v7), `Name` (trimmed, 1 to 50 characters, no control characters), `NameKey` (the name upper-cased invariant; unique, so names are unique ignoring case, archived included), `Color` (`TagColor`: one of a fixed palette, see **Choices to review** 3), `Description` (optional, up to 200), `CreatedAt`, `CreatedBy`, `ArchivedAt` (null when active).
+   - `DocumentType`: the same without `Color`; `Name` up to 80.
+   - Validation is pure (`TagRules`, `DocumentTypeRules`; copy `UploadValidator`'s shape) and returns a message for a 400.
+4. **Repositories** (copy `OutboxRepository`): `ITagRepository`, `IDocumentTypeRepository`: list (with or without archived), get, add, update, archive, restore, delete, and `CountUsesAsync` (documents carrying it, whatever the caller may see; see **Choices to review** 6).
+5. **API:**
+   - `GET /api/tags` and `GET /api/document-types` (any signed-in user; `includeArchived=true` adds archived ones, marked): `id`, `name`, `color` (tags), `description`, `archived`. Small and cacheable: send an `ETag` from the list's latest change and answer `304` to `If-None-Match`.
+   - `GET /api/admin/tags`, `GET /api/admin/document-types` (`metadata.manage`): the same plus `documents` (the use count) and created by and at.
+   - `POST /api/admin/tags` and `/document-types` (create), `PATCH …/{id}` (name, colour, description), `POST …/{id}/archive`, `POST …/{id}/restore`, `DELETE …/{id}` (409 "Used by 12 documents; archive it instead" while in use). A duplicate name is 409. All need `metadata.manage`.
+   - Renaming or recolouring re-indexes nothing: the index holds ids (slice 2).
+   - Events, each in the same transaction as its change, through AUDIT-0's origin: `TagDefinitionChanged` and `DocumentTypeDefinitionChanged`, payload with the id, the action (`Created`, `Changed`, `Archived`, `Restored`, `Deleted`) and the old and new values. `OutboxSubscriptions` entries with no consumers (AUDIT-1 adds one).
+
+**Done when (slice 1):**
+- Pure tests: name, colour and description rules; every palette colour's chip and text contrast at least 4.5:1, light and dark (normal, blank, too long, control characters, trimming); `DefaultRoles.RecordsManager` holds `metadata.manage`, and no other role does.
+- Repository tests on SQLite (names unique ignoring case, archived included; list without and with archived; use counts; delete refused while used).
+- Endpoint tests: lists for any signed-in user, archived only on request, `304` on a matching `If-None-Match`; admin endpoints 403 without `metadata.manage`; create, rename, archive, restore, delete (and 409 while used, 409 on a duplicate name), each writing its event with the actor.
+- A container test for the unique name key and the restrict-delete foreign keys on PostgreSQL.
+- Docs updated as in step 1. Definition of done passes, container tests included.
+
+## Slice 2: Properties on the bundle
+
+1. **Bundle** (same model, one migration):
+   - `Title` (null when not set; trimmed, 1 to 200 characters, no control characters; an empty value clears it), `DocumentTypeId` (null or a `DocumentType`, restrict delete);
+   - `PropertiesVersion` (a `long`, starts at 1, bumped by every title or type change; an EF concurrency token), `PropertiesChangedAt`, `PropertiesChangedBy` (principal, null until the first change);
+   - `BundleTags (BundleId, TagId, AddedAt, AddedBy)`, key on both ids, restrict delete on the tag, cascade on the bundle. Loaded by the repository like the ACL.
+2. **Display title:** `BundleTitle.Display` and `DocumentTitle.ForResult` / `ForTab` take the stored title first: title, else the file's own title, else "Document 10423 · Invoice.pdf". The tab shows `10423 · <title>`. Update their XML comments (no longer "until titles can be set").
+3. **Editing service** (`IBundlePropertiesService`, Infrastructure, shape of `BundleAccessService`; one transaction and `LockAsync` per call; the caller needs **Write** on the bundle, checked with `AccessDecision`; not visible → not found; visible without Write → forbidden; `access.manage-any` and `metadata.manage` don't grant it):
+   - `UpdateAsync(bundleId, caller, expectedVersion, BundlePropertiesChange change, ct)`: `change` holds only the fields to set (title and/or type). A version other than the stored one → `Conflict` with the current properties. Setting an archived or unknown type → refused. Setting a field to its current value changes nothing, bumps nothing and writes no event. Otherwise bump the version, set changed at and by, and write `BundlePropertiesChanged` (payload: bundle id, version, the changed fields with old and new values) plus `BundleIndexed`.
+   - `AddTagAsync` / `RemoveTagAsync(bundleId, caller, tagId, ct)`: idempotent (adding a tag already there, or removing one that's gone, succeeds and writes nothing). Adding an archived tag is refused; removing one is allowed. Writes `BundleTagged` / `BundleUntagged` (bundle id, tag id) plus `BundleIndexed`. Doesn't touch the version.
+   - Whether the caller may make a tag change comes from one pure method, `TagChangePolicy.Allows(Tag tag, TagChange change, AccessLevel? callerLevel, IReadOnlyCollection<string> callerTokens)` → `TagChangeDecision` (allowed, or the reason refused), with `TagChange` being `Add` or `Remove`. In POC-5 it allows both for Write or above and refuses otherwise. POC-5b (decision 9) adds per-tag delegation there (e.g. Intake may add "Coding", Coding may remove it), and SEC-5 the Manage rule for restricting tags, so the rule has one home. The service refuses a change the policy refuses (forbidden, with the reason).
+4. **Promote and move** (the UI revamp decision): `PromoteAsync` copies the source bundle's tags and type onto the new bundle, not its title (a new document). A sheet moved into another bundle takes that bundle's properties without extra code; add a test that says so.
+5. **API** (`BundleEndpoints`):
+   - `GET /api/bundles/{id}` (`BundleDetailsResponse`) adds `title`, `documentType` (`id`, `name`, `archived`, or null), `tags` (`id`, `name`, `color`, `archived`, `canRemove` from `TagChangePolicy`, by name), `propertiesVersion`, `propertiesChangedAt`, `propertiesChangedBy` (the person's display name, `You`, or null) and `canEdit` (Write). The response carries `ETag: "<propertiesVersion>"`.
+   - `PATCH /api/bundles/{id}/properties` with `If-Match: "<version>"` and a body holding only the fields to change (`title`: string or null to clear; `documentTypeId`: id or null). Missing `If-Match` → 428; a stale version → **412** with the current properties in the body (`BundlePropertiesResponse`: version, title, documentType, changed at, changed by); invalid title, unknown or archived type → 400. Success → 200 with the new properties and `ETag`. Read the body so that a field left out and a field set to null are told apart.
+   - `PUT /api/bundles/{id}/tags/{tagId}` and `DELETE /api/bundles/{id}/tags/{tagId}` → 204; unknown tag 404; archived tag on add 400; refused by `TagChangePolicy` 403 with its reason.
+   - `GET /api/bundles/{id}/tags/addable` → the active tags not on the document that `TagChangePolicy` lets the caller add (in POC-5: all of them with Write, none without), and when the list is empty, why: `NoTags` (the list is empty), `AllApplied`, or `NotAllowed`. The inspector's "+ Add" list and its tooltip come from it.
+6. **Index** (the indexer reads current state, so `BundleIndexed` is enough):
+   - `SheetIndexEntry` gets `Title`, `DocumentTypeId`, `TagIds`; `SearchIndexConsumer` loads them with the bundle.
+   - Fields: `title` (text, the `page_text_english` analyzer, plus a `keyword` subfield for later sorting), `document_type` (keyword, the type's id), `tags` (keyword, the tags' ids). Ids, not names (see **Choices to review** 1). POC-4's `EnsureSchemaAsync` adds them to the live index; they need no rebuild.
+   - `OpenSearchMainQuery` searches `title` too, weighted above page text (`title^3`; see **Choices to review** 4).
+7. **Search hits** (`SearchHitResponse`) add `title`, `documentType` (`id`, `name`) and `tags` (`id`, `name`, `color`): the API resolves names from a small in-memory cache of both lists, dropped when a definition changes in this process and at most 30 s old otherwise. The `displayTitle` uses the stored title first.
+
+**Done when (slice 2):**
+- Pure tests: title rules; `TagChangePolicy` (add and remove allowed from Write up, refused for Read and none, with the reason); the display title fallback (title, file title, number and file name, number alone; blank title ignored).
+- Service tests on SQLite (copy `DocumentIngestionIntegrationTests`): update with the right version (bumped, changed by and at, events with the actor and old and new values); stale version → conflict with the current values; same value → nothing changes, no event; archived type refused; Write needed (Read → forbidden, nothing → not found); tags add and remove idempotent with events, archived tag refused on add and allowed on remove; promote copies tags and type but not the title; a moved sheet's bundle properties are the target's.
+- Endpoint tests: the details fields and `ETag`; `PATCH` 200, 412 with the current body, 428 without `If-Match`, 400s, and a left-out field versus `null`; tag `PUT`/`DELETE` 204 and the error codes; `canRemove` on each tag; `tags/addable` (all active tags not on the document with Write; empty with `NotAllowed` for Read, `NoTags` with no tags, `AllApplied` when every tag is on).
+- Index tests: `OpenSearchSheetDocument` writes `title`, `document_type`, `tags`, and leaves out what's empty. Container tests: a title word finds the document and ranks a title match above a page-text match; the new fields exist in the mapping after `EnsureSchemaAsync`.
+- Dev stack reset noted. Definition of done passes, container tests included.
+
+## Slice 3: Search filters
+
+1. **API:** `GET /api/search` takes `documentType` (repeatable, ids, or `none` for documents without a type) and `tag` (repeatable, ids). Within one parameter the values are OR'd; different parameters are AND'd (POC-6's facet model; see **Choices to review** 5). Unknown ids aren't errors (an archived or deleted id simply matches what it matches). Limits as for the other repeatable filters (`MaxValuesPerParameter`).
+2. **Client:** `SearchFilters` gets `DocumentTypes` and `Tags`; the filter chips name them ("Type: Contract", "Tag: Finance").
+3. **Filter panel:** enable the Document type section (a check box per active type, plus "No type"; archived types appear only when selected through a chip or a link) and the Tags section, labelled "Any of these tags" (toggle chips in each tag's colour). A "Show archived" switch adds archived types and tags, marked. No counts (POC-6). The lists come from `GET /api/tags` and `/api/document-types`, loaded at sign-in and reloaded with `If-None-Match` when the panel opens, at most once a minute.
+4. **Result rows and the preview header:** the stored title as the row's title; the type in the facts line; tag chips on the right, as in the concept. Clicking a chip adds that tag to the filter (it doesn't open the document).
+5. Remove the `DocumentType` and `TagsFilter` planned parts.
+
+**Done when (slice 3):** parser tests (`documentType`, `none`, `tag`, repeats, limits); container tests for the filters (OR within, AND across, `none`); view model tests for the panel, chips and rows, "Show archived", and a chip click adding its filter (Moq `IScriniumApiClient`); headless tests with real clicks and screenshots of the panel and rows, light and dark; Definition of done passes, container tests included.
+
+## Slice 4: Inspector editing
+
+1. **Title** (enable `EditTitle`): the inspector header's pencil, or F2 while the inspector has focus, turns the title into a text box with the current title (empty when only the fallback shows; the fallback stays as the placeholder). Clicking the title only selects it. Enter or leaving the field saves; Esc cancels; an empty box clears the title. Without Write the pencil is disabled, with "You can view this document but not change it".
+2. **Classification section** (enable `Classification`), as in the concept:
+   - **Document type:** a picker of active types (search as you type), plus "No type". An archived current type shows with "(archived)". With no types yet, the picker is disabled with "No document types yet; a Records manager adds them in Settings → Document types".
+   - **Correspondent:** stays a planned row naming REC-1 (new `PlannedFeatures.Correspondent`).
+   - **Tags:** chips in their colours with a remove ✕ only where `canRemove`, and "+ Add" opening a searchable list from `tags/addable`. When it's empty, "+ Add" is disabled with a tooltip from the reason (`NoTags`: who adds tags; `NotAllowed`: "You can view this document but not change it"; `AllApplied`: "Every tag is already on this document"). Clicking a chip (not its ✕) opens Search filtered by that tag.
+   - No document date row (decision 1).
+3. **Properties view model** (`DocumentPropertiesViewModel`, owned by `InspectorViewModel`; copy the shape of `AccessListViewModel`):
+   - Keeps the last values loaded from the server (the base) and the version.
+   - Reloads `GET /api/bundles/{id}` when the document's tab is opened or activated and when an edit starts; nothing polls.
+   - On **412**: compares the server's current values with the base. If the field being saved is unchanged on the server, it saves again once against the new version and then shows `<who> also changed <field> at <time>` under the title. If the same field changed, it shows the conflict notice (decision 8) with **Use mine** and **Keep theirs**. A second 412 in a row always shows the notice.
+   - On **404/403**: "You can no longer change this document", fields read-only. On other errors: the user's text stays, with Retry.
+   - `Last changed by <who>, <time>` under the title when `propertiesChangedBy` is set.
+   - After each successful save, "Saved · Undo" beside the field for 5 s. Undo saves the value from before (title or type: a `PATCH` with the new version; a tag: the opposite tag call), and a conflict on Undo is handled like any other save.
+   - Notices set the control's live-region property so screen readers announce them.
+4. Remove the `EditTitle` and `Classification` planned parts.
+
+**Done when (slice 4):** view model tests (Moq `IScriniumApiClient`): save on Enter and on focus loss, Esc cancels, clearing; type picked and cleared; tag added and removed; ✕ hidden where `canRemove` is false; "+ Add" and the pencil disabled with the right tooltip for each reason; "Saved · Undo" after each save and Undo restoring the old value (title, type, tag); F2 starts editing and clicking the title doesn't; a chip click opens Search with the tag filter; reload on activation and on edit start and not otherwise; 412 with the same field (notice; Use mine sends the new version; Keep theirs drops the text), 412 with another field (silent resave, note), a second 412 (notice), 404, 403 and a network error; read-only without Write. Headless `MainWindowTests`-style tests with real clicks and keys and screenshots (editing, the conflict notice, read-only), light and dark. Definition of done passes.
+
+## Slice 5: Type and tags at upload, and bulk tagging
+
+1. **At upload (API):** the upload form (`DocumentEndpoints`) takes optional `documentTypeId` and repeated `tag` fields.
+   - Only for a new document: with `bundleId` (appending to a document) they're refused with 400. An Import service caller sending them gets 403 (IMPORT-2).
+   - Checked before the file is stored: unknown or archived ids → 400; each tag through `TagChangePolicy` with the level the uploader gets on the new bundle (Manage for a person), refused → 403 with the reason.
+   - Set on the bundle in the transaction that creates it (`DocumentIngestionService`), with `PropertiesChangedBy` the uploader, writing `BundlePropertiesChanged` and `BundleTagged` with the uploader's actor. No `BundleIndexed`: the bundle has no sheets yet, and the indexer reads its properties when the sheets arrive. A retried failed upload keeps them.
+2. **At upload (desktop):** under the Processing screen's drop zone, a strip "These uploads get": a type picker and tag chips with "+ Add" (same pickers as the inspector, from the lists; disabled with the same tooltips when empty). The choice applies to every file dropped or picked while it is set, stays until cleared (✕ on each, and "Clear"), and is shown on the drop zone so nobody uploads with a forgotten tag (see **Choices to review** 10). Each upload row and its timeline show the type and tags it was given. SEC-5's planned "New uploads get" and "Applied at upload" parts stay (they're about access from tag rules).
+3. **Selection (UI-26, enable `SelectResult`):** a check box on each result row and, with any selected, the concept's selection bar: "N selected", **Tag**, **Set type**, **Clear selection**. Other actions in the concept's bar show as planned only where an open PLAN item is behind them (e.g. Merge → API-1); the rest are left out. The selection covers loaded results, at most 100, and is cleared when the query, filters or sort change. Space toggles the focused row; Shift+click selects a range.
+4. **Bulk API** (each document in its own transaction through `IBundlePropertiesService`, so one refusal doesn't block the rest; each change writes the same events as a single edit):
+   - `POST /api/bundles/tags` with `bundleIds` (1 to 100), `add` and `remove` (tag ids) → per document: `changed` (the tags actually added and removed), `unchanged`, `forbidden` (with the reason) or `notFound` (missing or not visible, the same answer as for one document).
+   - `POST /api/bundles/document-type` with `bundleIds` and `documentTypeId` (or null) → per document: `changed` (with the old type), `unchanged`, `forbidden`, `notFound`. No `If-Match`: choosing a type for a selection is an explicit choice for all of them (see **Choices to review** 11). It bumps each version, so an inspector open on one of them gets a 412 on its next type save and shows who changed it.
+5. **Bulk in the desktop:** **Tag** opens the tag list with add and remove (a tag already on some selected documents shows as partly applied); **Set type** opens the type picker. The result shows in the selection bar: "Tagged 38 documents · 2 couldn't be changed · Undo". Clicking "2 couldn't be changed" lists them by title with the reason. Undo reverses exactly what changed (the tags in `changed`; each document back to its old type, grouped by type). The result rows update in place.
+
+**Done when (slice 5):**
+- Service and endpoint tests: upload with type and tags (set on the new bundle with events and the uploader's actor; refused when appending, from an Import service, with unknown or archived ids, or refused by the policy; nothing stored on a refusal); bulk tags and bulk type (per-document results for changed, unchanged, forbidden and not found; one event set per changed document; limits 1 to 100; a document not visible answers `notFound`, never `forbidden`).
+- A container test that an upload with a type and tags is indexed with them once its sheets arrive.
+- View model tests: the upload strip (applies to dropped and picked files, stays until cleared, shown on rows and in the timeline); selection (toggle, range, the 100 limit, cleared on a new query); bulk Tag and Set type with partial results, the failure list and Undo.
+- Headless tests with real clicks and keys and screenshots (the upload strip, the selection bar with a partial result), light and dark.
+- `SelectResult` planned part removed. Definition of done passes, container tests included.
+
+## Slice 6: Settings pages and live check
+
+1. **Admin rail:** enabled for callers with `system.health` **or** `metadata.manage`; the Settings navigation enables each page for its own permission (System status and Search index for `system.health`, Tags and Document types for `metadata.manage`); the rest stay planned.
+2. **Tags page** (`TagListViewModel`, `Views/Settings/TagsView.axaml`), as in the concept but with only what POC-5 builds:
+   - The list: tag chip, description, documents (the use count), archived shown as such (a "Show archived" switch, off by default).
+   - **New tag** and a side panel: name, colour (the palette as swatches), description, Save and Cancel; Archive or Restore; Delete (only with no documents; otherwise disabled with "Used by 12 documents; archive it instead").
+   - The concept's Access rules (SEC-5a) and Retention (RET-1) sections show as planned sections; **Merge** is a planned button naming TAG-1. The concept's "Add automatically" is left out (no PLAN item behind it).
+3. **Document types page** (`DocumentTypeListViewModel`, `Views/Settings/DocumentTypesView.axaml`): the same without colour.
+4. Retarget planned parts: the rail's `Tags` names only UI-22 (see **Choices to review** 7); Settings Tags and Document types entries are enabled; `PlannedFeatures.Admin`'s description stays.
+5. **Live check `document-properties`** (copy `ThumbnailStripCheck`; register in `Program.Checks`):
+   - `admin` (Records manager in dev) opens Admin → Tags and creates a tag named with the run's id, then a document type the same way.
+   - Chooses the type and the tag in the upload strip and uploads two documents: both rows show them. Clears the strip and uploads a third.
+   - Opens the third, sets a title, the type and the tag in the inspector; "Saved · Undo" shows; Undo on the title restores the fallback, and the title is set again.
+   - Searches for a word of the title: the document is found and shows the title, type and tag on its row; clicking the tag chip filters by it, and all three documents are found; filters by another type: none found.
+   - Selects the three results and removes the tag with **Tag**: "Untagged 3 documents"; Undo puts it back.
+   - Changes the title through the API with the current version (a second writer), then edits the title in the UI: the conflict notice shows; **Keep theirs** shows the other title.
+   - `user` (Read through the default group) opens the same document: the pencil and "+ Add" are disabled with "You can view this document but not change it"; selecting it and choosing **Tag** reports it as couldn't be changed; Admin disabled.
+   - At the end it archives its tag and type, so repeated runs don't fill the pickers.
+   - Screenshots of the inspector (editing, "Saved · Undo", conflict, read-only), the result row, the upload strip, the selection bar and both Settings pages, looked at.
+
+**Done when (slice 6):** view model tests for both pages (create, rename, archive, restore, delete disabled while used, duplicate name error); headless tests with real clicks and screenshots, light and dark; the live check passes on the dev stack with its screenshots looked at; the planned parts of ING-2, TITLE-1, LATER-1 and UI-26 enabled or retargeted and their `PlannedFeatures` entries removed (the live-check script fails otherwise); Definition of done passes, container tests included.
+
+## Out of scope
+
+- A document date (decision 1); typed fields (FIELD-1); correspondent and records (REC-1).
+- Facet counts (POC-6); a tags browser on the rail (UI-22).
+- Hierarchical types or tags; merging tags (TAG-1).
+- Tags that grant access, tag rules and per-tag delegation (POC-5b, SEC-5a; only `TagChangePolicy`'s hook is built); restricting tags and the rest of SEC-5; retention by tag (RET-1).
+- Edit locks, check-out, presence and pushed updates (NOTIFY-1).
+- Type or tags from Import services (IMPORT-2); selecting every result of a search beyond the loaded ones; UI-21's other bulk actions (change access, download, merge and move); tag suggestions (the concept's "Suggested: tag Finance" has no PLAN item).
+- The rest of the Settings area (UI-22); a web client view.
+
+## Choices to review
+
+Made by this spec without asking. **Reviewed by the user 2026-12-23:** all accepted, with choice 3 changed from eight colours to twelve.
+
+1. **The index holds tag and type ids, not names.** A rename or recolour then re-indexes nothing (as principals in D20), and the API resolves names for hits. Cost: a small cached lookup per search response.
+2. **The version covers title and type only**; tags have none. Otherwise a colleague adding a tag would refuse your title save for no reason.
+3. **A fixed palette of twelve tag colours** (blue, indigo, purple, pink, red, orange, amber, lime, green, teal, cyan, slate), each with a light and a dark chip brush and text brush from the theme, instead of any colour: every tag stays readable in both themes, and organizations with many departments still have enough to tell them apart. Each pair's text meets WCAG AA contrast (4.5:1) on its chip in both themes, checked by a unit test over the palette.
+4. **Title search weight `^3`** over page text, so a title match ranks first; no snippet from the title (snippets stay page text).
+5. **Tag filter values are OR'd**, like every multi-select facet in POC-6. "All of these tags" can come later with a `tagMode` parameter.
+6. **Admin use counts cover all documents**, including ones the Records manager can't see. They're numbers, not content, and deleting needs them.
+7. **The rail's Tags stays planned (UI-22)** instead of becoming a tags browser: the filter panel's tag chips cover finding documents by tag in the POC.
+8. **Event payloads carry old and new titles** (document data) for AUDIT-1. They sit in the outbox under its 7-day retention; the admin outbox view lists errors, not payloads.
+9. **A setting to the current value is a no-op** (no version bump, no event), so a resave after a silent merge can't create noise.
+10. **The upload strip's choice stays until cleared**, rather than resetting after each batch: intake often uploads several batches of the same kind. The risk (a forgotten tag) is handled by showing the choice on the drop zone and on every row.
+11. **Bulk type changes skip the version check** (last write wins for that action only): the person chose one type for every selected document. Each change is still audited and bumps the version, so an open inspector notices.
+12. **Bulk: one transaction per document**, results per document, at most 100 per request: one document without Write doesn't undo the other 99, and the person sees exactly which ones failed.
+13. **Undo is a new change, not a rollback:** it writes its own events, so the audit shows both.
+
+## Decided during build
+
+_Empty until the build starts: the agent records here anything it settles while building (names POC-4 changed, fallbacks taken), slice by slice, for the user to review._
