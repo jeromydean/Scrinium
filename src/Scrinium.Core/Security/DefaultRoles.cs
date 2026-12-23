@@ -17,11 +17,14 @@ public static class DefaultRoles
   public static RoleDefinition AccessAdministrator { get; } =
     new("access-admin", "Access administrator", Set(Permissions.AccessManageAny, Permissions.RolesManage));
 
+  /// <summary>Keeps the lists of tags and document types (POC-5); reads and changes documents only through their ACLs.</summary>
+  public static RoleDefinition RecordsManager { get; } = new("records-manager", "Records manager", Set(Permissions.MetadataManage));
+
   /// <summary>The Import service: uploads as a machine.</summary>
   public static RoleDefinition ImportService { get; } = new("import-service", "Import service", Set(Permissions.UploadsService));
 
   /// <summary>Every role.</summary>
-  public static IReadOnlyList<RoleDefinition> All { get; } = [User, Contributor, SystemAdministrator, AccessAdministrator, ImportService];
+  public static IReadOnlyList<RoleDefinition> All { get; } = [User, Contributor, SystemAdministrator, AccessAdministrator, RecordsManager, ImportService];
 
   /// <summary>Returns the role with <paramref name="key"/> (case ignored), or <c>null</c>.</summary>
   public static RoleDefinition? Find(string? key) =>

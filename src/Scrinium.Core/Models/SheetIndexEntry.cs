@@ -13,9 +13,15 @@ namespace Scrinium.Core.Models;
 /// read, so the index can filter sheets without a join (D8). An ACL change doesn't update them until the
 /// sheet is indexed again (SEC-2).
 /// </param>
+/// <param name="Title">The bundle's title (POC-5), or <c>null</c>.</param>
+/// <param name="DocumentTypeId">The bundle's document type (POC-5), or <c>null</c>.</param>
+/// <param name="TagIds">The bundle's tags (POC-5); <c>null</c> means none.</param>
 public sealed record SheetIndexEntry(
   Sheet Sheet,
   long DocumentNumber,
   SourceFile OriginalFile,
   IReadOnlyList<MetadataEntry> Metadata,
-  IReadOnlyList<string> AccessTokens);
+  IReadOnlyList<string> AccessTokens,
+  string? Title = null,
+  ValueObjects.Identity? DocumentTypeId = null,
+  IReadOnlyList<ValueObjects.Identity>? TagIds = null);

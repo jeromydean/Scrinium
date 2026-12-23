@@ -1,6 +1,7 @@
 using System.Globalization;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Metadata;
 using Scrinium.Core.Models;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
@@ -55,7 +56,7 @@ public static class BundleEndpoints
       .RequireAuthorization();
   }
 
-  private static async Task<IResult> GetDetailsAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, Guid bundleId)
+  private static async Task<IResult> GetDetailsAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, ITagRepository tags, IDocumentTypeRepository documentTypes, IPrincipalRepository principals, Guid bundleId)
   {
     IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
@@ -63,10 +64,32 @@ public static class BundleEndpoints
       return Results.Problem(NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
     }
 
-    BundleDetails? details = await reader.GetDetailsAsync(Identity.FromGuid(bundleId), tokens, context.RequestAborted);
-    return details is null
-      ? Results.Problem(BundleNotFoundDetail, statusCode: StatusCodes.Status404NotFound)
-      : Results.Ok(ToResponse(details, caller.PrincipalId, caller.Permissions.Contains(Permissions.AccessManageAny)));
+    CancellationToken ct = context.RequestAborted;
+    BundleDetails? details = await reader.GetDetailsAsync(Identity.FromGuid(bundleId), tokens, ct);
+    if (details is null)
+    {
+      return Results.Problem(BundleNotFoundDetail, statusCode: StatusCodes.Status404NotFound);
+    }
+
+    // The properties (POC-5): names resolved fresh, so the inspector sees renames and archiving at once.
+    IReadOnlyList<Tag> bundleTags = await tags.GetManyAsync(details.TagIds ?? [], ct);
+    List<BundleTagResponse> tagResponses = bundleTags
+      .OrderBy(t => t.NameKey, StringComparer.Ordinal)
+      .Select(t => new BundleTagResponse(t.Id.Value, t.Name, TagRules.ColorName(t.Color), t.IsArchived, TagChangePolicy.Allows(t, TagChange.Remove, details.CallerLevel, tokens).Allowed))
+      .ToList();
+    BundleDocumentTypeResponse? type = await BundlePropertiesEndpoints.DocumentTypeAsync(details.DocumentTypeId, documentTypes, ct);
+    string? changedBy = await BundlePropertiesEndpoints.ChangedByAsync(details.PropertiesChangedBy, caller.PrincipalId, principals, ct);
+    context.Response.Headers.ETag = BundlePropertiesEndpoints.ETagOf(details.PropertiesVersion);
+    return Results.Ok(ToResponse(details, caller.PrincipalId, caller.Permissions.Contains(Permissions.AccessManageAny)) with
+    {
+      Title = details.Title,
+      DocumentType = type,
+      Tags = tagResponses,
+      PropertiesVersion = details.PropertiesVersion,
+      PropertiesChangedAt = details.PropertiesChangedAt,
+      PropertiesChangedBy = changedBy,
+      CanEdit = AccessDecision.Allows(details.CallerLevel, AccessLevel.Write),
+    });
   }
 
   private static async Task<IResult> GetMetadataAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, Guid bundleId)

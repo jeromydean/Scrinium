@@ -827,13 +827,13 @@ public class MainWindowViewModelTests
     await viewModel.SignInCommand.ExecuteAsync(null);
     await WaitUntilAsync(() => viewModel.CanUseAdmin);
 
-    Assert.Equal((true, false, false), (viewModel.CanUseAdmin, viewModel.IsAdminPlanned, viewModel.CanMaintainSystem));
+    Assert.Equal((true, false), (viewModel.CanUseAdmin, viewModel.CanMaintainSystem));
     await WaitUntilAsync(() => viewModel.SystemStatus.IsHealthBadgeVisible);
     Assert.Equal("1 problem", viewModel.SystemStatus.HealthBadgeText);
   }
 
   [Fact]
-  public async Task Profile_NoSystemHealth_AdminStaysPlannedAndSettingsWontOpen()
+  public async Task Profile_NoSystemHealth_CannotUseAdminAndSettingsWontOpen()
   {
     Mock<IScriniumApiClient> apiClient = AdminApi();
     MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
@@ -842,7 +842,7 @@ public class MainWindowViewModelTests
 
     viewModel.ShowSettingsCommand.Execute(null);
 
-    Assert.Equal((false, true, AppArea.Search), (viewModel.CanUseAdmin, viewModel.IsAdminPlanned, viewModel.ActiveArea));
+    Assert.Equal((false, AppArea.Search), (viewModel.CanUseAdmin, viewModel.ActiveArea));
     apiClient.Verify(c => c.GetHealthSummaryAsync(It.IsAny<CancellationToken>()), Times.Never);
   }
 

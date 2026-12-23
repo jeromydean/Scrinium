@@ -14,7 +14,7 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// </summary>
 public sealed class ShellCheck : ILiveCheck
 {
-  private static readonly string[] ComingSoon = ["RailHome", "RailSaved", "RailTags", "RailInbox", "RailAudit", "RailAdmin"];
+  private static readonly string[] ComingSoon = ["RailHome", "RailSaved", "RailTags", "RailInbox", "RailAudit"];
 
   public string Name => "shell";
 

@@ -4,7 +4,7 @@ namespace Scrinium.Client.Api;
 /// <param name="BundleId">The bundle.</param>
 /// <param name="DocumentNumber">The bundle's document number (at least 1).</param>
 /// <param name="FileTitle">The first file's own title, or <c>null</c>.</param>
-/// <param name="DisplayTitle">The title people see: the file's title, else "Document 10423 · Invoice.pdf".</param>
+/// <param name="DisplayTitle">The title people see: the stored title, else the file's title, else "Document 10423 · Invoice.pdf".</param>
 /// <param name="CreatedAt">When the bundle was uploaded.</param>
 /// <param name="CreatedBy"><see cref="CreatedByYou"/> or <c>someone_else</c>: the API never sends another person's id.</param>
 /// <param name="PageCount">How many pages the bundle has.</param>
@@ -12,6 +12,7 @@ namespace Scrinium.Client.Api;
 /// <param name="Text">How many pages have text from each source.</param>
 /// <param name="Access">The bundle's ACL entries counted by kind.</param>
 /// <param name="CanManageAccess">Whether the user may see and change the ACL (Manage, or <c>access.manage-any</c>).</param>
+/// <param name="Title">The title a person set (POC-5), or <c>null</c>.</param>
 public sealed record BundleDetails(
   Guid BundleId,
   long DocumentNumber,
@@ -23,7 +24,8 @@ public sealed record BundleDetails(
   IReadOnlyList<BundleFile> Files,
   PageTextCounts Text,
   AccessSummary Access,
-  bool CanManageAccess = false)
+  bool CanManageAccess = false,
+  string? Title = null)
 {
   /// <summary>The value of <see cref="CreatedBy"/> when the signed-in user uploaded the bundle.</summary>
   public const string CreatedByYou = "you";

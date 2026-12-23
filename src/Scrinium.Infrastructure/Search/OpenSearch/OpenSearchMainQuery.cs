@@ -19,9 +19,21 @@ public static class OpenSearchMainQuery
   /// </summary>
   public const string Flags = "AND|OR|NOT|PREFIX|PHRASE|PRECEDENCE|WHITESPACE|ESCAPE";
 
-  /// <summary>The fields a word of the search box text may match.</summary>
+  /// <summary>How much more a title word weighs than one in page text (POC-5).</summary>
+  public const int TitleBoost = 3;
+
+  /// <summary>
+  /// The score added to a sheet whose title matches the whole query (POC-5). <see cref="TitleBoost"/> alone can't put
+  /// a title match first: few documents have a title yet, and each copies it to all its sheets, so a title word's
+  /// inverse document frequency is small. A fixed amount well above usual text scores ranks title matches first,
+  /// still ordered by their text score among themselves.
+  /// </summary>
+  public const int TitleMatchBonus = 100;
+
+  /// <summary>The fields a word of the search box text may match; the title is boosted by <see cref="TitleBoost"/>.</summary>
   public static IReadOnlyList<string> SearchFields { get; } =
   [
+    OpenSearchFields.TitleField + "^" + TitleBoost.ToString(CultureInfo.InvariantCulture),
     OpenSearchFields.PageTextField,
     OpenSearchFields.FileNameField,
     OpenSearchFields.FileTitleField,
@@ -66,6 +78,36 @@ public static class OpenSearchMainQuery
         ["flags"] = Flags,
         // A word can't fail the search on a number field (doc_number); it just doesn't match there.
         ["lenient"] = true,
+      },
+    };
+  }
+
+  /// <summary>
+  /// Returns the <c>should</c> clause that adds <see cref="TitleMatchBonus"/> when the title matches the whole query,
+  /// or <c>null</c> without a query.
+  /// </summary>
+  public static JsonObject? BuildTitleBonus(string? userQuery)
+  {
+    if (string.IsNullOrWhiteSpace(userQuery))
+    {
+      return null;
+    }
+
+    return new JsonObject
+    {
+      ["constant_score"] = new JsonObject
+      {
+        ["filter"] = new JsonObject
+        {
+          ["simple_query_string"] = new JsonObject
+          {
+            ["query"] = Rewrite(userQuery),
+            ["fields"] = new JsonArray(OpenSearchFields.TitleField),
+            ["default_operator"] = "and",
+            ["flags"] = Flags,
+          },
+        },
+        ["boost"] = TitleMatchBonus,
       },
     };
   }

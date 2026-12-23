@@ -136,7 +136,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     ArgumentNullException.ThrowIfNull(zone);
 
     return new SearchResultItem(
-      DocumentTitle.ForResult(hit.FileTitle, hit.DocumentNumber, hit.FileName),
+      DocumentTitle.ForResult(hit.Title, hit.FileTitle, hit.DocumentNumber, hit.FileName),
       DescribeDetail(hit, zone),
       hit.SheetId,
       hit.BundleId,
@@ -227,7 +227,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
       parts.Add(string.Format(CultureInfo.InvariantCulture, "Page {0}", page));
     }
 
-    if (DocumentTitle.HasFileTitle(hit.FileTitle) && !string.IsNullOrWhiteSpace(hit.FileName))
+    if (DocumentTitle.HasTitle(hit.Title, hit.FileTitle) && !string.IsNullOrWhiteSpace(hit.FileName))
     {
       parts.Add(hit.FileName);
     }
@@ -255,8 +255,8 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     ArgumentNullException.ThrowIfNull(hit);
     ArgumentNullException.ThrowIfNull(zone);
 
-    bool hasFileTitle = DocumentTitle.HasFileTitle(hit.FileTitle);
-    List<string> parts = [DocumentTitle.ForResult(hit.FileTitle, hit.DocumentNumber, hit.FileName)];
+    bool hasFileTitle = DocumentTitle.HasTitle(hit.Title, hit.FileTitle);
+    List<string> parts = [DocumentTitle.ForResult(hit.Title, hit.FileTitle, hit.DocumentNumber, hit.FileName)];
     if (FileTypeLabel(hit.ContentType) is string type)
     {
       parts.Add(type);

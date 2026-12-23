@@ -30,7 +30,10 @@ public static class Permissions
   /// <summary>Upload as a machine (the Import service): the document gets the service's default group, never the service.</summary>
   public const string UploadsService = "uploads.service";
 
+  /// <summary>Keep the lists of tags and document types (POC-5). Grants no document content and no Write on any document.</summary>
+  public const string MetadataManage = "metadata.manage";
+
   /// <summary>Every permission.</summary>
   public static IReadOnlyList<string> All { get; } =
-    [DocumentsUpload, UploadsViewAll, UploadsRetryAll, AccessManageAny, RolesManage, SystemHealth, SystemMaintain, UploadsService];
+    [DocumentsUpload, UploadsViewAll, UploadsRetryAll, AccessManageAny, RolesManage, SystemHealth, SystemMaintain, UploadsService, MetadataManage];
 }

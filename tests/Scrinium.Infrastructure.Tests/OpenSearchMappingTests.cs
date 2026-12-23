@@ -26,7 +26,7 @@ public class OpenSearchMappingTests
       new(FileMetadataKeys.CreatorApp, "app"),
     ];
 
-    Dictionary<string, object> document = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 1, file, metadata, ["user:alice"]));
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 1, file, metadata, ["user:alice"], "Signed lease", Identity.FromGuid(Guid.NewGuid()), [Identity.FromGuid(Guid.NewGuid())]));
 
     List<string> mapped = OpenSearchMapping.Fields.Select(f => f.Name).ToList();
     Assert.Equal(mapped.Count, mapped.Distinct().Count());
@@ -45,6 +45,24 @@ public class OpenSearchMappingTests
   public void Fields_Field_HasItsTypeAndAnalyzers(string name, string type, string? analyzer, string? searchAnalyzer)
   {
     Assert.Equal(new OpenSearchFieldMapping(name, type, analyzer, searchAnalyzer), OpenSearchMapping.Fields.Single(f => f.Name == name));
+  }
+
+  [Fact]
+  public void Fields_Title_IsPageTextAnalyzedWithAKeywordSubfield()
+  {
+    OpenSearchFieldMapping title = OpenSearchMapping.Fields.Single(f => f.Name == OpenSearchFields.TitleField);
+
+    Assert.Equal(
+      """{"type":"text","analyzer":"page_text_english","fields":{"raw":{"type":"keyword","ignore_above":256}}}""",
+      title.ToJson().ToJsonString());
+    Assert.True(title.Matches(title.ToJson()));
+  }
+
+  [Fact]
+  public void Fields_DocumentTypeAndTags_AreKeywords()
+  {
+    Assert.Equal("keyword", OpenSearchMapping.Fields.Single(f => f.Name == OpenSearchFields.DocumentTypeField).Type);
+    Assert.Equal("keyword", OpenSearchMapping.Fields.Single(f => f.Name == OpenSearchFields.TagsField).Type);
   }
 
   [Fact]

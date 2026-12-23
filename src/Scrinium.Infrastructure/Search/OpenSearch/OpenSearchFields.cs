@@ -13,6 +13,18 @@ public static class OpenSearchFields
   /// <summary>The bundle's document number, copied onto every sheet of the bundle.</summary>
   public const string DocNumberField = "doc_number";
 
+  /// <summary>The bundle's title (POC-5), analyzed like <see cref="PageTextField"/>, with a <see cref="TitleKeywordSubfield"/> for sorting.</summary>
+  public const string TitleField = "title";
+
+  /// <summary>The name of <see cref="TitleField"/>'s keyword subfield (<c>title.raw</c>).</summary>
+  public const string TitleKeywordSubfield = "raw";
+
+  /// <summary>The bundle's document type id (POC-5); names are resolved by the API, so a rename re-indexes nothing.</summary>
+  public const string DocumentTypeField = "document_type";
+
+  /// <summary>The bundle's tag ids (POC-5, several values).</summary>
+  public const string TagsField = "tags";
+
   /// <summary>The text of a sheet's page (every sheet whose text is known), analyzed as English.</summary>
   public const string PageTextField = "page_text";
 

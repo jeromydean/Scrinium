@@ -4,6 +4,7 @@ using Scrinium.API.Audit;
 using Scrinium.API.Authentication;
 using Scrinium.API.Endpoints;
 using Scrinium.API.Health;
+using Scrinium.API.Metadata;
 using Scrinium.API.Network;
 using Scrinium.Core.Audit;
 using Scrinium.Core.Health;
@@ -59,6 +60,10 @@ namespace Scrinium.API
       builder.Services.AddScoped<IAclRepository, AclRepository>();
       builder.Services.AddScoped<IPrincipalRepository, PrincipalRepository>();
       builder.Services.AddScoped<IRoleMappingRepository, RoleMappingRepository>();
+      builder.Services.AddScoped<ITagRepository, TagRepository>();
+      builder.Services.AddScoped<IDocumentTypeRepository, DocumentTypeRepository>();
+      builder.Services.AddSingleton<ListNameCache>();
+      builder.Services.AddScoped<IBundlePropertiesService, BundlePropertiesService>();
       builder.Services.AddScoped<ISearchIndexRebuildRepository, SearchIndexRebuildRepository>();
       builder.Services.AddScoped<ISearchRebuildSource, SearchRebuildSource>();
       builder.Services.AddScoped<SearchIndexRebuildRequester>();
@@ -144,6 +149,9 @@ namespace Scrinium.API
       app.MapSimilarEndpoints();
       app.MapRoleMappingEndpoints();
       app.MapAccessEndpoints();
+      app.MapTagEndpoints();
+      app.MapDocumentTypeEndpoints();
+      app.MapBundlePropertiesEndpoints();
 
       app.Run();
     }

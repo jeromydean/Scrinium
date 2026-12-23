@@ -13,7 +13,7 @@ namespace Scrinium.API.Endpoints;
 public static class RoleMappingEndpoints
 {
   /// <summary>The 400 detail for an unknown role or one that can't be mapped.</summary>
-  public const string BadRoleDetail = "role must be one of contributor, system-admin, access-admin and import-service.";
+  public const string BadRoleDetail = "role must be one of contributor, system-admin, access-admin, records-manager and import-service.";
 
   /// <summary>The 400 detail when the principal is missing, unknown, or not a group or service.</summary>
   public const string BadPrincipalDetail = "principalId must name an existing group or service.";

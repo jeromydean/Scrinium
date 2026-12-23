@@ -16,6 +16,7 @@ namespace Scrinium.Client.Api;
 /// listed none (a blank query matches every page).
 /// </param>
 /// <param name="MatchingPageCount">How many of the bundle's pages match, even above the cap, or <c>null</c> when not counted.</param>
+/// <param name="Title">The title a person set on the bundle (POC-5), or <c>null</c>; shown before the file's title.</param>
 public sealed record SearchHit(
   Guid SheetId,
   Guid BundleId,
@@ -28,4 +29,5 @@ public sealed record SearchHit(
   string? FileTitle = null,
   string? FileAuthor = null,
   IReadOnlyList<MatchingPage>? MatchingPages = null,
-  long? MatchingPageCount = null);
+  long? MatchingPageCount = null,
+  string? Title = null);

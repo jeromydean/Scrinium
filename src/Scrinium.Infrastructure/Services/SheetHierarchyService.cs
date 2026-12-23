@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
@@ -91,6 +92,13 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
       DateTimeOffset now = _timeProvider.GetUtcNow();
       Bundle newBundle = Bundle.Create(_idGenerator.NewId(), await _documentNumberAllocator.NextAsync(ct), now, sheet.UploadedBy);
       newBundle.SetAccess(oldBundle.AccessEntries);
+
+      // The new document keeps the old one's type and tags (POC-5), not its title: it is another document.
+      // Each tag row keeps who added it and when.
+      newBundle.SetDocumentType(oldBundle.DocumentTypeId);
+      List<BundleTag> tags = await _dbContext.BundleTags.AsNoTracking().Where(t => t.BundleId == oldBundleId).ToListAsync(ct);
+      newBundle.SetTags(tags.Select(t => t.TagId));
+      await _dbContext.BundleTags.AddRangeAsync(tags.Select(t => BundleTag.Create(newBundle.Id, t.TagId, t.AddedAt, t.AddedBy)), ct);
       await _bundleRepository.AddAsync(newBundle, ct);
 
       // Copy the old bundle's ACL with its levels and sources, so the promotion changes nobody's access.

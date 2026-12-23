@@ -1376,7 +1376,6 @@ public sealed partial class MainWindowTests
   [InlineData("RailTags", "Tags", "LATER-1, UI-22")]
   [InlineData("RailInbox", "Inbox", "INBOX-1")]
   [InlineData("RailAudit", "Audit", "AUDIT-2")]
-  [InlineData("RailAdmin", "Admin", "UI-22")]
   public void RailEntry_NotBuiltYet_IsDisabledAndNamesItsPlanItems(string name, string label, string planIds)
   {
     (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);

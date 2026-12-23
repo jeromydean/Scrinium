@@ -152,6 +152,7 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
     builder.UseSetting("Authentication:RoleMappings:1:Roles:0", "system-admin");
     builder.UseSetting("Authentication:RoleMappings:1:Roles:1", "access-admin");
     builder.UseSetting("Authentication:RoleMappings:1:Roles:2", "contributor");
+    builder.UseSetting("Authentication:RoleMappings:1:Roles:3", "records-manager");
     builder.UseSetting("Authentication:RoleMappings:2:Provider", TestTokens.ProviderName);
     builder.UseSetting("Authentication:RoleMappings:2:ClientId", ServiceClientId);
     builder.UseSetting("Authentication:RoleMappings:2:Roles:0", "import-service");

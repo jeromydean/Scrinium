@@ -23,9 +23,6 @@ public static class PlannedFeatures
   /// <summary>The rail's Audit.</summary>
   public static PlannedFeature Audit { get; } = new("Audit", "Who read and changed what, and when", ["AUDIT-2"]);
 
-  /// <summary>The rail's Admin.</summary>
-  public static PlannedFeature Admin { get; } = new("Admin", "Settings for administrators: users and groups, roles, tags, document types, fields", ["UI-22"]);
-
   // Settings area's navigation (ADMIN-1 builds System status and Search index; UI-22 the rest)
   /// <summary>Settings: Preferences.</summary>
   public static PlannedFeature SettingsPreferences { get; } = new("Preferences", "Theme, page size, default sort and your dashboard", ["PREF-1"]);
@@ -134,7 +131,7 @@ public static class PlannedFeatures
   /// <summary>Every planned part, in the order above.</summary>
   public static IReadOnlyList<PlannedFeature> All { get; } =
   [
-    Home, Saved, Tags, Inbox, Audit, Admin,
+    Home, Saved, Tags, Inbox, Audit,
     SettingsPreferences, SettingsNotifications, SettingsSavedSearches, SettingsUsersAndGroups, SettingsRoles, SettingsTags,
     SettingsDocumentTypes, SettingsFields, SettingsAccessRules, SettingsRetention, SettingsImportSources, SettingsWorkflows,
     SettingsAuditLog,

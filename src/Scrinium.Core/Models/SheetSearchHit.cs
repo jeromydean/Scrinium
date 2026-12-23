@@ -20,6 +20,9 @@ namespace Scrinium.Core.Models;
 /// <param name="MatchingSheetCount">
 /// How many of the bundle's sheets match, even above the cap; <c>null</c> when matching sheets weren't asked for.
 /// </param>
+/// <param name="Title">The bundle's title (POC-5), or <c>null</c>.</param>
+/// <param name="DocumentTypeId">The bundle's document type (POC-5), or <c>null</c>.</param>
+/// <param name="TagIds">The bundle's tags (POC-5); <c>null</c> means none.</param>
 public sealed record SheetSearchHit(
   Identity SheetId,
   Identity BundleId,
@@ -32,4 +35,7 @@ public sealed record SheetSearchHit(
   string? FileTitle = null,
   string? FileAuthor = null,
   IReadOnlyList<MatchingSheet>? MatchingSheets = null,
-  long? MatchingSheetCount = null);
+  long? MatchingSheetCount = null,
+  string? Title = null,
+  Identity? DocumentTypeId = null,
+  IReadOnlyList<Identity>? TagIds = null);

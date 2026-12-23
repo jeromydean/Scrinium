@@ -1,6 +1,6 @@
 # POC-5: Document properties (title, type, tags)
 
-**PLAN item:** Roadmap §0, milestone POC-5: ING-2 (narrowed to the document type), TITLE-1, LATER-1, UI-26 (the result checkboxes and selection bar, which come with the first bulk action) and UI-21's tag and set type actions (both added by the user 2026-12-23) (one spec for the milestone). **Status:** draft, waiting for the user's review. Written 2026-12-23 while POC-4 was being built; the user answered the open questions the same day and, after an end-user review of the draft, added type and tags at upload, bulk tagging and the visibility fixes (**Decided at review**). Choices this spec makes on its own are in **Choices to review**. Anything settled during the build goes in **Decided during build**.
+**PLAN item:** Roadmap §0, milestone POC-5: ING-2 (narrowed to the document type), TITLE-1, LATER-1, UI-26 (the result checkboxes and selection bar, which come with the first bulk action) and UI-21's tag and set type actions (both added by the user 2026-12-23) (one spec for the milestone). **Status:** reviewed by the user 2026-12-23; slices 1 and 2 built (slice checks passed), stopped for the user's review before slice 3. Written 2026-12-23 while POC-4 was being built; the user answered the open questions the same day and, after an end-user review of the draft, added type and tags at upload, bulk tagging and the visibility fixes (**Decided at review**). Choices this spec makes on its own are in **Choices to review**. Anything settled during the build goes in **Decided during build**.
 
 **Goal:** A person with Write on a document gives it a title, a document type and tags in the inspector, picks a type and tags as they upload, or tags and types many selected search results at once. Each field saves on its own, and the inspector tells them when someone else changed the same document. Search finds documents by title, filters by type and tags, and shows them on every result. A Records manager keeps the lists of tags and document types in Settings. Every change is an outbox event with AUDIT-0's who, when and from where.
 
@@ -167,7 +167,7 @@ Slices 1 and 2 add migrations and slice 2 adds index fields, so reset the dev st
    - **New tag** and a side panel: name, colour (the palette as swatches), description, Save and Cancel; Archive or Restore; Delete (only with no documents; otherwise disabled with "Used by 12 documents; archive it instead").
    - The concept's Access rules (SEC-5a) and Retention (RET-1) sections show as planned sections; **Merge** is a planned button naming TAG-1. The concept's "Add automatically" is left out (no PLAN item behind it).
 3. **Document types page** (`DocumentTypeListViewModel`, `Views/Settings/DocumentTypesView.axaml`): the same without colour.
-4. Retarget planned parts: the rail's `Tags` names only UI-22 (see **Choices to review** 7); Settings Tags and Document types entries are enabled; `PlannedFeatures.Admin`'s description stays.
+4. Retarget planned parts: the rail's `Tags` names only UI-22 (see **Choices to review** 7); Settings Tags and Document types entries are enabled; callers with neither permission have no Admin entry on the rail (hidden, not planned; decided by the user 2026-12-23).
 5. **Live check `document-properties`** (copy `ThumbnailStripCheck`; register in `Program.Checks`):
    - `admin` (Records manager in dev) opens Admin → Tags and creates a tag named with the run's id, then a document type the same way.
    - Chooses the type and the tag in the upload strip and uploads two documents: both rows show them. Clears the strip and uploads a third.
@@ -211,4 +211,25 @@ Made by this spec without asking. **Reviewed by the user 2026-12-23:** all accep
 
 ## Decided during build
 
-_Empty until the build starts: the agent records here anything it settles while building (names POC-4 changed, fallbacks taken), slice by slice, for the user to review._
+**Slice 1 (lists and permissions):**
+
+1. **The palette lives in `Scrinium.Client`** (`Metadata/TagPalette`, `TagSwatch`), not Core: the client doesn't reference Core. The API sends the colour as its lower-case name (`teal`); `TagRules.TryParseColor` takes letters only, so `"Blue, Red"` isn't read as a flags value.
+2. **Slice 1 already adds `BundleTags` and `Bundles.DocumentTypeId`**, so "used by N documents" counts and the refusal to delete a used entry (409, restrict foreign keys) are real from the start. The old unused `Tags` table (Id, Label, CreatedBy) was replaced: `Label` became `NameKey`.
+3. **One generic `ListDefinitionRepository<T>`** behind `ITagRepository` and `IDocumentTypeRepository`. The repositories write the definition events (`TagDefinitionChanged`, `DocumentTypeDefinitionChanged`) in the same save as the change. A save that changes nothing returns `Unchanged` and writes no event.
+4. **List ETag = SHA-256 of the list's content**, so a delete or a rename changes it too (not a max timestamp).
+5. **Admin `PATCH` on a list entry:** a field left out or `null` stays as it is; an empty description clears it. The colour is required on create.
+6. **Admin list responses carry `createdBy` as a display name** (not an id).
+
+**Slice 2 (properties on the bundle):**
+
+7. **`propertiesChangedBy`** is `"You"` when the caller made the last change, else the person's display name, or `null` when nothing was changed yet.
+8. **`IBundlePropertiesService.UpdateUncheckedAsync`** (no version check) was added now, for slice 5's bulk "set type".
+9. **Promote copies the type and the tag rows, keeping each row's `AddedAt` and `AddedBy`**, but not the title (spec rule). Moving a sheet into another bundle gives it that bundle's properties.
+10. **The tag and type name cache** (`ListNameCache`, 30 s) is dropped by an endpoint filter on every admin list write in this API process; another instance sees a change within 30 s.
+11. **Search hits carry `title`, `documentType {id, name}` and `tags [{id, name, color}]`**; the client computes the display title (no `displayTitle` on hits). Ids the cache doesn't know (deleted entries) are left out.
+12. **Title ranking: `title^3` plus a fixed bonus.** The `^3` weight alone didn't put a title match first (container test): few documents have a title, and each copies it to all its sheets, so a title word's inverse document frequency is tiny. The query now also has a `should` clause, `constant_score` of `OpenSearchMainQuery.TitleMatchBonus` (100), for sheets whose title matches the whole query. Title matches rank first, ordered by their text score among themselves. Decision 4's `^3` stays, so a word only in the title still counts.
+13. **`GET .../tags/addable` reasons** come from one pure method, `AddableTagsResponse.ReasonFor`.
+14. **Risk to watch:** `Bundles.PropertiesVersion` is an EF concurrency token. A bundle update elsewhere that doesn't take the bundle lock (e.g. a `Touch`) racing a property save could throw `DbUpdateConcurrencyException`. No such path failed in the tests; if one shows up, take the lock there or drop the token (the service already checks the version under the lock).
+15. **Spec inconsistency, to follow in slice 6:** its live check says Admin is "disabled" for `user`, but the user decided the rail's Admin is *hidden* without the permission (2026-12-23). Slice 6 follows hidden.
+
+**Dev stack:** reset after slice 2 (`.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`): migrations `TagsAndDocumentTypes` and `BundleProperties` and the new index fields need fresh data.

@@ -26,6 +26,11 @@ public sealed class OutboxSubscriptions
     [OutboxMessageTypes.SearchIndexRebuildFinished] = [],
     [OutboxMessageTypes.SearchIndexSettingsChanged] = [],
     [OutboxMessageTypes.OutboxDeliveriesRetried] = [],
+    [OutboxMessageTypes.TagDefinitionChanged] = [],
+    [OutboxMessageTypes.DocumentTypeDefinitionChanged] = [],
+    [OutboxMessageTypes.BundlePropertiesChanged] = [],
+    [OutboxMessageTypes.BundleTagged] = [],
+    [OutboxMessageTypes.BundleUntagged] = [],
   });
 
   private readonly FrozenDictionary<string, IReadOnlyList<string>> _consumersByType;

@@ -156,7 +156,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   /// <summary>Who is signed in and what they may do (<c>GET /api/me</c>), or <c>null</c> while unknown or signed out.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(CanUseAdmin), nameof(IsAdminPlanned), nameof(CanMaintainSystem))]
+  [NotifyPropertyChangedFor(nameof(CanUseAdmin), nameof(CanMaintainSystem))]
   public partial UserProfile? Profile { get; private set; }
 
   partial void OnProfileChanged(UserProfile? value)
@@ -171,11 +171,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     UpdateAreaShown();
   }
 
-  /// <summary><c>true</c> when the rail's Admin opens Settings: the caller has <c>system.health</c> (ADMIN-1).</summary>
+  /// <summary><c>true</c> when the rail shows Admin, which opens Settings: the caller has <c>system.health</c> (ADMIN-1). Everyone else has no Admin entry.</summary>
   public bool CanUseAdmin => IsSignedIn && Profile?.Has(UserProfile.SystemHealth) == true;
-
-  /// <summary><c>true</c> when the rail's Admin is the planned part (UI-22): everyone without <c>system.health</c>.</summary>
-  public bool IsAdminPlanned => !CanUseAdmin;
 
   /// <summary><c>true</c> when the caller may rebuild, change settings and retry (<c>system.maintain</c>).</summary>
   public bool CanMaintainSystem => IsSignedIn && Profile?.Has(UserProfile.SystemMaintain) == true;
@@ -225,7 +222,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary><c>true</c> while a user is signed in.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(IsSignedOut))]
-  [NotifyPropertyChangedFor(nameof(CanUseDocuments), nameof(CanUseAdmin), nameof(IsAdminPlanned), nameof(CanMaintainSystem))]
+  [NotifyPropertyChangedFor(nameof(CanUseDocuments), nameof(CanUseAdmin), nameof(CanMaintainSystem))]
   public partial bool IsSignedIn { get; private set; }
 
   /// <summary><c>true</c> while nobody is signed in.</summary>

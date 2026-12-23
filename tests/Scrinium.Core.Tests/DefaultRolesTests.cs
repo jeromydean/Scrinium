@@ -23,6 +23,13 @@ public sealed class DefaultRolesTests
       new[] { Permissions.AccessManageAny, Permissions.RolesManage }.Order(StringComparer.Ordinal),
       DefaultRoles.AccessAdministrator.Permissions.Order(StringComparer.Ordinal));
     Assert.Equal([Permissions.UploadsService], DefaultRoles.ImportService.Permissions.Order(StringComparer.Ordinal));
+    Assert.Equal([Permissions.MetadataManage], DefaultRoles.RecordsManager.Permissions.Order(StringComparer.Ordinal));
+  }
+
+  [Fact]
+  public void All_MetadataManage_IsHeldByTheRecordsManagerOnly()
+  {
+    Assert.Equal([DefaultRoles.RecordsManager], DefaultRoles.All.Where(r => r.Permissions.Contains(Permissions.MetadataManage)));
   }
 
   [Theory]

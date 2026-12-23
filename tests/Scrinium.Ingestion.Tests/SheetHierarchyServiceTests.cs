@@ -320,6 +320,59 @@ public sealed class SheetHierarchyServiceTests : IDisposable
 
   public void Dispose() => _database.Dispose();
 
+  [Fact]
+  public async Task PromoteAsync_BundleWithTitleTypeAndTags_CopiesTheTagsAndTypeButNotTheTitle()
+  {
+    (Bundle bundle, List<Sheet> sheets) = await AddBundleAsync(2, "user_alice");
+    (Identity typeId, Identity tagId) = await AddPropertiesAsync(bundle.Id);
+
+    Identity newBundleId = await _service.PromoteAsync(sheets[1].Id, AliceTokens, TestContext.Current.CancellationToken);
+
+    Db.ChangeTracker.Clear();
+    Bundle promoted = await _bundleRepository.GetByIdAsync(newBundleId, TestContext.Current.CancellationToken) ?? throw new InvalidOperationException("Not promoted.");
+    Assert.Equal(((Identity?)typeId, (string?)null, 1L), (promoted.DocumentTypeId, promoted.Title, promoted.PropertiesVersion));
+    Assert.Equal([tagId], promoted.TagIds);
+    BundleTag copied = await Db.BundleTags.AsNoTracking().SingleAsync(t => t.BundleId == newBundleId, TestContext.Current.CancellationToken);
+    Assert.Equal((UploadedAt, TestPrincipals.Carol), (copied.AddedAt, copied.AddedBy));
+    Bundle source = await _bundleRepository.GetByIdAsync(bundle.Id, TestContext.Current.CancellationToken) ?? throw new InvalidOperationException("Gone.");
+    Assert.Equal("Signed lease", source.Title);
+    Assert.Equal([tagId], source.TagIds);
+  }
+
+  [Fact]
+  public async Task MoveToBundleAsync_SheetIntoATaggedBundle_HasTheTargetsPropertiesAndNotItsOldOnes()
+  {
+    (Bundle source, List<Sheet> sourceSheets) = await AddBundleAsync(2, "user_alice");
+    (Bundle target, _) = await AddBundleAsync(1, "user_alice");
+    (Identity typeId, Identity tagId) = await AddPropertiesAsync(target.Id);
+
+    await _service.MoveToBundleAsync(sourceSheets[0].Id, target.Id, AliceTokens, TestContext.Current.CancellationToken);
+
+    Db.ChangeTracker.Clear();
+    Sheet moved = await Db.Sheets.AsNoTracking().SingleAsync(s => s.Id == sourceSheets[0].Id, TestContext.Current.CancellationToken);
+    Bundle home = await _bundleRepository.GetByIdAsync(moved.BundleId, TestContext.Current.CancellationToken) ?? throw new InvalidOperationException("Gone.");
+    Assert.Equal((target.Id, (Identity?)typeId, "Signed lease"), (home.Id, home.DocumentTypeId, home.Title));
+    Assert.Equal([tagId], home.TagIds);
+    Bundle left = await _bundleRepository.GetByIdAsync(source.Id, TestContext.Current.CancellationToken) ?? throw new InvalidOperationException("Gone.");
+    Assert.Empty(left.TagIds);
+  }
+
+  // Gives the bundle a title, a type and one tag, set up without the service under test.
+  private async Task<(Identity TypeId, Identity TagId)> AddPropertiesAsync(Identity bundleId)
+  {
+    DocumentType type = DocumentType.Create(_ids.NewId(), "Contract " + bundleId.Value.ToString("N")[..6], null, UploadedAt, TestPrincipals.Alice);
+    Tag tag = Tag.Create(_ids.NewId(), "Finance " + bundleId.Value.ToString("N")[..6], TagColor.Teal, null, UploadedAt, TestPrincipals.Alice);
+    Db.DocumentTypes.Add(type);
+    Db.Tags.Add(tag);
+    await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    Bundle bundle = await Db.Bundles.SingleAsync(b => b.Id == bundleId, TestContext.Current.CancellationToken);
+    bundle.ChangeProperties(new BundlePropertiesChange(true, "Signed lease", true, type.Id), UploadedAt, TestPrincipals.Alice);
+    Db.BundleTags.Add(BundleTag.Create(bundleId, tag.Id, UploadedAt, TestPrincipals.Carol));
+    await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    Db.ChangeTracker.Clear();
+    return (type.Id, tag.Id);
+  }
+
   private Task<(Bundle Bundle, List<Sheet> Sheets)> AddBundleAsync(int sheetCount, params string[] tokens) =>
     AddBundleAsync(sheetCount, AccessEntry.ForTokens(tokens, AccessLevel.Manage, AclSource.Person).ToArray());
 

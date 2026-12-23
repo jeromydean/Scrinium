@@ -11,6 +11,11 @@ public sealed class OutboxSubscriptionsTests
   [InlineData(OutboxMessageTypes.SearchIndexRebuildFinished)]
   [InlineData(OutboxMessageTypes.SearchIndexSettingsChanged)]
   [InlineData(OutboxMessageTypes.OutboxDeliveriesRetried)]
+  [InlineData(OutboxMessageTypes.TagDefinitionChanged)]
+  [InlineData(OutboxMessageTypes.DocumentTypeDefinitionChanged)]
+  [InlineData(OutboxMessageTypes.BundlePropertiesChanged)]
+  [InlineData(OutboxMessageTypes.BundleTagged)]
+  [InlineData(OutboxMessageTypes.BundleUntagged)]
   public void ConsumersOf_SearchIndexAdminEvent_IsKeptForTheLogWithNoConsumer(string type)
   {
     Assert.Empty(OutboxSubscriptions.Default.ConsumersOf(type));

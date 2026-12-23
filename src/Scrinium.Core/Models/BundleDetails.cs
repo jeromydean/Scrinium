@@ -18,6 +18,13 @@ namespace Scrinium.Core.Models;
 /// <param name="Text">How many pages have text from each source.</param>
 /// <param name="Access">The bundle's ACL entries counted by kind.</param>
 /// <param name="CallerCanManage">Whether the caller holds Manage on the bundle.</param>
+/// <param name="Title">The title a person set (POC-5), or <c>null</c>.</param>
+/// <param name="DocumentTypeId">The document type (POC-5), or <c>null</c>.</param>
+/// <param name="TagIds">The bundle's tags (POC-5); <c>null</c> means none.</param>
+/// <param name="PropertiesVersion">The properties version (POC-5).</param>
+/// <param name="PropertiesChangedAt">When the title or type last changed, or <c>null</c>.</param>
+/// <param name="PropertiesChangedBy">Who last changed them, or <c>null</c>; never sent as an id.</param>
+/// <param name="CallerLevel">The caller's level on the bundle, or <c>null</c>.</param>
 public sealed record BundleDetails(
   Identity BundleId,
   long DocumentNumber,
@@ -29,4 +36,11 @@ public sealed record BundleDetails(
   IReadOnlyList<BundleFile> Files,
   PageTextCounts Text,
   AccessSummary Access,
-  bool CallerCanManage = false);
+  bool CallerCanManage = false,
+  string? Title = null,
+  Identity? DocumentTypeId = null,
+  IReadOnlyList<Identity>? TagIds = null,
+  long PropertiesVersion = 1,
+  DateTimeOffset? PropertiesChangedAt = null,
+  Identity? PropertiesChangedBy = null,
+  AccessLevel? CallerLevel = null);

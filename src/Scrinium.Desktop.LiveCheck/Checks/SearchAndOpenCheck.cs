@@ -33,7 +33,7 @@ public sealed class SearchAndOpenCheck : ILiveCheck
     await session.OpenUploadAsync(ct);
     DocumentViewModel viewer = session.ActiveDocument;
     // UI-14: once the details load, the tab names the number and the file (the live PDF has no title of its own).
-    string expectedTitle = DocumentTitle.ForTab(upload.DocumentNumber, null, upload.FileName);
+    string expectedTitle = DocumentTitle.ForTab(upload.DocumentNumber, null, null, upload.FileName);
     await session.WaitForAsync(() => viewer.Title == expectedTitle, $"the document tab's title to read '{expectedTitle}'", ct);
     string expectedLabel = DocumentViewModel.DescribePage(0, upload.SheetCount);
     LiveSession.Expect(session.ShownPage() == expectedLabel, $"The toolbar shows '{expectedLabel}'.");

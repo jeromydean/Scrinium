@@ -64,6 +64,29 @@ public class OpenSearchSearchServiceTests
     Assert.Null(hit.UploadedAt);
     Assert.Null(hit.FileTitle);
     Assert.Null(hit.FileAuthor);
+    Assert.Null(hit.Title);
+    Assert.Null(hit.DocumentTypeId);
+    Assert.Null(hit.TagIds);
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_HitWithProperties_ReadsTitleTypeAndTagIdsAndSkipsValuesThatArentIds()
+  {
+    Guid id = Guid.NewGuid();
+    Guid bundle = Guid.NewGuid();
+    Guid type = Guid.NewGuid();
+    Guid tag = Guid.NewGuid();
+    RecordingHttpMessageHandler handler = new($$$$"""
+      {"hits":{"hits":[{"_source":{"sheet_id":"{{{{id}}}}","bundle_id":"{{{{bundle}}}}","position":1024,
+        "title":"Signed lease","document_type":"{{{{type}}}}","tags":["{{{{tag}}}}","not-an-id"]}}]},"aggregations":{"bundles":{"value":1}}}
+      """);
+
+    SheetSearchResult result = await CreateService(handler).SearchSheetsAsync(Request("lease"), Tokens, TestContext.Current.CancellationToken);
+
+    SheetSearchHit hit = Assert.Single(result.Hits);
+    Assert.Equal("Signed lease", hit.Title);
+    Assert.Equal(new Identity(type), hit.DocumentTypeId);
+    Assert.Equal([new Identity(tag)], hit.TagIds);
   }
 
   [Fact]
@@ -199,7 +222,7 @@ public class OpenSearchSearchServiceTests
 
     Assert.NotNull(body);
     Assert.Equal(
-      """["sheet_id","bundle_id","position","doc_number","file_name","content_type","uploaded_at","file_title","file_author"]""",
+      """["sheet_id","bundle_id","position","doc_number","file_name","content_type","uploaded_at","file_title","file_author","title","document_type","tags"]""",
       body["_source"]?.ToJsonString());
   }
 
@@ -238,6 +261,16 @@ public class OpenSearchSearchServiceTests
     Assert.NotNull(body);
     Assert.Equal("""{"match_all":{}}""", body["query"]?["bool"]?["must"]?.ToJsonString());
     Assert.Null(body["highlight"]);
+    Assert.Null(body["query"]?["bool"]?["should"]);
+  }
+
+  [Fact]
+  public void BuildSearchBody_Query_AddsTheTitleBonusAsShould()
+  {
+    JsonObject? body = OpenSearchSearchService.BuildSearchBody(Request("acme OR beta"), Tokens);
+
+    Assert.NotNull(body);
+    Assert.Equal(OpenSearchMainQuery.BuildTitleBonus("acme OR beta")?.ToJsonString(), body["query"]?["bool"]?["should"]?[0]?.ToJsonString());
   }
 
   [Fact]

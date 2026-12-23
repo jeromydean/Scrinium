@@ -776,7 +776,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
   {
     if (e.PropertyName == nameof(InspectorViewModel.Details) && Inspector.Details is BundleDetails details)
     {
-      Title = DocumentTitle.ForTab(details.DocumentNumber, details.FileTitle, details.Files.Count > 0 ? details.Files[0].FileName : null);
+      Title = DocumentTitle.ForTab(details.DocumentNumber, details.Title, details.FileTitle, details.Files.Count > 0 ? details.Files[0].FileName : null);
       FullTitle = details.DisplayTitle;
     }
   }

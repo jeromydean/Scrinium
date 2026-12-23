@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Primitives;
+using Scrinium.API.Metadata;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Metadata;
 using Scrinium.Core.Models;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
@@ -66,7 +68,7 @@ public static class SearchEndpoints
       .RequireAuthorization();
   }
 
-  private static async Task<IResult> SearchAsync(HttpContext context, ICurrentPrincipal caller, ISearchService searchService, IBundleReader bundleReader)
+  private static async Task<IResult> SearchAsync(HttpContext context, ICurrentPrincipal caller, ISearchService searchService, IBundleReader bundleReader, ListNameCache listNames, ITagRepository tags, IDocumentTypeRepository documentTypes)
   {
     IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
@@ -89,7 +91,8 @@ public static class SearchEndpoints
       .Distinct()
       .ToList();
     IReadOnlyDictionary<Identity, int> pageNumbers = await bundleReader.GetPageNumbersAsync(found, tokens, context.RequestAborted);
-    List<SearchHitResponse> hits = result.Hits.Select(h => ToHitResponse(h, pageNumbers)).ToList();
+    ListNames names = result.Hits.Count == 0 ? ListNames.Empty : await listNames.GetAsync(tags, documentTypes, context.RequestAborted);
+    List<SearchHitResponse> hits = result.Hits.Select(h => ToHitResponse(h, pageNumbers, names)).ToList();
     return Results.Ok(new SearchResponse(
       result.Total,
       request.Offset,
@@ -117,12 +120,25 @@ public static class SearchEndpoints
       .ToList();
   }
 
-  /// <summary>A hit as the API returns it, with its page number from <paramref name="pageNumbers"/> (<c>null</c> when missing).</summary>
+  /// <summary>
+  /// A hit as the API returns it, with its page number from <paramref name="pageNumbers"/> (<c>null</c> when missing)
+  /// and its type's and tags' names from <paramref name="names"/> (an id with no name, e.g. a deleted entry, is left out).
+  /// </summary>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
-  public static SearchHitResponse ToHitResponse(SheetSearchHit hit, IReadOnlyDictionary<Identity, int> pageNumbers)
+  public static SearchHitResponse ToHitResponse(SheetSearchHit hit, IReadOnlyDictionary<Identity, int> pageNumbers, ListNames names)
   {
     ArgumentNullException.ThrowIfNull(hit);
     ArgumentNullException.ThrowIfNull(pageNumbers);
+    ArgumentNullException.ThrowIfNull(names);
+    SearchHitDocumentTypeResponse? type = hit.DocumentTypeId is { } typeId && names.DocumentTypes.TryGetValue(typeId, out DocumentType? found)
+      ? new SearchHitDocumentTypeResponse(found.Id.Value, found.Name)
+      : null;
+    List<SearchHitTagResponse> tags = (hit.TagIds ?? [])
+      .Select(id => names.Tags.GetValueOrDefault(id))
+      .OfType<Tag>()
+      .OrderBy(t => t.NameKey, StringComparer.Ordinal)
+      .Select(t => new SearchHitTagResponse(t.Id.Value, t.Name, TagRules.ColorName(t.Color)))
+      .ToList();
     return new(
       hit.SheetId.Value,
       hit.BundleId.Value,
@@ -135,6 +151,9 @@ public static class SearchEndpoints
       hit.FileTitle,
       hit.FileAuthor,
       ToMatchingPages(hit, pageNumbers),
-      hit.MatchingSheetCount);
+      hit.MatchingSheetCount,
+      hit.Title,
+      type,
+      tags);
   }
 }

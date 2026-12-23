@@ -11,7 +11,7 @@ using Scrinium.Desktop.Views;
 namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
-/// ADMIN-1 and CHART-1: the window's user (no <c>system.health</c>) sees Admin as coming soon. A second
+/// ADMIN-1 and CHART-1: the window's user (no <c>system.health</c>) has no Admin on the rail. A second
 /// window signed in as the dev admin uploads a document, opens Settings → System status (every service
 /// answering with healthy checks, the charts drawn, no missing service), then Search index: it starts a
 /// rebuild with the dialog's defaults, finds the document while the rebuild runs, waits for it to finish
@@ -29,7 +29,7 @@ public sealed class SystemHealthCheck : ILiveCheck
 
   public string Name => "system-health";
 
-  public string Description => "a user sees Admin as coming soon; the admin sees every service healthy, the charts, and rebuilds the search index without losing search";
+  public string Description => "a user has no Admin on the rail; the admin sees every service healthy, the charts, and rebuilds the search index without losing search";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -39,9 +39,7 @@ public sealed class SystemHealthCheck : ILiveCheck
 
     await session.WaitForAsync(() => session.ViewModel.Profile is not null, "the user's profile", ct);
     LiveSession.Expect(!session.ViewModel.CanUseAdmin, "The window's user lacks system.health (run the check as 'user', the default).");
-    Button plannedAdmin = session.Find<Button>("RailAdmin");
-    LiveSession.Expect(plannedAdmin.IsEffectivelyVisible && !plannedAdmin.IsEffectivelyEnabled, "The user's rail shows Admin, disabled as coming soon.");
-    LiveSession.Expect(!session.Find<Button>("RailSettings").IsEffectivelyVisible, "The user's rail has no Settings button.");
+    LiveSession.Expect(!session.Find<Button>("RailSettings").IsEffectivelyVisible, "The user's rail has no Admin entry.");
 
     MainWindowViewModel adminViewModel = witness.ViewModel;
     MainWindow adminWindow = new() { DataContext = adminViewModel, Width = 1440, Height = 900 };

@@ -1,0 +1,35 @@
+namespace Scrinium.API.Endpoints;
+
+/// <summary>
+/// The body of <c>GET /api/bundles/{id}/tags/addable</c> (POC-5): the active tags the caller may add to the document,
+/// and when there are none, why (the "+ Add" tooltip).
+/// </summary>
+/// <param name="Tags">The tags, by name.</param>
+/// <param name="Reason"><c>null</c> when <paramref name="Tags"/> isn't empty; else <c>NoTags</c>, <c>NotAllowed</c> or <c>AllApplied</c>.</param>
+public sealed record AddableTagsResponse(IReadOnlyList<TagResponse> Tags, string? Reason)
+{
+  /// <summary>The tag list is empty: a Records manager adds tags in Settings → Tags.</summary>
+  public const string NoTags = "NoTags";
+
+  /// <summary>The caller may add none of the tags (e.g. Read only).</summary>
+  public const string NotAllowed = "NotAllowed";
+
+  /// <summary>Every tag the caller may add is already on the document.</summary>
+  public const string AllApplied = "AllApplied";
+
+  /// <summary>
+  /// Returns why nothing can be added, or <c>null</c> when something can: <see cref="NoTags"/> without active tags,
+  /// <see cref="NotAllowed"/> when the caller may add none of them, else <see cref="AllApplied"/> when all allowed ones are on.
+  /// </summary>
+  /// <exception cref="ArgumentOutOfRangeException">A count is negative or larger than the one before it.</exception>
+  public static string? ReasonFor(int activeCount, int allowedCount, int addableCount)
+  {
+    ArgumentOutOfRangeException.ThrowIfNegative(addableCount);
+    ArgumentOutOfRangeException.ThrowIfGreaterThan(addableCount, allowedCount);
+    ArgumentOutOfRangeException.ThrowIfGreaterThan(allowedCount, activeCount);
+    return activeCount == 0 ? NoTags
+      : allowedCount == 0 ? NotAllowed
+      : addableCount == 0 ? AllApplied
+      : null;
+  }
+}

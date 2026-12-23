@@ -6,12 +6,12 @@ namespace Scrinium.Core.Interfaces;
 /// <summary>Reads, writes and locks bundles.</summary>
 public interface IBundleRepository
 {
-  /// <summary>Returns a bundle with the tokens of its ACL rows, or <c>null</c>. The bundle is tracked for changes.</summary>
+  /// <summary>Returns a bundle with the tokens of its ACL rows and its tag ids, or <c>null</c>. The bundle is tracked for changes.</summary>
   /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
   Task<Bundle?> GetByIdAsync(Identity id, CancellationToken ct = default);
 
   /// <summary>
-  /// Returns the bundles with these ids, each with its tokens, in no particular order. Unknown ids are
+  /// Returns the bundles with these ids, each with its tokens and tag ids, in no particular order. Unknown ids are
   /// skipped. The bundles are not tracked for changes.
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="ids"/> is null.</exception>

@@ -39,6 +39,7 @@ public sealed class BundleRepository : IBundleRepository
         .Where(a => a.ResourceId == id)
         .Select(a => new AccessEntry(a.PrincipalToken, a.Level, a.Source))
         .ToListAsync(ct));
+      bundle.SetTags(await _context.BundleTags.AsNoTracking().Where(t => t.BundleId == id).Select(t => t.TagId).ToListAsync(ct));
     }
 
     return bundle;
@@ -70,9 +71,17 @@ public sealed class BundleRepository : IBundleRepository
       .GroupBy(a => a.ResourceId)
       .ToDictionary(g => g.Key, g => g.Select(a => new AccessEntry(a.Token, a.Level, a.Source)).ToList());
 
+    Dictionary<Identity, List<Identity>> tagsByBundle = (await _context.BundleTags
+        .AsNoTracking()
+        .Where(t => found.Contains(t.BundleId))
+        .ToListAsync(ct))
+      .GroupBy(t => t.BundleId)
+      .ToDictionary(g => g.Key, g => g.Select(t => t.TagId).ToList());
+
     foreach (Bundle bundle in bundles)
     {
       bundle.SetAccess(entriesByBundle.GetValueOrDefault(bundle.Id) ?? []);
+      bundle.SetTags(tagsByBundle.GetValueOrDefault(bundle.Id) ?? []);
     }
 
     return bundles;

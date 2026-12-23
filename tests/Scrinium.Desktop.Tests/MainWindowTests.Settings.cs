@@ -21,7 +21,7 @@ public sealed partial class MainWindowTests
   private static readonly DateTime HealthCheckedAt = new(2026, 12, 23, 14, 0, 0, DateTimeKind.Utc);
 
   [AvaloniaFact]
-  public async Task RailAdmin_WithoutSystemHealth_StaysThePlannedPart()
+  public async Task RailAdmin_WithoutSystemHealth_IsHidden()
   {
     Mock<IScriniumApiClient> apiClient = AdminApi();
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
@@ -30,10 +30,8 @@ public sealed partial class MainWindowTests
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Profile is not null);
 
-      Assert.False(Find<Button>(window, "RailSettings").IsVisible);
-      Button planned = Find<Button>(window, "RailAdmin");
-      Assert.True(planned.IsEffectivelyVisible);
-      Assert.False(planned.IsEffectivelyEnabled);
+      Assert.False(Find<Button>(window, "RailSettings").IsEffectivelyVisible);
+      Assert.DoesNotContain(Find<Control>(window, "RailArea").GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == "Admin");
       Assert.False(Find<Control>(window, "HealthBadgeButton").IsVisible);
     }
     finally
@@ -53,7 +51,6 @@ public sealed partial class MainWindowTests
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.CanUseAdmin);
       Assert.True(Find<Button>(window, "RailSettings").IsEffectivelyEnabled);
-      Assert.False(Find<Button>(window, "RailAdmin").IsEffectivelyVisible);
 
       Click(window, Find<Button>(window, "RailSettings"));
       await WaitForAsync(() => Find<ItemsControl>(window, "ProblemList").ItemCount == 1);

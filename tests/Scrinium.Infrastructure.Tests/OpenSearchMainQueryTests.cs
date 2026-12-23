@@ -55,6 +55,36 @@ public class OpenSearchMainQueryTests
     Assert.True(simple["lenient"]?.GetValue<bool>());
   }
 
+  [Fact]
+  public void SearchFields_Title_ComesFirstBoostedAbovePageText()
+  {
+    Assert.Equal("title^3", OpenSearchMainQuery.SearchFields[0]);
+    Assert.Contains(OpenSearchFields.PageTextField, OpenSearchMainQuery.SearchFields);
+  }
+
+  [Fact]
+  public void BuildTitleBonus_Query_AddsAFixedScoreWhenTheTitleMatchesTheRewrittenQuery()
+  {
+    JsonObject? bonus = OpenSearchMainQuery.BuildTitleBonus("lease NOT draft");
+
+    Assert.NotNull(bonus);
+    JsonNode? constant = bonus["constant_score"];
+    Assert.Equal(OpenSearchMainQuery.TitleMatchBonus, constant?["boost"]?.GetValue<int>());
+    JsonNode? simple = constant?["filter"]?["simple_query_string"];
+    Assert.Equal("lease -draft", simple?["query"]?.GetValue<string>());
+    Assert.Equal("""["title"]""", simple?["fields"]?.ToJsonString());
+    Assert.Equal(("and", OpenSearchMainQuery.Flags), (simple?["default_operator"]?.GetValue<string>(), simple?["flags"]?.GetValue<string>()));
+  }
+
+  [Theory]
+  [InlineData(null)]
+  [InlineData("")]
+  [InlineData("   ")]
+  public void BuildTitleBonus_NoQuery_ReturnsNull(string? userQuery)
+  {
+    Assert.Null(OpenSearchMainQuery.BuildTitleBonus(userQuery));
+  }
+
   [Theory]
   [InlineData("10423", true)]
   [InlineData(" 7 ", true)]

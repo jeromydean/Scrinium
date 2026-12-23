@@ -314,6 +314,32 @@ public sealed class OpenSearchSearchTests
   }
 
   [ContainerFact]
+  public async Task SearchSheetsAsync_WordInTheTitle_FindsTheDocumentAboveOneWithTheWordInItsPageText()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      Identity type = Identity.FromGuid(Guid.NewGuid());
+      Identity tag = Identity.FromGuid(Guid.NewGuid());
+      TestBundle inText = Page("the " + _word + " appears on this page among other words");
+      TestBundle titled = Page("nothing relevant here");
+      TestBundle withProperties = titled with
+      {
+        Batch = new SearchIndexBatch([.. titled.Batch.Sheets.Select(e => e with { Title = "Signed " + _word, DocumentTypeId = type, TagIds = [tag] })], [], []),
+      };
+      OpenSearchSearchService service = await IndexAsync(client, ct, inText, withProperties);
+
+      SheetSearchResult result = await service.SearchSheetsAsync(Request(_word), [_token], ct);
+
+      Assert.Equal([titled.Bundle.Id, inText.Bundle.Id], result.Hits.Select(h => h.BundleId));
+      SheetSearchHit hit = result.Hits[0];
+      Assert.Equal(("Signed " + _word, (Identity?)type), (hit.Title, hit.DocumentTypeId));
+      Assert.Equal([tag], hit.TagIds ?? []);
+      Assert.Null(result.Hits[1].Title);
+    }
+  }
+
+  [ContainerFact]
   public async Task SearchSheetsAsync_Or_FindsDocumentsWithEitherWord()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;

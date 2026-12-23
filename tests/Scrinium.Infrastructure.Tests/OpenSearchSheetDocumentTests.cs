@@ -222,6 +222,34 @@ public class OpenSearchSheetDocumentTests
     Assert.Throws<ArgumentNullException>(() => OpenSearchSheetDocument.From(null!)); // null! tests the guard.
   }
 
+  [Fact]
+  public void From_BundleProperties_WritesTitleTypeIdAndTagIds()
+  {
+    Sheet sheet = CreateSheet();
+    Identity type = Identity.FromGuid(new Guid("d0c70000-0000-4000-8000-000000000001"));
+    Identity first = Identity.FromGuid(new Guid("7a900000-0000-4000-8000-000000000001"));
+    Identity second = Identity.FromGuid(new Guid("7a900000-0000-4000-8000-000000000002"));
+
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(Entry(sheet, []) with { Title = "Signed lease", DocumentTypeId = type, TagIds = [first, second] });
+
+    Assert.Equal("Signed lease", document[OpenSearchFields.TitleField]);
+    Assert.Equal(type.Value.ToString(), document[OpenSearchFields.DocumentTypeField]);
+    Assert.Equal(new[] { first.Value.ToString(), second.Value.ToString() }, document[OpenSearchFields.TagsField]);
+  }
+
+  [Theory]
+  [InlineData(null)]
+  [InlineData("")]
+  [InlineData("  ")]
+  public void From_NoProperties_LeavesTitleTypeAndTagsOut(string? title)
+  {
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(Entry(CreateSheet(), []) with { Title = title, TagIds = [] });
+
+    Assert.False(document.ContainsKey(OpenSearchFields.TitleField));
+    Assert.False(document.ContainsKey(OpenSearchFields.DocumentTypeField));
+    Assert.False(document.ContainsKey(OpenSearchFields.TagsField));
+  }
+
   private static Sheet CreateSheet() => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, TestPrincipals.Alice);
 
   private static SheetIndexEntry Entry(Sheet sheet, IReadOnlyList<MetadataEntry> metadata, IReadOnlyList<string>? tokens = null) =>

@@ -57,4 +57,35 @@ public static class OutboxMessageTypes
   /// <see cref="Outbox.OutboxPayload.For{T}"/> with a <see cref="Outbox.DeadLettersRetried"/>.
   /// </summary>
   public const string OutboxDeliveriesRetried = "OutboxDeliveriesRetried";
+
+  /// <summary>
+  /// A Records manager created, changed, archived, restored or deleted a tag (POC-5). Kept for the log (AUDIT-1 adds a
+  /// reader); renaming re-indexes nothing, since the index holds tag ids. The payload is
+  /// <see cref="Outbox.OutboxPayload.For{T}"/> with a <see cref="Metadata.ListDefinitionChange"/>.
+  /// </summary>
+  public const string TagDefinitionChanged = "TagDefinitionChanged";
+
+  /// <summary>
+  /// A Records manager created, changed, archived, restored or deleted a document type (POC-5). Kept for the log
+  /// (AUDIT-1 adds a reader). The payload is <see cref="Outbox.OutboxPayload.For{T}"/> with a
+  /// <see cref="Metadata.ListDefinitionChange"/>.
+  /// </summary>
+  public const string DocumentTypeDefinitionChanged = "DocumentTypeDefinitionChanged";
+
+  /// <summary>
+  /// A person changed a bundle's title or document type (POC-5). Kept for the log (AUDIT-1 adds a reader); the index
+  /// follows the <see cref="BundleIndexed"/> sent with it. The payload is <see cref="Outbox.OutboxPayload.For{T}"/> with a
+  /// <see cref="Metadata.BundlePropertiesChanged"/>.
+  /// </summary>
+  public const string BundlePropertiesChanged = "BundlePropertiesChanged";
+
+  /// <summary>
+  /// A person added a tag to a bundle (POC-5). Kept for the log (AUDIT-1, and POC-5b's tag rules later); the index follows
+  /// the <see cref="BundleIndexed"/> sent with it. The payload is <see cref="Outbox.OutboxPayload.For{T}"/> with a
+  /// <see cref="Metadata.BundleTagChanged"/>.
+  /// </summary>
+  public const string BundleTagged = "BundleTagged";
+
+  /// <summary>A person removed a tag from a bundle (POC-5). Like <see cref="BundleTagged"/>.</summary>
+  public const string BundleUntagged = "BundleUntagged";
 }

@@ -9,7 +9,8 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// (<see cref="OpenSearchDocumentIds.ForSheet(Core.ValueObjects.Identity, Core.ValueObjects.Identity)"/>): the
 /// sheet's own fields, its page text and where it came from, its bundle's id, document number and read
 /// tokens (<see cref="OpenSearchFields.AccessTokensField"/>, which the access filter matches), its upload
-/// facts, and its original file's name, type, size and metadata. Fields without a value are left out.
+/// facts, its bundle's title, type and tags, and its original file's name, type, size and metadata. Fields
+/// without a value are left out.
 /// </summary>
 public static class OpenSearchSheetDocument
 {
@@ -64,6 +65,22 @@ public static class OpenSearchSheetDocument
     if (FileExtension(file.FileName) is string extension)
     {
       document.Add(OpenSearchFields.FileExtField, extension);
+    }
+
+    // The bundle's properties (POC-5), as ids for type and tags; a property change re-indexes the bundle's sheets.
+    if (!string.IsNullOrWhiteSpace(entry.Title))
+    {
+      document.Add(OpenSearchFields.TitleField, entry.Title);
+    }
+
+    if (entry.DocumentTypeId is { } typeId)
+    {
+      document.Add(OpenSearchFields.DocumentTypeField, typeId.Value.ToString());
+    }
+
+    if (entry.TagIds is { Count: > 0 } tagIds)
+    {
+      document.Add(OpenSearchFields.TagsField, tagIds.Select(t => t.Value.ToString()).ToArray());
     }
 
     AddMetadata(document, entry.Metadata);

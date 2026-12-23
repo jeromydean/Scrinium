@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Scrinium.Core.Audit;
 using Scrinium.Core.Health;
 using Scrinium.Core.Ingestion;
+using Scrinium.Core.Metadata;
 using Scrinium.Core.Models;
 using Scrinium.Core.Search;
 using Scrinium.Core.Security;
@@ -17,6 +18,8 @@ public class ScriniumDbContext : DbContext
   public DbSet<PageText> PageTexts => Set<PageText>();
   public DbSet<SourceFileMetadata> SourceFileMetadata => Set<SourceFileMetadata>();
   public DbSet<Tag> Tags => Set<Tag>();
+  public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
+  public DbSet<BundleTag> BundleTags => Set<BundleTag>();
   public DbSet<Principal> Principals => Set<Principal>();
   public DbSet<Membership> Memberships => Set<Membership>();
   public DbSet<RoleMapping> RoleMappings => Set<RoleMapping>();
@@ -111,6 +114,19 @@ public class ScriniumDbContext : DbContext
       entity.HasKey(e => e.Id);
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.CreatedBy).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.DocumentTypeId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+      entity.Property(e => e.Title).HasMaxLength(TitleRules.MaxLength);
+      entity.Property(e => e.PropertiesChangedBy).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+
+      // A second safety net behind the service's version check and row lock: a stale save fails instead of overwriting.
+      entity.Property(e => e.PropertiesVersion).IsConcurrencyToken().HasDefaultValue(1L);
+
+      // Tags are loaded from the BundleTags table by the repository, not stored on the row.
+      entity.Ignore(e => e.TagIds);
+
+      // A document type can't be deleted while a bundle has it (archive it instead).
+      entity.HasOne<DocumentType>().WithMany().HasForeignKey(e => e.DocumentTypeId).OnDelete(DeleteBehavior.Restrict);
+      entity.HasIndex(e => e.DocumentTypeId);
 
       // Entries and their tokens are loaded from the Acls table by the repository, not stored on the row.
       entity.Ignore(e => e.AllowedAccessTokens);
@@ -148,7 +164,43 @@ public class ScriniumDbContext : DbContext
       entity.HasKey(e => e.Id);
       entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.CreatedBy).HasConversion(id => id.Value, value => new Identity(value));
-      entity.Property(e => e.Label).IsRequired().HasMaxLength(50);
+      entity.Property(e => e.Name).IsRequired().HasMaxLength(TagRules.MaxNameLength);
+      entity.Property(e => e.NameKey).IsRequired().HasMaxLength(TagRules.MaxNameLength);
+      entity.Property(e => e.Color).HasConversion(c => TagRules.ColorName(c), value => Enum.Parse<TagColor>(value, true)).HasMaxLength(StateNameLength);
+      entity.Property(e => e.Description).HasMaxLength(TagRules.MaxDescriptionLength);
+      entity.Ignore(e => e.IsArchived);
+
+      // Names are unique ignoring case, archived tags included.
+      entity.HasIndex(e => e.NameKey).IsUnique();
+    });
+
+    modelBuilder.Entity<DocumentType>(entity =>
+    {
+      entity.HasKey(e => e.Id);
+      entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.CreatedBy).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.Name).IsRequired().HasMaxLength(DocumentTypeRules.MaxNameLength);
+      entity.Property(e => e.NameKey).IsRequired().HasMaxLength(DocumentTypeRules.MaxNameLength);
+      entity.Property(e => e.Description).HasMaxLength(DocumentTypeRules.MaxDescriptionLength);
+      entity.Ignore(e => e.IsArchived);
+
+      // Names are unique ignoring case, archived types included.
+      entity.HasIndex(e => e.NameKey).IsUnique();
+    });
+
+    modelBuilder.Entity<BundleTag>(entity =>
+    {
+      entity.HasKey(e => new { e.BundleId, e.TagId });
+      entity.Property(e => e.BundleId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.TagId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.AddedBy).HasConversion(id => id.Value, value => new Identity(value));
+
+      // A bundle's tags go with it; a tag can't be deleted while a bundle carries it (archive it instead).
+      entity.HasOne<Bundle>().WithMany().HasForeignKey(e => e.BundleId).OnDelete(DeleteBehavior.Cascade);
+      entity.HasOne<Tag>().WithMany().HasForeignKey(e => e.TagId).OnDelete(DeleteBehavior.Restrict);
+
+      // Use counts and "documents with this tag".
+      entity.HasIndex(e => e.TagId);
     });
 
     modelBuilder.Entity<Principal>(entity =>

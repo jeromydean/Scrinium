@@ -16,6 +16,9 @@ namespace Scrinium.API.Endpoints;
 /// the query is blank (every page matches). A page that has left the bundle since it was indexed is left out.
 /// </param>
 /// <param name="MatchingPageCount">How many of the bundle's pages match, even above the cap; <c>null</c> when <c>pages</c> is 0.</param>
+/// <param name="Title">The title a person gave the bundle (POC-5), or <c>null</c>; the client shows it before the file's title.</param>
+/// <param name="DocumentType">The bundle's document type (POC-5), or <c>null</c>.</param>
+/// <param name="Tags">The bundle's tags by name (POC-5); empty when it has none.</param>
 public sealed record SearchHitResponse(
   Guid SheetId,
   Guid BundleId,
@@ -28,4 +31,7 @@ public sealed record SearchHitResponse(
   string? FileTitle,
   string? FileAuthor,
   IReadOnlyList<MatchingPageResponse>? MatchingPages,
-  long? MatchingPageCount);
+  long? MatchingPageCount,
+  string? Title = null,
+  SearchHitDocumentTypeResponse? DocumentType = null,
+  IReadOnlyList<SearchHitTagResponse>? Tags = null);

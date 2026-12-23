@@ -70,6 +70,9 @@ public sealed class OpenSearchSearchService : ISearchService
     OpenSearchFields.UploadedAtField,
     OpenSearchFields.FileTitleField,
     OpenSearchFields.FileAuthorField,
+    OpenSearchFields.TitleField,
+    OpenSearchFields.DocumentTypeField,
+    OpenSearchFields.TagsField,
   ];
 
   private readonly HttpClient _httpClient;
@@ -143,18 +146,21 @@ public sealed class OpenSearchSearchService : ISearchService
       collapse["inner_hits"] = innerHits;
     }
 
+    JsonObject main = new()
+    {
+      ["must"] = OpenSearchMainQuery.Build(request.Query),
+      ["filter"] = filters,
+    };
+    if (OpenSearchMainQuery.BuildTitleBonus(request.Query) is JsonObject titleBonus)
+    {
+      main["should"] = new JsonArray(titleBonus);
+    }
+
     JsonObject body = new()
     {
       ["from"] = request.Offset,
       ["size"] = request.Limit,
-      ["query"] = new JsonObject
-      {
-        ["bool"] = new JsonObject
-        {
-          ["must"] = OpenSearchMainQuery.Build(request.Query),
-          ["filter"] = filters,
-        },
-      },
+      ["query"] = new JsonObject { ["bool"] = main },
       ["collapse"] = collapse,
       ["sort"] = BuildSort(request.Sort, hasQuery),
       ["_source"] = ToArray(SourceFields),
@@ -588,7 +594,31 @@ public sealed class OpenSearchSearchService : ISearchService
       ReadString(source, OpenSearchFields.FileTitleField),
       ReadString(source, OpenSearchFields.FileAuthorField),
       matchingSheets,
-      matchingSheetCount);
+      matchingSheetCount,
+      ReadString(source, OpenSearchFields.TitleField),
+      ReadIds(source, OpenSearchFields.DocumentTypeField).FirstOrDefault(),
+      ReadIds(source, OpenSearchFields.TagsField) is { Count: > 0 } tagIds ? tagIds : null);
+  }
+
+  // A keyword field of GUIDs, one value or an array; values that aren't GUIDs are skipped.
+  private static List<Identity> ReadIds(JsonElement source, string property)
+  {
+    List<Identity> ids = [];
+    if (!source.TryGetProperty(property, out JsonElement value))
+    {
+      return ids;
+    }
+
+    IEnumerable<JsonElement> values = value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : [value];
+    foreach (JsonElement item in values)
+    {
+      if (item.ValueKind == JsonValueKind.String && Guid.TryParse(item.GetString(), out Guid id))
+      {
+        ids.Add(new Identity(id));
+      }
+    }
+
+    return ids;
   }
 
   // "highlight": { "page_text": ["…"] }; missing when the page text didn't match.

@@ -79,18 +79,26 @@ public sealed class BundleReader : IBundleReader
         : null;
     }
 
+    AccessLevel? callerLevel = AccessDecision.LevelFor(bundle.AccessEntries, callerTokens);
     return new BundleDetails(
       bundle.Id,
       bundle.DocumentNumber,
       fileTitle,
-      BundleTitle.Display(fileTitle, bundle.DocumentNumber, files.Count > 0 ? files[0].FileName : null),
+      BundleTitle.Display(bundle.Title, fileTitle, bundle.DocumentNumber, files.Count > 0 ? files[0].FileName : null),
       bundle.CreatedAt,
       bundle.CreatedBy,
       sheets.Count,
       files,
       PageTextCounts.From(sheets),
       AccessSummary.From(bundle.AllowedAccessTokens),
-      AccessDecision.Allows(AccessDecision.LevelFor(bundle.AccessEntries, callerTokens), AccessLevel.Manage));
+      AccessDecision.Allows(callerLevel, AccessLevel.Manage),
+      bundle.Title,
+      bundle.DocumentTypeId,
+      bundle.TagIds,
+      bundle.PropertiesVersion,
+      bundle.PropertiesChangedAt,
+      bundle.PropertiesChangedBy,
+      callerLevel);
   }
 
   /// <inheritdoc />
