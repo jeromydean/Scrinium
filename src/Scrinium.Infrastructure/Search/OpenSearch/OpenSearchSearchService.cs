@@ -376,6 +376,7 @@ public sealed class OpenSearchSearchService : ISearchService
       BuildTermsFilter(OpenSearchFields.FileMetaField, filters.FileMeta.Select(p => Core.Ingestion.MetadataPairs.Encode(p.Key, p.Value))),
       DocumentTypeFilter(filters.DocumentTypeIds, filters.IncludeUntyped),
       BuildTermsFilter(OpenSearchFields.TagsField, filters.TagIds.Select(t => t.ToString())),
+      BuildTermsFilter(OpenSearchFields.TagsField, filters.RoutedTagIds.Select(t => t.ToString())),
     ];
 
     return candidates.OfType<JsonObject>().ToList();

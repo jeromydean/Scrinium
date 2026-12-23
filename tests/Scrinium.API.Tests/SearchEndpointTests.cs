@@ -458,6 +458,53 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     Assert.Contains("are ignored", SearchEndpoints.Description, StringComparison.Ordinal);
   }
 
+  [Fact]
+  public async Task Search_RoutedToMe_FiltersOnTheAccessTagsTheCallersGroupsMayRemove()
+  {
+    Identity routed = await AddAccessTagRemovableByAsync(_factory.StaffToken);
+    Identity elsewhere = await AddAccessTagRemovableByAsync(PrincipalTokens.ForGroup(Identity.FromGuid(Guid.NewGuid())));
+    SearchCall call = SetupSearch(SheetSearchResult.Empty);
+
+    using (HttpResponseMessage response = await GetAsync(SearchPath + "?routedToMe=true", DevUserToken()))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    Assert.NotNull(call.Filters);
+    Assert.Contains(routed.Value, call.Filters.RoutedTagIds);
+    Assert.DoesNotContain(elsewhere.Value, call.Filters.RoutedTagIds);
+  }
+
+  [Fact]
+  public async Task Search_RoutedToMeWithoutDelegatedTags_IsAnEmptyResultWithoutSearching()
+  {
+    string lonely = TestTokens.Create(_factory.SigningKey, TestTokens.UserClaims(TestTokens.OtherUserSubject, "other", []));
+
+    using (HttpResponseMessage response = await GetAsync(SearchPath + "?routedToMe=true", lonely))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+      using (JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
+      {
+        Assert.Equal((0, 0), (body.RootElement.GetProperty("total").GetInt32(), body.RootElement.GetProperty("hits").GetArrayLength()));
+      }
+    }
+
+    VerifyNotSearched();
+  }
+
+  private async Task<Identity> AddAccessTagRemovableByAsync(string groupToken)
+  {
+    Identity id = Identity.FromGuid(Guid.NewGuid());
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      db.Tags.Add(Tag.Create(id, "Routed " + Guid.NewGuid().ToString("N")[..8], TagColor.Teal, null, DateTimeOffset.UnixEpoch, _factory.DevUserId, TagKind.Access));
+      db.AccessTagDelegations.Add(AccessTagDelegationEntry.Create(id, groupToken, AccessTagRight.Remove));
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    return id;
+  }
+
   private async Task<HttpResponseMessage> GetAsync(string pathAndQuery, string? token)
   {
     HttpClient client = _factory.CreateClient();

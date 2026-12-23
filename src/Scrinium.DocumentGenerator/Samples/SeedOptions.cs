@@ -32,6 +32,8 @@ public sealed partial record SeedOptions
       --count <n>             Documents 1 to n of the sample set (default 1000). A larger count than an earlier run extends it.
       --seed <n>              The set's seed (default 1). The same seed always gives the same set.
       --scan-share <0..1>     Share of background documents made as scans, for an OCR load test (default 0).
+      --fast                  Make every background document a one-page text PDF, the quickest to process (no conversion,
+                              no OCR), for a large demo set. Not with --scan-share.
       --force                 Start again: ignore the progress file (or, with --output, replace the folder's export).
       --output <folder>       Write the files, manifest.csv and expected-searches.json to the folder; upload nothing.
     Upload only (not with --output):
@@ -62,6 +64,12 @@ public sealed partial record SeedOptions
 
   /// <summary>The time without an accepted upload or a finished job after which the run stops.</summary>
   public TimeSpan StallTimeout { get; init; } = DefaultStallTimeout;
+
+  /// <summary>
+  /// Whether every background document is a one-page PDF with a text layer, the quickest to process (see
+  /// <see cref="SampleCorpus.Enumerate"/>).
+  /// </summary>
+  public bool Fast { get; init; }
 
   /// <summary>Whether to start again, ignoring (and replacing) earlier progress or an earlier export.</summary>
   public bool Force { get; init; }
@@ -102,6 +110,12 @@ public sealed partial record SeedOptions
         continue;
       }
 
+      if (name == "--fast")
+      {
+        parsed = parsed with { Fast = true };
+        continue;
+      }
+
       if (i + 1 >= args.Count)
       {
         error = name.StartsWith("--", StringComparison.Ordinal) && IsValueOption(name) ? name + " needs a value." : "Unknown option " + name + ".";
@@ -115,6 +129,12 @@ public sealed partial record SeedOptions
         error = problem;
         return false;
       }
+    }
+
+    if (parsed.Fast && parsed.ScanShare > 0)
+    {
+      error = "--fast makes no scans and can't be used with --scan-share.";
+      return false;
     }
 
     if (parsed.IsExport)

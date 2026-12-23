@@ -12,6 +12,7 @@ public sealed class SeedOptionsTests
     Assert.Equal(1000, options.Count);
     Assert.Equal(1, options.Seed);
     Assert.Equal(0, options.ScanShare);
+    Assert.False(options.Fast);
     Assert.Equal(200, options.MaxInFlight);
     Assert.Equal(TimeSpan.FromMinutes(10), options.StallTimeout);
     Assert.False(options.Force);
@@ -38,6 +39,34 @@ public sealed class SeedOptionsTests
     Assert.True(options.Force);
     Assert.Equal(new Uri("http://example.test:5000/"), options.Api);
     Assert.Equal(new Uri("http://keycloak.test/token"), options.TokenUrl);
+  }
+
+  [Fact]
+  public void TryParse_Fast_IsRead()
+  {
+    Assert.True(SeedOptions.TryParse(["--fast", "--count", "1000000"], out SeedOptions? options, out string? error), error);
+
+    Assert.True(options.Fast);
+    Assert.Equal(1_000_000, options.Count);
+  }
+
+  [Fact]
+  public void TryParse_FastWithOutput_IsAllowed()
+  {
+    Assert.True(SeedOptions.TryParse(["--fast", "--output", "out"], out SeedOptions? options, out string? error), error);
+
+    Assert.True(options.Fast);
+    Assert.True(options.IsExport);
+  }
+
+  [Fact]
+  public void TryParse_FastWithScanShare_Fails()
+  {
+    Assert.False(SeedOptions.TryParse(["--fast", "--scan-share", "0.1"], out SeedOptions? options, out string? error));
+
+    Assert.Null(options);
+    Assert.Contains("--fast", error, StringComparison.Ordinal);
+    Assert.Contains("--scan-share", error, StringComparison.Ordinal);
   }
 
   [Fact]

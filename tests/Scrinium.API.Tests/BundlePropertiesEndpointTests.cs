@@ -177,7 +177,7 @@ public sealed class BundlePropertiesEndpointTests : IClassFixture<ScriniumApiFac
   }
 
   [Fact]
-  public async Task TagPutAndDelete_WriteAccess_Return204AndShowInTheDetails()
+  public async Task TagPutAndDelete_WriteAccess_PutReturns204DeleteReturnsTheCallersLevelAndShowInTheDetails()
   {
     Identity bundle = await SeedBundleAsync(AccessLevel.Write);
     Identity tag = await AddTagAsync("Urgent", archived: false);
@@ -185,10 +185,11 @@ public sealed class BundlePropertiesEndpointTests : IClassFixture<ScriniumApiFac
     (HttpStatusCode put, _, _) = await SendAsync(HttpMethod.Put, TagPath(bundle, tag), UserToken());
     (HttpStatusCode putAgain, _, _) = await SendAsync(HttpMethod.Put, TagPath(bundle, tag), UserToken());
     (_, JsonElement tagged, _) = await SendAsync(HttpMethod.Get, DetailsPath(bundle), UserToken());
-    (HttpStatusCode delete, _, _) = await SendAsync(HttpMethod.Delete, TagPath(bundle, tag), UserToken());
+    (HttpStatusCode delete, JsonElement removed, _) = await SendAsync(HttpMethod.Delete, TagPath(bundle, tag), UserToken());
     (_, JsonElement untagged, _) = await SendAsync(HttpMethod.Get, DetailsPath(bundle), UserToken());
 
-    Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent, HttpStatusCode.NoContent), (put, putAgain, delete));
+    Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent, HttpStatusCode.OK), (put, putAgain, delete));
+    Assert.Equal(("write", true), (removed.GetProperty("callerLevel").GetString(), removed.GetProperty("canUndo").GetBoolean()));
     JsonElement shown = Assert.Single(tagged.GetProperty("tags").EnumerateArray());
     Assert.Equal((tag.Value, true), (shown.GetProperty("id").GetGuid(), shown.GetProperty("canRemove").GetBoolean()));
     Assert.Empty(untagged.GetProperty("tags").EnumerateArray());

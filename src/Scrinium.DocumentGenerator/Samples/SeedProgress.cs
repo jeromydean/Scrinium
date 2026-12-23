@@ -17,6 +17,7 @@ namespace Scrinium.DocumentGenerator.Samples;
 /// </param>
 /// <param name="Baseline">Sample bundles that were already indexed when a forced run began; the index check counts them too.</param>
 /// <param name="ExtraBundles">The most bundles that interruptions so far may have made twice.</param>
+/// <param name="Fast">Whether the documents were made as a fast set (one-page text PDFs in the background).</param>
 public sealed record SeedProgress(
   int Seed,
   double ScanShare,
@@ -27,4 +28,5 @@ public sealed record SeedProgress(
   Guid LastGroupBundleId,
   int Started = 0,
   long Baseline = 0,
-  int ExtraBundles = 0);
+  int ExtraBundles = 0,
+  bool Fast = false);

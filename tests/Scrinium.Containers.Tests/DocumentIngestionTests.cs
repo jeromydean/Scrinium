@@ -199,6 +199,7 @@ public sealed class DocumentIngestionTests
         new IngestionJobRepository(context, _time),
         new PostgresDocumentNumberAllocator(context),
         new TagRepository(context, ids, TestActors.PersonOrigin, _time),
+        new AccessTagRepository(context, ids, TestActors.PersonOrigin, _time),
         new DocumentTypeRepository(context, ids, TestActors.PersonOrigin, _time),
         ids,
         TestActors.PersonOrigin,

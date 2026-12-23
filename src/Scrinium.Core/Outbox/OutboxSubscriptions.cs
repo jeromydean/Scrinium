@@ -13,6 +13,9 @@ public sealed class OutboxSubscriptions
   /// <summary>The consumer that keeps the search index in step with the sheets and bundles.</summary>
   public const string SearchIndexer = "search-indexer";
 
+  /// <summary>The consumer that re-applies an Access tag's grants to the documents carrying it (POC-5b).</summary>
+  public const string AccessTagReapply = "access-tag-reapply";
+
   /// <summary>The subscriptions the application runs with.</summary>
   public static OutboxSubscriptions Default { get; } = new(new Dictionary<string, IReadOnlyList<string>>
   {
@@ -31,7 +34,7 @@ public sealed class OutboxSubscriptions
     [OutboxMessageTypes.BundlePropertiesChanged] = [],
     [OutboxMessageTypes.BundleTagged] = [],
     [OutboxMessageTypes.BundleUntagged] = [],
-    [OutboxMessageTypes.AccessTagRuleChanged] = [],
+    [OutboxMessageTypes.AccessTagRuleChanged] = [AccessTagReapply],
   });
 
   private readonly FrozenDictionary<string, IReadOnlyList<string>> _consumersByType;

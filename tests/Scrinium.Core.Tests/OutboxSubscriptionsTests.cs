@@ -22,8 +22,8 @@ public sealed class OutboxSubscriptionsTests
   }
 
   [Fact]
-  public void Consumers_Default_ListsTheSearchIndexerOnce()
+  public void Consumers_Default_ListsEachConsumerOnceInNameOrder()
   {
-    Assert.Equal([OutboxSubscriptions.SearchIndexer], OutboxSubscriptions.Default.Consumers);
+    Assert.Equal([OutboxSubscriptions.AccessTagReapply, OutboxSubscriptions.SearchIndexer], OutboxSubscriptions.Default.Consumers);
   }
 }

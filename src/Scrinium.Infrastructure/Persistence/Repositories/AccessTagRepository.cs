@@ -49,6 +49,73 @@ public sealed class AccessTagRepository : IAccessTagRepository
   }
 
   /// <inheritdoc />
+  public async Task<IReadOnlyDictionary<Identity, AccessTagRule>> GetRulesAsync(IReadOnlyCollection<Identity> tagIds, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(tagIds);
+    List<Identity> ids = tagIds.Distinct().ToList();
+    if (ids.Count == 0)
+    {
+      return new Dictionary<Identity, AccessTagRule>();
+    }
+
+    List<Tag> tags = await _dbContext.Tags.AsNoTracking().Where(t => ids.Contains(t.Id) && t.Kind == TagKind.Access).ToListAsync(ct);
+    IReadOnlyList<AccessTagDefinition> definitions = await WithRulesAsync(tags, ct);
+    IReadOnlyDictionary<string, string> names = await GroupNamesAsync(definitions, ct);
+    return definitions.ToDictionary(d => d.Tag.Id, d => AccessTagRule.From(d, names));
+  }
+
+  /// <inheritdoc />
+  public async Task<IReadOnlyDictionary<Identity, int>> CountPendingAsync(IReadOnlyCollection<Identity> tagIds, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(tagIds);
+    List<Identity> ids = tagIds.Distinct().ToList();
+    if (ids.Count == 0)
+    {
+      return new Dictionary<Identity, int>();
+    }
+
+    // A bundle carrying the tag is pending when a current grant has no matching row on it, or when one of the tag's
+    // grant rows matches no current grant (deleted, or at another level).
+    List<PendingCount> counts = await _dbContext.BundleTags.AsNoTracking()
+      .Where(bt => ids.Contains(bt.TagId))
+      .Where(bt =>
+        _dbContext.AccessTagGrants.Any(g => g.TagId == bt.TagId
+          && !_dbContext.Acls.Any(a => a.ResourceId == bt.BundleId && a.Source == AclSource.TagGrant && a.SourceRuleId == g.Id && a.Level == g.Level && a.PrincipalToken == g.GroupToken))
+        || _dbContext.Acls.Any(a => a.ResourceId == bt.BundleId && a.Source == AclSource.TagGrant && a.SourceTagId == bt.TagId
+          && !_dbContext.AccessTagGrants.Any(g => g.Id == a.SourceRuleId && g.Level == a.Level)))
+      .GroupBy(bt => bt.TagId)
+      .Select(g => new PendingCount(g.Key, g.Count()))
+      .ToListAsync(ct);
+    return counts.ToDictionary(c => c.TagId, c => c.Count);
+  }
+
+  /// <inheritdoc />
+  public async Task<IReadOnlyList<Identity>> ListBundlesCarryingAsync(Identity tagId, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(tagId);
+    List<Identity> ids = await _dbContext.BundleTags.AsNoTracking().Where(bt => bt.TagId == tagId).Select(bt => bt.BundleId).ToListAsync(ct);
+    return ids.OrderBy(id => id.Value).ToList();
+  }
+
+  /// <inheritdoc />
+  public async Task<IReadOnlyList<Identity>> ListRemovableByAsync(IReadOnlyCollection<string> tokens, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(tokens);
+    List<string> list = tokens.Distinct(StringComparer.Ordinal).ToList();
+    if (list.Count == 0)
+    {
+      return [];
+    }
+
+    List<Identity> ids = await _dbContext.AccessTagDelegations.AsNoTracking()
+      .Where(d => d.Right == AccessTagRight.Remove && list.Contains(d.GroupToken))
+      .Select(d => d.TagId)
+      .Distinct()
+      .ToListAsync(ct);
+    return ids.OrderBy(id => id.Value).ToList();
+  }
+
+  /// <inheritdoc />
   public async Task<ListSaveStatus> AddAsync(Tag tag, IReadOnlyList<AccessTagGrantSpec> grants, AccessTagDelegation delegation, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(tag);
@@ -229,6 +296,32 @@ public sealed class AccessTagRepository : IAccessTagRepository
         delegates[t.Id].OrderBy(d => d.Right).ThenBy(d => d.GroupToken, StringComparer.Ordinal).ToList()))
       .ToList();
   }
+
+  // Display names of the groups the tags name, by token; a group without a name shows its external id.
+  private async Task<IReadOnlyDictionary<string, string>> GroupNamesAsync(IEnumerable<AccessTagDefinition> definitions, CancellationToken ct)
+  {
+    List<Identity> ids = [];
+    foreach (string token in definitions.SelectMany(d => d.Grants.Select(g => g.GroupToken).Concat(d.Delegates.Select(e => e.GroupToken))).Distinct(StringComparer.Ordinal))
+    {
+      if (PrincipalTokens.TryParse(token, out PrincipalKind kind, out Identity id) && kind == PrincipalKind.Group)
+      {
+        ids.Add(id);
+      }
+    }
+
+    if (ids.Count == 0)
+    {
+      return new Dictionary<string, string>();
+    }
+
+    List<Principal> found = await _dbContext.Principals.AsNoTracking().Where(p => ids.Contains(p.Id)).ToListAsync(ct);
+    return found.ToDictionary(
+      p => PrincipalTokens.ForGroup(p.Id),
+      p => string.IsNullOrWhiteSpace(p.DisplayName) ? p.ExternalId : p.DisplayName,
+      StringComparer.Ordinal);
+  }
+
+  private sealed record PendingCount(Identity TagId, int Count);
 
   private async Task AddEventAsync(string type, string payload, DateTimeOffset now, CancellationToken ct) =>
     await _dbContext.OutboxMessages.AddAsync(new OutboxMessage(_idGenerator.NewId(), type, payload, now.UtcDateTime, await _origin.GetActorAsync(ct), now), ct);

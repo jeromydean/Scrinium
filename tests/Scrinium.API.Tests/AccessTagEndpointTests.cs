@@ -269,6 +269,19 @@ public sealed class AccessTagEndpointTests : IClassFixture<ScriniumApiFactory>
   private AccessTagCreateRequest Request(string name, IReadOnlyList<Guid>? addedBy = null, IReadOnlyList<Guid>? removedBy = null) =>
     new(name, "teal", null, [new AccessTagGrantRequest(_factory.StaffGroupId.Value, "write")], addedBy, removedBy);
 
+  [Fact]
+  public async Task AdminGet_TaggedBundleWithoutItsGrantRow_CountsItAsPending()
+  {
+    // A bundle tagged directly, without the grant rows tagging writes: what the re-apply has still to bring in line.
+    Guid id = await CreateAsync();
+    await TagNewBundleAsync(Identity.FromGuid(id));
+
+    (HttpStatusCode status, JsonElement body, _) = await SendAsync(HttpMethod.Get, AdminPath + "/" + id, AdminToken());
+
+    Assert.Equal(HttpStatusCode.OK, status);
+    Assert.Equal((1, 1), (body.GetProperty("documents").GetInt32(), body.GetProperty("pendingDocuments").GetInt32()));
+  }
+
   private async Task<Guid> CreateAsync(IReadOnlyList<Guid>? addedBy = null, IReadOnlyList<Guid>? removedBy = null)
   {
     (HttpStatusCode status, JsonElement body, _) = await SendAsync(HttpMethod.Post, AdminPath, AdminToken(), Request(UniqueName("Access"), addedBy, removedBy));

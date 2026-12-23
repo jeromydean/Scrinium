@@ -64,13 +64,13 @@ public static class AccessTagEndpoints
   private static async Task<IResult> AdminListAsync(HttpContext context, IAccessTagRepository accessTags, ITagRepository tags, IPrincipalRepository principals, bool? includeArchived)
   {
     IReadOnlyList<AccessTagDefinition> all = await accessTags.ListAsync(includeArchived == true, context.RequestAborted);
-    return Results.Ok(await ToAdminAsync(all, tags, principals, context.RequestAborted));
+    return Results.Ok(await ToAdminAsync(all, accessTags, tags, principals, context.RequestAborted));
   }
 
   private static async Task<IResult> AdminGetAsync(HttpContext context, IAccessTagRepository accessTags, ITagRepository tags, IPrincipalRepository principals, Guid id)
   {
     AccessTagDefinition? tag = await accessTags.GetAsync(Identity.FromGuid(id), context.RequestAborted);
-    return tag is null ? ListEndpointSupport.Problem(ListSaveStatus.NotFound) : Results.Ok((await ToAdminAsync([tag], tags, principals, context.RequestAborted))[0]);
+    return tag is null ? ListEndpointSupport.Problem(ListSaveStatus.NotFound) : Results.Ok((await ToAdminAsync([tag], accessTags, tags, principals, context.RequestAborted))[0]);
   }
 
   private static async Task<IResult> ImpactAsync(HttpContext context, IAccessTagRepository accessTags, ITagRepository tags, Guid id)
@@ -155,7 +155,7 @@ public static class AccessTagEndpoints
     AccessTagDefinition? created = await accessTags.GetAsync(tag.Id, ct);
     return created is null
       ? ListEndpointSupport.Problem(ListSaveStatus.NotFound)
-      : Results.Created("/api/admin/access-tags/" + Uri.EscapeDataString(tag.Id.ToString()), (await ToAdminAsync([created], tags, principals, ct))[0]);
+      : Results.Created("/api/admin/access-tags/" + Uri.EscapeDataString(tag.Id.ToString()), (await ToAdminAsync([created], accessTags, tags, principals, ct))[0]);
   }
 
   private static async Task<IResult> ChangeAsync(HttpContext context, TagRequest request, IAccessTagRepository accessTags, ITagRepository tags, IPrincipalRepository principals, Guid id)
@@ -191,7 +191,7 @@ public static class AccessTagEndpoints
     }
 
     (ListSaveStatus status, AccessTagDefinition? tag) = await accessTags.ReplaceGrantsAsync(Identity.FromGuid(id), grants, caller.PrincipalId, ct);
-    return tag is null ? ListEndpointSupport.Problem(status) : Results.Ok((await ToAdminAsync([tag], tags, principals, ct))[0]);
+    return tag is null ? ListEndpointSupport.Problem(status) : Results.Ok((await ToAdminAsync([tag], accessTags, tags, principals, ct))[0]);
   }
 
   private static async Task<IResult> ReplaceDelegatesAsync(HttpContext context, AccessTagDelegatesRequest request, IAccessTagRepository accessTags, ITagRepository tags, IPrincipalRepository principals, Guid id)
@@ -204,7 +204,7 @@ public static class AccessTagEndpoints
     }
 
     (ListSaveStatus status, AccessTagDefinition? tag) = await accessTags.ReplaceDelegationAsync(Identity.FromGuid(id), delegation, ct);
-    return tag is null ? ListEndpointSupport.Problem(status) : Results.Ok((await ToAdminAsync([tag], tags, principals, ct))[0]);
+    return tag is null ? ListEndpointSupport.Problem(status) : Results.Ok((await ToAdminAsync([tag], accessTags, tags, principals, ct))[0]);
   }
 
   private static Task<IResult> ArchiveAsync(HttpContext context, IAccessTagRepository accessTags, ITagRepository tags, IPrincipalRepository principals, TimeProvider time, Guid id) =>
@@ -248,7 +248,7 @@ public static class AccessTagEndpoints
     }
 
     AccessTagDefinition? tag = await accessTags.GetAsync(tagId, ct);
-    return tag is null ? ListEndpointSupport.Problem(ListSaveStatus.NotFound) : Results.Ok((await ToAdminAsync([tag], tags, principals, ct))[0]);
+    return tag is null ? ListEndpointSupport.Problem(ListSaveStatus.NotFound) : Results.Ok((await ToAdminAsync([tag], accessTags, tags, principals, ct))[0]);
   }
 
   // The grants from a request, with each group checked to exist, or the 400 to answer.
@@ -330,9 +330,10 @@ public static class AccessTagEndpoints
   private static List<GroupNameResponse> NamesOf(IEnumerable<string> tokens, IReadOnlyDictionary<string, GroupNameResponse> groups) =>
     tokens.Where(groups.ContainsKey).Select(t => groups[t]).OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
-  private static async Task<List<AdminAccessTagResponse>> ToAdminAsync(IReadOnlyList<AccessTagDefinition> all, ITagRepository tags, IPrincipalRepository principals, CancellationToken ct)
+  private static async Task<List<AdminAccessTagResponse>> ToAdminAsync(IReadOnlyList<AccessTagDefinition> all, IAccessTagRepository accessTags, ITagRepository tags, IPrincipalRepository principals, CancellationToken ct)
   {
     IReadOnlyDictionary<Identity, int> uses = await tags.CountUsesAsync(all.Select(t => t.Tag.Id).ToList(), ct);
+    IReadOnlyDictionary<Identity, int> pending = await accessTags.CountPendingAsync(all.Select(t => t.Tag.Id).ToList(), ct);
     IReadOnlyDictionary<Identity, string> creators = await ListEndpointSupport.CreatorNamesAsync(all.Select(t => t.Tag), principals, ct);
     IReadOnlyDictionary<string, GroupNameResponse> groups = await GroupNamesAsync(all, principals, ct);
     return all.Select(t => new AdminAccessTagResponse(
@@ -345,7 +346,7 @@ public static class AccessTagEndpoints
         NamesOf(t.Adders, groups),
         NamesOf(t.Removers, groups),
         uses.GetValueOrDefault(t.Tag.Id),
-        0,
+        pending.GetValueOrDefault(t.Tag.Id),
         t.Tag.CreatedAt,
         creators.GetValueOrDefault(t.Tag.CreatedBy)))
       .ToList();

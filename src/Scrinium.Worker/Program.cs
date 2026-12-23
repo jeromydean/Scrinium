@@ -16,6 +16,7 @@ using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Search;
 using Scrinium.Infrastructure.Search.OpenSearch;
+using Scrinium.Infrastructure.Services;
 using Scrinium.Worker;
 using Scrinium.Worker.Handlers;
 
@@ -119,6 +120,7 @@ namespace Scrinium.Worker
       builder.Services.AddScoped<IBundleRepository, BundleRepository>();
       builder.Services.AddScoped<ISheetRepository, SheetRepository>();
       builder.Services.AddScoped<IAclRepository, AclRepository>();
+      builder.Services.AddScoped<IAccessTagRepository, AccessTagRepository>();
       builder.Services.AddScoped<ISourceFileRepository, SourceFileRepository>();
       builder.Services.AddScoped<IPrincipalRepository, PrincipalRepository>();
       builder.Services.AddScoped<ISearchIndexRebuildRepository, SearchIndexRebuildRepository>();
@@ -141,6 +143,8 @@ namespace Scrinium.Worker
       builder.Services.AddScoped<SheetIndexEntryBuilder>();
       builder.Services.AddScoped<IOutboxConsumer, SearchIndexConsumer>();
       builder.Services.AddScoped<IOutboxConsumerGate, SearchIndexerGate>();
+      builder.Services.AddScoped<IAccessTagReapplyService, AccessTagReapplyService>();
+      builder.Services.AddScoped<IOutboxConsumer, AccessTagReapplyConsumer>();
       builder.Services.AddScoped<OutboxDispatcher>();
       builder.Services.AddScoped<IOutboxRetention, OutboxRetention>();
 

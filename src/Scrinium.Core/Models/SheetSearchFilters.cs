@@ -47,4 +47,13 @@ public sealed record SheetSearchFilters
 
   /// <summary>Tag ids, any of which matches (POC-5).</summary>
   public IReadOnlyList<Guid> TagIds { get; init; } = [];
+
+  /// <summary>
+  /// "Routed to me" (POC-5b, the API's <c>routedToMe=true</c>): only documents carrying an Access tag the caller's
+  /// groups may remove. The API turns it into <see cref="RoutedTagIds"/>.
+  /// </summary>
+  public bool RoutedToMe { get; init; }
+
+  /// <summary>The Access tags "Routed to me" stands for, any of which matches; AND'd with <see cref="TagIds"/>. Set by the API, never parsed.</summary>
+  public IReadOnlyList<Guid> RoutedTagIds { get; init; } = [];
 }

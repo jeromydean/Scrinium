@@ -70,6 +70,7 @@ public sealed class IngestionHarness : IDisposable
       Jobs,
       numbers ?? Numbers,
       new TagRepository(Db, Ids, TestActors.PersonOrigin, Time),
+      new AccessTagRepository(Db, Ids, TestActors.PersonOrigin, Time),
       new DocumentTypeRepository(Db, Ids, TestActors.PersonOrigin, Time),
       Ids,
       TestActors.PersonOrigin,

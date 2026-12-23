@@ -345,6 +345,23 @@ public class OpenSearchSearchServiceTests
   }
 
   [Fact]
+  public void BuildFilters_TagsAndRoutedTags_TwoTermsClausesThatMustBothMatch()
+  {
+    Guid tag = Guid.Parse("0198a3b4-0000-7000-8000-000000000002");
+    Guid routed = Guid.Parse("0198a3b4-0000-7000-8000-000000000003");
+
+    List<string> clauses = OpenSearchSearchService.BuildFilters(new SheetSearchFilters { TagIds = [tag], RoutedToMe = true, RoutedTagIds = [routed] })
+      .Select(f => f.ToJsonString()).ToList();
+
+    Assert.Equal(
+      [
+        """{"terms":{"tags":["0198a3b4-0000-7000-8000-000000000002"]}}""",
+        """{"terms":{"tags":["0198a3b4-0000-7000-8000-000000000003"]}}""",
+      ],
+      clauses);
+  }
+
+  [Fact]
   public void BuildFilters_UntypedOnly_MatchesDocumentsWithoutAType()
   {
     JsonObject clause = Assert.Single(OpenSearchSearchService.BuildFilters(new SheetSearchFilters { IncludeUntyped = true }));

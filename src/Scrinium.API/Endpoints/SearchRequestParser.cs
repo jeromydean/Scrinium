@@ -60,6 +60,9 @@ public static class SearchRequestParser
   /// <summary>The error for an unknown <c>sort</c> value.</summary>
   public const string SortError = "sort must be one of relevance, uploaded_desc, uploaded_asc or doc_number.";
 
+  /// <summary>The error for a <c>routedToMe</c> that isn't true or false.</summary>
+  public const string RoutedToMeError = "routedToMe must be true or false.";
+
   private const string DateFormat = "yyyy-MM-dd";
 
   /// <summary>The <c>documentType</c> value that matches documents without a type.</summary>
@@ -124,6 +127,7 @@ public static class SearchRequestParser
         .ToList(),
       IncludeUntyped = typeValues.Any(v => string.Equals(v, NoDocumentType, StringComparison.OrdinalIgnoreCase)),
       TagIds = reader.Many("tag", (name, value) => ParseId(reader, name, value, allowNone: false)),
+      RoutedToMe = ParseRoutedToMe(reader),
     };
 
     reader.CheckOrder("createdFrom", filters.CreatedFrom, "createdTo", filters.CreatedTo);
@@ -137,6 +141,24 @@ public static class SearchRequestParser
 
     request = new SheetSearchRequest(q, offset, limit, filters, sort, matchingPages);
     return true;
+  }
+
+  // routedToMe=true|false (case ignored); anything else fails the request.
+  private static bool ParseRoutedToMe(Reader reader)
+  {
+    string? value = reader.Single("routedToMe");
+    if (value is null)
+    {
+      return false;
+    }
+
+    if (bool.TryParse(value, out bool routed))
+    {
+      return routed;
+    }
+
+    reader.Fail(RoutedToMeError);
+    return false;
   }
 
   private static Guid ParseId(Reader reader, string name, string value, bool allowNone)

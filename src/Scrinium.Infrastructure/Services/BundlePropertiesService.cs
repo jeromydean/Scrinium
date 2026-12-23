@@ -25,6 +25,8 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
   private readonly ScriniumDbContext _dbContext;
   private readonly IBundleRepository _bundleRepository;
   private readonly ITagRepository _tagRepository;
+  private readonly IAccessTagRepository _accessTagRepository;
+  private readonly IAclRepository _aclRepository;
   private readonly IDocumentTypeRepository _documentTypeRepository;
   private readonly IOutboxRepository _outboxRepository;
   private readonly IIdGenerator _idGenerator;
@@ -37,6 +39,8 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
     ScriniumDbContext dbContext,
     IBundleRepository bundleRepository,
     ITagRepository tagRepository,
+    IAccessTagRepository accessTagRepository,
+    IAclRepository aclRepository,
     IDocumentTypeRepository documentTypeRepository,
     IOutboxRepository outboxRepository,
     IIdGenerator idGenerator,
@@ -46,6 +50,8 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
     ArgumentNullException.ThrowIfNull(dbContext);
     ArgumentNullException.ThrowIfNull(bundleRepository);
     ArgumentNullException.ThrowIfNull(tagRepository);
+    ArgumentNullException.ThrowIfNull(accessTagRepository);
+    ArgumentNullException.ThrowIfNull(aclRepository);
     ArgumentNullException.ThrowIfNull(documentTypeRepository);
     ArgumentNullException.ThrowIfNull(outboxRepository);
     ArgumentNullException.ThrowIfNull(idGenerator);
@@ -54,6 +60,8 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
     _dbContext = dbContext;
     _bundleRepository = bundleRepository;
     _tagRepository = tagRepository;
+    _accessTagRepository = accessTagRepository;
+    _aclRepository = aclRepository;
     _documentTypeRepository = documentTypeRepository;
     _outboxRepository = outboxRepository;
     _idGenerator = idGenerator;
@@ -162,13 +170,14 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
       }
 
       // Every change is checked before any is made, so a refusal leaves the bundle as it was.
+      IReadOnlyDictionary<Identity, AccessTagRule> rules = await _accessTagRepository.GetRulesAsync(tags.Values.Where(t => t.IsAccess).Select(t => t.Id).ToList(), ct);
       AccessLevel? level = AccessDecision.LevelFor(bundle.AccessEntries, caller.Tokens);
       List<Identity> added = add.Distinct().Where(id => !bundle.TagIds.Contains(id)).ToList();
       List<Identity> removed = remove.Distinct().Where(bundle.TagIds.Contains).ToList();
       foreach ((Identity id, TagChange change) in add.Distinct().Select(id => (id, TagChange.Add)).Concat(remove.Distinct().Select(id => (id, TagChange.Remove))))
       {
-        // The policy owns the rule (Write in POC-5; per-tag delegation in POC-5b).
-        TagChangeDecision decision = TagChangePolicy.Allows(tags[id], change, level, caller.Tokens);
+        // The policy owns the rule (Write for a Tag; Manage, or Read plus delegation, for an Access tag).
+        TagChangeDecision decision = TagChangePolicy.Allows(tags[id], rules.GetValueOrDefault(id), change, level, caller.Tokens);
         if (!decision.Allowed)
         {
           return BundleTagsResult.Refused(BundleEditStatus.Forbidden, decision.Reason);
@@ -192,6 +201,35 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
         await _dbContext.SaveChangesAsync(ct);
         bundle.SetTags(bundle.TagIds.Except(removed).Concat(added));
 
+        // Access tags grant and take back in the same transaction (POC-5b): one access event per tag that changed rows.
+        IReadOnlyList<AccessEntry> rows = bundle.AccessEntries;
+        List<BundleAccessChange> accessChanges = [];
+        foreach ((Identity id, TagChange change) in added.Select(id => (id, TagChange.Add)).Concat(removed.Select(id => (id, TagChange.Remove))))
+        {
+          if (!rules.TryGetValue(id, out AccessTagRule? rule))
+          {
+            continue;
+          }
+
+          AccessRowChange rowChange = change == TagChange.Add ? AccessTagRows.ForAdd(rule, rows) : AccessTagRows.ForRemove(rule, rows);
+          if (rowChange.Changed)
+          {
+            rows = rowChange.Entries;
+            accessChanges.Add(new BundleAccessChange(
+              bundleId.Value,
+              id.Value,
+              change == TagChange.Add ? BundleAccessCause.TagAdded : BundleAccessCause.TagRemoved,
+              rowChange.Added.Select(AclRowValues.From).ToList(),
+              rowChange.Removed.Select(AclRowValues.From).ToList()));
+          }
+        }
+
+        if (accessChanges.Count > 0)
+        {
+          await _aclRepository.ReplaceAsync(bundleId, rows, now, caller.PrincipalId, ct);
+          bundle.SetAccess(rows);
+        }
+
         Actor actor = await _origin.GetActorAsync(ct);
         foreach (Identity id in added)
         {
@@ -201,6 +239,11 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
         foreach (Identity id in removed)
         {
           await AddAsync(OutboxMessageTypes.BundleUntagged, OutboxPayload.For(new BundleTagChanged(bundleId.Value, id.Value)), actor, now, ct);
+        }
+
+        foreach (BundleAccessChange accessChange in accessChanges)
+        {
+          await AddAsync(OutboxMessageTypes.BundleAccessChanged, OutboxPayload.For(accessChange), actor, now, ct);
         }
 
         await AddAsync(OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(bundleId), actor, now, ct);

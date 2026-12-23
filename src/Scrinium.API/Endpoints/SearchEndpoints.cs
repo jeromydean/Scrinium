@@ -58,6 +58,9 @@ public static class SearchEndpoints
     `q` every page matches, so only the count is returned; `pages=0` returns neither.
     `matchingPageTotal` is the number of matching pages (not bundles) across all hits;
     `matchingPageTotalIsLowerBound` says counting stopped there. `tookMs` is the search's own time.
+
+    `routedToMe=true` keeps only documents carrying an Access tag (active or archived) that one of the
+    caller's groups may remove; with no such tag the result is empty.
     """;
 
   /// <summary>Maps the search endpoint.</summary>
@@ -68,7 +71,7 @@ public static class SearchEndpoints
       .RequireAuthorization();
   }
 
-  private static async Task<IResult> SearchAsync(HttpContext context, ICurrentPrincipal caller, ISearchService searchService, IBundleReader bundleReader, ListNameCache listNames, ITagRepository tags, IDocumentTypeRepository documentTypes)
+  private static async Task<IResult> SearchAsync(HttpContext context, ICurrentPrincipal caller, ISearchService searchService, IBundleReader bundleReader, ListNameCache listNames, ITagRepository tags, IDocumentTypeRepository documentTypes, IAccessTagRepository accessTags)
   {
     IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
@@ -80,6 +83,18 @@ public static class SearchEndpoints
     if (!SearchRequestParser.TryParse(query, out SheetSearchRequest? request, out string? errorMessage))
     {
       return Results.BadRequest(errorMessage);
+    }
+
+    if (request.Filters.RoutedToMe)
+    {
+      // "Routed to me" (POC-5b): the Access tags the caller's groups may remove; none is an empty result, not an error.
+      IReadOnlyList<Identity> routed = await accessTags.ListRemovableByAsync(tokens, context.RequestAborted);
+      if (routed.Count == 0)
+      {
+        return Results.Ok(new SearchResponse(0, request.Offset, request.Limit, [], 0, false, 0));
+      }
+
+      request = request with { Filters = request.Filters with { RoutedTagIds = routed.Select(id => id.Value).ToList() } };
     }
 
     SheetSearchResult result = await searchService.SearchSheetsAsync(request, tokens, context.RequestAborted);

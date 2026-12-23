@@ -33,6 +33,8 @@ public sealed class BundlePropertiesServiceTests : IDisposable
       Db,
       new BundleRepository(Db),
       new TagRepository(Db, _ids, TestActors.PersonOrigin, _time),
+      new AccessTagRepository(Db, _ids, TestActors.PersonOrigin, _time),
+      _acls,
       new DocumentTypeRepository(Db, _ids, TestActors.PersonOrigin, _time),
       new OutboxRepository(Db, _ids, _time),
       _ids,

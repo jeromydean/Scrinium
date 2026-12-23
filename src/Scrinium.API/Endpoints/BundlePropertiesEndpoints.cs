@@ -13,7 +13,8 @@ namespace Scrinium.API.Endpoints;
 /// <summary>
 /// Maps the editing of a bundle's properties (POC-5), all needing Write on the bundle (a bundle the caller can't see
 /// answers 404): <c>PATCH /api/bundles/{id}/properties</c> (title and type, checked against <c>If-Match</c>),
-/// <c>PUT</c> and <c>DELETE /api/bundles/{id}/tags/{tagId}</c>, and <c>GET /api/bundles/{id}/tags/addable</c>.
+/// <c>PUT</c> and <c>DELETE /api/bundles/{id}/tags/{tagId}</c>, <c>GET /api/bundles/{id}/tags/addable</c>, and
+/// <c>GET /api/bundles/{id}/tags/{tagId}/effect</c> (POC-5b: what adding or removing an Access tag changes).
 /// </summary>
 public static class BundlePropertiesEndpoints
 {
@@ -32,6 +33,9 @@ public static class BundlePropertiesEndpoints
   /// <summary>The 404 detail for an unknown tag.</summary>
   public const string TagNotFoundDetail = "The tag was not found.";
 
+  /// <summary>The 400 detail for an <c>effect</c> request without <c>change=add</c> or <c>change=remove</c>.</summary>
+  public const string BadChangeDetail = "change must be add or remove.";
+
   private const string TitleProperty = "title";
   private const string DocumentTypeIdProperty = "documentTypeId";
 
@@ -42,6 +46,7 @@ public static class BundlePropertiesEndpoints
     app.MapPut("/api/bundles/{bundleId:guid}/tags/{tagId:guid}", AddTagAsync).RequireAuthorization();
     app.MapDelete("/api/bundles/{bundleId:guid}/tags/{tagId:guid}", RemoveTagAsync).RequireAuthorization();
     app.MapGet("/api/bundles/{bundleId:guid}/tags/addable", AddableAsync).RequireAuthorization();
+    app.MapGet("/api/bundles/{bundleId:guid}/tags/{tagId:guid}/effect", EffectAsync).RequireAuthorization();
   }
 
   /// <summary>Returns the <c>ETag</c> of a properties version: the number in quotes.</summary>
@@ -113,8 +118,34 @@ public static class BundlePropertiesEndpoints
   private static Task<IResult> AddTagAsync(HttpContext context, ICurrentPrincipal caller, IBundlePropertiesService service, Guid bundleId, Guid tagId) =>
     ChangeTagAsync(context, caller, (bundle, who, tag, ct) => service.AddTagAsync(bundle, who, tag, ct), bundleId, tagId);
 
-  private static Task<IResult> RemoveTagAsync(HttpContext context, ICurrentPrincipal caller, IBundlePropertiesService service, Guid bundleId, Guid tagId) =>
-    ChangeTagAsync(context, caller, (bundle, who, tag, ct) => service.RemoveTagAsync(bundle, who, tag, ct), bundleId, tagId);
+  // 200 with the caller's level afterwards and whether they may add the tag back (POC-5b): removing an Access tag
+  // can hand the document on so that they lose Write, or no longer see it.
+  private static async Task<IResult> RemoveTagAsync(HttpContext context, ICurrentPrincipal caller, IBundlePropertiesService service, IBundleRepository bundles, ITagRepository tags, IAccessTagRepository accessTags, Guid bundleId, Guid tagId)
+  {
+    CancellationToken ct = context.RequestAborted;
+    if (caller.Tokens.Count == 0)
+    {
+      return Results.Problem(DocumentEndpoints.NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    Identity id = Identity.FromGuid(tagId);
+    BundleEditResult result = await service.RemoveTagAsync(Identity.FromGuid(bundleId), CallerOf(caller), id, ct);
+    if (result.Status != BundleEditStatus.Ok)
+    {
+      return Problem(result);
+    }
+
+    Bundle? after = (await bundles.GetByIdsAsync([Identity.FromGuid(bundleId)], ct)).SingleOrDefault();
+    AccessLevel? level = after is null ? null : AccessDecision.LevelFor(after.AccessEntries, caller.Tokens);
+    bool canUndo = false;
+    if (level is not null && await tags.GetAsync(id, ct) is { IsArchived: false } tag)
+    {
+      AccessTagRule? rule = tag.IsAccess ? (await accessTags.GetRulesAsync([id], ct)).GetValueOrDefault(id) : null;
+      canUndo = TagChangePolicy.Allows(tag, rule, TagChange.Add, level, caller.Tokens).Allowed;
+    }
+
+    return Results.Ok(new TagRemovedResponse(level is { } held ? AccessLevelNames.Of(held) : null, canUndo));
+  }
 
   private static async Task<IResult> ChangeTagAsync(HttpContext context, ICurrentPrincipal caller, Func<Identity, AccessCaller, Identity, CancellationToken, Task<BundleEditResult>> change, Guid bundleId, Guid tagId)
   {
@@ -127,7 +158,7 @@ public static class BundlePropertiesEndpoints
     return result.Status == BundleEditStatus.Ok ? Results.NoContent() : Problem(result);
   }
 
-  private static async Task<IResult> AddableAsync(HttpContext context, ICurrentPrincipal caller, IBundleRepository bundles, ITagRepository tags, Guid bundleId)
+  private static async Task<IResult> AddableAsync(HttpContext context, ICurrentPrincipal caller, IBundleRepository bundles, ITagRepository tags, IAccessTagRepository accessTags, Guid bundleId)
   {
     CancellationToken ct = context.RequestAborted;
     IReadOnlyList<string> tokens = caller.Tokens;
@@ -144,12 +175,52 @@ public static class BundlePropertiesEndpoints
     }
 
     IReadOnlyList<Tag> active = await tags.ListAsync(includeArchived: false, ct);
-    List<Tag> allowed = active.Where(t => TagChangePolicy.Allows(t, TagChange.Add, level, tokens).Allowed).ToList();
+    IReadOnlyDictionary<Identity, AccessTagRule> rules = await accessTags.GetRulesAsync(active.Where(t => t.IsAccess).Select(t => t.Id).ToList(), ct);
+    List<Tag> allowed = active.Where(t => TagChangePolicy.Allows(t, rules.GetValueOrDefault(t.Id), TagChange.Add, level, tokens).Allowed).ToList();
     List<Tag> addable = allowed.Where(t => !bundle.TagIds.Contains(t.Id)).ToList();
     // Services have no tokens and were answered above, so Write decides (decision 11).
     bool canCreate = caller.Kind != PrincipalKind.Service && AccessDecision.Allows(level, AccessLevel.Write);
     string? reason = AddableTagsResponse.ReasonFor(active.Count, allowed.Count, addable.Count, canCreate);
     return Results.Ok(new AddableTagsResponse(addable.Select(TagResponse.From).ToList(), reason, canCreate));
+  }
+
+  private static async Task<IResult> EffectAsync(HttpContext context, ICurrentPrincipal caller, IBundleRepository bundles, ITagRepository tags, IAccessTagRepository accessTags, Guid bundleId, Guid tagId, string? change)
+  {
+    CancellationToken ct = context.RequestAborted;
+    IReadOnlyList<string> tokens = caller.Tokens;
+    if (tokens.Count == 0)
+    {
+      return Results.Problem(DocumentEndpoints.NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    TagChange? parsed = change?.Trim().ToUpperInvariant() switch
+    {
+      "ADD" => TagChange.Add,
+      "REMOVE" => TagChange.Remove,
+      _ => null,
+    };
+    if (parsed is not { } tagChange)
+    {
+      return Results.Problem(BadChangeDetail, statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    Bundle? bundle = (await bundles.GetByIdsAsync([Identity.FromGuid(bundleId)], ct)).SingleOrDefault();
+    if (bundle is null || AccessDecision.LevelFor(bundle.AccessEntries, tokens) is null)
+    {
+      return Results.Problem(BundleEndpoints.BundleNotFoundDetail, statusCode: StatusCodes.Status404NotFound);
+    }
+
+    Identity id = Identity.FromGuid(tagId);
+    if (await tags.GetAsync(id, ct) is not { } tag)
+    {
+      return Results.Problem(TagNotFoundDetail, statusCode: StatusCodes.Status404NotFound);
+    }
+
+    // A Tag grants nothing; an Access tag already on (or already off) changes nothing.
+    bool applies = tag.IsAccess && bundle.TagIds.Contains(id) == (tagChange == TagChange.Remove);
+    AccessTagRule? rule = applies ? (await accessTags.GetRulesAsync([id], ct)).GetValueOrDefault(id) : null;
+    IReadOnlyList<AccessTagEffectLine> lines = rule is null ? [] : AccessTagEffect.Describe(rule, tagChange, bundle.AccessEntries, tokens);
+    return Results.Ok(AccessTagEffectResponse.ForOne(lines));
   }
 
   private static AccessCaller CallerOf(ICurrentPrincipal caller) => new(caller.PrincipalId, caller.Tokens, ManageAny: false);

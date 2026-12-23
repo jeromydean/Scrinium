@@ -270,6 +270,7 @@ The search index (SEARCH-14; chosen over Solr in SEARCH-12, see `docs/OPENSEARCH
 .\docker\seed-sample-data.ps1                          # documents 1 to 1000 (seed 1); a second run says "already loaded"
 .\docker\seed-sample-data.ps1 -Count 100000            # extend the set; documents already loaded are skipped
 .\docker\seed-sample-data.ps1 -ScanShare 0.1           # also make 10% of the background documents scans (OCR load)
+.\docker\seed-sample-data.ps1 -Count 1000000 -Fast     # quick demo set: documents 101 and up are one-page text PDFs
 .\docker\seed-sample-data.ps1 -MaxInFlight 50          # pause uploading while 50 jobs are processing (default 200)
 .\docker\seed-sample-data.ps1 -Force                   # ignore the progress file and load the set again
 .\docker\seed-sample-data.ps1 -OutputFolder C:\export  # write the files to a folder instead; nothing needs to run
@@ -279,6 +280,7 @@ The search index (SEARCH-14; chosen over Solr in SEARCH-12, see `docs/OPENSEARCH
 - **Resuming.** Progress is kept in `artifacts\seed\progress-<seed>.json` after every accepted upload. Stopped with Ctrl+C (or killed), the same command continues where it stopped. After `down.ps1 -Volumes` the progress file is stale and the next run starts again from document 1. Sample documents in the stack without a progress file make the run stop unless `-Force`.
 - **Output.** A line every 100 documents and every 30 s (`uploaded 400/1000, ready 200, failed 0, in flight 200, 81 docs/min (242 pages/min), ETA 0:09`), then a summary such as `Uploaded 1000, Ready 1000, Failed 0, Bundles 774, indexed 774, 3254 pages in 0:11:20`. At the end it checks that a search for `scriniumsample` counts every bundle. Exit 0 means all loaded and indexed; 1 means a failed upload or job, an index mismatch, no progress for 10 minutes, or sample documents without progress; 2 means bad arguments.
 - **Scale.** 1,000 documents are about 3,250 pages and 10 MB and take about 11 minutes with one processing slot (`docs/benchmarks/TEST-5.md`). 100,000 would be about 325,000 pages and 1 GB and, at the same rate, about 19 hours; more processing slots or workers shorten it.
+- **Fast demo set.** `-Fast` makes every background document (101 and up) a one-page PDF with a text layer, the quickest upload to process: no conversion (Gotenberg), no OCR, one page to split and extract. The 100 core documents and their search targets stay as designed. A fast set is its own set: progress or an export made without `-Fast` (or with it) is refused the other way until `-Force`. It can't be combined with `-ScanShare`. With millions of documents the Keycloak session limit below applies; rerun the same command to resume.
 - **Tokens.** The script gets both users' tokens and refresh tokens from Keycloak and passes them through environment variables only; the generator renews them before they expire. Keycloak's dev realm ends a session after 10 hours, so a longer run stops with a token error; run the same command again to resume with new tokens.
 
 ## Linux VM

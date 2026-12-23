@@ -12,6 +12,8 @@
 #   .\docker\seed-sample-data.ps1                          # documents 1 to 1000; a second run says "already loaded"
 #   .\docker\seed-sample-data.ps1 -Count 100000            # extends an earlier, smaller set (resumes after Ctrl+C)
 #   .\docker\seed-sample-data.ps1 -ScanShare 0.1           # 10% of the background documents as scans (OCR load)
+#   .\docker\seed-sample-data.ps1 -Count 1000000 -Fast     # quick demo set: documents 101 and up are one-page text PDFs
+#                                                          # (no conversion, no OCR); the 100 core documents stay as designed
 #   .\docker\seed-sample-data.ps1 -Force                   # ignore the progress file and load the set again
 #   .\docker\seed-sample-data.ps1 -OutputFolder C:\export  # write files, manifest.csv and expected-searches.json
 #
@@ -23,6 +25,7 @@ param(
   [int] $Count = 1000,
   [int] $Seed = 1,
   [double] $ScanShare = 0,
+  [switch] $Fast,
   [int] $MaxInFlight = 0,
   [switch] $Force,
   [string] $Api = 'http://localhost:5233/',
@@ -36,6 +39,7 @@ $invariant = [System.Globalization.CultureInfo]::InvariantCulture
 
 $toolArgs = @('seed', '--count', $Count.ToString($invariant), '--seed', $Seed.ToString($invariant), '--scan-share', $ScanShare.ToString($invariant))
 if ($Force) { $toolArgs += '--force' }
+if ($Fast) { $toolArgs += '--fast' }
 
 Push-Location $repoRoot
 try {

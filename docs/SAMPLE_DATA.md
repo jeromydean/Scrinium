@@ -22,7 +22,8 @@ addresses come from the Bogus library, so they look real but are made up.
   referral letters, prescriptions, insurance claims.
 - **Formats**, at the default 1,000: PDF 787, DOCX 105, XLSX 38, TXT 25, RTF 11, ODT 10, ODS 9, PPTX 4, ODP 3, and 10
   scans (3 TIFF, 3 JPEG, 2 PNG, 2 image-only PDF), all in the core. `-ScanShare 0.1` makes 10% of the background scans
-  too, for an OCR load test.
+  too, for an OCR load test. `-Fast` makes every background document a one-page PDF with a text layer instead (no
+  conversion, no OCR), for a quick demo set of millions of bundles; the core stays as it is.
 - **Bundles.** Related documents are uploaded into one bundle (for example a purchase order, its delivery note and its
   invoice): about 0.77 bundles per document (774 at 1,000).
 - **Uploaders.** About 60% are uploaded as `user`, 40% as `admin`.

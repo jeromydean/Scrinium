@@ -34,6 +34,9 @@ public class OutboxMessage
   /// <summary>The caller's IP address, or <c>null</c> (always for system work).</summary>
   public string? IpAddress { get; private set; }
 
+  /// <summary>Who did what the event records, as the <see cref="Actor"/> it was written with.</summary>
+  public Actor ToActor() => new(ActorPrincipalId, ActorKind, ClientId, IpAddress);
+
   /// <summary>One delivery per consumer subscribed to <see cref="Type"/>, saved with the event.</summary>
   public IReadOnlyList<OutboxDelivery> Deliveries => _deliveries;
 

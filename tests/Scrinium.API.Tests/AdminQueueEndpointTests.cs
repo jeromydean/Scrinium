@@ -69,8 +69,10 @@ public sealed class AdminQueueEndpointTests : IDisposable
     (HttpStatusCode status, JsonElement body) = await SendAsync("GET", "/api/admin/outbox", AdminToken(), null);
 
     Assert.Equal(HttpStatusCode.OK, status);
-    JsonElement consumer = Assert.Single(body.GetProperty("consumers").EnumerateArray());
-    Assert.Equal((OutboxSubscriptions.SearchIndexer, 1, 2), (consumer.GetProperty("consumer").GetString(), consumer.GetProperty("pending").GetInt32(), consumer.GetProperty("dead").GetInt32()));
+    List<JsonElement> consumers = body.GetProperty("consumers").EnumerateArray().ToList();
+    Assert.Equal([OutboxSubscriptions.AccessTagReapply, OutboxSubscriptions.SearchIndexer], consumers.Select(c => c.GetProperty("consumer").GetString()));
+    JsonElement consumer = consumers.Single(c => c.GetProperty("consumer").GetString() == OutboxSubscriptions.SearchIndexer);
+    Assert.Equal((1, 2), (consumer.GetProperty("pending").GetInt32(), consumer.GetProperty("dead").GetInt32()));
     JsonElement group = Assert.Single(body.GetProperty("deadLetterGroups").EnumerateArray());
     Assert.Equal(("Timeout after <n> ms", 2), (group.GetProperty("key").GetString(), group.GetProperty("count").GetInt32()));
   }
@@ -204,7 +206,7 @@ public sealed class AdminQueueEndpointTests : IDisposable
     JsonElement problem = body.GetProperty("problems").EnumerateArray().First();
     Assert.Equal((HealthProblemCodes.NoInstance, "critical", "open-services"), (problem.GetProperty("code").GetString(), problem.GetProperty("severity").GetString(), problem.GetProperty("action").GetString()));
     Assert.Equal(JsonValueKind.Array, body.GetProperty("capacity").GetProperty("nodes").ValueKind);
-    Assert.Equal(OutboxSubscriptions.SearchIndexer, Assert.Single(body.GetProperty("outbox").EnumerateArray()).GetProperty("consumer").GetString());
+    Assert.Equal([OutboxSubscriptions.AccessTagReapply, OutboxSubscriptions.SearchIndexer], body.GetProperty("outbox").EnumerateArray().Select(c => c.GetProperty("consumer").GetString()));
     Assert.Equal(0, body.GetProperty("processing").GetProperty("waiting").GetInt32());
   }
 

@@ -81,6 +81,23 @@ public sealed class SearchRequestParserTests
     Assert.Equal([unknown], Parse([("tag", unknown.ToString())]).Filters.TagIds);
   }
 
+  [Theory]
+  [InlineData("true", true)]
+  [InlineData("False", false)]
+  public void TryParse_RoutedToMe_IsRead(string value, bool expected)
+  {
+    SheetSearchFilters filters = Parse([("routedToMe", value)]).Filters;
+
+    Assert.Equal((expected, 0), (filters.RoutedToMe, filters.RoutedTagIds.Count));
+  }
+
+  [Fact]
+  public void TryParse_RoutedToMeNotABoolean_Fails()
+  {
+    Assert.False(SearchRequestParser.TryParse(Query([("routedToMe", "yes")]), out SheetSearchRequest? _, out string? errorMessage));
+    Assert.Equal(SearchRequestParser.RoutedToMeError, errorMessage);
+  }
+
   [Fact]
   public void TryParse_QueryAndPaging_AreRead()
   {

@@ -30,6 +30,30 @@ public static class OutboxPayload
     return JsonSerializer.Serialize(value, SerializerOptions);
   }
 
+  /// <summary>Reads a payload created by <see cref="For{T}"/>.</summary>
+  /// <param name="payload">The JSON payload.</param>
+  /// <param name="value">The value, or <c>null</c> when the payload is blank or not valid JSON for it.</param>
+  /// <returns><c>true</c> when the payload was read.</returns>
+  public static bool TryRead<T>(string? payload, out T? value)
+    where T : class
+  {
+    value = null;
+    if (string.IsNullOrWhiteSpace(payload))
+    {
+      return false;
+    }
+
+    try
+    {
+      value = JsonSerializer.Deserialize<T>(payload, SerializerOptions);
+      return value is not null;
+    }
+    catch (JsonException)
+    {
+      return false;
+    }
+  }
+
   /// <summary>Reads the entity identity from a payload created by <see cref="ForEntity"/>.</summary>
   /// <param name="payload">The JSON payload.</param>
   /// <param name="id">The parsed identity, or <c>null</c> when the payload is invalid.</param>

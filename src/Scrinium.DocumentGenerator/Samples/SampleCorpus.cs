@@ -82,24 +82,34 @@ public static class SampleCorpus
   /// <param name="seed">The set's seed.</param>
   /// <param name="count">How many documents; 0 gives none.</param>
   /// <param name="scanShare">The share (0 to 1) of background documents that are scans; the core always has its own.</param>
+  /// <param name="fast">
+  /// Whether every background document is a one-page PDF with a text layer, the quickest file to process (no
+  /// conversion, no OCR), for a large demo set. The core stays as designed.
+  /// </param>
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative or <paramref name="scanShare"/> is outside 0 to 1.</exception>
-  public static IEnumerable<SampleDocument> Enumerate(int seed, int count, double scanShare = 0)
+  /// <exception cref="ArgumentException"><paramref name="fast"/> is set with a scan share above 0.</exception>
+  public static IEnumerable<SampleDocument> Enumerate(int seed, int count, double scanShare = 0, bool fast = false)
   {
     ArgumentOutOfRangeException.ThrowIfNegative(count);
-    CheckScanShare(scanShare);
-    return Iterate(seed, count, scanShare);
+    CheckMix(scanShare, fast);
+    return Iterate(seed, count, scanShare, fast);
   }
 
   /// <summary>Builds document <paramref name="number"/> of the set.</summary>
+  /// <param name="seed">The set's seed.</param>
+  /// <param name="number">The document's number, from 1.</param>
+  /// <param name="scanShare">The share (0 to 1) of background documents that are scans.</param>
+  /// <param name="fast">Whether background documents are one-page text PDFs (see <see cref="Enumerate"/>).</param>
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="number"/> is below 1 or <paramref name="scanShare"/> is outside 0 to 1.</exception>
-  public static SampleDocument Document(int seed, int number, double scanShare = 0)
+  /// <exception cref="ArgumentException"><paramref name="fast"/> is set with a scan share above 0.</exception>
+  public static SampleDocument Document(int seed, int number, double scanShare = 0, bool fast = false)
   {
     ArgumentOutOfRangeException.ThrowIfLessThan(number, 1);
-    CheckScanShare(scanShare);
+    CheckMix(scanShare, fast);
 
     if (number == SampleCore.DuplicateNumber)
     {
-      SampleDocument original = Build(seed, SampleCore.DuplicateOf, scanShare);
+      SampleDocument original = Build(seed, SampleCore.DuplicateOf, scanShare, fast);
       return original with
       {
         Number = number,
@@ -113,15 +123,15 @@ public static class SampleCorpus
     if (number == SampleCore.RankingSecond)
     {
       // The first of the pair's text with one word changed; its own name and reference.
-      SampleDocument first = Build(seed, SampleCore.RankingFirst, scanShare);
-      SampleDocument own = Build(seed, number, scanShare);
+      SampleDocument first = Build(seed, SampleCore.RankingFirst, scanShare, fast);
+      SampleDocument own = Build(seed, number, scanShare, fast);
       string from = SampleCore.RankingLine(SampleCore.RankingFirstWord);
       string to = SampleCore.RankingLine(SampleCore.RankingSecondWord);
       List<IReadOnlyList<string>> pages = [.. first.Pages.Select(page => (IReadOnlyList<string>)[.. page.Select(line => line == from ? to : line)])];
       return own with { Pages = pages, Info = first.Info, Title = first.Title };
     }
 
-    return Build(seed, number, scanShare);
+    return Build(seed, number, scanShare, fast);
   }
 
   /// <summary>The author of the author pool at <paramref name="index"/>.</summary>
@@ -134,27 +144,32 @@ public static class SampleCorpus
     return "Dr. " + faker.FullName();
   }
 
-  private static IEnumerable<SampleDocument> Iterate(int seed, int count, double scanShare)
+  private static IEnumerable<SampleDocument> Iterate(int seed, int count, double scanShare, bool fast)
   {
     for (int number = 1; number <= count; number++)
     {
-      yield return Document(seed, number, scanShare);
+      yield return Document(seed, number, scanShare, fast);
     }
   }
 
-  private static void CheckScanShare(double scanShare)
+  private static void CheckMix(double scanShare, bool fast)
   {
     if (double.IsNaN(scanShare) || scanShare < 0 || scanShare > 1)
     {
       throw new ArgumentOutOfRangeException(nameof(scanShare), scanShare, "The scan share must be from 0 to 1.");
     }
+
+    if (fast && scanShare > 0)
+    {
+      throw new ArgumentException("A fast set has no scans in the background; its scan share must be 0.", nameof(scanShare));
+    }
   }
 
-  private static SampleDocument Build(int seed, int number, double scanShare)
+  private static SampleDocument Build(int seed, int number, double scanShare, bool fast)
   {
     bool core = number <= SampleCore.Size;
     SampleFaker faker = new(seed, number, SampleFaker.DocumentPurpose);
-    Shape shape = core ? CoreShape(seed, number) : BackgroundShape(seed, number, scanShare, faker);
+    Shape shape = core ? CoreShape(seed, number) : BackgroundShape(seed, number, scanShare, fast, faker);
     SampleContext context = Context(seed, shape, core);
 
     DateTime date = context.Date.AddDays(faker.Between(0, 10));
@@ -225,7 +240,7 @@ public static class SampleCorpus
     return new Shape(entry.Kind, entry.Format, entry.Scanned, entry.Pages, entry.Group, uploader, patient);
   }
 
-  private static Shape BackgroundShape(int seed, int number, double scanShare, SampleFaker faker)
+  private static Shape BackgroundShape(int seed, int number, double scanShare, bool fast, SampleFaker faker)
   {
     // The block's split into groups decides this document's group and position.
     int block = (number - FirstBackground) / BlockSize;
@@ -280,6 +295,12 @@ public static class SampleCorpus
 
       SampleKind[] suited = [.. kinds.Where(k => Suits(k, format))];
       kind = faker.Pick(suited);
+    }
+
+    if (fast)
+    {
+      // One page with a text layer: no conversion (Gotenberg), no OCR, a single page to split and extract.
+      return new Shape(kind, SampleFormat.Pdf, false, 1, groupFirst, uploader, patient);
     }
 
     if (scanned)

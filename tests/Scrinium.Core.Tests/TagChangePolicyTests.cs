@@ -17,7 +17,7 @@ public sealed class TagChangePolicyTests
   [InlineData(AccessLevel.Manage, TagChange.Remove)]
   public void Allows_WriteOrAbove_AllowsAddAndRemove(AccessLevel level, TagChange change)
   {
-    TagChangeDecision decision = TagChangePolicy.Allows(Finance, change, level, Tokens);
+    TagChangeDecision decision = TagChangePolicy.Allows(Finance, null, change, level, Tokens);
 
     Assert.Equal(TagChangeDecision.Allow, decision);
   }
@@ -29,7 +29,7 @@ public sealed class TagChangePolicyTests
   [InlineData(null, TagChange.Remove)]
   public void Allows_ReadOrNone_RefusesWithTheReadOnlyReason(AccessLevel? level, TagChange change)
   {
-    TagChangeDecision decision = TagChangePolicy.Allows(Finance, change, level, Tokens);
+    TagChangeDecision decision = TagChangePolicy.Allows(Finance, null, change, level, Tokens);
 
     Assert.Equal((false, TagChangePolicy.ReadOnlyReason), (decision.Allowed, decision.Reason));
   }

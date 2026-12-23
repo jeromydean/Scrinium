@@ -102,7 +102,7 @@ public sealed class SampleExporter
         return 1;
       }
 
-      await _sink.WriteAsync(ExportInfoFile, Serialize(new ExportInfo(options.Seed, options.ScanShare, GeneratorVersion)), cancellationToken);
+      await _sink.WriteAsync(ExportInfoFile, Serialize(new ExportInfo(options.Seed, options.ScanShare, GeneratorVersion, options.Fast)), cancellationToken);
 
       current = ManifestFile;
       Dictionary<int, ManifestRow> rows = await ReadManifestAsync(cancellationToken);
@@ -112,7 +112,7 @@ public sealed class SampleExporter
       int skipped = 0;
       long writtenBytes = 0;
       long writtenPages = 0;
-      foreach (SampleDocument document in SampleCorpus.Enumerate(options.Seed, options.Count, options.ScanShare))
+      foreach (SampleDocument document in SampleCorpus.Enumerate(options.Seed, options.Count, options.ScanShare, options.Fast))
       {
         string path = PathFor(document);
         current = path;
@@ -191,12 +191,12 @@ public sealed class SampleExporter
       return false;
     }
 
-    bool same = info is not null && info.Seed == options.Seed && info.ScanShare == options.ScanShare;
+    bool same = info is not null && info.Seed == options.Seed && info.ScanShare == options.ScanShare && info.Fast == options.Fast;
     if (!same && !options.Force)
     {
       await _output.WriteLineAsync(
         "The folder holds an export of seed " + info?.Seed.ToString(Invariant) + " with scan share " + info?.ScanShare.ToString(Invariant)
-        + "; pass -Force to replace it.");
+        + (info?.Fast == true ? " (fast)" : "") + "; pass -Force to replace it.");
       return false;
     }
 
@@ -301,6 +301,7 @@ public sealed class SampleExporter
     text.AppendLine("Seed:             " + options.Seed.ToString(Invariant));
     text.AppendLine("Count:            " + options.Count.ToString(Invariant));
     text.AppendLine("Scan share:       " + options.ScanShare.ToString(Invariant));
+    text.AppendLine("Fast:             " + (options.Fast ? "yes (background documents are one-page text PDFs)" : "no"));
     text.AppendLine("Generator:        " + GeneratorVersion);
     text.AppendLine("Bogus:            " + (typeof(Bogus.Faker).Assembly.GetName().Version?.ToString() ?? "unknown"));
     text.AppendLine("Generated:        " + _time.GetUtcNow().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", Invariant));

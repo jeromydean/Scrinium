@@ -38,6 +38,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
   private readonly IIngestionJobRepository _jobRepository;
   private readonly IDocumentNumberAllocator _documentNumberAllocator;
   private readonly ITagRepository _tagRepository;
+  private readonly IAccessTagRepository _accessTagRepository;
   private readonly IDocumentTypeRepository _documentTypeRepository;
   private readonly IIdGenerator _idGenerator;
   private readonly IRequestOrigin _origin;
@@ -54,6 +55,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       IIngestionJobRepository jobRepository,
       IDocumentNumberAllocator documentNumberAllocator,
       ITagRepository tagRepository,
+      IAccessTagRepository accessTagRepository,
       IDocumentTypeRepository documentTypeRepository,
       IIdGenerator idGenerator,
       IRequestOrigin origin,
@@ -69,6 +71,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     ArgumentNullException.ThrowIfNull(jobRepository);
     ArgumentNullException.ThrowIfNull(documentNumberAllocator);
     ArgumentNullException.ThrowIfNull(tagRepository);
+    ArgumentNullException.ThrowIfNull(accessTagRepository);
     ArgumentNullException.ThrowIfNull(documentTypeRepository);
     ArgumentNullException.ThrowIfNull(idGenerator);
     ArgumentNullException.ThrowIfNull(origin);
@@ -84,6 +87,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     _jobRepository = jobRepository;
     _documentNumberAllocator = documentNumberAllocator;
     _tagRepository = tagRepository;
+    _accessTagRepository = accessTagRepository;
     _documentTypeRepository = documentTypeRepository;
     _idGenerator = idGenerator;
     _origin = origin;
@@ -120,7 +124,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     }
 
     // Checked before anything is stored, so a refused type or tag leaves no blob behind.
-    IReadOnlyList<Identity> tagIds = await CheckPropertiesAsync(bundleId, uploader, newBundleEntries, properties, ct);
+    (IReadOnlyList<Identity> tagIds, IReadOnlyList<AccessTagRule> accessRules) = await CheckPropertiesAsync(bundleId, uploader, newBundleEntries, properties, ct);
 
     // The file is read twice (hash, upload), so it must be seekable.
     Stream content = fileStream.CanSeek ? fileStream : await BufferAsync(fileStream, ct);
@@ -133,7 +137,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
 
       // One timestamp per upload: every sheet of this upload gets the same UploadedAt.
       Upload upload = new(_timeProvider.GetUtcNow(), uploader.PrincipalId, PrincipalTokens.Normalize(uploader.Tokens), newBundleEntries);
-      return await AcceptSeekableAsync(content, fileName, contentType, bundleId, upload, properties.DocumentTypeId, tagIds, ct);
+      return await AcceptSeekableAsync(content, fileName, contentType, bundleId, upload, properties.DocumentTypeId, tagIds, accessRules, ct);
     }
     finally
     {
@@ -145,7 +149,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     }
   }
 
-  private async Task<IngestionAccepted> AcceptSeekableAsync(Stream content, string fileName, string contentType, Identity? bundleId, Upload upload, Identity? documentTypeId, IReadOnlyList<Identity> tagIds, CancellationToken ct)
+  private async Task<IngestionAccepted> AcceptSeekableAsync(Stream content, string fileName, string contentType, Identity? bundleId, Upload upload, Identity? documentTypeId, IReadOnlyList<Identity> tagIds, IReadOnlyList<AccessTagRule> accessRules, CancellationToken ct)
   {
     // Checked before anything is stored, so a forbidden append leaves no blob behind.
     Bundle? existingBundle = bundleId is null ? null : await GetWritableBundleAsync(bundleId, upload.Tokens, ct);
@@ -164,7 +168,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     {
       using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
       {
-        Bundle bundle = existingBundle ?? await CreateBundleAsync(upload, documentTypeId, tagIds, ct);
+        Bundle bundle = existingBundle ?? await CreateBundleAsync(upload, documentTypeId, tagIds, accessRules, ct);
 
         if (newFile is not null)
         {
@@ -216,14 +220,14 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
 
   // The type and tags chosen at upload (POC-5): only for a new document; unknown or archived entries are invalid; each
   // tag goes through the policy with the level the uploader gets on the new bundle (Manage for a person, none for a
-  // service). Returns the distinct tag ids.
-  private async Task<IReadOnlyList<Identity>> CheckPropertiesAsync(Identity? bundleId, Uploader uploader, IReadOnlyList<AccessEntry> newBundleEntries, UploadProperties properties, CancellationToken ct)
+  // service). Returns the distinct tag ids and the rules of the Access tags among them (POC-5b).
+  private async Task<(IReadOnlyList<Identity> TagIds, IReadOnlyList<AccessTagRule> AccessRules)> CheckPropertiesAsync(Identity? bundleId, Uploader uploader, IReadOnlyList<AccessEntry> newBundleEntries, UploadProperties properties, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(properties.TagIds);
     List<Identity> tagIds = properties.TagIds.Distinct().ToList();
     if (properties.DocumentTypeId is null && tagIds.Count == 0)
     {
-      return [];
+      return ([], []);
     }
 
     if (bundleId is not null)
@@ -247,24 +251,39 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       throw new UploadPropertiesRejectedException(BundlePropertiesService.ArchivedTagMessage, forbidden: false);
     }
 
+    IReadOnlyDictionary<Identity, AccessTagRule> rules = await _accessTagRepository.GetRulesAsync(tags.Where(t => t.IsAccess).Select(t => t.Id).ToList(), ct);
     AccessLevel? level = AccessDecision.LevelFor(newBundleEntries, uploader.Tokens);
     foreach (Tag tag in tags)
     {
-      TagChangeDecision decision = TagChangePolicy.Allows(tag, TagChange.Add, level, uploader.Tokens);
+      TagChangeDecision decision = TagChangePolicy.Allows(tag, rules.GetValueOrDefault(tag.Id), TagChange.Add, level, uploader.Tokens);
       if (!decision.Allowed)
       {
         throw new UploadPropertiesRejectedException(decision.Reason ?? TagChangePolicy.ReadOnlyReason, forbidden: true);
       }
     }
 
-    return tagIds;
+    return (tagIds, tagIds.Where(rules.ContainsKey).Select(id => rules[id]).ToList());
   }
 
-  private async Task<Bundle> CreateBundleAsync(Upload upload, Identity? documentTypeId, IReadOnlyList<Identity> tagIds, CancellationToken ct)
+  private async Task<Bundle> CreateBundleAsync(Upload upload, Identity? documentTypeId, IReadOnlyList<Identity> tagIds, IReadOnlyList<AccessTagRule> accessRules, CancellationToken ct)
   {
     long documentNumber = await _documentNumberAllocator.NextAsync(ct);
     Bundle bundle = Bundle.Create(_idGenerator.NewId(), documentNumber, upload.At, upload.By);
-    bundle.SetAccess(upload.NewBundleEntries);
+
+    // Access tags chosen at upload grant in the creating transaction (POC-5b), one access event per tag.
+    IReadOnlyList<AccessEntry> rows = upload.NewBundleEntries;
+    List<BundleAccessChange> accessChanges = [];
+    foreach (AccessTagRule rule in accessRules)
+    {
+      AccessRowChange rowChange = AccessTagRows.ForAdd(rule, rows);
+      if (rowChange.Changed)
+      {
+        rows = rowChange.Entries;
+        accessChanges.Add(new BundleAccessChange(bundle.Id.Value, rule.TagId.Value, BundleAccessCause.TagAdded, rowChange.Added.Select(AclRowValues.From).ToList(), []));
+      }
+    }
+
+    bundle.SetAccess(rows);
 
     // The uploader's choice counts as their change (version 2, changed by them); setting nothing changes nothing.
     IReadOnlyList<PropertyChange> changes = bundle.ChangeProperties(BundlePropertiesChange.OfDocumentType(documentTypeId), upload.At, upload.By);
@@ -272,7 +291,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     await _bundleRepository.AddAsync(bundle, ct);
 
     // The bundle's ACL decides access to all of its sheets: these tokens see the whole bundle, or none of it.
-    await _aclRepository.AddAsync(bundle.Id, upload.NewBundleEntries, upload.At, upload.By, ct);
+    await _aclRepository.AddAsync(bundle.Id, rows, upload.At, upload.By, ct);
     await _dbContext.BundleTags.AddRangeAsync(tagIds.Select(t => BundleTag.Create(bundle.Id, t, upload.At, upload.By)), ct);
 
     // The events carry the upload's own instant. BundleIndexed finds no sheets yet; the indexer reads the
@@ -287,6 +306,11 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     foreach (Identity tagId in tagIds)
     {
       await AddEventAsync(OutboxMessageTypes.BundleTagged, OutboxPayload.For(new BundleTagChanged(bundle.Id.Value, tagId.Value)), actor, upload.At, ct);
+    }
+
+    foreach (BundleAccessChange accessChange in accessChanges)
+    {
+      await AddEventAsync(OutboxMessageTypes.BundleAccessChanged, OutboxPayload.For(accessChange), actor, upload.At, ct);
     }
 
     return bundle;

@@ -131,6 +131,28 @@ public sealed class SampleExporterTests : IDisposable
   }
 
   [Fact]
+  public async Task ExportAsync_Fast_RecordsFastInTheExportInfo()
+  {
+    int exit = await ExportAsync(new SeedOptions { Count = 3, Fast = true, OutputFolder = "out" });
+
+    Assert.Equal(0, exit);
+    Assert.True(JsonSerializer.Deserialize<ExportInfo>(_sink.Files[SampleExporter.ExportInfoFile], Json)?.Fast);
+  }
+
+  [Fact]
+  public async Task ExportAsync_FastOverAMixedExportWithoutForce_IsRefused()
+  {
+    await ExportAsync(new SeedOptions { Count = 3, OutputFolder = "out" });
+    _sink.Writes.Clear();
+
+    int exit = await ExportAsync(new SeedOptions { Count = 3, Fast = true, OutputFolder = "out" });
+
+    Assert.Equal(1, exit);
+    Assert.Empty(_sink.Writes);
+    Assert.Contains("pass -Force", _output.ToString(), StringComparison.Ordinal);
+  }
+
+  [Fact]
   public async Task ExportAsync_OtherSeedWithForce_ReplacesOnlyTheExportsOwnFiles()
   {
     await ExportAsync(new SeedOptions { Count = 3, OutputFolder = "out" });

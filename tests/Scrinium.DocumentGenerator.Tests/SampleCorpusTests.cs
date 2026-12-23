@@ -392,6 +392,45 @@ public sealed class SampleCorpusTests
     Assert.All(scanned.Where(d => !d.Scanned), d => Assert.Equal(Fingerprint(Set[d.Number - 1]), Fingerprint(d)));
   }
 
+  [Fact]
+  public void Enumerate_Fast_MakesEveryBackgroundDocumentAOnePageTextPdf()
+  {
+    List<SampleDocument> background = [.. SampleCorpus.Enumerate(Seed, 1000, fast: true).Skip(SampleCore.Size)];
+
+    Assert.All(background, d =>
+    {
+      Assert.Equal(SampleFormat.Pdf, d.Format);
+      Assert.False(d.Scanned);
+      Assert.Equal(1, d.PageCount);
+      Assert.EndsWith(".pdf", d.FileName, StringComparison.Ordinal);
+      // Enough letters and digits that the Ocr stage keeps the text layer (Processing:Ocr:MinTextLayerChars, 20).
+      Assert.True(d.AllLines.Sum(line => line.Count(char.IsLetterOrDigit)) >= 100, d.FileName);
+    });
+  }
+
+  [Fact]
+  public void Enumerate_Fast_KeepsTheCoreAndTheGroups()
+  {
+    List<SampleDocument> fast = [.. SampleCorpus.Enumerate(Seed, 1000, fast: true)];
+
+    Assert.Equal(Core.Select(Fingerprint), fast.Take(SampleCore.Size).Select(Fingerprint));
+    Assert.Equal(Set.Select(d => (d.Group, d.Uploader, d.Industry)), fast.Select(d => (d.Group, d.Uploader, d.Industry)));
+  }
+
+  [Fact]
+  public void Enumerate_Fast_GivesDistinctFiles()
+  {
+    List<byte[]> files = [.. SampleCorpus.Enumerate(Seed, 300, fast: true).Skip(SampleCore.Size).Select(SampleWriter.Bytes)];
+
+    Assert.Equal(files.Count, files.Select(f => Convert.ToHexString(SHA256.HashData(f))).Distinct().Count());
+  }
+
+  [Fact]
+  public void Enumerate_FastWithScanShare_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(() => SampleCorpus.Enumerate(Seed, 10, 0.1, fast: true));
+  }
+
   private static List<int> TextPdfNumbers(int count) =>
     [.. Set.Where(d => d.Format == SampleFormat.Pdf && !d.Scanned).Take(count).Select(d => d.Number)];
 

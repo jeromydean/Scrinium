@@ -56,7 +56,7 @@ public static class BundleEndpoints
       .RequireAuthorization();
   }
 
-  private static async Task<IResult> GetDetailsAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, ITagRepository tags, IDocumentTypeRepository documentTypes, IPrincipalRepository principals, Guid bundleId)
+  private static async Task<IResult> GetDetailsAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, ITagRepository tags, IAccessTagRepository accessTags, IDocumentTypeRepository documentTypes, IPrincipalRepository principals, Guid bundleId)
   {
     IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
@@ -73,9 +73,10 @@ public static class BundleEndpoints
 
     // The properties (POC-5): names resolved fresh, so the inspector sees renames and archiving at once.
     IReadOnlyList<Tag> bundleTags = await tags.GetManyAsync(details.TagIds ?? [], ct);
+    IReadOnlyDictionary<Identity, AccessTagRule> rules = await accessTags.GetRulesAsync(bundleTags.Where(t => t.IsAccess).Select(t => t.Id).ToList(), ct);
     List<BundleTagResponse> tagResponses = bundleTags
       .OrderBy(t => t.NameKey, StringComparer.Ordinal)
-      .Select(t => new BundleTagResponse(t.Id.Value, t.Name, TagRules.ColorName(t.Color), t.IsArchived, TagChangePolicy.Allows(t, TagChange.Remove, details.CallerLevel, tokens).Allowed, TagRules.KindName(t.Kind)))
+      .Select(t => new BundleTagResponse(t.Id.Value, t.Name, TagRules.ColorName(t.Color), t.IsArchived, TagChangePolicy.Allows(t, rules.GetValueOrDefault(t.Id), TagChange.Remove, details.CallerLevel, tokens).Allowed, TagRules.KindName(t.Kind)))
       .ToList();
     BundleDocumentTypeResponse? type = await BundlePropertiesEndpoints.DocumentTypeAsync(details.DocumentTypeId, documentTypes, ct);
     string? changedBy = await BundlePropertiesEndpoints.ChangedByAsync(details.PropertiesChangedBy, caller.PrincipalId, principals, ct);

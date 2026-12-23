@@ -19,6 +19,25 @@ public interface IAccessTagRepository
   Task<AccessTagDefinition?> GetAsync(Identity tagId, CancellationToken ct = default);
 
   /// <summary>
+  /// Returns the rules (grants and delegation, with group display names) of the Access tags among
+  /// <paramref name="tagIds"/>, archived ones included; Tags and unknown ids are left out.
+  /// </summary>
+  Task<IReadOnlyDictionary<Identity, AccessTagRule>> GetRulesAsync(IReadOnlyCollection<Identity> tagIds, CancellationToken ct = default);
+
+  /// <summary>
+  /// Counts, per Access tag among <paramref name="tagIds"/>, the bundles carrying it whose tag grant rows don't match
+  /// its current grants (a missing row, a level that differs, or a row of a grant that no longer exists): the
+  /// documents the background re-apply has still to bring in line (slice 4). Tags with none are left out.
+  /// </summary>
+  Task<IReadOnlyDictionary<Identity, int>> CountPendingAsync(IReadOnlyCollection<Identity> tagIds, CancellationToken ct = default);
+
+  /// <summary>Returns the bundles carrying the tag, in id order.</summary>
+  Task<IReadOnlyList<Identity>> ListBundlesCarryingAsync(Identity tagId, CancellationToken ct = default);
+
+  /// <summary>Returns the Access tags, archived ones included, that one of <paramref name="tokens"/> may remove by delegation ("Routed to me").</summary>
+  Task<IReadOnlyList<Identity>> ListRemovableByAsync(IReadOnlyCollection<string> tokens, CancellationToken ct = default);
+
+  /// <summary>
   /// Adds an Access tag with its grants and delegation, with its <c>TagDefinitionChanged</c> (created) and
   /// <c>AccessTagRuleChanged</c> events, in one save.
   /// </summary>

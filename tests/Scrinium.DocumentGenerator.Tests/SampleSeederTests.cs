@@ -162,6 +162,29 @@ public sealed class SampleSeederTests : IDisposable
   }
 
   [Fact]
+  public async Task RunAsync_FastRun_RecordsFastInTheProgress()
+  {
+    int exit = await RunAsync(new SeedOptions { Count = Count, Fast = true });
+
+    Assert.Equal(0, exit);
+    Assert.All(_store.Saves, s => Assert.True(s.Fast));
+  }
+
+  [Fact]
+  public async Task RunAsync_FastRunAfterAMixedRun_IsRefusedWithoutUploading()
+  {
+    Guid first = Guid.NewGuid();
+    _api.AddBundle(first);
+    _store.Current = new SeedProgress(1, 0, 4, 2, first, 4, Guid.NewGuid());
+
+    int exit = await RunAsync(new SeedOptions { Count = Count, Fast = true });
+
+    Assert.Equal(1, exit);
+    Assert.Empty(_api.Uploads);
+    Assert.Contains("made with scan share 0, not -Fast", Output, StringComparison.Ordinal);
+  }
+
+  [Fact]
   public async Task RunAsync_StaleProgress_StartsAgainFromDocumentOne()
   {
     _store.Current = new SeedProgress(1, 0, 6, 2, Guid.NewGuid(), 4, Guid.NewGuid());

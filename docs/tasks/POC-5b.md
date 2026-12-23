@@ -214,10 +214,10 @@ Slice 1 changes the ACL table and the tags table. Reset the dev stack after it (
    - In bulk, they come from the bulk `effect` call.
 4. **After the change:**
    - "Saved · Undo" as in POC-5, but Undo shows only when `canUndo`.
-   - When `callerLevel` is null, the document's tab closes and the status bar says "You handed '<title>' on; you can no longer see it" (see **Choices to review** 9).
+   - When `callerLevel` is null, the document's tab closes and the status bar says "You handed '`<title>`' on; you can no longer see it" (see **Choices to review** 9).
    - When the level dropped below Write, the inspector reloads and turns read-only.
 5. **Access section** (`AccessListViewModel`):
-   - Tag grant rows show "from tag <shield> Coding", greyed out and read-only, with the tooltip "Remove the tag to take this back".
+   - Tag grant rows show "from tag `<shield>` Coding", greyed out and read-only, with the tooltip "Remove the tag to take this back".
    - Hand-off rows show "kept after hand-off from Coding" and can be removed like a person's row.
    - A group with several rows shows each row, with its effective level in bold on the first.
 6. **"Routed to me":** a toggle at the top of the filter panel's Tags section. When the caller has no Access tag they may remove, it is disabled with "No Access tag is routed to your groups".
@@ -227,11 +227,11 @@ Slice 1 changes the ACL table and the tags table. Reset the dev stack after it (
      - "Who may add": `scrinium-admins`;
      - "Who may remove": the granted group.
    - The routing map shows the row.
-   - `admin` uploads a document, adds the Access tag in the inspector, sees the notice ("<group> gets Write while this tag is on") and confirms. The shield chip shows on the row and in the inspector, and the access section shows the read-only "from tag" row.
+   - `admin` uploads a document, adds the Access tag in the inspector, sees the notice ("`<group>` gets Write while this tag is on") and confirms. The shield chip shows on the row and in the inspector, and the access section shows the read-only "from tag" row.
    - `user` turns on "Routed to me" and finds the document.
      - The pencil is enabled (Write through the tag).
      - "+ Add" doesn't offer the tag (only `scrinium-admins` may add it).
-     - Removing it shows "You will lose Write on this document" and "<group> keeps Read". After confirming, the inspector is read-only and the hand-off row shows.
+     - Removing it shows "You will lose Write on this document" and "`<group>` keeps Read". After confirming, the inspector is read-only and the hand-off row shows.
    - `admin` adds the tag again (the hand-off row goes), then changes the grant to Read with the impact confirmation ("affects 1 document"). The page shows "Updating" until the count reaches 0. After a reload, `user`'s pencil is disabled.
    - `user` can't open Admin → Access tags (no Admin rail).
    - At the end it removes the tag from its documents and archives it.
@@ -295,4 +295,19 @@ Made by this spec without asking:
   - `GET /api/access-tags` lists active Access tags only, with each grant's group id and name, and `mayAdd` / `mayRemove` by delegation.
   - The desktop's group search is `GET /api/principals?kinds=group` (`SearchGroupsAsync`). A found group can be granted (Write, without keep Read, at most five), allowed to add, or allowed to remove. The level and keep Read are set on the grant row.
   - Saving asks `…/impact` only when the grants differ from the saved ones, and the confirmation shows only when the count is above 0. Name, colour and description, grants and delegation are each sent only when they changed.
-  - Settings selects Access tags first for a caller who has only `access-tags.manage`. The list has no "Created by" column (the spec lists none); the row's accessible name is "Edit Access tag <name>, <n> documents[, archived]".
+  - Settings selects Access tags first for a caller who has only `access-tags.manage`. The list has no "Created by" column (the spec lists none); the row's accessible name is "Edit Access tag `<name>`, `<n>` documents[, archived]".
+- **Slice 3:**
+  - Pure rules in `Core/Security`: `AccessTagRule` (grants and delegates with group names, built by `IAccessTagRepository.GetRulesAsync`, which reads names from the principals table and falls back to the token), `AccessTagRows` (`ForAdd`, `ForRemove`, and `Reconcile` for slice 4, each returning an `AccessRowChange` with the rows added and removed) and `AccessTagEffect` (`Describe` for one change or several in order, `Sum` for bulk). `TagChangePolicy.Allows` now takes the rule after the tag; a missing rule for an Access tag means no delegation (Manage only). Several delegates read "Only A, B or C may add this tag."
+  - Effect lines: adding gives "gets" or "already has" (with the level the group already holds); removing gives "loses" when the group's level drops and "keeps" for whatever it still holds (so a hand-off shows "Coding loses Write" and "Coding keeps Read", and a group that keeps Write from another row shows "Coding keeps Write"). The caller line ("You will lose Write on this document" / "You will no longer see this document") is computed once from the caller's level before and after all the changes, and comes first. JSON `kind`: `caller_loses_sight`, `caller_loses`, `gets`, `already_has`, `loses`, `keeps`; each line also carries `text`, `aboutCaller`, `groupName`, `level` and `documents` (1 for one document).
+  - The tag-caused `BundleAccessChanged` payload is `BundleAccessChange` (bundle id, tag id, `cause`: `tag_added`, `tag_removed` or `rule_changed`, rows added and removed as `AclRowValues`, and `ruleChangeId` for slice 4). There is one event per tag that changed rows, written after the `BundleTagged` / `BundleUntagged` events. A person's edit in the access section keeps POC-3's entity-id payload.
+  - `GET …/effect` with an Access tag already on (for add) or already off (for remove), or with a Tag, returns no lines. A missing or unknown `change` is 400. The bulk `effect` leaves out documents the caller can't see and documents where the policy would refuse any of the requested changes, as `POST /api/bundles/tags` would.
+  - Upload: the Access tags' grant rows are added to the creating `AclRepository.AddAsync` call, with one `BundleAccessChanged` per tag (`tag_added`). A service gets the read-only reason (403), as for Tags.
+  - "Routed to me": `routedToMe=true|false` is parsed into `SheetSearchFilters.RoutedToMe`. The endpoint fills `RoutedTagIds` from `IAccessTagRepository.ListRemovableByAsync` (active and archived tags), and OpenSearch gets a second `terms` clause on `tags`, AND'd with the `tag` filter. With no routed tag, the endpoint answers an empty page without searching.
+  - The existing endpoint test for `DELETE …/tags/{tagId}` now expects 200 with `callerLevel` and `canUndo` (the spec's change). The desktop client ignores the body until slice 5.
+  - **Not yet done (left for the end-of-POC run):** slice 3's two container tests (a grant's group finds the document once indexed and loses it after removal; `routedToMe` on real OpenSearch).
+- **Slice 4:**
+  - `IAccessTagReapplyService` (Infrastructure `AccessTagReapplyService`) does the work and `Worker/Handlers/AccessTagReapplyConsumer` (consumer `access-tag-reapply`, subscribed to `AccessTagRuleChanged`) calls it. Delegation-only events succeed without re-applying. Messages are handled in order, and a failure fails only its own message.
+  - Paging: the ids of the bundles carrying the tag are read once (`ListBundlesCarryingAsync`), then handled 100 at a time, each bundle in its own transaction under `LockAsync`. The rule is read inside each transaction, so a bundle always gets the current grants. A bundle that lost the tag meanwhile is skipped.
+  - Events carry the triggering event's actor (`OutboxMessage.ToActor()`), and `BundleAccessChanged` carries `ruleChangeId` = the `AccessTagRuleChanged` message id.
+  - `IAccessTagRepository.CountPendingAsync` is one LINQ query (bundles carrying the tag where a current grant has no matching row, or a tag grant row matches no current grant at its level). It feeds `pendingDocuments` on the admin list and the single tag. It is tested on SQLite; **its PostgreSQL container test and slice 4's end-to-end re-index container test are left for the end-of-POC run.**
+  - The admin queue endpoints and System status now list two outbox consumers. Three tests that pinned the single search indexer now expect both by name.

@@ -91,9 +91,9 @@ public sealed class SampleSeeder
   {
     ArgumentNullException.ThrowIfNull(options);
     SeedProgress? progress = options.Force ? null : await _progress.LoadAsync(options.Seed, cancellationToken);
-    if (progress is not null && progress.ScanShare != options.ScanShare)
+    if (progress is not null && (progress.ScanShare != options.ScanShare || progress.Fast != options.Fast))
     {
-      await _output.WriteLineAsync("The progress for seed " + Text(options.Seed) + " was made with scan share " + Text(progress.ScanShare) + ", not " + Text(options.ScanShare) + ". Pass -Force to load the set again.");
+      await _output.WriteLineAsync("The progress for seed " + Text(options.Seed) + " was made with " + Mix(progress.ScanShare, progress.Fast) + ", not " + Mix(options.ScanShare, options.Fast) + ". Pass -Force to load the set again.");
       return 1;
     }
 
@@ -265,6 +265,9 @@ public sealed class SampleSeeder
 
   private static string Text(Guid value) => value.ToString("D", Invariant);
 
+  // How a set's documents were made, for the message that refuses to mix two sets.
+  private static string Mix(double scanShare, bool fast) => fast ? "-Fast" : "scan share " + Text(scanShare);
+
   private static string Duration(TimeSpan duration) =>
     ((int)duration.TotalHours).ToString(Invariant) + ":" + duration.Minutes.ToString("D2", Invariant) + ":" + duration.Seconds.ToString("D2", Invariant);
 
@@ -324,7 +327,7 @@ public sealed class SampleSeeder
 
         // Uploads the interruption cut short may have been accepted; uploading them again can make their bundles twice.
         _extra = progress.ExtraBundles + Enumerable.Range(progress.LastNumber + 1, Math.Max(0, progress.Started - progress.LastNumber))
-          .Count(number => SampleCorpus.Document(options.Seed, number, options.ScanShare).CreatesBundle);
+          .Count(number => SampleCorpus.Document(options.Seed, number, options.ScanShare, options.Fast).CreatesBundle);
       }
 
       _highestStarted = _contiguous;
@@ -346,7 +349,7 @@ public sealed class SampleSeeder
       {
         while (_fatal is null && _uploads.Count < UploadParallelism && next <= _options.Count && _inFlight.Count + _uploads.Count < _options.MaxInFlight)
         {
-          waiting ??= SampleCorpus.Document(_options.Seed, next, _options.ScanShare);
+          waiting ??= SampleCorpus.Document(_options.Seed, next, _options.ScanShare, _options.Fast);
           Guid? bundle = null;
           if (!waiting.CreatesBundle)
           {
@@ -462,7 +465,8 @@ public sealed class SampleSeeder
           groupBundle,
           Math.Max(_highestStarted, _contiguous),
           _baseline,
-          _extra);
+          _extra,
+          _options.Fast);
       }
 
       if (_contiguous != before && _progress is not null)

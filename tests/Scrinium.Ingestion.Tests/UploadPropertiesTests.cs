@@ -8,6 +8,7 @@ using Scrinium.Core.Outbox;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
+using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Services;
 
 namespace Scrinium.Ingestion.Tests;
@@ -128,6 +129,45 @@ public sealed class UploadPropertiesTests : IDisposable
     Bundle bundle = (await new Infrastructure.Persistence.Repositories.BundleRepository(Db).GetByIdAsync(accepted.BundleId, TestContext.Current.CancellationToken))!;
     Assert.Equal(((Identity?)type, tag), (bundle.DocumentTypeId, Assert.Single(bundle.TagIds)));
     Assert.NotEmpty(await Db.Sheets.Where(s => s.BundleId == accepted.BundleId).ToListAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_AccessTag_WritesItsGrantRowsAtCreation()
+  {
+    string coding = PrincipalTokens.ForGroup(Identity.FromGuid(new Guid("92000000-0000-4000-8000-000000000002")));
+    Identity tag = await AddAccessTagAsync(coding);
+
+    IngestionAccepted accepted = await UploadAsync(new UploadProperties(null, [tag]));
+
+    Db.ChangeTracker.Clear();
+    Acl grant = await Db.Acls.AsNoTracking().SingleAsync(a => a.ResourceId == accepted.BundleId && a.Source == AclSource.TagGrant, TestContext.Current.CancellationToken);
+    Assert.Equal((coding, AccessLevel.Write, tag), (grant.PrincipalToken, grant.Level, grant.SourceTagId));
+    Assert.Single(await EventsAsync(OutboxMessageTypes.BundleAccessChanged));
+  }
+
+  [Fact]
+  public async Task IngestDocumentAsync_AccessTagFromAService_IsForbidden()
+  {
+    Identity tag = await AddAccessTagAsync(PrincipalTokens.ForGroup(TestPrincipals.Staff));
+    Identity service = Identity.FromGuid(Guid.NewGuid());
+    Uploader uploader = new(service, [], UploadDefaults.ForService(TestPrincipals.Staff));
+
+    using (MemoryStream stream = new(Encoding.UTF8.GetBytes("%PDF-1.4 service access tag")))
+    {
+      UploadPropertiesRejectedException ex = await Assert.ThrowsAsync<UploadPropertiesRejectedException>(
+        () => _harness.Upload.IngestDocumentAsync(stream, "service.pdf", ContentTypes.Pdf, null, uploader, new UploadProperties(null, [tag]), TestContext.Current.CancellationToken));
+
+      Assert.True(ex.Forbidden);
+    }
+  }
+
+  private async Task<Identity> AddAccessTagAsync(string groupToken)
+  {
+    Tag tag = Tag.Create(_harness.Ids.NewId(), "Coding", TagColor.Teal, null, Now, TestPrincipals.Alice, TagKind.Access);
+    AccessTagRepository repository = new(Db, _harness.Ids, TestActors.PersonOrigin, _harness.Time);
+    await repository.AddAsync(tag, [new AccessTagGrantSpec(groupToken, AccessLevel.Write, false)], AccessTagDelegation.None, TestContext.Current.CancellationToken);
+    Db.ChangeTracker.Clear();
+    return tag.Id;
   }
 
   private async Task<IngestionAccepted> UploadAsync(UploadProperties properties, Identity? bundleId = null)
