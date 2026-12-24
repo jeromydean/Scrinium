@@ -132,7 +132,7 @@ Write-Host '  SeaweedFS   http://localhost:8333/         S3, bucket scrinium
               http://localhost:8888/         filer, browse only   (master UI: http://localhost:9333)'
 Write-Host '  Gotenberg   http://localhost:3000/         Office/text to PDF (processing worker only)'
 Write-Host '  Tika        http://localhost:9998/         metadata and page text (processing worker only)'
-Write-Host "  Keycloak    http://localhost:8180/admin    admin '$($config.KEYCLOAK_ADMIN)', realm 'scrinium' (users 'admin' and 'user')"
+Write-Host "  Keycloak    http://localhost:8180/admin    admin '$($config.KEYCLOAK_ADMIN)', realm 'scrinium' (users 'admin', 'user', 'engineer', 'accountant' and 'outsider')"
 Write-Host ''
 Write-Host 'Dev token for the API:  .\docker\get-dev-token.ps1' -ForegroundColor Cyan
 Write-Host 'Stop:                   .\docker\down.ps1      (add -Volumes to wipe all data)' -ForegroundColor Cyan

@@ -67,6 +67,58 @@
       ]
     },
     {
+      "username": "engineer",
+      "enabled": true,
+      "email": "engineer@example.com",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Engineer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/engineering"
+      ]
+    },
+    {
+      "username": "accountant",
+      "enabled": true,
+      "email": "accountant@example.com",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Accountant",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/finance"
+      ]
+    },
+    {
+      "username": "outsider",
+      "enabled": true,
+      "email": "outsider@example.com",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Outsider",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "groups": []
+    },
+    {
       "username": "service-account-scrinium-membership",
       "enabled": true,
       "serviceAccountClientId": "scrinium-membership",

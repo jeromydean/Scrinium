@@ -73,7 +73,7 @@ Imported from [`keycloak/import/scrinium-realm.json`](keycloak/import/scrinium-r
 |---|---|
 | OIDC authority (API on your machine) | `http://localhost:8180/realms/scrinium` |
 | API audience | `scrinium-api` |
-| Dev users | `user` / `password` (groups `scrinium-users`, `engineering`)<br>`admin` / `password` (groups `scrinium-admins`, `scrinium-users`, `finance`) |
+| Dev users | `user` / `password` (groups `scrinium-users`, `engineering`)<br>`admin` / `password` (groups `scrinium-admins`, `scrinium-users`, `finance`)<br>For testing Access tags, outside `scrinium-users` so they don't get the default Read on uploads (and can't upload): `engineer` / `password` (group `engineering`), `accountant` / `password` (group `finance`), `outsider` / `password` (no groups) |
 | Groups (fixed ids) | `scrinium-admins` `0b1c4d2e-0000-4000-8000-000000000a01` (the bootstrap admin group), `scrinium-users` `…a02` (the default upload group), `engineering` `…a03`, `finance` `…a04` |
 | Clients | `scrinium-api` (bearer-only resource), `scrinium-dev` (public, password grant for scripts), `scrinium-desktop` (public, Authorization Code + PKCE; the desktop client signs in with it in an in-app web dialog, redirect `http://127.0.0.1/signin-callback`), `scrinium-membership` (confidential, service account with only `realm-management` `view-users`; the API reads users' group ids with it), `scrinium-import-dev` (confidential, client credentials, audience `scrinium-api`; a machine client for the Import service) |
 
