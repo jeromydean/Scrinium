@@ -10,7 +10,7 @@ namespace Scrinium.Core.Ingestion;
 /// </summary>
 public static class RenditionKeys
 {
-  // The one mapping between kinds and their key suffixes, used both to build keys and to parse
+  // The one mapping between kinds and their key names, used both to build keys and to parse
   // kind names from requests, so the two can't drift apart.
   private static readonly (RenditionKind Kind, string Name)[] Names =
   [
@@ -19,10 +19,10 @@ public static class RenditionKeys
     (RenditionKind.Thumbnail, "thumbnail"),
   ];
 
-  /// <summary>The kind names that <see cref="TryParseKind"/> accepts, which are also the key suffixes.</summary>
+  /// <summary>The kind names that <see cref="TryParseKind"/> accepts, which are also the last segment of the keys.</summary>
   public static IReadOnlyList<string> KindNames { get; } = Names.Select(n => n.Name).ToList().AsReadOnly();
 
-  /// <summary>Returns the blob key of one rendition, e.g. <c>3f2a...-0-thumbnail</c>.</summary>
+  /// <summary>Returns the blob key of one rendition, e.g. <c>files/7c/0193…7c/0/thumbnail</c>.</summary>
   /// <param name="sourceFileId">The source file.</param>
   /// <param name="sourceIndex">The 0-based page or frame index.</param>
   /// <param name="kind">The rendition size.</param>
@@ -33,14 +33,14 @@ public static class RenditionKeys
     ArgumentNullException.ThrowIfNull(sourceFileId);
     ArgumentOutOfRangeException.ThrowIfNegative(sourceIndex);
 
-    string suffix = Array.Find(Names, n => n.Kind == kind).Name
+    string name = Array.Find(Names, n => n.Kind == kind).Name
       ?? throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown rendition kind.");
 
-    return string.Join('-', sourceFileId.Value.ToString("N"), sourceIndex.ToString(CultureInfo.InvariantCulture), suffix);
+    return BlobKeyPrefix.For(sourceFileId) + sourceIndex.ToString(CultureInfo.InvariantCulture) + "/" + name;
   }
 
   /// <summary>
-  /// Parses a kind name (<c>page</c>, <c>preview</c> or <c>thumbnail</c>, the suffixes <see cref="For"/>
+  /// Parses a kind name (<c>page</c>, <c>preview</c> or <c>thumbnail</c>, the names <see cref="For"/>
   /// writes), ignoring case. Surrounding spaces and any other text are rejected.
   /// </summary>
   /// <param name="text">The name to parse.</param>

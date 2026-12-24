@@ -20,7 +20,7 @@ using Scrinium.Infrastructure.Search;
 using Scrinium.Infrastructure.Search.OpenSearch;
 using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Services.Uploads;
-using Scrinium.Infrastructure.Storage.SeaweedFS;
+using Scrinium.Infrastructure.Storage.S3;
 
 namespace Scrinium.API
 {
@@ -76,13 +76,8 @@ namespace Scrinium.API
       builder.Services.AddSingleton<IndexStatusCache>();
       builder.Services.AddScoped<IIndexStatusService, IndexStatusService>();
 
-      // 3. Storage - SeaweedFS
-      builder.Services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>
-      {
-        string baseUrl = builder.Configuration.GetValue<string>("Storage:SeaweedFS:BaseUrl")
-          ?? throw new InvalidOperationException("Storage:SeaweedFS:BaseUrl not configured.");
-        client.BaseAddress = BaseAddress.Create(baseUrl);
-      }).AddScriniumResilience(builder.Configuration, HttpResilience.StorageSection);
+      // 3. Storage - S3 (D10)
+      builder.Services.AddS3Storage(builder.Configuration);
 
       // 4. Search - OpenSearch
       builder.Services.AddOpenSearch(builder.Configuration);

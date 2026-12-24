@@ -116,7 +116,8 @@ public sealed class IngestionPipelineTests : IDisposable
     await _harness.IngestAsync("test.pdf");
 
     Identity sourceFileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
-    List<(string Key, string ContentType)> expected = [];
+    // The upload itself, then its renditions.
+    List<(string Key, string ContentType)> expected = [(SourceFileKeys.For(sourceFileId), ContentTypes.Pdf)];
     for (int sourceIndex = 0; sourceIndex < FakeDocumentSplitter.PageCount; sourceIndex++)
     {
       // The viewing copy is a single-page PDF; the thumbnail is a JPEG. Previews wait until asked for (D18).
@@ -192,7 +193,7 @@ public sealed class IngestionPipelineTests : IDisposable
     await _harness.ProcessAllAsync(_harness.CreatePipeline(pageTextExtractor: pageTexts.Object));
 
     Assert.Empty(_harness.Ocr.Calls);
-    Assert.DoesNotContain(_harness.Storage.Opens, key => key.EndsWith("-page", StringComparison.Ordinal));
+    Assert.DoesNotContain(_harness.Storage.Opens, key => key.EndsWith("/page", StringComparison.Ordinal));
     List<PageText> texts = await Db.PageTexts.ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal(2, texts.Count);
     Assert.All(texts, t => Assert.Equal(PageTextSource.TextLayer, t.Source));
@@ -794,7 +795,8 @@ public sealed class IngestionPipelineTests : IDisposable
   public async Task ProcessNextAsync_BlobMissing_FailsAtOnce()
   {
     await _harness.UploadAsync("lost.pdf");
-    _harness.Storage.Lose("blob-1");
+    SourceFile file = await Db.SourceFiles.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    _harness.Storage.Lose(SourceFileKeys.For(file.Id));
 
     await _harness.ProcessAllAsync();
 
@@ -951,8 +953,9 @@ public sealed class IngestionPipelineTests : IDisposable
   [Fact]
   public async Task ProcessNextAsync_RenditionPutFails_RetriesTheSplitAndOverwritesTheRenditions()
   {
-    _harness.Storage.PutFailures.Enqueue(new HttpRequestException("storage down"));
+    // Queued after the upload, whose own PUT must succeed.
     await _harness.UploadAsync("retry.pdf");
+    _harness.Storage.PutFailures.Enqueue(new HttpRequestException("storage down"));
 
     await _harness.ProcessAllAsync();
     _harness.Time.Advance(IngestionRetry.FirstDelay);

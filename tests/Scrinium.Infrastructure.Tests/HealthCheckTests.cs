@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Moq;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Models;
 using Scrinium.Infrastructure.Health.Checks;
 
 namespace Scrinium.Infrastructure.Tests;
@@ -161,10 +162,10 @@ public sealed class HealthCheckTests
   }
 
   [Fact]
-  public async Task BlobStorageCheck_StoreAnswers_IsHealthy()
+  public async Task BlobStorageCheck_NoBlobUnderTheProbeKey_IsHealthy()
   {
-    Mock<IStorageService> storage = new();
-    storage.Setup(s => s.BlobExistsAsync(BlobStorageCheck.ProbeKey, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+    Mock<IStorageService> storage = new(MockBehavior.Strict);
+    storage.Setup(s => s.OpenBlobAsync(BlobStorageCheck.ProbeKey, It.IsAny<CancellationToken>())).ReturnsAsync((StoredBlob?)null);
 
     HealthCheckResult result = await new BlobStorageCheck(storage.Object).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
 
@@ -172,10 +173,23 @@ public sealed class HealthCheckTests
   }
 
   [Fact]
+  public async Task BlobStorageCheck_BlobUnderTheProbeKey_IsHealthyAndDisposesIt()
+  {
+    MemoryStream content = new([1]);
+    Mock<IStorageService> storage = new();
+    storage.Setup(s => s.OpenBlobAsync(BlobStorageCheck.ProbeKey, It.IsAny<CancellationToken>())).ReturnsAsync(new StoredBlob(content, null, 1));
+
+    HealthCheckResult result = await new BlobStorageCheck(storage.Object).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+
+    Assert.Equal(HealthStatus.Healthy, result.Status);
+    Assert.False(content.CanRead);
+  }
+
+  [Fact]
   public async Task BlobStorageCheck_StoreFails_Throws()
   {
     Mock<IStorageService> storage = new();
-    storage.Setup(s => s.BlobExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("refused"));
+    storage.Setup(s => s.OpenBlobAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("refused"));
 
     await Assert.ThrowsAsync<HttpRequestException>(() => new BlobStorageCheck(storage.Object).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken));
   }

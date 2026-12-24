@@ -29,12 +29,13 @@ Podman is used when installed, otherwise Docker. On Windows/macOS, if Podman can
 | PostgreSQL | `localhost:5432` | `postgres:5432` | `scrinium` / `scrinium-dev-only`. Databases: `scrinium` (app), `keycloak`. |
 | OpenSearch | http://localhost:9200/ | `http://opensearch:9200/` | none: the security plugin is off (dev only, see [OpenSearch](#opensearch)). Index `scrinium`, created by the Worker on start. |
 | OpenSearch Dashboards | http://localhost:5601/ | – | none (security plugin off, like the node). Web UI for the index: Discover and the Dev Tools console. Nothing in Scrinium calls it. |
-| SeaweedFS filer | http://localhost:8888/ | `http://seaweedfs:8888/` | none. Master UI: http://localhost:9333 |
+| SeaweedFS S3 | http://localhost:8333/ | `http://seaweedfs:8333/` | access key `scrinium-dev-only`, secret key `scrinium-dev-only-secret` (from [`seaweedfs/s3.json`](seaweedfs/s3.json), dev only). Bucket `scrinium`, created by `up.ps1`. |
+| SeaweedFS filer | http://localhost:8888/ | `http://seaweedfs:8888/` | none. Browse only (blobs are under `/buckets/scrinium/`): the apps use S3. Master UI: http://localhost:9333 |
 | Gotenberg | http://localhost:3000/ | `http://gotenberg:3000/` | none. Converts Office and text files to PDF (CONV-1); only the processing worker calls it. |
 | Tika | http://localhost:9998/ | `http://tika:9998/` | none. Reads file metadata and PDF page text (ING-5) and OCRs pages through its `ocr` preset (ING-3); only the processing worker calls it. |
 | Keycloak | http://localhost:8180/admin | `http://keycloak:8080` | `admin` / `password` (realm `master`; set when Keycloak first creates its database, so a changed `.env` takes effect after `down.ps1 -Volumes`) |
 
-App settings already match: `Search:OpenSearch:BaseUrl` = `http://localhost:9200/` (index `Search:OpenSearch:Index` = `scrinium`), `Storage:SeaweedFS:BaseUrl` = `http://localhost:8888/`, `Conversion:Gotenberg:BaseUrl` = `http://localhost:3000/` and `Extraction:Tika:BaseUrl` = `http://localhost:9998/` (processing worker).
+App settings already match: `Search:OpenSearch:BaseUrl` = `http://localhost:9200/` (index `Search:OpenSearch:Index` = `scrinium`), `Storage:S3:ServiceUrl` = `http://localhost:8333/` (bucket `Storage:S3:Bucket` = `scrinium`), `Conversion:Gotenberg:BaseUrl` = `http://localhost:3000/` and `Extraction:Tika:BaseUrl` = `http://localhost:9998/` (processing worker). The S3 access keys are not in the app settings: `up.ps1` puts them in the user-secrets of the API and the processing worker (`Storage:S3:AccessKey`, `Storage:S3:SecretKey`).
 
 Connection string (set in user-secrets by `up.ps1`):
 
@@ -42,11 +43,27 @@ Connection string (set in user-secrets by `up.ps1`):
 Host=localhost;Port=5432;Database=scrinium;Username=scrinium;Password=scrinium-dev-only
 ```
 
-For the DocumentGenerator console, set it as an environment variable instead:
+For the DocumentGenerator console, set it and the S3 keys as environment variables instead:
 
 ```powershell
 $env:ConnectionStrings__DefaultConnection = 'Host=localhost;Port=5432;Database=scrinium;Username=scrinium;Password=scrinium-dev-only'
+$env:Storage__S3__AccessKey = 'scrinium-dev-only'
+$env:Storage__S3__SecretKey = 'scrinium-dev-only-secret'
 ```
+
+### Using another S3 store
+
+The API and the processing worker work with any S3-compatible store. Set these for both (environment variables use `__` for `:`):
+
+| Setting | Default | |
+|---|---|---|
+| `Storage:S3:ServiceUrl` | `http://localhost:8333/` in `appsettings.json` | The store's URL. Set it to an empty value for AWS S3, which is then found by region. |
+| `Storage:S3:Region` | `us-east-1` | The region requests are signed for. |
+| `Storage:S3:Bucket` | `scrinium` | **It must exist:** the apps never create it. |
+| `Storage:S3:ForcePathStyle` | `true` | `false` puts the bucket in the host name, as AWS prefers. |
+| `Storage:S3:AccessKey`, `Storage:S3:SecretKey` | none | Both, or neither for the AWS SDK's default credential chain (environment, profile, instance or container role). Never put them in `appsettings*.json`. |
+
+The credentials need `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `arn:aws:s3:::<bucket>/*` and `s3:ListBucket` on `arn:aws:s3:::<bucket>`. `ListBucket` is required: without it S3 answers 403 instead of 404 for a missing key, so a missing rendition is an error instead of being rendered again. Encryption, versioning and lifecycle rules are the bucket's own settings.
 
 ## Keycloak (realm `scrinium`)
 
@@ -170,7 +187,7 @@ Settings (section `Processing`):
 | `Processing:PollInterval` | `00:00:05` | Longest wait between claims when no notification arrives. |
 | `Processing:MaxAttempts` | `5` | Attempts before a job is `Failed`. |
 
-Calls to SeaweedFS and OpenSearch from the API, the Worker and the processing worker are retried 3 times with backoff on network errors, timeouts and 5xx (ARCH-3c), with a per-attempt and per-call timeout (search 10 s / 30 s, blobs 60 s / 120 s). Change them under `Http:Resilience:Search` and `Http:Resilience:Storage`, e.g. `Http__Resilience__Search__AttemptTimeout__Timeout=00:00:20`.
+Calls to OpenSearch from the API, the Worker and the processing worker are retried 3 times with backoff on network errors, timeouts and 5xx (ARCH-3c), with a per-attempt and per-call timeout (10 s / 30 s). Change them under `Http:Resilience:Search`, e.g. `Http__Resilience__Search__AttemptTimeout__Timeout=00:00:20`. Blob storage uses the AWS SDK's own retries: `Storage:S3:MaxRetries` (3) and `Storage:S3:AttemptTimeout` (`00:01:00`, per attempt; there is no whole-call timeout).
 
 Several processing workers can run against the same database. See the queue with:
 
@@ -225,7 +242,7 @@ The search index (SEARCH-14; chosen over Solr in SEARCH-12, see `docs/OPENSEARCH
 
 ## Container tests
 
-`tests/Scrinium.Containers.Tests` (TEST-2) tests the code only real services can check: the outbox claim (`FOR UPDATE SKIP LOCKED`), the `NOTIFY` trigger and listener, the dead-letter view, retention, the document number sequence and the EF migrations on PostgreSQL; schema setup, indexing, ACL-filtered search, highlighting, bundle deletes, the strict mapping, `_bulk` item failures, the reset and the `cardinality` count's error on OpenSearch; blob round trips on SeaweedFS; conversions of Office and text files to PDF on Gotenberg; metadata and page text on Tika. The tests start their own containers with [Testcontainers](https://dotnet.testcontainers.org/), one per service per run, on random ports, so they run whether the dev stack is up or not and never touch its data.
+`tests/Scrinium.Containers.Tests` (TEST-2) tests the code only real services can check: the outbox claim (`FOR UPDATE SKIP LOCKED`), the `NOTIFY` trigger and listener, the dead-letter view, retention, the document number sequence and the EF migrations on PostgreSQL; schema setup, indexing, ACL-filtered search, highlighting, bundle deletes, the strict mapping, `_bulk` item failures, the reset and the `cardinality` count's error on OpenSearch; blob round trips through SeaweedFS's S3 gateway; conversions of Office and text files to PDF on Gotenberg; metadata and page text on Tika. The tests start their own containers with [Testcontainers](https://dotnet.testcontainers.org/), one per service per run, on random ports, so they run whether the dev stack is up or not and never touch its data.
 
 ```powershell
 .\docker\container-tests.ps1                          # all of them (about a minute with a warm build)
@@ -236,7 +253,7 @@ The search index (SEARCH-14; chosen over Solr in SEARCH-12, see `docs/OPENSEARCH
 - **Off by default.** The tests run only when `SCRINIUM_CONTAINER_TESTS=1`. A plain `dotnet test` reports them as *skipped* and starts no container; that skipped count is expected. With the variable set, a missing or broken runtime **fails** the tests, never skips them.
 - **What the script does:** finds the Docker-compatible endpoint and sets `DOCKER_HOST` (on Windows `npipe://./pipe/podman-machine-default`, from `podman machine inspect`; an existing `DOCKER_HOST` wins), sets `TESTCONTAINERS_RYUK_DISABLED=true` with Podman (rootless Podman can't give the Ryuk cleanup container the socket mount it needs), sets the variable and a session id, pulls missing images, runs `dotnet test` on the project and kills it after the time limit (a hung xUnit v3 test isn't stopped by `--blame-hang-timeout`, ISSUE-10). Every container carries the label `scrinium.tests.session=<id>`; with Ryuk off the fixtures remove their containers, and the script then removes any still labelled with its session id, only those. Exit codes: 0 passed, 1 a test failed, the run timed out or the runtime is unreachable, 2 bad arguments.
 - **Images** are the dev stack's, held in `ContainerImages` and checked against `docker-compose.yml` by `ContainerImagesTests` (a plain test). Change both together.
-- **Isolation:** each PostgreSQL test class gets its own database with the real migrations applied; each OpenSearch test class gets its own index names on one single-node container (security off, like the compose service); SeaweedFS tests use their own keys.
+- **Isolation:** each PostgreSQL test class gets its own database with the real migrations applied; each OpenSearch test class gets its own index names on one single-node container (security off, like the compose service); SeaweedFS tests use their own keys in the bucket `scrinium-tests`, with app keys limited to that bucket.
 - **Running them by hand** (e.g. from an IDE): set `DOCKER_HOST`, `TESTCONTAINERS_RYUK_DISABLED=true` and `SCRINIUM_CONTAINER_TESTS=1`, then `dotnet test tests/Scrinium.Containers.Tests`. Containers of a run you kill are left behind: `podman ps -a --filter label=scrinium.tests.session` lists them.
 
 ## Search benchmark

@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "scrinium",
+      "credentials": [ { "accessKey": "scrinium-dev-only", "secretKey": "scrinium-dev-only-secret" } ],
+      "actions": [ "Read:scrinium", "Write:scrinium", "List:scrinium" ]
+    }
+  ]
+}

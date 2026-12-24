@@ -8,7 +8,8 @@ namespace Scrinium.Infrastructure.Http;
 
 /// <summary>
 /// The standard retries, timeouts and circuit breaker for the typed <see cref="HttpClient"/>s that
-/// call Scrinium's internal services (SeaweedFS, OpenSearch, Gotenberg, Tika; later S3).
+/// call Scrinium's internal services (OpenSearch, Gotenberg, Tika). Blob
+/// storage isn't one of them: the AWS SDK has its own retries (<c>Storage:S3</c>).
 /// </summary>
 /// <remarks>
 /// Every request is tried at most 1 + <see cref="MaxRetries"/> times, with exponential backoff and
@@ -19,9 +20,6 @@ namespace Scrinium.Infrastructure.Http;
 /// </remarks>
 public static class HttpResilience
 {
-  /// <summary>Configuration section of the blob storage client.</summary>
-  public const string StorageSection = "Http:Resilience:Storage";
-
   /// <summary>Configuration section of the search clients (OpenSearch).</summary>
   public const string SearchSection = "Http:Resilience:Search";
 
@@ -36,12 +34,6 @@ public static class HttpResilience
 
   /// <summary>Retries after the first attempt.</summary>
   public const int MaxRetries = 3;
-
-  /// <summary>Whole-call timeout of the blob storage client (a 50 MB file).</summary>
-  public static readonly TimeSpan StorageTotalTimeout = TimeSpan.FromSeconds(120);
-
-  /// <summary>Per-attempt timeout of the blob storage client.</summary>
-  public static readonly TimeSpan StorageAttemptTimeout = TimeSpan.FromSeconds(60);
 
   /// <summary>Whole-call timeout of every other client.</summary>
   public static readonly TimeSpan DefaultTotalTimeout = TimeSpan.FromSeconds(30);
@@ -83,8 +75,7 @@ public static class HttpResilience
   private static readonly HttpRequestOptionsKey<bool> NoRetryKey = new("Scrinium.Http.NoRetry");
 
   /// <summary>
-  /// Adds the standard resilience handler to a typed or named client. The blob storage section
-  /// (<see cref="StorageSection"/>), the conversion section (<see cref="ConversionSection"/>), the extraction
+  /// Adds the standard resilience handler to a typed or named client. The conversion section (<see cref="ConversionSection"/>), the extraction
   /// section (<see cref="ExtractionSection"/>) and the OCR section (<see cref="OcrSection"/>) get longer timeouts; every other section the default ones.
   /// </summary>
   /// <param name="builder">The client's builder, from <c>AddHttpClient</c>.</param>
@@ -132,11 +123,6 @@ public static class HttpResilience
   // Each section's defaults, in one place.
   private static (TimeSpan Total, TimeSpan Attempt) TimeoutsOf(string section)
   {
-    if (string.Equals(section, StorageSection, StringComparison.OrdinalIgnoreCase))
-    {
-      return (StorageTotalTimeout, StorageAttemptTimeout);
-    }
-
     if (string.Equals(section, ConversionSection, StringComparison.OrdinalIgnoreCase))
     {
       return (ConversionTotalTimeout, ConversionAttemptTimeout);

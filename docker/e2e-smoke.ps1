@@ -201,10 +201,11 @@ try {
   Write-Check ($code -eq '200' -and $pageText.StartsWith('%PDF') -and $pageText.Contains('/Count 1')) "The first sheet's page is a one-page PDF (got $code)"
 
   # RENDER-1: a missing rendition is rendered on request. Delete the first sheet's thumbnail blob
-  # through the filer (key from RenditionKeys: <source file id, no hyphens>-<index>-thumbnail); the
-  # API answers 503 with Retry-After while the processing worker renders it again, then 200.
-  $thumbnailKey = Invoke-Psql "SELECT replace(""SourceFileId""::text, '-', '') || '-' || ""SourceIndex"" || '-thumbnail' FROM ""Sheets"" WHERE ""Id"" = '$firstSheetId';"
-  & curl.exe -sS -o NUL -X DELETE "$FilerUrl/filer/files/$([Uri]::EscapeDataString($thumbnailKey))"
+  # through the filer, where the bucket is /buckets/scrinium (key from RenditionKeys:
+  # files/<last two hex digits of the id>/<source file id, no hyphens>/<index>/thumbnail); the API
+  # answers 503 with Retry-After while the processing worker renders it again, then 200.
+  $thumbnailKey = Invoke-Psql "SELECT 'files/' || right(n, 2) || '/' || n || '/' || ""SourceIndex"" || '/thumbnail' FROM (SELECT replace(""SourceFileId""::text, '-', '') AS n, ""SourceIndex"" FROM ""Sheets"" WHERE ""Id"" = '$firstSheetId') AS sheet;"
+  & curl.exe -sS -o NUL -X DELETE "$FilerUrl/buckets/scrinium/$thumbnailKey"
   $headerPath = "$renditionPath-headers"
   $code = & curl.exe -sS -o $renditionPath -D $headerPath -w '%{http_code}' -H "Authorization: Bearer $token" "$ApiUrl/api/sheets/$firstSheetId/renditions/thumbnail"
   $headers = if (Test-Path -LiteralPath $headerPath) { Get-Content -LiteralPath $headerPath -Raw } else { '' }

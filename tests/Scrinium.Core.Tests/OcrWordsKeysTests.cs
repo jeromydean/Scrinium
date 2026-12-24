@@ -7,10 +7,13 @@ public sealed class OcrWordsKeysTests
 {
   private static readonly Identity FileId = new(Guid.Parse("3f2a0000-0000-0000-0000-000000000001"));
 
-  [Fact]
-  public void For_Page_IsTheFileIdThePageAndTheSuffix()
+  [Theory]
+  [InlineData(0, "files/01/3f2a0000000000000000000000000001/0/ocrwords")]
+  [InlineData(4, "files/01/3f2a0000000000000000000000000001/4/ocrwords")]
+  [InlineData(12, "files/01/3f2a0000000000000000000000000001/12/ocrwords")]
+  public void For_Page_IsTheFilesPrefixThePageAndTheSuffix(int sourceIndex, string expected)
   {
-    Assert.Equal("3f2a0000000000000000000000000001-4-ocrwords", OcrWordsKeys.For(FileId, 4));
+    Assert.Equal(expected, OcrWordsKeys.For(FileId, sourceIndex));
   }
 
   [Fact]

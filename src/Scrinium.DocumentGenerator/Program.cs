@@ -12,7 +12,7 @@ using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Services;
-using Scrinium.Infrastructure.Storage.SeaweedFS;
+using Scrinium.Infrastructure.Storage.S3;
 using Scrinium.Ingestion.Rendering;
 
 namespace Scrinium.DocumentGenerator;
@@ -20,12 +20,15 @@ namespace Scrinium.DocumentGenerator;
 /// <summary>
 /// Stress-test console: uploads synthetic documents against a running local stack. The processing
 /// worker (src/Scrinium.Processing) turns them into sheets.
-/// Requires the <c>ConnectionStrings__DefaultConnection</c> environment variable
-/// (the connection string is a secret and is not stored in the repository).
+/// Requires the <c>ConnectionStrings__DefaultConnection</c>, <c>Storage__S3__AccessKey</c> and
+/// <c>Storage__S3__SecretKey</c> environment variables (secrets are not stored in appsettings).
 /// </summary>
 internal static class Program
 {
   private const string ConnectionStringVariable = "ConnectionStrings__DefaultConnection";
+  private const string StorageAccessKeyVariable = "Storage__S3__AccessKey";
+  private const string StorageSecretKeyVariable = "Storage__S3__SecretKey";
+  private const string DevStorageUrl = "http://localhost:8333/";
 
   // The seed command's tokens come from the environment, never from arguments, so they don't show in process lists.
   private const string UserTokenVariable = "SCRINIUM_SEED_USER_TOKEN";
@@ -49,7 +52,9 @@ internal static class Program
   private const string Usage =
     """
     Usage: Scrinium.DocumentGenerator [command]
-      (no command)                            Upload synthetic multi-page PDFs into 5 bundles (needs the dev stack).
+      (no command)                            Upload synthetic multi-page PDFs into 5 bundles. Needs the dev stack and
+                                              the environment variables ConnectionStrings__DefaultConnection,
+                                              Storage__S3__AccessKey and Storage__S3__SecretKey.
       sample-pdf <path> <run-id>              Write a 3-page synthetic PDF that names the run id on every page.
       benchmark-renditions [samples-folder]   Render generated samples and the folder's files as at upload and print
                                               their page PDF sizes against the originals (ING-1, D19).
@@ -71,6 +76,14 @@ internal static class Program
       return 1;
     }
 
+    string? accessKey = Environment.GetEnvironmentVariable(StorageAccessKeyVariable);
+    string? secretKey = Environment.GetEnvironmentVariable(StorageSecretKeyVariable);
+    if (string.IsNullOrWhiteSpace(accessKey) || string.IsNullOrWhiteSpace(secretKey))
+    {
+      await Console.Error.WriteLineAsync($"Set the {StorageAccessKeyVariable} and {StorageSecretKeyVariable} environment variables.");
+      return 1;
+    }
+
     ServiceCollection services = new();
     services.AddLogging();
     services.AddDbContext<ScriniumDbContext>(options => options.UseNpgsql(connectionString));
@@ -83,6 +96,7 @@ internal static class Program
     services.AddScoped<ISourceFileRepository, SourceFileRepository>();
     services.AddScoped<IOutboxRepository, OutboxRepository>();
     services.AddScoped<ITagRepository, TagRepository>();
+    services.AddScoped<IAccessTagRepository, AccessTagRepository>();
     services.AddScoped<IDocumentTypeRepository, DocumentTypeRepository>();
     services.AddScoped<IDocumentNumberAllocator, PostgresDocumentNumberAllocator>();
     services.AddSingleton(TimeProvider.System);
@@ -91,8 +105,7 @@ internal static class Program
     // The generator's own service principal is the actor of what it writes (AUDIT-0).
     services.AddSystemRequestOrigin(GeneratorClientId, GeneratorClientId);
 
-    services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>
-      client.BaseAddress = BaseAddress.Create("http://localhost:8888/"));
+    services.AddS3Storage(new S3StorageOptions { ServiceUrl = DevStorageUrl, AccessKey = accessKey, SecretKey = secretKey });
 
     using (ServiceProvider serviceProvider = services.BuildServiceProvider(validateScopes: true))
     using (IServiceScope scope = serviceProvider.CreateScope())

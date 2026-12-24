@@ -161,7 +161,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     // The same file uploaded again is stored once, whatever its status: a job waits for it if needed.
     SourceFile? existingFile = await _sourceFileRepository.FindOriginalByContentHashAsync(contentHash, ct);
     SourceFile? newFile = existingFile is null
-      ? SourceFile.CreateOriginal(_idGenerator.NewId(), await _storageService.UploadBlobAsync(content, contentType, ct), fileName, contentType, content.Length, contentHash)
+      ? await StoreOriginalAsync(content, fileName, contentType, contentHash, ct)
       : null;
 
     try
@@ -198,6 +198,15 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
 
       throw;
     }
+  }
+
+  // The source file's id makes its blob key.
+  private async Task<SourceFile> StoreOriginalAsync(Stream content, string fileName, string contentType, string contentHash, CancellationToken ct)
+  {
+    Identity id = _idGenerator.NewId();
+    string blobKey = SourceFileKeys.For(id);
+    await _storageService.PutBlobAsync(blobKey, content, contentType, ct);
+    return SourceFile.CreateOriginal(id, blobKey, fileName, contentType, content.Length, contentHash);
   }
 
   // Uploading into a bundle needs Write. A bundle the caller can't see at all is "not found", as everywhere.

@@ -8,7 +8,7 @@
   <strong>A high-performance, distributed Document Management System (DMS) designed for scale, security, and intelligent automation.</strong>
 </p>
 
-Scrinium ingests documents, stores each file once in SeaweedFS, turns every page into a **Sheet** grouped in a **Bundle**, keeps their metadata and access rules in PostgreSQL, and makes them searchable in OpenSearch. Every search is filtered by the user's identity inside the index, so people only ever find what they are allowed to see.
+Scrinium ingests documents, stores each file once in S3-compatible object storage (SeaweedFS by default), turns every page into a **Sheet** grouped in a **Bundle**, keeps their metadata and access rules in PostgreSQL, and makes them searchable in OpenSearch. Every search is filtered by the user's identity inside the index, so people only ever find what they are allowed to see.
 
 **Status:** early development, working toward a proof of concept. Working end to end on the dev stack:
 
@@ -49,7 +49,7 @@ Service URLs, dev credentials and troubleshooting: [docker/README.md](docker/REA
 ## 🚀 Core Philosophy
 
 - **Logical Hierarchy:** Every page is a **Sheet**. A root sheet and the sheets that point at it form a **Bundle**, which can be re-organized freely and re-assembled into a PDF on demand ("Virtual Assembly").
-- **Single Source of Truth:** PostgreSQL manages all metadata and Access Control Lists (ACLs), while SeaweedFS provides high-performance object storage for blobs.
+- **Single Source of Truth:** PostgreSQL manages all metadata and Access Control Lists (ACLs), while SeaweedFS (or any other S3-compatible store) holds the blobs.
 - **Search-First Security:** Identity-aware searching is built into the core via "Security Token Injection": every indexed page carries the user, group and role tokens allowed to read it, and every search is filtered by the caller's tokens, so users only see what they are authorized to see, even in full-text search results.
 - **Eventual Consistency via Outbox:** To ensure the search engine (OpenSearch) always reflects the state of the metadata (Postgres), Scrinium utilizes the **Transactional Outbox Pattern**.
 - **Scale Out Every Layer:** Scrinium is built to grow with the organization using it, with every layer able to scale out on its own:
@@ -64,7 +64,7 @@ Service URLs, dev credentials and troubleshooting: [docker/README.md](docker/REA
 | :--- | :--- | :--- |
 | **Backend** | .NET 10 | API (upload, search, renditions), Worker (outbox processor) and processing worker (ingestion pipeline) |
 | **Primary Database** | PostgreSQL | Metadata, hierarchy, ACLs, and transactional outbox |
-| **Object Storage** | SeaweedFS (S3 API planned, so any S3-compatible store works) | Original files and conversions, plus a page PDF, thumbnail and preview per page |
+| **Object Storage** | Any S3-compatible store, through the S3 API; SeaweedFS by default | Original files and conversions, plus a page PDF, thumbnail and preview per page |
 | **Rendering** | PDFium, PDFsharp, SkiaSharp, LibTiff.NET | Splitting files into pages and rendering thumbnails and previews (in a separate process) |
 | **Conversion** | Gotenberg (LibreOffice) | Office and text formats to PDF |
 | **Search Engine** | OpenSearch | Full-text and identity-aware search |
@@ -80,7 +80,7 @@ How the pieces fit together, a glossary, and the reasons behind each choice: [do
 | Project | Purpose |
 | :--- | :--- |
 | `src/Scrinium.Core` | Domain models, interfaces, and pure logic (validation, roles and access decisions, access tokens, outbox payloads, health rules) |
-| `src/Scrinium.Infrastructure` | EF Core/PostgreSQL repositories, SeaweedFS storage, OpenSearch search and index admin, Gotenberg and Tika clients, ingestion pipeline stages, outbox dispatcher, health checks |
+| `src/Scrinium.Infrastructure` | EF Core/PostgreSQL repositories, S3 blob storage, OpenSearch search and index admin, Gotenberg and Tika clients, ingestion pipeline stages, outbox dispatcher, health checks |
 | `src/Scrinium.API` | REST API with JWT auth: uploads (`202` + status, list, retry), search, bundles and their sheets, sheet renditions, access lists and role mappings, admin endpoints (health, outbox, processing, stats, search index) |
 | `src/Scrinium.Worker` | Background service that syncs the OpenSearch index from the outbox and runs online index rebuilds |
 | `src/Scrinium.Processing` | Processing worker: runs the ingestion pipeline (convert, split, extract, OCR) and on-request renditions; also the out-of-process renderer |

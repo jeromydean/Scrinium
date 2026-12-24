@@ -61,13 +61,16 @@ Apache `NOTICE` file, so Apache-2.0 §4(d) adds nothing.
 | Humanizer.Core (same) | 2.14.1 | MIT | `humanizer.txt` |
 | Microsoft.Extensions.Http.Resilience and its Microsoft.Extensions.* dependencies (ARCH-3c), System.Threading.RateLimiting | 10.11.1, 8.0.0 | MIT | `dotnet.txt` |
 | Polly.Core, Polly.Extensions, Polly.RateLimiting (via Microsoft.Extensions.Http.Resilience) | 8.4.2 | BSD-3-Clause | `polly.txt` |
+| AWS SDK for .NET (`AWSSDK.S3`, `AWSSDK.Core`; STOR-1) | 4.0.104.12, 4.0.103 | Apache-2.0 | `aws-sdk-net.txt` |
 
 ## Shipped with Scrinium.Worker
 
 Microsoft.Extensions.* (including Microsoft.Extensions.Http.Resilience 10.11.1)
 and System.Diagnostics.EventLog (MIT, `dotnet.txt`,
 `dotnet-runtime-10.0-third-party-notices.txt`), Entity Framework Core (MIT),
-Npgsql (PostgreSQL, `npgsql.txt`) and Polly 8.4.2 (BSD-3-Clause, `polly.txt`).
+Npgsql (PostgreSQL, `npgsql.txt`), Polly 8.4.2 (BSD-3-Clause, `polly.txt`) and,
+through `Scrinium.Infrastructure` though it uses no blob storage, the AWS SDK for
+.NET (Apache-2.0, `aws-sdk-net.txt`).
 
 ## Shipped with Scrinium.Processing
 
@@ -76,6 +79,7 @@ Core, Npgsql and Polly. Plus the renderer (ING-1), through `Scrinium.Ingestion`:
 
 | Component | Version | License | File |
 |---|---|---|---|
+| AWS SDK for .NET (`AWSSDK.S3`, `AWSSDK.Core`; STOR-1) | 4.0.104.12, 4.0.103 | Apache-2.0 | `aws-sdk-net.txt` |
 | PDFtoImage | 5.2.1 | MIT | `pdftoimage.txt` |
 | PDFium (native, `bblanchon.PDFium.Win32`/`.Linux`/`.macOS` and the other platform packages PDFtoImage pulls in) | 147.0.7690 | BSD-3-Clause and Apache-2.0 | `pdfium.txt` |
 | PDFsharp | 6.2.4 | MIT | `pdfsharp.txt` |

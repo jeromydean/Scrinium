@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
+using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Persistence;
 
 namespace Scrinium.Infrastructure.Services.Processing;
@@ -82,11 +83,13 @@ public sealed partial class ConvertStage
       pdf.Content.Position = 0;
       string contentHash = Convert.ToHexStringLower(await SHA256.HashDataAsync(pdf.Content, ct));
       pdf.Content.Position = 0;
-      string blobKey = await _storage.UploadBlobAsync(pdf.Content, ContentTypes.Pdf, ct);
+      Identity conversionId = _idGenerator.NewId();
+      string blobKey = SourceFileKeys.For(conversionId);
+      await _storage.PutBlobAsync(blobKey, pdf.Content, ContentTypes.Pdf, ct);
 
       try
       {
-        return await CommitAsync(job, worker, SourceFile.CreateConversion(_idGenerator.NewId(), original, blobKey, pdf.Length, contentHash), ct);
+        return await CommitAsync(job, worker, SourceFile.CreateConversion(conversionId, original, blobKey, pdf.Length, contentHash), ct);
       }
       catch (Exception)
       {

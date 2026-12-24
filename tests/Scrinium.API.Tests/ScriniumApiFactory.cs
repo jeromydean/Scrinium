@@ -37,7 +37,6 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
   public const string NoDefaultServiceClientId = "scrinium-import-nodefault";
 
   private readonly SqliteConnection _connection;
-  private int _blobCounter;
 
   public ScriniumApiFactory()
   {
@@ -58,8 +57,8 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
     }
 
     Storage
-      .Setup(s => s.UploadBlobAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync(() => $"blob-{Interlocked.Increment(ref _blobCounter)}");
+      .Setup(s => s.PutBlobAsync(It.IsAny<string>(), It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .Returns(Task.CompletedTask);
   }
 
   /// <summary>The principal of <see cref="TestTokens.DevUserSubject"/>.</summary>
@@ -185,7 +184,7 @@ public sealed class ScriniumApiFactory : WebApplicationFactory<Program>
       services.RemoveAll<ISearchClusterReader>();
       services.AddSingleton(SearchCluster.Object);
 
-      // The health checks answer healthy without calling PostgreSQL, OpenSearch, SeaweedFS or the identity provider.
+      // The health checks answer healthy without calling PostgreSQL, OpenSearch, blob storage or the identity provider.
       FixedDependencyCheck.Replace(services);
 
       // No heartbeat: it would write to the shared SQLite connection while a test uses it. Tests seed heartbeat rows.

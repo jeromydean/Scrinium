@@ -1,20 +1,20 @@
-namespace Scrinium.Infrastructure.Storage.SeaweedFS;
+namespace Scrinium.Infrastructure.Storage.S3;
 
 /// <summary>
-/// A read-only view of an HTTP response body that disposes the response when it is disposed, so the
+/// A read-only view of a response body that disposes the response (its owner) when it is disposed, so the
 /// reader of a streamed blob releases the connection by disposing the stream alone.
 /// </summary>
 internal sealed class ResponseOwningStream : Stream
 {
   private readonly Stream _inner;
-  private readonly HttpResponseMessage _response;
+  private readonly IDisposable _owner;
 
-  public ResponseOwningStream(Stream inner, HttpResponseMessage response)
+  public ResponseOwningStream(Stream inner, IDisposable owner)
   {
     ArgumentNullException.ThrowIfNull(inner);
-    ArgumentNullException.ThrowIfNull(response);
+    ArgumentNullException.ThrowIfNull(owner);
     _inner = inner;
-    _response = response;
+    _owner = owner;
   }
 
   public override bool CanRead => _inner.CanRead;
@@ -59,7 +59,7 @@ internal sealed class ResponseOwningStream : Stream
     if (disposing)
     {
       _inner.Dispose();
-      _response.Dispose();
+      _owner.Dispose();
     }
 
     base.Dispose(disposing);
@@ -68,7 +68,7 @@ internal sealed class ResponseOwningStream : Stream
   public override async ValueTask DisposeAsync()
   {
     await _inner.DisposeAsync();
-    _response.Dispose();
+    _owner.Dispose();
     await base.DisposeAsync();
   }
 }

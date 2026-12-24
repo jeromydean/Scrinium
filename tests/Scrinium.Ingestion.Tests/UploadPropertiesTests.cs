@@ -182,8 +182,11 @@ public sealed class UploadPropertiesTests : IDisposable
   private async Task AssertNothingMoreStoredAsync(int sourceFiles, int uploads)
   {
     Db.ChangeTracker.Clear();
-    Assert.Equal(sourceFiles, await Db.SourceFiles.CountAsync(TestContext.Current.CancellationToken));
-    Assert.Equal(uploads, _harness.Storage.Uploads);
+    List<SourceFile> files = await Db.SourceFiles.ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(sourceFiles, files.Count);
+    // Every blob written is a stored file's own.
+    Assert.Equal(uploads, _harness.Storage.Puts.Count);
+    Assert.Equal(files.Select(f => (SourceFileKeys.For(f.Id), ContentTypes.Pdf)).Order(), _harness.Storage.Puts.Order());
     Assert.Empty(await Db.BundleTags.ToListAsync(TestContext.Current.CancellationToken));
   }
 

@@ -14,7 +14,7 @@ using Scrinium.Infrastructure.Outbox;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Services.Processing;
-using Scrinium.Infrastructure.Storage.SeaweedFS;
+using Scrinium.Infrastructure.Storage.S3;
 using Scrinium.Ingestion;
 using Scrinium.Ingestion.Conversion;
 using Scrinium.Ingestion.Rendering;
@@ -64,13 +64,8 @@ public static class Program
     // The actor of everything the processing worker writes (AUDIT-0).
     builder.Services.AddSystemRequestOrigin(SystemProcesses.Processing, "Scrinium processing worker");
 
-    // 3. Storage - SeaweedFS
-    builder.Services.AddHttpClient<IStorageService, SeaweedFSStorageService>(client =>
-    {
-      string baseUrl = builder.Configuration.GetValue<string>("Storage:SeaweedFS:BaseUrl")
-        ?? throw new InvalidOperationException("Storage:SeaweedFS:BaseUrl not configured.");
-      client.BaseAddress = BaseAddress.Create(baseUrl);
-    }).AddScriniumResilience(builder.Configuration, HttpResilience.StorageSection);
+    // 3. Storage - S3 (D10)
+    builder.Services.AddS3Storage(builder.Configuration);
 
     // 3b. Document conversion - Gotenberg (CONV-1): Office and text files to PDF. Only this worker calls it.
     builder.Services.AddHttpClient<IDocumentConverter, GotenbergDocumentConverter>(client =>

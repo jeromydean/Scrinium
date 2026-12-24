@@ -98,14 +98,17 @@ services:
   seaweedfs:
     image: chrislusf/seaweedfs:4.58
     container_name: scrinium-seaweedfs
-    # Master + volume + filer in one process. Only the master UI and the filer API
-    # (Storage:SeaweedFS:BaseUrl = http://localhost:8888/) are published to the host.
-    command: "server -dir=/data -filer -master.volumeSizeLimitMB=1024"
+    # Master + volume + filer + S3 gateway in one process. The apps use only S3 (Storage:S3:ServiceUrl =
+    # http://localhost:8333/); the filer on 8888 is for browsing and docker/e2e-smoke.ps1, 9333 is the master UI.
+    # The access keys are in docker/seaweedfs/s3.json; up.ps1 creates the bucket.
+    command: "server -dir=/data -filer -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -master.volumeSizeLimitMB=1024"
     ports:
       - "9333:9333"
       - "8888:8888"
+      - "8333:8333"
     volumes:
       - seaweedfs-data:/data
+      - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
     healthcheck:
       # 127.0.0.1, not localhost: localhost resolves to IPv6 ::1 in this image and SeaweedFS listens on IPv4.
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8888/ || exit 1"]

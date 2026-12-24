@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Polly.Timeout;
 using Scrinium.Infrastructure.Http;
-using Scrinium.Infrastructure.Storage.SeaweedFS;
 
 namespace Scrinium.Infrastructure.Tests;
 
@@ -70,7 +69,7 @@ public sealed class HttpResilienceTests : IDisposable
   public async Task SendAsync_RetryDisabled_IsSentOnceOnServiceUnavailable()
   {
     _handler.Answer(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
-    HttpClient client = CreateClient(HttpResilience.StorageSection);
+    HttpClient client = CreateClient(HttpResilience.SearchSection);
     using (HttpRequestMessage request = new(HttpMethod.Post, "upload"))
     {
       HttpResilience.DisableRetry(request);
@@ -86,7 +85,6 @@ public sealed class HttpResilienceTests : IDisposable
 
   [Theory]
   [InlineData(HttpResilience.SearchSection, 10)]
-  [InlineData(HttpResilience.StorageSection, 60)]
   public async Task GetAsync_AttemptHangs_IsCutOffAtTheAttemptTimeout(string section, int attemptSeconds)
   {
     _handler.Hang = true;
@@ -228,34 +226,6 @@ public sealed class HttpResilienceTests : IDisposable
   }
 
   [Fact]
-  public async Task UploadBlobAsync_ServiceUnavailable_IsSentOnce()
-  {
-    _handler.Answer(HttpStatusCode.ServiceUnavailable, HttpStatusCode.Created);
-    SeaweedFSStorageService storage = new(CreateClient(HttpResilience.StorageSection));
-    using (MemoryStream content = new([1, 2, 3]))
-    {
-      await Assert.ThrowsAsync<HttpRequestException>(
-        () => RunWithClockAsync(storage.UploadBlobAsync(content, "application/pdf", TestContext.Current.CancellationToken)));
-    }
-
-    Assert.Single(_handler.Attempts);
-  }
-
-  [Fact]
-  public async Task PutBlobAsync_ServiceUnavailableThenCreated_IsRetriedWithTheWholeBody()
-  {
-    _handler.Answer(HttpStatusCode.ServiceUnavailable, HttpStatusCode.Created);
-    SeaweedFSStorageService storage = new(CreateClient(HttpResilience.StorageSection));
-    using (MemoryStream content = new([1, 2, 3]))
-    {
-      await RunWithClockAsync(storage.PutBlobAsync("renditions/a/0/page", content, "application/pdf", TestContext.Current.CancellationToken));
-    }
-
-    Assert.Equal(2, _handler.Attempts.Count);
-    Assert.All(_handler.Bodies, b => Assert.Equal([1, 2, 3], b));
-  }
-
-  [Fact]
   public void AddScriniumResilience_BadArguments_Throw()
   {
     IConfiguration configuration = new ConfigurationBuilder().Build();
@@ -310,8 +280,6 @@ public sealed class HttpResilienceTests : IDisposable
 
     public List<HttpMethod> Attempts { get; } = [];
 
-    public List<byte[]> Bodies { get; } = [];
-
     public List<TimeSpan> CancelledAfter { get; } = [];
 
     public void Answer(params HttpStatusCode[] statusCodes)
@@ -325,11 +293,6 @@ public sealed class HttpResilienceTests : IDisposable
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
       Attempts.Add(request.Method);
-      if (request.Content is not null)
-      {
-        Bodies.Add(await request.Content.ReadAsByteArrayAsync(cancellationToken));
-      }
-
       if (Hang)
       {
         DateTimeOffset started = clock.GetUtcNow();

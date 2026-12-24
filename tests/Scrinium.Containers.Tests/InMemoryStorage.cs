@@ -5,14 +5,13 @@ using Scrinium.Core.Models;
 namespace Scrinium.Containers.Tests;
 
 /// <summary>
-/// Blob storage in memory, so a test can upload a file and let the pipeline read it back. Uploaded keys
-/// are <c>blob-1</c>, <c>blob-2</c>, …. Every PUT and delete is recorded in order; safe for concurrent use.
+/// Blob storage in memory, so a test can upload a file and let the pipeline read it back.
+/// Every PUT and delete is recorded in order; safe for concurrent use.
 /// </summary>
 public sealed class InMemoryStorage : IStorageService
 {
   private readonly ConcurrentDictionary<string, (byte[] Content, string ContentType)> _blobs = new(StringComparer.Ordinal);
   private readonly Lock _gate = new();
-  private int _uploads;
 
   /// <summary>Thrown by the next PUTs, one per PUT, until the queue is empty.</summary>
   public Queue<Exception> PutFailures { get; } = new();
@@ -23,18 +22,8 @@ public sealed class InMemoryStorage : IStorageService
   /// <summary>Every <see cref="DeleteBlobAsync"/> call.</summary>
   public List<string> Deletes { get; } = [];
 
-  /// <summary>How many times <see cref="UploadBlobAsync"/> was called.</summary>
-  public int Uploads => _uploads;
-
   /// <summary>The keys of the blobs stored now.</summary>
   public IReadOnlyCollection<string> Keys => _blobs.Keys.ToList();
-
-  public async Task<string> UploadBlobAsync(Stream stream, string contentType, CancellationToken ct = default)
-  {
-    string key = "blob-" + Interlocked.Increment(ref _uploads);
-    _blobs[key] = (await ReadAllAsync(stream, ct), contentType);
-    return key;
-  }
 
   public async Task PutBlobAsync(string blobKey, Stream stream, string contentType, CancellationToken ct = default)
   {
@@ -71,8 +60,6 @@ public sealed class InMemoryStorage : IStorageService
     _blobs.TryRemove(blobKey, out _);
     return Task.CompletedTask;
   }
-
-  public Task<bool> BlobExistsAsync(string blobKey, CancellationToken ct = default) => Task.FromResult(_blobs.ContainsKey(blobKey));
 
   /// <summary>Removes a blob without recording it, as if storage lost it.</summary>
   public void Lose(string blobKey) => _blobs.TryRemove(blobKey, out _);

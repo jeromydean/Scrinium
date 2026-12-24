@@ -1,11 +1,12 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Models;
 
 namespace Scrinium.Infrastructure.Health.Checks;
 
 /// <summary>
-/// Checks that blob storage answers a cheap read (ADMIN-1): whether a key that is never written exists. Any answer
-/// is healthy; an error or no answer is not.
+/// Checks that blob storage answers a cheap read (ADMIN-1): opening a key that is never
+/// written. "No such blob" is healthy; an error (a missing bucket or refused keys included) or no answer is not.
 /// </summary>
 public sealed class BlobStorageCheck : IHealthCheck
 {
@@ -25,7 +26,12 @@ public sealed class BlobStorageCheck : IHealthCheck
   /// <inheritdoc />
   public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
   {
-    await _storage.BlobExistsAsync(ProbeKey, cancellationToken);
+    StoredBlob? probe = await _storage.OpenBlobAsync(ProbeKey, cancellationToken);
+    if (probe is not null)
+    {
+      await probe.Content.DisposeAsync();
+    }
+
     return HealthCheckResult.Healthy("Answers reads.");
   }
 }

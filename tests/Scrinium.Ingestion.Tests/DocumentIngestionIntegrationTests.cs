@@ -54,7 +54,9 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     Assert.Equal(0, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(0, await Db.PageTexts.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(0, await Db.SourceFileMetadata.CountAsync(TestContext.Current.CancellationToken));
-    Assert.Empty(_harness.Storage.Puts);
+    // Only the original: no rendition is stored yet.
+    SourceFile file = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([(SourceFileKeys.For(file.Id), ContentTypes.Pdf)], _harness.Storage.Puts);
   }
 
   [Fact]
@@ -70,8 +72,9 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     Assert.Equal(SourceFileStatus.Pending, file.Status);
     Assert.Null(file.PageCount);
     Assert.False(file.IsConversion);
-    Assert.Equal("blob-1", file.BlobKey);
-    Assert.Equal(["blob-1"], _harness.Storage.Keys);
+    Assert.Equal(SourceFileKeys.For(file.Id), file.BlobKey);
+    Assert.Equal([(SourceFileKeys.For(file.Id), ContentTypes.Pdf)], _harness.Storage.Puts);
+    Assert.Equal([SourceFileKeys.For(file.Id)], _harness.Storage.Keys);
   }
 
   [Fact]
@@ -161,7 +164,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     SourceFile file = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
     IngestionJob secondJob = await Db.IngestionJobs.SingleAsync(j => j.Id == second.JobId, TestContext.Current.CancellationToken);
     Assert.Equal((file.Id, false, IngestionStage.Attach), (secondJob.SourceFileId, secondJob.OwnsSourceFile, secondJob.Stage));
-    Assert.Equal(1, _harness.Storage.Uploads);
+    Assert.Equal([(SourceFileKeys.For(file.Id), ContentTypes.Pdf)], _harness.Storage.Puts);
   }
 
   [Fact]
@@ -188,9 +191,9 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     await Assert.ThrowsAsync<KeyNotFoundException>(() => _harness.UploadAsync("second.pdf", first.BundleId, ["user_mallory"]));
 
     Db.ChangeTracker.Clear();
-    Assert.Equal(1, await Db.SourceFiles.CountAsync(TestContext.Current.CancellationToken));
+    SourceFile file = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
     Assert.Equal(1, await Db.IngestionJobs.CountAsync(TestContext.Current.CancellationToken));
-    Assert.Equal(1, _harness.Storage.Uploads);
+    Assert.Equal([(SourceFileKeys.For(file.Id), ContentTypes.Pdf)], _harness.Storage.Puts);
   }
 
   [Fact]
@@ -204,7 +207,8 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
 
     Db.ChangeTracker.Clear();
     Assert.Equal(1, await Db.IngestionJobs.CountAsync(TestContext.Current.CancellationToken));
-    Assert.Equal(1, _harness.Storage.Uploads);
+    SourceFile file = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([(SourceFileKeys.For(file.Id), ContentTypes.Pdf)], _harness.Storage.Puts);
   }
 
   [Fact]
@@ -243,7 +247,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
     Db.ChangeTracker.Clear();
     Assert.Equal(0, await Db.SourceFiles.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(0, await Db.IngestionJobs.CountAsync(TestContext.Current.CancellationToken));
-    Assert.Equal(0, _harness.Storage.Uploads);
+    Assert.Empty(_harness.Storage.Puts);
   }
 
   [Fact]
@@ -266,7 +270,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
       Assert.Equal("uploader", ex.ParamName);
     }
 
-    Assert.Equal(0, _harness.Storage.Uploads);
+    Assert.Empty(_harness.Storage.Puts);
   }
 
   [Fact]
@@ -311,7 +315,11 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
       await Assert.ThrowsAsync<InvalidOperationException>(() => service.IngestDocumentAsync(stream, "test.pdf", ContentTypes.Pdf, null, new Uploader(Uploader, CallerTokens, AccessEntry.ForTokens(CallerTokens, AccessLevel.Manage, AclSource.UploadDefault)), TestContext.Current.CancellationToken));
     }
 
-    Assert.Equal(["blob-1"], _harness.Storage.Deletes);
+    // The one blob written was the original, under a source file key, and that key was deleted.
+    (string key, string contentType) = Assert.Single(_harness.Storage.Puts);
+    Assert.Equal(SourceFileKeys.For(IdIn(key)), key);
+    Assert.Equal(ContentTypes.Pdf, contentType);
+    Assert.Equal([key], _harness.Storage.Deletes);
     Assert.Empty(_harness.Storage.Keys);
     Db.ChangeTracker.Clear();
     Assert.Equal(0, await Db.SourceFiles.CountAsync(TestContext.Current.CancellationToken));
@@ -337,4 +345,7 @@ public sealed class DocumentIngestionIntegrationTests : IDisposable
   }
 
   public void Dispose() => _harness.Dispose();
+
+  // The source file id in a key like files/7c/0193…7c/source.
+  private static Identity IdIn(string blobKey) => new(Guid.ParseExact(blobKey.Split('/')[2], "N"));
 }

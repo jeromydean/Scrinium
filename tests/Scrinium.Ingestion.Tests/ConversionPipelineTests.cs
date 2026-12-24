@@ -151,7 +151,7 @@ public sealed class ConversionPipelineTests : IDisposable
     SourceFile original = await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken);
     Assert.Equal((SourceFileStatus.Failed, false), (original.Status, original.IsConversion));
     // No PDF was stored: the only blob is the original upload.
-    Assert.Equal(1, _harness.Storage.Uploads);
+    Assert.Equal([(SourceFileKeys.For(original.Id), ContentTypes.Docx)], _harness.Storage.Puts);
     Assert.Equal([original.BlobKey], _harness.Storage.Keys);
     // API-2: a failed upload keeps its bundle, so it can be retried with the same number and access.
     Assert.True(await Db.Bundles.AnyAsync(b => b.Id == accepted.BundleId, TestContext.Current.CancellationToken));
@@ -190,8 +190,10 @@ public sealed class ConversionPipelineTests : IDisposable
     Db.ChangeTracker.Clear();
     Assert.Equal(1, await Db.SourceFiles.CountAsync(TestContext.Current.CancellationToken));
     Assert.Equal(IngestionStage.Convert, (await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken)).Stage);
-    Assert.Equal(["blob-2"], _harness.Storage.Deletes);
-    Assert.DoesNotContain("blob-2", _harness.Storage.Keys);
+    (string pdfKey, string pdfType) = _harness.Storage.Puts[^1];
+    Assert.Equal((2, ContentTypes.Pdf), (_harness.Storage.Puts.Count, pdfType));
+    Assert.Equal([pdfKey], _harness.Storage.Deletes);
+    Assert.Equal([SourceFileKeys.For(job.SourceFileId)], _harness.Storage.Keys);
   }
 
   [Fact]
@@ -206,9 +208,14 @@ public sealed class ConversionPipelineTests : IDisposable
     // A second conversion of the same original breaks the unique index at the commit.
     await Assert.ThrowsAsync<DbUpdateException>(() => stage.RunAsync(job, IngestionHarness.Worker, TestContext.Current.CancellationToken));
 
-    Assert.Equal(["blob-3"], _harness.Storage.Deletes);
+    // Puts: the original, the committed conversion, the failed one. Only the last is deleted.
+    Assert.Equal(3, _harness.Storage.Puts.Count);
+    Assert.Equal([_harness.Storage.Puts[2].Key], _harness.Storage.Deletes);
     Db.ChangeTracker.Clear();
-    Assert.Equal(1, await Db.SourceFiles.CountAsync(f => f.ConvertedFromId != null, TestContext.Current.CancellationToken));
+    SourceFile conversion = await Db.SourceFiles.SingleAsync(f => f.ConvertedFromId != null, TestContext.Current.CancellationToken);
+    Assert.Equal(SourceFileKeys.For(conversion.Id), conversion.BlobKey);
+    Assert.Equal((SourceFileKeys.For(conversion.Id), ContentTypes.Pdf), _harness.Storage.Puts[1]);
+    Assert.Contains(conversion.BlobKey, _harness.Storage.Keys);
   }
 
   [Fact]

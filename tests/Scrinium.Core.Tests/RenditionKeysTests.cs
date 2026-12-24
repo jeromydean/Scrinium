@@ -8,9 +8,9 @@ public class RenditionKeysTests
   private static readonly Identity SourceFileId = new(Guid.Parse("3f2a1b4c-0000-4000-8000-000000000001"));
 
   [Theory]
-  [InlineData(0, RenditionKind.Thumbnail, "3f2a1b4c000040008000000000000001-0-thumbnail")]
-  [InlineData(12, RenditionKind.Preview, "3f2a1b4c000040008000000000000001-12-preview")]
-  [InlineData(3, RenditionKind.Page, "3f2a1b4c000040008000000000000001-3-page")]
+  [InlineData(0, RenditionKind.Thumbnail, "files/01/3f2a1b4c000040008000000000000001/0/thumbnail")]
+  [InlineData(12, RenditionKind.Preview, "files/01/3f2a1b4c000040008000000000000001/12/preview")]
+  [InlineData(3, RenditionKind.Page, "files/01/3f2a1b4c000040008000000000000001/3/page")]
   public void For_PageAndKind_BuildsStableKey(int sourceIndex, RenditionKind kind, string expected)
   {
     Assert.Equal(expected, RenditionKeys.For(SourceFileId, sourceIndex, kind));
@@ -73,7 +73,7 @@ public class RenditionKeysTests
     foreach (RenditionKind kind in Enum.GetValues<RenditionKind>())
     {
       string key = RenditionKeys.For(SourceFileId, 0, kind);
-      string suffix = key[(key.LastIndexOf('-') + 1)..];
+      string suffix = key[(key.LastIndexOf('/') + 1)..];
 
       Assert.True(RenditionKeys.TryParseKind(suffix, out RenditionKind parsed));
       Assert.Equal(kind, parsed);

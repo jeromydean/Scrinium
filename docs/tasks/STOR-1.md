@@ -1,6 +1,6 @@
 # STOR-1: Blob storage through the S3 API
 
-**PLAN item:** Backlog §2, STOR-1 (decision D10). **Status:** ready. Written 2026-12-23. The user's answers are in **Decisions already made**. One session, no slices.
+**PLAN item:** Backlog §2, STOR-1 (decision D10). **Status:** done 2026-12-24. Written 2026-12-23. The user's answers are in **Decisions already made**. One session, no slices.
 
 **Goal:** The API, the processing worker and the document generator store and read every blob through the S3 API with `AWSSDK.S3`, so a customer can point Scrinium at any S3-compatible store. SeaweedFS stays the dev and default store, through its S3 gateway, with access keys. Blob keys are grouped per source file under a sharded prefix. The SeaweedFS filer client is gone.
 

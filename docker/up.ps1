@@ -28,6 +28,31 @@ $compose = Get-ComposeCommand
 Write-Host "Starting the stack with $($compose -join ' ') (first run downloads images)..." -ForegroundColor Cyan
 Invoke-Compose 'up', '-d', '--wait', '--wait-timeout', "$WaitTimeoutSeconds"
 
+# Blob storage: the apps never create their bucket (STOR-1), so the dev stack does. weed shell talks to the master
+# inside the container; right after a first start the filer may not have registered there yet, so try a few times.
+$storage = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'seaweedfs\s3.json') | ConvertFrom-Json
+$storageKeys = $storage.identities[0].credentials[0]
+function Invoke-WeedShell([string] $command) {
+  $weedArgs = @('compose', 'exec', '-T', 'seaweedfs', 'sh', '-c', "echo $command | weed shell -master=127.0.0.1:9333 2>&1")
+  Push-Location $script:RepoRoot
+  try { return (& $compose[0] @weedArgs) -join "`n" }
+  finally { Pop-Location }
+}
+$bucketPattern = '(?m)^\s*(>\s*)?scrinium\s'
+$bucketReady = $false
+for ($attempt = 1; $attempt -le 10 -and -not $bucketReady; $attempt++) {
+  $output = Invoke-WeedShell 's3.bucket.list'
+  if ($output -notmatch $bucketPattern) {
+    $created = Invoke-WeedShell 's3.bucket.create -name scrinium'
+    $output = Invoke-WeedShell 's3.bucket.list'
+  }
+  $bucketReady = $output -match $bucketPattern
+  if (-not $bucketReady) { Start-Sleep -Seconds 2 }
+}
+if (-not $bucketReady) {
+  throw "Creating the bucket 'scrinium' in SeaweedFS failed. weed shell said: $created $output"
+}
+
 $connectionString = "Host=localhost;Port=5432;Database=$($config.POSTGRES_DB);Username=$($config.POSTGRES_USER);Password=$($config.POSTGRES_PASSWORD)"
 
 # Create or update the database schema. dotnet-ef builds the API first, which fails while the API
@@ -61,6 +86,17 @@ if (-not $SkipUserSecrets) {
   }
   Write-Host 'User-secrets: ConnectionStrings:DefaultConnection set for Scrinium.API, Scrinium.Worker and Scrinium.Processing.' -ForegroundColor DarkGray
 
+  # The access keys of the dev store, from the file SeaweedFS reads them from. The Worker uses no blob storage.
+  foreach ($project in @('src\Scrinium.API', 'src\Scrinium.Processing')) {
+    foreach ($secret in @(@('Storage:S3:AccessKey', $storageKeys.accessKey), @('Storage:S3:SecretKey', $storageKeys.secretKey))) {
+      & dotnet user-secrets set $secret[0] $secret[1] --project (Join-Path $script:RepoRoot $project) | Out-Null
+      if ($LASTEXITCODE -ne 0) {
+        throw "Setting $($secret[0]) for $project failed."
+      }
+    }
+  }
+  Write-Host 'User-secrets: Storage:S3:AccessKey and SecretKey set for Scrinium.API and Scrinium.Processing.' -ForegroundColor DarkGray
+
   # The API reads each user's group ids from Keycloak's admin API as the realm's scrinium-membership client.
   $membershipSecret = $config.SCRINIUM_MEMBERSHIP_CLIENT_SECRET
   if ([string]::IsNullOrWhiteSpace($membershipSecret)) {
@@ -92,7 +128,8 @@ Write-Host "  pgAdmin     http://localhost:5050          (no login; server 'Scri
 Write-Host "  PostgreSQL  localhost:5432                 db '$($config.POSTGRES_DB)', user '$($config.POSTGRES_USER)'"
 Write-Host '  OpenSearch  http://localhost:9200/         index ''scrinium'' (created by the Worker; no login, dev only)'
 Write-Host '  Dashboards  http://localhost:5601/         OpenSearch Dashboards (Discover, Dev Tools; no login, dev only)'
-Write-Host '  SeaweedFS   http://localhost:8888/         filer   (master UI: http://localhost:9333)'
+Write-Host '  SeaweedFS   http://localhost:8333/         S3, bucket scrinium
+              http://localhost:8888/         filer, browse only   (master UI: http://localhost:9333)'
 Write-Host '  Gotenberg   http://localhost:3000/         Office/text to PDF (processing worker only)'
 Write-Host '  Tika        http://localhost:9998/         metadata and page text (processing worker only)'
 Write-Host "  Keycloak    http://localhost:8180/admin    admin '$($config.KEYCLOAK_ADMIN)', realm 'scrinium' (users 'admin' and 'user')"

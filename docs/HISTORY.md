@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-24: STOR-1 blob storage through S3
+
+Spec `docs/tasks/STOR-1.md`. Passed the full Definition of done, all 222 container tests, `docker/e2e-smoke.ps1` and the full UI live check (27 checks; the agent looked at the screenshots that show thumbnails, the result grid, a converted DOCX and System status). The dev stack was reset (`.\docker\down.ps1 -Volumes`, `.\docker\up.ps1`) because the blob keys changed.
+
+- [x] **STOR-1** ([spec](tasks/STOR-1.md)) Blob storage through the S3 API (D10) with `AWSSDK.S3` 4.0.104.12. **Keys:** `files/<shard>/<id>/source` and `…/<index>/<page|preview|thumbnail|ocrwords>` (`BlobKeyPrefix`, `SourceFileKeys`, `RenditionKeys`, `OcrWordsKeys`), made from the source file's id. **Service:** `IStorageService` is `PutBlobAsync`, `OpenBlobAsync`, `DeleteBlobAsync`; `UploadBlobAsync` and `BlobExistsAsync` are gone. `S3StorageService` maps every store or network failure to `HttpRequestException`; only `NoSuchKey` is "no blob", so a missing bucket or bad keys make the health check fail. The SDK also lets raw `HttpRequestException`, `IOException` and its timeout's cancellation through, so those are mapped too. Originals are now retried; the SDK's standard retries replace Polly (`Http:Resilience:Storage` is gone). **Settings:** `Storage:S3`, checked at startup; a blank `ServiceUrl` means AWS by region. **Dev stack:** SeaweedFS's S3 gateway on 8333 with access keys (`docker/seaweedfs/s3.json`); `up.ps1` creates the bucket and sets the user-secrets. **Also fixed:** the DocumentGenerator's no-command mode had crashed since POC-5b (`IAccessTagRepository` was not registered).
+
 ## 2026-12-23: PREF-1 preferences on the machine
 
 Spec `docs/tasks/PREF-1.md`. Passed the full Definition of done and the full UI live check (27 checks, the new `preferences` among them; `document-properties` timed out once waiting for the index and passed on rerun); the agent looked at the new screenshots. No container tests: nothing touches persistence, the outbox, OpenSearch or blob storage.

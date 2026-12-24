@@ -15,7 +15,7 @@ using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
 using Scrinium.Infrastructure.Services;
 using Scrinium.Infrastructure.Services.Processing;
-using Scrinium.Infrastructure.Storage.SeaweedFS;
+using Scrinium.Infrastructure.Storage.S3;
 using Scrinium.Ingestion;
 using Scrinium.Ingestion.Conversion;
 using Scrinium.Ingestion.Rendering;
@@ -46,42 +46,39 @@ public sealed class RealSplitterStorageTests
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
     byte[] pdf = SyntheticPdf.CreateDocument([["Real splitter " + Guid.NewGuid().ToString("N")], ["Page two"], ["Page three"]]);
 
-    using (HttpClient client = new() { BaseAddress = await _seaweedFs.FilerUrlAsync(ct) })
+    S3StorageService storage = await _seaweedFs.StorageAsync(ct);
+    Identity bundleId = await UploadAsync(database, storage, pdf, ct);
+    await ProcessAllAsync(database, storage, ct);
+
+    await using (ScriniumDbContext context = database.CreateContext())
     {
-      SeaweedFSStorageService storage = new(client);
-      Identity bundleId = await UploadAsync(database, storage, pdf, ct);
-      await ProcessAllAsync(database, storage, ct);
+      Assert.Equal(IngestionStage.Done, (await context.IngestionJobs.AsNoTracking().SingleAsync(j => j.BundleId == bundleId, ct)).Stage);
+      List<Sheet> sheets = await context.Sheets.AsNoTracking().Where(s => s.BundleId == bundleId).OrderBy(s => s.Position).ToListAsync(ct);
+      Assert.Equal([0, 1, 2], sheets.Select(s => s.SourceIndex));
+      Identity fileId = sheets[0].SourceFileId;
+      SourceFile file = await context.SourceFiles.AsNoTracking().SingleAsync(f => f.Id == fileId, ct);
+      Assert.Equal((SourceFileStatus.Ready, (int?)3), (file.Status, file.PageCount));
 
-      await using (ScriniumDbContext context = database.CreateContext())
+      for (int index = 0; index < 3; index++)
       {
-        Assert.Equal(IngestionStage.Done, (await context.IngestionJobs.AsNoTracking().SingleAsync(j => j.BundleId == bundleId, ct)).Stage);
-        List<Sheet> sheets = await context.Sheets.AsNoTracking().Where(s => s.BundleId == bundleId).OrderBy(s => s.Position).ToListAsync(ct);
-        Assert.Equal([0, 1, 2], sheets.Select(s => s.SourceIndex));
-        Identity fileId = sheets[0].SourceFileId;
-        SourceFile file = await context.SourceFiles.AsNoTracking().SingleAsync(f => f.Id == fileId, ct);
-        Assert.Equal((SourceFileStatus.Ready, (int?)3), (file.Status, file.PageCount));
-
-        for (int index = 0; index < 3; index++)
+        StoredBlob thumbnail = await storage.OpenBlobAsync(RenditionKeys.For(fileId, index, RenditionKind.Thumbnail), ct) ?? throw new InvalidOperationException("No thumbnail.");
+        await using (thumbnail.Content)
         {
-          StoredBlob thumbnail = await storage.OpenBlobAsync(RenditionKeys.For(fileId, index, RenditionKind.Thumbnail), ct) ?? throw new InvalidOperationException("No thumbnail.");
-          await using (thumbnail.Content)
-          {
-            Assert.Equal(ContentTypes.Jpeg, thumbnail.ContentType);
-            Assert.Equal([0xFF, 0xD8], (await ReadAllAsync(thumbnail.Content, ct))[..2]);
-          }
-
-          StoredBlob page = await storage.OpenBlobAsync(RenditionKeys.For(fileId, index, RenditionKind.Page), ct) ?? throw new InvalidOperationException("No page.");
-          await using (page.Content)
-          {
-            Assert.Equal(ContentTypes.Pdf, page.ContentType);
-            using (PdfPageRenderer onePage = PdfPageRenderer.Open(await ReadAllAsync(page.Content, ct)))
-            {
-              Assert.Equal(1, onePage.PageCount);
-            }
-          }
-
-          Assert.False(await storage.BlobExistsAsync(RenditionKeys.For(fileId, index, RenditionKind.Preview), ct));
+          Assert.Equal(ContentTypes.Jpeg, thumbnail.ContentType);
+          Assert.Equal([0xFF, 0xD8], (await ReadAllAsync(thumbnail.Content, ct))[..2]);
         }
+
+        StoredBlob page = await storage.OpenBlobAsync(RenditionKeys.For(fileId, index, RenditionKind.Page), ct) ?? throw new InvalidOperationException("No page.");
+        await using (page.Content)
+        {
+          Assert.Equal(ContentTypes.Pdf, page.ContentType);
+          using (PdfPageRenderer onePage = PdfPageRenderer.Open(await ReadAllAsync(page.Content, ct)))
+          {
+            Assert.Equal(1, onePage.PageCount);
+          }
+        }
+
+        Assert.Null(await storage.OpenBlobAsync(RenditionKeys.For(fileId, index, RenditionKind.Preview), ct));
       }
     }
   }
