@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Scrinium.Client.Api;
+using Scrinium.Client.Preferences;
 using Scrinium.Client.Viewing;
 
 namespace Scrinium.Client.ViewModels;
@@ -12,7 +13,7 @@ namespace Scrinium.Client.ViewModels;
 /// PDF. The next pages and the previous one are fetched in the background and kept in the document's
 /// own small cache, so every open document keeps its own page, cache and thumbnails. Its view (UI-18)
 /// is kept per tab too: the page box, zoom, rotation, find in the document with its marks in the page
-/// strip, the strip's toggle and Show OCR text (VIEW-2). The strip's thumbnails load only while on
+/// strip, its panels (UI-38) and Show OCR text (VIEW-2). The strip's thumbnails load only while on
 /// screen. Closing the document (<see cref="Dispose"/>) cancels everything it still loads.
 /// </summary>
 public sealed partial class DocumentViewModel : ObservableObject, IDisposable
@@ -98,17 +99,23 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     Zoom = zoom ?? ZoomOption.FitWidth;
     Inspector = new InspectorViewModel(apiClient, bundleId);
     Inspector.PropertyChanged += OnInspectorPropertyChanged;
+    PagesPanel.PropertyChanged += OnPagesPanelChanged;
+    DetailsPanel.PropertyChanged += OnDetailsPanelChanged;
+    PagesPanel.Restore(LocalPreferences.Default.PageStripPinned);
+    DetailsPanel.Restore(LocalPreferences.Default.InspectorPinned);
   }
 
   /// <summary>The document's inspector (UI-14): facts, file metadata, the page's text and an access summary.</summary>
   public InspectorViewModel Inspector { get; }
 
   /// <summary>
-  /// <c>true</c> while the inspector is shown beside the page (the toolbar's details toggle). The
-  /// workspace keeps it the same in every open document.
+  /// The Details panel (the inspector; the toolbar's details toggle). Open or closed is this document's own; the
+  /// workspace keeps its pin the same in every open document (UI-38).
   /// </summary>
-  [ObservableProperty]
-  public partial bool IsInspectorOpen { get; set; }
+  public SidePanelState DetailsPanel { get; } = new();
+
+  /// <summary>The Pages panel (the page strip and its toggle), shared as <see cref="DetailsPanel"/> is.</summary>
+  public SidePanelState PagesPanel { get; } = new();
 
   /// <summary>The full title for the tab's tooltip: the display title once the facts arrive, else <see cref="Title"/>.</summary>
   [ObservableProperty]
@@ -161,10 +168,6 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
 
   /// <summary>Fetches the strip's thumbnails while they are on screen (tests wait on it).</summary>
   public ResultThumbnailLoader ThumbnailLoader => _thumbnailLoader;
-
-  /// <summary><c>true</c> while the page strip is shown (its toggle; kept per tab).</summary>
-  [ObservableProperty]
-  public partial bool IsStripOpen { get; set; } = true;
 
   /// <summary>The page box: the current page's number, or what the user is typing (see <see cref="GoToPageBoxAsync"/>).</summary>
   [ObservableProperty]
@@ -768,9 +771,47 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
     return -1;
   }
 
-  partial void OnIsInspectorOpenChanged(bool value)
+  /// <summary>
+  /// A click elsewhere (UI-38): closes this document's flyout. Details stays open while an edit in it isn't finished
+  /// (<see cref="DocumentPropertiesViewModel.HasUnfinishedEdit"/>).
+  /// </summary>
+  public void DismissFlyouts()
   {
-    Inspector.IsActive = value;
+    PagesPanel.Dismiss();
+    if (!Inspector.Properties.HasUnfinishedEdit)
+    {
+      DetailsPanel.Dismiss();
+    }
+  }
+
+  /// <summary>Closes this document's flyout whatever happens in it: Escape, or the document is no longer shown.</summary>
+  /// <returns><c>true</c> when a flyout was closed.</returns>
+  public bool CloseFlyouts() => PagesPanel.Dismiss() | DetailsPanel.Dismiss();
+
+  // At most one flyout is open per document.
+  private void OnPagesPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName == nameof(SidePanelState.IsFlyout) && PagesPanel.IsFlyout)
+    {
+      DetailsPanel.Dismiss();
+    }
+  }
+
+  private void OnDetailsPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName == nameof(SidePanelState.IsFlyout) && DetailsPanel.IsFlyout)
+    {
+      PagesPanel.Dismiss();
+    }
+    else if (e.PropertyName == nameof(SidePanelState.IsOpen))
+    {
+      Inspector.IsActive = DetailsPanel.IsOpen;
+      if (!DetailsPanel.IsOpen && Inspector.Properties.Notice.IsOpen)
+      {
+        // The notice's question can't be answered in a closed panel: nothing changes.
+        Inspector.Properties.Notice.CancelCommand.Execute(null);
+      }
+    }
   }
 
   private void OnInspectorPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

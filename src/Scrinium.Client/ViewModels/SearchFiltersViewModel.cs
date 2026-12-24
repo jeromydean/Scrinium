@@ -87,9 +87,8 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// <summary>Raised when "Show all" (tags) or "Show more" (uploaders) was switched: the counts must be asked again with the new limits.</summary>
   public event EventHandler? FacetLimitsChanged;
 
-  /// <summary><c>true</c> while the filter panel is shown (the default). Hiding it keeps the filters.</summary>
-  [ObservableProperty]
-  public partial bool IsOpen { get; set; } = true;
+  /// <summary>Whether the filter panel is open, and docked or over the results (UI-38). Closing it keeps the filters.</summary>
+  public SidePanelState Panel { get; } = new();
 
   /// <summary>
   /// <c>true</c> when the file name, author or document number text changed since the filters were

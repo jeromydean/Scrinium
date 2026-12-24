@@ -10,6 +10,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- The exe's icon (UI-12), made from assets/logo_square.png. -->
     <ApplicationIcon>Assets\scrinium.ico</ApplicationIcon>
+    <!-- LibraryImport (Views/NativeKeyboard.cs) generates unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

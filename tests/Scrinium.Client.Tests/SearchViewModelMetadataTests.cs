@@ -52,17 +52,17 @@ public sealed class SearchViewModelMetadataTests
     FakeTimeProvider time = new();
     SearchViewModel viewModel = new(api.Object, time, new MetadataLists(api.Object, time), TestPreferences.Service());
 
-    viewModel.Filters.IsOpen = false;
-    viewModel.Filters.IsOpen = true;
+    viewModel.Filters.Panel.IsOpen = false;
+    viewModel.Filters.Panel.IsOpen = true;
     await viewModel.PendingListRefresh;
-    viewModel.Filters.IsOpen = false;
-    viewModel.Filters.IsOpen = true;
+    viewModel.Filters.Panel.IsOpen = false;
+    viewModel.Filters.Panel.IsOpen = true;
     await viewModel.PendingListRefresh;
     api.Verify(a => a.GetTagsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
 
     time.Advance(MetadataLists.RefreshInterval);
-    viewModel.Filters.IsOpen = false;
-    viewModel.Filters.IsOpen = true;
+    viewModel.Filters.Panel.IsOpen = false;
+    viewModel.Filters.Panel.IsOpen = true;
     await viewModel.PendingListRefresh;
     api.Verify(a => a.GetTagsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
   }

@@ -62,6 +62,9 @@ public sealed partial class MainWindow : Window
 
     // Tunnel: the window's keys work wherever the focus is, before a focused control can take them.
     AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+
+    // Bubble: Escape closes a flyout (UI-38) unless the focused control had its own use for the key.
+    AddHandler(KeyDownEvent, OnUnhandledKeyDown, RoutingStrategies.Bubble);
     TrackPointer(this);
   }
 
@@ -237,6 +240,29 @@ public sealed partial class MainWindow : Window
     HandleShellKey(e);
   }
 
+  private void OnUnhandledKeyDown(object? sender, KeyEventArgs e)
+  {
+    if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || ViewModel is not { } viewModel)
+    {
+      return;
+    }
+
+    if (_searchView.CloseFilterFlyout())
+    {
+      e.Handled = true;
+    }
+    else if (viewModel.Documents.CloseFlyouts())
+    {
+      // The focus was outside the document, e.g. in the search box.
+      if (viewModel.Documents.ActiveDocument is { } document && _sync?.TabOf(document)?.View is DocumentTabView view)
+      {
+        view.FocusViewer();
+      }
+
+      e.Handled = true;
+    }
+  }
+
   private void HandleShellKey(KeyEventArgs e)
   {
     if (IsFocusSearchGesture(e.Key, e.KeyModifiers) && TopBarArea.FocusSearchBox())
@@ -351,6 +377,7 @@ public sealed partial class MainWindow : Window
     host.RequestedThemeVariant = RequestedThemeVariant;
     host.Bind(TitleProperty, new Binding("FocusedDockable.Title") { Converter = FloatingTitleConverter, TargetNullValue = FloatingWindowTitle(null) });
     host.AddHandler(KeyDownEvent, OnFloatingWindowKeyDown, RoutingStrategies.Tunnel);
+    host.AddHandler(KeyDownEvent, OnUnhandledKeyDown, RoutingStrategies.Bubble);
     TrackPointer(host);
     host.Closed += OnFloatingWindowClosed;
   }
@@ -360,6 +387,7 @@ public sealed partial class MainWindow : Window
     if (sender is HostWindow host)
     {
       host.RemoveHandler(KeyDownEvent, OnFloatingWindowKeyDown);
+      host.RemoveHandler(KeyDownEvent, OnUnhandledKeyDown);
       host.RemoveHandler(PointerPressedEvent, OnAnyPointerPressed);
       host.RemoveHandler(PointerReleasedEvent, OnAnyPointerReleased);
       host.Closed -= OnFloatingWindowClosed;

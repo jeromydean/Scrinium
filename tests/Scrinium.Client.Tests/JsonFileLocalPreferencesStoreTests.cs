@@ -74,7 +74,7 @@ public sealed class JsonFileLocalPreferencesStoreTests : IDisposable
   [Fact]
   public async Task SaveAsyncThenLoad_EveryField_RoundTrips()
   {
-    LocalPreferences saved = new(ResultView.Table, ThemePreference.Dark, SearchSortField.Title, true, ViewerZoom.ActualSize, false, true);
+    LocalPreferences saved = new(ResultView.Table, ThemePreference.Dark, SearchSortField.Title, true, ViewerZoom.ActualSize, true, true, false);
 
     await Store().SaveAsync(saved, TestContext.Current.CancellationToken);
 
@@ -89,7 +89,7 @@ public sealed class JsonFileLocalPreferencesStoreTests : IDisposable
     string json = await File.ReadAllTextAsync(FilePath, TestContext.Current.CancellationToken);
     Assert.Contains("\"theme\": \"Light\"", json, StringComparison.Ordinal);
     Assert.Contains("\"defaultZoom\": \"FitPage\"", json, StringComparison.Ordinal);
-    Assert.Contains("\"filterPanelOpen\": true", json, StringComparison.Ordinal);
+    Assert.Contains("\"pageStripPinned\": true", json, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -124,13 +124,37 @@ public sealed class JsonFileLocalPreferencesStoreTests : IDisposable
   }
 
   [Theory]
-  [InlineData("""{"inspectorOpen":"true","filterPanelOpen":false}""")]
-  [InlineData("""{"inspectorOpen":1,"filterPanelOpen":false}""")]
+  [InlineData("""{"inspectorPinned":"true","filterPanelPinned":true}""")]
+  [InlineData("""{"inspectorPinned":1,"filterPanelPinned":true}""")]
   public async Task Load_BoolNotJsonTrueOrFalse_IsRejected(string content)
   {
     await WriteAsync(content);
 
-    Assert.Equal(new LocalPreferences(FilterPanelOpen: false), Store().Load());
+    Assert.Equal(new LocalPreferences(FilterPanelPinned: true), Store().Load());
+  }
+
+  // UI-38: only Pages is pinned on a first start.
+  [Fact]
+  public void Load_NoFile_PinsOnlyThePageStrip()
+  {
+    LocalPreferences loaded = Store().Load();
+
+    Assert.True(loaded.PageStripPinned);
+    Assert.False(loaded.FilterPanelPinned);
+    Assert.False(loaded.InspectorPinned);
+  }
+
+  [Theory]
+  [InlineData("""{"filterPanelPinned":true}""", true, false, true)]
+  [InlineData("""{"inspectorPinned":true}""", false, true, true)]
+  [InlineData("""{"pageStripPinned":false}""", false, false, false)]
+  [InlineData("""{"pageStripPinned":"no"}""", false, false, true)]
+  [InlineData("""{"filterPanelPinned":1}""", false, false, true)]
+  public async Task Load_OnePin_ReadsItAndFallsBackWhenInvalid(string content, bool filters, bool inspector, bool pages)
+  {
+    await WriteAsync(content);
+
+    Assert.Equal(new LocalPreferences(FilterPanelPinned: filters, InspectorPinned: inspector, PageStripPinned: pages), Store().Load());
   }
 
   [Fact]

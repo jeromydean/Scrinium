@@ -21,7 +21,8 @@ namespace Scrinium.Desktop.Views.Documents;
 /// commands, sends Escape back to the search tab, handles Enter in the page box (shaking it when the
 /// page doesn't exist) and the find box's keys, tells the document which strip entries are on screen
 /// and what the page viewer reported, and keeps the current thumbnail in view. In a narrow pane (side
-/// by side, UI-19) it switches the toolbar to its compact form and opens and closes its find row.
+/// by side, UI-19) it switches the toolbar to its compact form and opens and closes its find row. It keeps Pages and
+/// Details in the layout while they are pinned and otherwise in popups over the page (UI-38).
 /// </summary>
 public sealed partial class DocumentTabView : UserControl
 {
@@ -31,6 +32,14 @@ public sealed partial class DocumentTabView : UserControl
   // The compact toolbar's find row was opened (its button or Ctrl+F) and not closed since.
   private bool _findRowOpen;
 
+  // Presses elsewhere while Pages or Details is a flyout, and which panel was one when last looked at (UI-38).
+  private OutsidePressWatcher? _pagesOutsidePress;
+  private OutsidePressWatcher? _detailsOutsidePress;
+  private PanelsShown _shown;
+
+  // Which panels are shown, and how.
+  private readonly record struct PanelsShown(bool PagesFlyout, bool PagesDocked, bool DetailsFlyout, bool DetailsDocked);
+
   /// <summary>Creates an empty view (XAML previewer only).</summary>
   public DocumentTabView()
   {
@@ -38,6 +47,11 @@ public sealed partial class DocumentTabView : UserControl
     ViewerPanel.KeyDown += OnViewerKeyDown;
     PageView.PageKeyPressed += OnPageKeyPressed;
     PageView.PageInfoReported += OnPageInfoReported;
+    PageView.PagePressed += OnPagePressed;
+    PageArea.SizeChanged += (_, _) => UpdateFlyoutSizes();
+
+    // Also from the pickers opened from Details: the event goes on from a popup to the control that opened it.
+    Inspector.AddHandler(GotFocusEvent, OnInspectorGotFocus, RoutingStrategies.Bubble, handledEventsToo: true);
     PageArea.PointerWheelChanged += OnPageWheel;
     ThumbnailList.ContainerPrepared += OnThumbnailPrepared;
     ThumbnailList.ContainerClearing += OnThumbnailClearing;
@@ -85,8 +99,134 @@ public sealed partial class DocumentTabView : UserControl
     PageView.WebViewFactory = webViewFactory;
     DataContext = document;
     document.PropertyChanged += OnDocumentPropertyChanged;
-    UpdateInspectorColumn();
+
+    // Set here and not inherited, so moving a panel between its places doesn't empty it.
+    PageStrip.DataContext = document;
+    Inspector.DataContext = document.Inspector;
+    Inspector.DetailsPinButton.Panel = document.DetailsPanel;
+    document.PagesPanel.PropertyChanged += OnPanelChanged;
+    document.DetailsPanel.PropertyChanged += OnPanelChanged;
+    _pagesOutsidePress = new OutsidePressWatcher(PageStrip, document.PagesPanel, document.DismissFlyouts);
+    _detailsOutsidePress = new OutsidePressWatcher(Inspector, document.DetailsPanel, document.DismissFlyouts);
+    UpdatePanels();
   }
+
+  /// <summary>The page strip's width.</summary>
+  public const double StripWidth = 132;
+
+  // The clear strip at a flyout's inner edge that its shadow is drawn in; as the XAML's padding.
+  private const double ShadowWidth = 16;
+
+  // The focus rules (UI-38): opening Details as a flyout moves the focus into it; Pages never takes the focus, so the page
+  // keys keep working. A toggle closing a flyout moves the focus to the page. Pinning leaves the focus on the pin.
+  private void OnPanelChanged(object? sender, PropertyChangedEventArgs e)
+  {
+    if (_document is null)
+    {
+      return;
+    }
+
+    PanelsShown before = _shown;
+    bool detailsHadFocus = Inspector.IsKeyboardFocusWithin;
+    UpdatePanels();
+    if (_shown == before)
+    {
+      return;
+    }
+
+    if (_shown.PagesFlyout && !before.PagesFlyout)
+    {
+      ShowCurrentThumbnail();
+    }
+
+    if (_shown.DetailsFlyout && !before.DetailsFlyout && !before.DetailsDocked)
+    {
+      Dispatcher.UIThread.Post(() => Inspector.Focus(), DispatcherPriority.Input);
+    }
+    else if (detailsHadFocus && ((_shown.DetailsFlyout && before.DetailsDocked) || (_shown.DetailsDocked && before.DetailsFlyout)))
+    {
+      Dispatcher.UIThread.Post(() => Inspector.DetailsPinButton.Focus(), DispatcherPriority.Input);
+    }
+
+    bool closed = (before.PagesFlyout && !_document.PagesPanel.IsOpen) || (before.DetailsFlyout && !_document.DetailsPanel.IsOpen);
+    if (closed)
+    {
+      // Looked at when it runs, not now: a closing popup gives the focus back to its toggle for a moment, also when the
+      // press that closed it is on another button, and taking the focus from that button would cancel its click.
+      SidePanelState panel = before.PagesFlyout ? _document.PagesPanel : _document.DetailsPanel;
+      Dispatcher.UIThread.Post(() => FocusViewerFromToggle(panel), DispatcherPriority.Input);
+    }
+  }
+
+  private void FocusViewerFromToggle(SidePanelState panel)
+  {
+    if (SidePanel.IsToggleFocused(this, panel))
+    {
+      FocusViewer();
+    }
+  }
+
+  // Puts each panel where it belongs and shows it. A popup closes before its panel leaves it, and opens after.
+  private void UpdatePanels()
+  {
+    if (_document is not { } document)
+    {
+      return;
+    }
+
+    SidePanelState pages = document.PagesPanel;
+    SidePanelState details = document.DetailsPanel;
+    PagesFlyout.IsOpen &= pages.IsFlyout;
+    DetailsFlyout.IsOpen &= details.IsFlyout;
+    Place(PageStrip, pages, PagesDock, PagesFlyoutHost);
+    Place(Inspector, details, DetailsDock, DetailsFlyoutHost);
+    UpdateInspectorColumn();
+    UpdateFlyoutSizes();
+    PagesFlyout.IsOpen = pages.IsFlyout;
+    DetailsFlyout.IsOpen = details.IsFlyout;
+    _pagesOutsidePress?.Update();
+    _detailsOutsidePress?.Update();
+    _shown = new PanelsShown(pages.IsFlyout, pages.IsDocked, details.IsFlyout, details.IsDocked);
+  }
+
+  private static void Place(Control panel, SidePanelState state, Decorator dock, Decorator flyout)
+  {
+    (Decorator to, Decorator from) = state.DocksWhenOpen ? (dock, flyout) : (flyout, dock);
+    if (!ReferenceEquals(to.Child, panel))
+    {
+      from.Child = null;
+      to.Child = panel;
+    }
+
+    panel.IsVisible = state.IsOpen;
+  }
+
+  // A flyout is as tall as the page area; Details has the width the splitter last gave it.
+  private void UpdateFlyoutSizes()
+  {
+    Size area = PageArea.Bounds.Size;
+    PagesFlyoutArea.Height = area.Height;
+    PagesFlyoutArea.Width = SidePanel.FlyoutWidth(StripWidth, area.Width) + ShadowWidth;
+    DetailsFlyoutArea.Height = area.Height;
+    DetailsFlyoutArea.Width = SidePanel.FlyoutWidth(_inspectorWidth, area.Width) + ShadowWidth;
+  }
+
+  // An open popup must not outlive its view: the tab was switched, split or floated.
+  protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+  {
+    base.OnDetachedFromVisualTree(e);
+    _document?.CloseFlyouts();
+  }
+
+  private void OnInspectorGotFocus(object? sender, RoutedEventArgs e)
+  {
+    if (e.Source is Control focused)
+    {
+      NativeKeyboard.TakeFromPage(focused);
+    }
+  }
+
+  private void OnPagePressed(object? sender, EventArgs e) => _workspace?.ReportPagePressed();
 
   /// <summary>The inspector's width when it opens (UI-14); the splitter changes it between <see cref="InspectorMinWidth"/> and <see cref="InspectorMaxWidth"/>.</summary>
   public const double InspectorWidth = 380;
@@ -112,7 +252,7 @@ public sealed partial class DocumentTabView : UserControl
       _inspectorWidth = column.Width.Value;
     }
 
-    bool open = _document?.IsInspectorOpen == true;
+    bool open = _document?.DetailsPanel.IsDocked == true;
     column.MinWidth = open ? InspectorMinWidth : 0;
     column.MaxWidth = open ? InspectorMaxWidth : double.PositiveInfinity;
     column.Width = new GridLength(open ? _inspectorWidth : 0);
@@ -226,7 +366,13 @@ public sealed partial class DocumentTabView : UserControl
     if (_document is not null)
     {
       _document.PropertyChanged -= OnDocumentPropertyChanged;
+      _document.PagesPanel.PropertyChanged -= OnPanelChanged;
+      _document.DetailsPanel.PropertyChanged -= OnPanelChanged;
     }
+
+    _pagesOutsidePress?.Stop();
+    _detailsOutsidePress?.Stop();
+    PageView.PagePressed -= OnPagePressed;
 
     PageView.PageInfoReported -= OnPageInfoReported;
 
@@ -240,6 +386,17 @@ public sealed partial class DocumentTabView : UserControl
     // In the page box and the find box, the arrows, Home and End edit the text; Escape leaves the box.
     if (e.Source is TextBox && action is ViewerKeyAction.Previous or ViewerKeyAction.Next or ViewerKeyAction.First or ViewerKeyAction.Last)
     {
+      return;
+    }
+
+    // UI-38: Escape closes a picker opened from Details first, then the flyout, also from a text box in it. The page box
+    // and the find box keep their own Escape.
+    if (action == ViewerKeyAction.BackToSearch
+      && !ReferenceEquals(e.Source, PageBox)
+      && !ReferenceEquals(e.Source, FindInDocumentBox)
+      && (CloseDetailsPicker() || CloseFlyouts()))
+    {
+      e.Handled = true;
       return;
     }
 
@@ -366,6 +523,33 @@ public sealed partial class DocumentTabView : UserControl
     Run(ViewerKeys.FromBrowserKey(e.Key));
   }
 
+  // A picker over the Details flyout: Escape only closes the picker. Docked, Escape works as it always did.
+  private bool CloseDetailsPicker()
+  {
+    if (_document is not { DetailsPanel.IsFlyout: true, Inspector.Properties: { } properties } || !(properties.IsTypePickerOpen || properties.IsTagPickerOpen))
+    {
+      return false;
+    }
+
+    properties.IsTypePickerOpen = false;
+    properties.IsTagPickerOpen = false;
+    Inspector.Focus();
+    return true;
+  }
+
+  /// <summary>Closes the document's flyout, if one is open, and moves the focus to the page (Escape, UI-38).</summary>
+  /// <returns><c>true</c> when a flyout was closed.</returns>
+  public bool CloseFlyouts()
+  {
+    if (_document?.CloseFlyouts() != true)
+    {
+      return false;
+    }
+
+    FocusViewer();
+    return true;
+  }
+
   private bool Run(ViewerKeyAction action)
   {
     if (_document is null || _workspace is null)
@@ -375,6 +559,11 @@ public sealed partial class DocumentTabView : UserControl
 
     if (action == ViewerKeyAction.BackToSearch)
     {
+      if (CloseFlyouts())
+      {
+        return true;
+      }
+
       _workspace.ActivateSearch();
       return true;
     }
@@ -421,15 +610,15 @@ public sealed partial class DocumentTabView : UserControl
       return;
     }
 
-    if (e.PropertyName == nameof(DocumentViewModel.IsInspectorOpen))
+    if (e.PropertyName == nameof(DocumentViewModel.CurrentIndex))
     {
-      UpdateInspectorColumn();
-      return;
+      ShowCurrentThumbnail();
     }
+  }
 
-    if (e.PropertyName != nameof(DocumentViewModel.CurrentIndex)
-      || _document is null
-      || _document.CurrentIndex >= _document.Thumbnails.Count)
+  private void ShowCurrentThumbnail()
+  {
+    if (_document is null || _document.CurrentIndex >= _document.Thumbnails.Count)
     {
       return;
     }

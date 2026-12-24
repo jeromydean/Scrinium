@@ -836,8 +836,9 @@
         </Panel>
       </DockPanel>
     </DockPanel>
-    <!-- UI-19: the narrow search's filter panel, over the results; the code-behind moves it here. -->
-    <Border x:Name="NarrowFilterHost"
+    <!-- UI-38: the filter panel while it isn't pinned, or the search is narrow (UI-19), over the results; the code-behind
+         moves it here. -->
+    <Border x:Name="FilterFlyoutHost"
             HorizontalAlignment="Left"
             IsVisible="False"
             BoxShadow="4 0 16 0 #33000000" />

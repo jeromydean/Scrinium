@@ -86,7 +86,7 @@ public sealed class DocumentViewModelViewTests : IDisposable
     Assert.Equal(ZoomOption.FitWidth, _viewer.Zoom);
     Assert.Equal(PageViewState.Default, _viewer.View);
     Assert.Equal(0, _viewer.Rotation);
-    Assert.True(_viewer.IsStripOpen);
+    Assert.True(_viewer.PagesPanel.IsOpen);
   }
 
   [Fact]

@@ -23,8 +23,9 @@ public sealed partial class JsonFileLocalPreferencesStore : ILocalPreferencesSto
   private const string DefaultSortFieldProperty = "defaultSortField";
   private const string DefaultSortDescendingProperty = "defaultSortDescending";
   private const string DefaultZoomProperty = "defaultZoom";
-  private const string FilterPanelOpenProperty = "filterPanelOpen";
-  private const string InspectorOpenProperty = "inspectorOpen";
+  private const string FilterPanelPinnedProperty = "filterPanelPinned";
+  private const string InspectorPinnedProperty = "inspectorPinned";
+  private const string PageStripPinnedProperty = "pageStripPinned";
 
   private readonly string _filePath;
   private readonly ILogger<JsonFileLocalPreferencesStore> _logger;
@@ -80,8 +81,9 @@ public sealed partial class JsonFileLocalPreferencesStore : ILocalPreferencesSto
         ReadEnum(root, DefaultSortFieldProperty, defaults.DefaultSortField, invalid),
         ReadBool(root, DefaultSortDescendingProperty, defaults.DefaultSortDescending, invalid),
         ReadEnum(root, DefaultZoomProperty, defaults.DefaultZoom, invalid),
-        ReadBool(root, FilterPanelOpenProperty, defaults.FilterPanelOpen, invalid),
-        ReadBool(root, InspectorOpenProperty, defaults.InspectorOpen, invalid));
+        ReadBool(root, FilterPanelPinnedProperty, defaults.FilterPanelPinned, invalid),
+        ReadBool(root, InspectorPinnedProperty, defaults.InspectorPinned, invalid),
+        ReadBool(root, PageStripPinnedProperty, defaults.PageStripPinned, invalid));
       if (invalid.Count > 0)
       {
         LogInvalidProperties(_logger, _filePath, string.Join(", ", invalid));

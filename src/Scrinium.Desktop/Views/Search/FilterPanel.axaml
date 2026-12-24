@@ -6,7 +6,8 @@
      0 fainter, still clickable) from the facets request, "Routed to me (7)", the uploads histogram under
      Uploaded, Uploaded by ("Me" first, then the top uploaders), "Show all"/"Show more" under Tags and
      Uploaded by, and "Counts unavailable" when the counts failed. Each CheckBox's Content stays its label;
-     the count is a separate TextBlock laid over its right end. -->
+     the count is a separate TextBlock laid over its right end. UI-38: the pin docks the panel beside the results;
+     unpinned it lies over them (SearchView.axaml.cs moves it). -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Scrinium.Client.ViewModels"
@@ -15,7 +16,9 @@
              xmlns:planned="using:Scrinium.Client.Planned"
              xmlns:search="using:Scrinium.Desktop.Views.Search"
              x:Class="Scrinium.Desktop.Views.Search.FilterPanel"
-             x:DataType="vm:MainWindowViewModel">
+             x:DataType="vm:MainWindowViewModel"
+             Focusable="True"
+             FocusAdorner="{x:Null}">
   <UserControl.Styles>
     <Style Selector="TextBlock.label">
       <Setter Property="Margin" Value="0,0,0,6" />
@@ -38,11 +41,11 @@
           Background="{DynamicResource ScCardBackgroundBrush}"
           BorderBrush="{DynamicResource ScCardBorderBrush}"
           BorderThickness="0,0,1,0"
-          IsVisible="{Binding Search.Filters.IsOpen}"
+          IsVisible="{Binding Search.Filters.Panel.IsOpen}"
           IsEnabled="{Binding CanUseDocuments}">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="16,14" Spacing="18">
-        <Grid ColumnDefinitions="*,Auto">
+        <Grid ColumnDefinitions="*,Auto,Auto">
           <TextBlock Classes="h2" Text="Refine" VerticalAlignment="Center" />
           <Button x:Name="ClearFiltersButton"
                   Grid.Column="1"
@@ -50,6 +53,7 @@
                   Content="Clear all"
                   Command="{Binding Search.ClearFiltersCommand}"
                   AutomationProperties.Name="Clear all filters" />
+          <views:PanelPinButton x:Name="FilterPinButton" Grid.Column="2" Margin="4,0,-6,0" VerticalAlignment="Center" Panel="{Binding Search.Filters.Panel}" />
         </Grid>
 
         <TextBlock x:Name="FacetsUnavailable"

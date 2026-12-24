@@ -28,7 +28,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 2, count: 2);
     AnswerLists(apiClient);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, pinFilters: true);
     try
     {
       await SignInWithListsAsync(viewModel);
@@ -57,7 +57,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 2, count: 2);
     AnswerLists(apiClient);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, pinFilters: true);
     try
     {
       await SignInWithListsAsync(viewModel);
@@ -85,7 +85,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     AnswerLists(apiClient);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       await SignInWithListsAsync(viewModel);
@@ -106,7 +106,7 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -127,7 +127,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerLists(apiClient);
     AnswerSearchWith(apiClient, PropertiesHit(10423, "Office lease", ContractType, FinanceTag), PropertiesHit(10431, null, null));
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       await SignInWithListsAsync(viewModel);
@@ -161,7 +161,7 @@ public sealed partial class MainWindowTests
       PropertiesHit(10423, "Office lease, 14 Harbor Street", ContractType, FinanceTag, LegalTag),
       PropertiesHit(10431, "December rent", InvoiceType, FinanceTag),
       PropertiesHit(10440, null, null));
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       await SignInWithListsAsync(viewModel);

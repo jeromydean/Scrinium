@@ -66,6 +66,9 @@ A different hash means a newer release. It is fine if the check with the test do
 - `WebFontCollection` must be created inside `ConfigureFonts`; earlier, Avalonia's platform isn't there yet. Don't use `$Default` in the default font family: it calls itself without end.
 - Don't move an iframe in the document, and don't link the viewer's files into `wwwroot` (LATER-3, "Tried and rejected").
 - Stop a running host before building, or its files are locked.
+- Pages and Details are `Popup`s over the page (UI-38). `PageOverlays` cuts the hole for them through `OverlayPopupHost`; cover it with a test. Each popup is 16 px wider than its panel, for the shadow. A press in the iframe must reach the app as the `pointer` message. The three pins are part of `LocalPreferences`, which `BrowserPreferencesStore` saves whole.
+- `NativeKeyboard` (UI-38) is Windows only and does nothing in the browser. Check that typing in the title works after a click in the iframe, which can keep the keyboard focus the same way.
+- `Scrinium.Desktop` sets `AllowUnsafeBlocks` for `NativeKeyboard`'s `LibraryImport`; `Scrinium.UI` needs it only if that file moves there.
 
 ## Out of scope
 

@@ -62,13 +62,13 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 3, count: 3);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       window.Width = 1100;
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 3);
-      Assert.True(viewModel.Search.Filters.IsOpen);
+      Assert.True(viewModel.Search.Filters.Panel.IsDocked);
 
       foreach (string name in new[] { "ListViewButton", "TableViewButton", "GridViewButton", "SortBox" })
       {
@@ -180,7 +180,8 @@ public sealed partial class MainWindowTests
       Assert.Equal("Alex Morgan", ((TextBlock)Named(row, "TableAuthorCell")).Text);
       Assert.Equal("Contract", ((TextBlock)Named(row, "TableDocumentTypeCell")).Text);
 
-      // At the window's minimum width with the filter panel open, Author gives way.
+      // At the window's minimum width with the filter panel docked, Author gives way.
+      viewModel.Search.Filters.Panel.TogglePin();
       window.Width = 1100;
       Dispatcher.UIThread.RunJobs();
       Assert.False(Find<Control>(window, "SortByAuthorHeader").IsEffectivelyVisible);
@@ -188,7 +189,7 @@ public sealed partial class MainWindowTests
       Assert.True(Find<Control>(window, "DocumentTypeHeader").IsEffectivelyVisible);
 
       // With the preview open beside the table, Document type gives way too.
-      viewModel.Search.Filters.IsOpen = false;
+      viewModel.Search.Filters.Panel.Toggle();
       Click(window, Named(row, "TableTitle"));
       await WaitForAsync(() => viewModel.Search.Preview.IsOpen && !viewModel.Search.Preview.IsLoading);
       Assert.False(Find<Control>(window, "DocumentTypeHeader").IsEffectivelyVisible);
@@ -360,7 +361,6 @@ public sealed partial class MainWindowTests
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 6);
-      viewModel.Search.Filters.IsOpen = false;
       Click(window, Named(ResultIn(window, "ResultsTable", 0), "TableTitle"));
       await WaitForAsync(() => viewModel.Search.Preview.IsOpen && !viewModel.Search.Preview.IsLoading);
       List<string> paths = [ViewCapture.SavePng(window, "result-views-table-light")];
@@ -379,7 +379,7 @@ public sealed partial class MainWindowTests
 
       window.RequestedThemeVariant = ThemeVariant.Light;
       Click(window, Find<RadioButton>(window, "TableViewButton"));
-      viewModel.Search.Filters.IsOpen = true;
+      viewModel.Search.Filters.Panel.TogglePin();
       window.Width = 1100;
       Dispatcher.UIThread.RunJobs();
       paths.Add(ViewCapture.SavePng(window, "result-views-table-1100"));

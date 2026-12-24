@@ -74,7 +74,7 @@ public sealed class DockingWebViewCheck : ILiveCheck
     // Switch to the first document's tab.
     if (OperatingSystem.IsWindows())
     {
-      await ClickAsync(Center(TabItem(firstTab)));
+      await RealInput.ClickAsync(RealInput.Center(TabItem(firstTab)));
     }
     else
     {
@@ -88,7 +88,7 @@ public sealed class DockingWebViewCheck : ILiveCheck
     Button railProcessing = session.Find<Button>("RailProcessing");
     if (OperatingSystem.IsWindows())
     {
-      await ClickAsync(Center(railProcessing));
+      await RealInput.ClickAsync(RealInput.Center(railProcessing));
     }
     else
     {
@@ -113,7 +113,7 @@ public sealed class DockingWebViewCheck : ILiveCheck
     // Split: the second document's tab to the right edge of the pane.
     if (OperatingSystem.IsWindows())
     {
-      await DragAsync(Center(TabItem(secondTab)), DragPoints.RightEdge(ScreenRect(PaneOf(firstTab)), 24), () => CaptureDragGuideAsync(session, ct));
+      await RealInput.DragAsync(RealInput.Center(TabItem(secondTab)), DragPoints.RightEdge(RealInput.ScreenRect(PaneOf(firstTab)), 24), () => CaptureDragGuideAsync(session, ct));
     }
     else
     {
@@ -127,9 +127,9 @@ public sealed class DockingWebViewCheck : ILiveCheck
     if (OperatingSystem.IsWindows())
     {
       Screen screen = window.Screens.ScreenFromWindow(window) ?? throw new LiveCheckFailedException("The window is on no screen.");
-      PixelPoint outside = DragPoints.Outside(WindowRect(window), screen.WorkingArea, 160)
+      PixelPoint outside = DragPoints.Outside(RealInput.WindowRect(window), screen.WorkingArea, 160)
         ?? throw new LiveCheckFailedException("The window leaves no room on the screen to drop a tab outside it.");
-      await DragAsync(Center(TabItem(secondTab)), outside);
+      await RealInput.DragAsync(RealInput.Center(TabItem(secondTab)), outside);
     }
     else
     {
@@ -142,7 +142,7 @@ public sealed class DockingWebViewCheck : ILiveCheck
     // Dock back: the floating tab onto the middle of the first document's pane.
     if (OperatingSystem.IsWindows())
     {
-      await DragAsync(Center(TabItem(secondTab)), DragPoints.Center(ScreenRect(PaneOf(firstTab))));
+      await RealInput.DragAsync(RealInput.Center(TabItem(secondTab)), DragPoints.Center(RealInput.ScreenRect(PaneOf(firstTab))));
     }
     else if (secondTab.Owner is IDock floatingDock && firstTab.Owner is IDock mainDock)
     {
@@ -155,8 +155,8 @@ public sealed class DockingWebViewCheck : ILiveCheck
     // Close the first document: its web view goes, the second keeps its page.
     if (OperatingSystem.IsWindows())
     {
-      await ClickAsync(Center(TabItem(firstTab)));
-      await ClickAsync(Center(CloseButton(TabItem(firstTab))));
+      await RealInput.ClickAsync(RealInput.Center(TabItem(firstTab)));
+      await RealInput.ClickAsync(RealInput.Center(CloseButton(TabItem(firstTab))));
     }
     else
     {
@@ -257,7 +257,7 @@ public sealed class DockingWebViewCheck : ILiveCheck
       LiveSession.Expect(loadId == expected, $"{step}: {tab.Title}'s page reloaded (load id {loadId ?? "none"}, was {expected}).");
       if (OperatingSystem.IsWindows())
       {
-        PixelRect area = ScreenRect(page);
+        PixelRect area = RealInput.ScreenRect(page);
         shown[tab] = (NativeDesktop.CaptureScreen(area), area);
       }
     }
@@ -284,7 +284,7 @@ public sealed class DockingWebViewCheck : ILiveCheck
     IReadOnlyList<Window> windows = Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop ? desktop.Windows : [session.Window];
     for (int i = 0; i < windows.Count; i++)
     {
-      PixelRect area = WindowRect(windows[i]);
+      PixelRect area = RealInput.WindowRect(windows[i]);
       string path = Path.GetFullPath(Path.Combine(session.OutputDirectory, string.Format(CultureInfo.InvariantCulture, "{0}-w{1}.png", step, i)));
       ScreenPixels.SavePng(NativeDesktop.CaptureScreen(area), area.Size, path);
       session.Note("Screen capture: " + path);
@@ -319,41 +319,6 @@ public sealed class DockingWebViewCheck : ILiveCheck
     session.Note("drag guide: right target hot, drop area bordered; captured in light and dark.");
   }
 
-  // The drag the spike used: a click on the tab first (Dock activates it), then press, move in steps,
-  // release. A step given as whileHeld runs before the release.
-  [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-  private static async Task DragAsync(PixelPoint from, PixelPoint to, Func<Task>? whileHeld = null)
-  {
-    await ClickAsync(from);
-    NativeDesktop.LeftButton(true);
-    await Task.Delay(300);
-    foreach (PixelPoint point in DragPoints.Path(from, to, 60))
-    {
-      NativeDesktop.MoveMouse(point);
-      await Task.Delay(40);
-    }
-
-    await Task.Delay(800);
-    if (whileHeld is not null)
-    {
-      await whileHeld();
-    }
-
-    NativeDesktop.LeftButton(false);
-    await Task.Delay(300);
-  }
-
-  [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-  private static async Task ClickAsync(PixelPoint point)
-  {
-    NativeDesktop.MoveMouse(point);
-    await Task.Delay(300);
-    NativeDesktop.LeftButton(true);
-    await Task.Delay(100);
-    NativeDesktop.LeftButton(false);
-    await Task.Delay(500);
-  }
-
   // A real right click on the tab, then a click on the menu entry (Windows); elsewhere the same command
   // through the workspace, as the entry runs it.
   private static async Task ChooseFromTabMenuAsync(DocumentTab tab, TabMenuAction action, Action command)
@@ -365,7 +330,7 @@ public sealed class DockingWebViewCheck : ILiveCheck
     }
 
     DocumentTabStripItem item = TabItem(tab);
-    NativeDesktop.MoveMouse(Center(item));
+    NativeDesktop.MoveMouse(RealInput.Center(item));
     await Task.Delay(300);
     NativeDesktop.RightButton(true);
     await Task.Delay(100);
@@ -376,7 +341,7 @@ public sealed class DockingWebViewCheck : ILiveCheck
     string name = new TabMenuEntry(action, string.Empty).Name;
     MenuItem entry = menu.Items.OfType<MenuItem>().FirstOrDefault(i => i.Name == name)
       ?? throw new LiveCheckFailedException($"{tab.Title}'s tab menu has no {name}.");
-    await ClickAsync(Center(entry));
+    await RealInput.ClickAsync(RealInput.Center(entry));
   }
 
   private static DocumentTab TabOf(DockWorkspaceSync sync, DocumentViewModel document) =>
@@ -405,17 +370,6 @@ public sealed class DockingWebViewCheck : ILiveCheck
   private static DocumentControl PaneOf(DocumentTab tab) =>
     tab.CreatedView?.GetVisualAncestors().OfType<DocumentControl>().FirstOrDefault()
       ?? throw new LiveCheckFailedException($"{tab.Title}'s page is in no pane.");
-
-  private static PixelPoint Center(Control control) => DragPoints.Center(ScreenRect(control));
-
-  private static PixelRect ScreenRect(Control control)
-  {
-    double scaling = TopLevel.GetTopLevel(control)?.RenderScaling ?? throw new LiveCheckFailedException($"{control.GetType().Name} is not in a window.");
-    return new PixelRect(control.PointToScreen(default), PixelSize.FromSize(control.Bounds.Size, scaling));
-  }
-
-  private static PixelRect WindowRect(Window window) =>
-    new(window.PointToScreen(default), PixelSize.FromSize(window.ClientSize, window.RenderScaling));
 
   private static string NewRunId() => Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
 

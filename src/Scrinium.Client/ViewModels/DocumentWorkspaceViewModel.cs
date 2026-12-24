@@ -27,8 +27,11 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
   // The document the beside pane shows as the narrow search's preview (UI-19), until it is used.
   private DocumentViewModel? _previewDocument;
 
+  // True while one document's new pin is saved and given to the others, so they don't pass it on again.
+  private bool _sharingPin;
+
   /// <param name="apiClient">The API client the documents load their pages with.</param>
-  /// <param name="preferences">The person's preferences: the zoom new documents start at, and whether the inspector is open (PREF-1).</param>
+  /// <param name="preferences">The person's preferences: the zoom new documents start at (PREF-1) and which panels are pinned (UI-38).</param>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
   public DocumentWorkspaceViewModel(IScriniumApiClient apiClient, LocalPreferencesService preferences)
   {
@@ -36,28 +39,33 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     ArgumentNullException.ThrowIfNull(preferences);
     _apiClient = apiClient;
     _preferences = preferences;
-    IsInspectorOpen = preferences.Current.InspectorOpen;
     preferences.Changed += OnPreferencesChanged;
   }
 
-  // Reset to defaults on the Preferences screen closes or opens the inspector too (PREF-1).
+  // Reset to defaults on the Preferences screen resets the pins too (UI-38).
   private void OnPreferencesChanged(object? sender, LocalPreferencesChangedEventArgs e)
   {
-    if (e.Current.InspectorOpen != e.Previous.InspectorOpen)
+    if (_sharingPin)
     {
-      IsInspectorOpen = e.Current.InspectorOpen;
+      return;
+    }
+
+    foreach (DocumentViewModel document in Documents)
+    {
+      if (e.Current.PageStripPinned != e.Previous.PageStripPinned)
+      {
+        document.PagesPanel.Restore(e.Current.PageStripPinned);
+      }
+
+      if (e.Current.InspectorPinned != e.Previous.InspectorPinned)
+      {
+        document.DetailsPanel.Restore(e.Current.InspectorPinned);
+      }
     }
   }
 
   /// <summary>The open documents, in the order they were opened.</summary>
   public ObservableCollection<DocumentViewModel> Documents { get; } = [];
-
-  /// <summary>
-  /// <c>true</c> while documents show their inspector (UI-14). One state for every open document and the
-  /// ones opened next; it is kept on the machine and comes back on the next start (PREF-1).
-  /// </summary>
-  [ObservableProperty]
-  public partial bool IsInspectorOpen { get; set; }
 
   /// <summary>The active document, or <c>null</c> while the search tab is active.</summary>
   [ObservableProperty]
@@ -68,7 +76,47 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
   public bool IsSearchActive => ActiveDocument is null;
 
   // An activated document reloads its title, type and tags (POC-5: nothing polls).
-  partial void OnActiveDocumentChanged(DocumentViewModel? value) => value?.Inspector.RefreshProperties();
+  // The document that is left closes its flyouts (UI-38).
+  partial void OnActiveDocumentChanged(DocumentViewModel? oldValue, DocumentViewModel? newValue)
+  {
+    oldValue?.CloseFlyouts();
+    newValue?.Inspector.RefreshProperties();
+  }
+
+  /// <summary>
+  /// Raised when the person clicked in a document's page (UI-38). The page is a native web view, so the window sees no
+  /// such click; the search closes its filter flyout on it.
+  /// </summary>
+  public event EventHandler? PagePressed;
+
+  /// <summary>A click in any document's page: closes the flyouts of all documents and raises <see cref="PagePressed"/>.</summary>
+  public void ReportPagePressed()
+  {
+    DismissFlyouts();
+    PagePressed?.Invoke(this, EventArgs.Empty);
+  }
+
+  /// <summary>A click elsewhere: closes every document's flyout, except Details with an unfinished edit (<see cref="DocumentViewModel.DismissFlyouts"/>).</summary>
+  public void DismissFlyouts()
+  {
+    foreach (DocumentViewModel document in Documents)
+    {
+      document.DismissFlyouts();
+    }
+  }
+
+  /// <summary>Closes every document's flyout (Escape, or another screen is shown).</summary>
+  /// <returns><c>true</c> when a flyout was closed.</returns>
+  public bool CloseFlyouts()
+  {
+    bool closed = false;
+    foreach (DocumentViewModel document in Documents)
+    {
+      closed |= document.CloseFlyouts();
+    }
+
+    return closed;
+  }
 
   private void OnTagFilterRequested(object? sender, Metadata.TagChipItem tag) => TagFilterRequested?.Invoke(this, tag);
 
@@ -203,7 +251,11 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
   // A new document: its placement is asked for first, so its tab is created where it belongs.
   private DocumentViewModel Add(Guid bundleId, DocumentPlacement placement, bool activate)
   {
-    DocumentViewModel document = new(_apiClient, bundleId, ZoomOption.For(_preferences.Current.DefaultZoom)) { IsInspectorOpen = IsInspectorOpen };
+    DocumentViewModel document = new(_apiClient, bundleId, ZoomOption.For(_preferences.Current.DefaultZoom));
+    document.PagesPanel.Restore(_preferences.Current.PageStripPinned);
+    document.DetailsPanel.Restore(_preferences.Current.InspectorPinned);
+    document.PagesPanel.PropertyChanged += OnPagesPanelChanged;
+    document.DetailsPanel.PropertyChanged += OnDetailsPanelChanged;
     PlacementRequested?.Invoke(this, new DocumentPlacementEventArgs(document, placement, activate));
     document.PageFlipped += OnPageFlipped;
     document.PropertyChanged += OnDocumentPropertyChanged;
@@ -332,6 +384,9 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     bool wasActive = ReferenceEquals(ActiveDocument, document);
     document.PageFlipped -= OnPageFlipped;
     document.PropertyChanged -= OnDocumentPropertyChanged;
+    document.PagesPanel.PropertyChanged -= OnPagesPanelChanged;
+    document.DetailsPanel.PropertyChanged -= OnDetailsPanelChanged;
+    document.CloseFlyouts();
     document.Inspector.Properties.TagFilterRequested -= OnTagFilterRequested;
     document.Inspector.Properties.TagCreated -= OnTagCreated;
     document.Inspector.Properties.HandedOn -= OnHandedOn;
@@ -402,22 +457,52 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     if (e.PropertyName == nameof(DocumentViewModel.IsShown))
     {
       RefreshCanLinkPages();
-    }
-    else if (e.PropertyName == nameof(DocumentViewModel.IsInspectorOpen) && sender is DocumentViewModel changed)
-    {
-      IsInspectorOpen = changed.IsInspectorOpen;
+      if (sender is DocumentViewModel { IsShown: false } hidden)
+      {
+        hidden.CloseFlyouts();
+      }
     }
   }
 
-  partial void OnIsInspectorOpenChanged(bool value)
+  private void OnPagesPanelChanged(object? sender, PropertyChangedEventArgs e)
   {
-    foreach (DocumentViewModel document in Documents)
+    if (e.PropertyName == nameof(SidePanelState.IsPinned) && sender is SidePanelState panel)
     {
-      document.IsInspectorOpen = value;
+      SharePin(panel, d => d.PagesPanel, p => p with { PageStripPinned = panel.IsPinned });
+    }
+  }
+
+  private void OnDetailsPanelChanged(object? sender, PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName == nameof(SidePanelState.IsPinned) && sender is SidePanelState panel)
+    {
+      SharePin(panel, d => d.DetailsPanel, p => p with { InspectorPinned = panel.IsPinned });
+    }
+  }
+
+  // The person pinned or unpinned a panel in one document (UI-38): the others follow (docked open, or closed), and the
+  // pin is kept for documents opened later and the next start.
+  private void SharePin(SidePanelState changed, Func<DocumentViewModel, SidePanelState> panelOf, Func<LocalPreferences, LocalPreferences> save)
+  {
+    if (_sharingPin)
+    {
+      return;
     }
 
-    // The constructor's saved value is equal, so it isn't saved again.
-    _preferences.Update(p => p with { InspectorOpen = value });
+    _sharingPin = true;
+    try
+    {
+      foreach (SidePanelState other in Documents.Select(panelOf).Where(p => !ReferenceEquals(p, changed)))
+      {
+        other.Restore(changed.IsPinned);
+      }
+
+      _preferences.Update(save);
+    }
+    finally
+    {
+      _sharingPin = false;
+    }
   }
 
   private void RefreshCanLinkPages()

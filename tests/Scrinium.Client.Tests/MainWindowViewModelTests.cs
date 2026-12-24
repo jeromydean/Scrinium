@@ -1189,62 +1189,223 @@ public class MainWindowViewModelTests
     Assert.Equal(expected == ThemePreference.Dark, viewModel.Preferences.IsThemeDark);
   }
 
+  // UI-38: the pin is what is kept, not whether the panel is open.
   [Theory]
   [InlineData(true)]
   [InlineData(false)]
-  public void Constructor_SavedFilterPanel_OpensTheFilterPanelAsLeft(bool open)
+  public void Constructor_SavedFilterPin_DocksTheFilterPanelOrKeepsItClosed(bool pinned)
   {
-    MainWindowViewModel viewModel = CreateWithPreferences(TestPreferences.Service(new LocalPreferences(FilterPanelOpen: open)));
+    MainWindowViewModel viewModel = CreateWithPreferences(TestPreferences.Service(new LocalPreferences(FilterPanelPinned: pinned)));
 
-    Assert.Equal(open, viewModel.Search.Filters.IsOpen);
+    Assert.Equal(pinned, viewModel.Search.Filters.Panel.IsDocked);
+    Assert.Equal(pinned, viewModel.Search.Filters.Panel.IsOpen);
   }
 
   [Fact]
-  public void FiltersIsOpen_ToggledWhileWide_IsSaved()
+  public void FilterPanel_PinnedAndUnpinned_IsSaved()
   {
     LocalPreferencesService preferences = TestPreferences.Service();
     MainWindowViewModel viewModel = CreateWithPreferences(preferences);
 
-    viewModel.Search.Filters.IsOpen = false;
+    viewModel.Search.Filters.Panel.TogglePin();
+    Assert.True(preferences.Current.FilterPanelPinned);
 
-    Assert.False(preferences.Current.FilterPanelOpen);
+    viewModel.Search.Filters.Panel.TogglePin();
+    Assert.False(preferences.Current.FilterPanelPinned);
   }
 
   [Fact]
-  public void FilterPanelOpenChangedByTheService_Reset_OpensThePanel()
+  public void FilterPanel_HiddenWhilePinned_StaysPinnedInThePreferences()
   {
-    LocalPreferencesService preferences = TestPreferences.Service(new LocalPreferences(FilterPanelOpen: false));
+    LocalPreferencesService preferences = TestPreferences.Service(new LocalPreferences(FilterPanelPinned: true));
+    MainWindowViewModel viewModel = CreateWithPreferences(preferences);
+
+    viewModel.Search.Filters.Panel.Toggle();
+
+    Assert.False(viewModel.Search.Filters.Panel.IsOpen);
+    Assert.True(preferences.Current.FilterPanelPinned);
+  }
+
+  [Fact]
+  public void FilterPanelPinnedChangedByTheService_Reset_UnpinsAndClosesThePanel()
+  {
+    LocalPreferencesService preferences = TestPreferences.Service(new LocalPreferences(FilterPanelPinned: true));
     MainWindowViewModel viewModel = CreateWithPreferences(preferences);
 
     preferences.Update(_ => LocalPreferences.Default);
 
-    Assert.True(viewModel.Search.Filters.IsOpen);
+    Assert.False(viewModel.Search.Filters.Panel.IsPinned);
+    Assert.False(viewModel.Search.Filters.Panel.IsOpen);
   }
 
   [Fact]
-  public void FilterPanelOpenChangedByTheService_WhileNarrow_LeavesThePanelClosed()
-  {
-    LocalPreferencesService preferences = TestPreferences.Service(new LocalPreferences(FilterPanelOpen: false));
-    MainWindowViewModel viewModel = CreateWithPreferences(preferences);
-    viewModel.IsSearchNarrow = true;
-
-    preferences.Update(_ => LocalPreferences.Default);
-
-    Assert.False(viewModel.Search.Filters.IsOpen);
-  }
-
-  [Fact]
-  public void FiltersIsOpen_ToggledWhileNarrow_IsNotSaved()
+  public void FilterPanelPinnedChangedByTheService_WhileNarrow_DocksOnceThereIsRoom()
   {
     LocalPreferencesService preferences = TestPreferences.Service();
     MainWindowViewModel viewModel = CreateWithPreferences(preferences);
     viewModel.IsSearchNarrow = true;
 
-    viewModel.Search.Filters.IsOpen = false;
-    viewModel.Search.Filters.IsOpen = true;
-    viewModel.Search.Filters.IsOpen = false;
+    preferences.Update(p => p with { FilterPanelPinned = true });
+    Assert.False(viewModel.Search.Filters.Panel.IsOpen);
 
-    Assert.True(preferences.Current.FilterPanelOpen);
+    viewModel.IsSearchNarrow = false;
+    Assert.True(viewModel.Search.Filters.Panel.IsDocked);
+  }
+
+  [Fact]
+  public void FilterPanel_ToggledWhileNarrow_LeavesThePinSaved()
+  {
+    LocalPreferencesService preferences = TestPreferences.Service(new LocalPreferences(FilterPanelPinned: true));
+    MainWindowViewModel viewModel = CreateWithPreferences(preferences);
+    viewModel.IsSearchNarrow = true;
+
+    viewModel.Search.Filters.Panel.Toggle();
+    Assert.True(viewModel.Search.Filters.Panel.IsFlyout);
+    viewModel.Search.Filters.Panel.Toggle();
+
+    Assert.True(preferences.Current.FilterPanelPinned);
+  }
+
+  // The rail's Search (UI-38).
+  [Fact]
+  public async Task SearchOrFiltersCommand_FromProcessing_OnlyShowsTheSearch()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.ShowProcessingCommand.Execute(null);
+
+    viewModel.SearchOrFiltersCommand.Execute(null);
+
+    Assert.True(viewModel.IsRailSearchActive);
+    Assert.False(viewModel.Search.Filters.Panel.IsOpen);
+  }
+
+  [Fact]
+  public async Task SearchOrFiltersCommand_FromADocumentTab_OnlyShowsTheSearch()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetBundleSheetsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((Guid id, CancellationToken _) => new BundleSheets(id, 7, [new BundleSheet(id, 1)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await viewModel.OpenResultCommand.ExecuteAsync(viewModel.Search.Results[0]);
+    Assert.False(viewModel.IsRailSearchActive);
+
+    viewModel.SearchOrFiltersCommand.Execute(null);
+
+    Assert.True(viewModel.IsRailSearchActive);
+    Assert.False(viewModel.Search.Filters.Panel.IsOpen);
+  }
+
+  [Fact]
+  public async Task SearchOrFiltersCommand_OnTheSearch_OpensThenClosesTheFlyout()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+
+    viewModel.SearchOrFiltersCommand.Execute(null);
+    Assert.True(viewModel.Search.Filters.Panel.IsFlyout);
+
+    viewModel.SearchOrFiltersCommand.Execute(null);
+    Assert.False(viewModel.Search.Filters.Panel.IsOpen);
+  }
+
+  [Fact]
+  public async Task SearchOrFiltersCommand_PanelPinned_OpensItButNeverHidesIt()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    SidePanelState panel = viewModel.Search.Filters.Panel;
+    panel.TogglePin();
+
+    viewModel.SearchOrFiltersCommand.Execute(null);
+    Assert.True(panel.IsDocked);
+
+    panel.Toggle();
+    viewModel.SearchOrFiltersCommand.Execute(null);
+    Assert.True(panel.IsDocked);
+  }
+
+  [Fact]
+  public async Task SearchCommand_Answered_LeavesTheFiltersClosed()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.ShowProcessingCommand.Execute(null);
+
+    await viewModel.Search.SearchCommand.ExecuteAsync(null);
+    await viewModel.Search.SearchCommand.ExecuteAsync(null);
+
+    Assert.False(viewModel.Search.Filters.Panel.IsOpen);
+  }
+
+  // Leaving the search closes a flyout and leaves a docked panel.
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task ShowProcessingCommand_FilterPanelOpen_ClosesOnlyAFlyout(bool pinned)
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    OpenPanel(viewModel.Search.Filters.Panel, pinned);
+
+    viewModel.ShowProcessingCommand.Execute(null);
+
+    Assert.Equal(pinned, viewModel.Search.Filters.Panel.IsOpen);
+  }
+
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task OpenResultCommand_FilterPanelOpen_ClosesOnlyAFlyout(bool pinned)
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.GetBundleSheetsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((Guid id, CancellationToken _) => new BundleSheets(id, 7, [new BundleSheet(id, 1)]));
+    apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    OpenPanel(viewModel.Search.Filters.Panel, pinned);
+
+    await viewModel.OpenResultCommand.ExecuteAsync(viewModel.Search.Results[0]);
+
+    Assert.Equal(pinned, viewModel.Search.Filters.Panel.IsOpen);
+  }
+
+  [Fact]
+  public async Task ReportPagePressed_FilterFlyoutOpen_ClosesIt()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.Search.Filters.Panel.Toggle();
+
+    viewModel.Documents.ReportPagePressed();
+
+    Assert.False(viewModel.Search.Filters.Panel.IsOpen);
+  }
+
+  [Fact]
+  public async Task CloseFlyouts_FilterFlyoutOpen_ClosesItOnce()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.Search.Filters.Panel.Toggle();
+
+    Assert.True(viewModel.CloseFlyouts());
+    Assert.False(viewModel.CloseFlyouts());
+  }
+
+  private static void OpenPanel(SidePanelState panel, bool pinned)
+  {
+    if (pinned)
+    {
+      panel.TogglePin();
+    }
+    else
+    {
+      panel.Toggle();
+    }
   }
 
   [Fact]

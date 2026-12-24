@@ -33,6 +33,11 @@ All in `Scrinium.Desktop`; the project split comes in WEB-3.
 
 Moving files between projects, `viewer.html` and `viewer.js`, anything for the browser.
 
+## Watch out
+
+- UI-38 changed `DocumentTabView.axaml.cs`, `SearchView.axaml.cs`, `PdfPageView.cs` and the live check `PreferencesCheck.cs` after the patch was made, so parts must be applied by hand. The `pointer` message (`PagePressed`) must come through `IPageSurface.MessageReceived`, like `key:`. `PdfPageView.ReceiveMessage` handles all messages; tests call it.
+- `NativeKeyboard` (UI-38) takes the keyboard back from the native web view. It stays with the desktop, next to `NativePageSurface`.
+
 ## Decided during build
 
 _Filled in by the implementing session._

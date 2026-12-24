@@ -25,6 +25,7 @@ There is no patch for this slice. Playwright for .NET driving the installed Edge
 | `tabs` | Alt+Page Up, Alt+Page Down and Alt+W work; the page keeps its load id across tab switches |
 | `overlay` | With the Help menu's About dialog open the iframe has a hole; Escape removes it |
 | `upload` | A fresh synthetic PDF of 35 MB is accepted (202) |
+| `panels` | Details opened as a flyout cuts a hole in the iframe; a click in the page closes it and removes the hole; pinned, the iframe is narrower and has no hole; the load id never changes |
 | `sign-out` | `/api/me` gives 401 afterwards |
 
 ## 2. Web wording

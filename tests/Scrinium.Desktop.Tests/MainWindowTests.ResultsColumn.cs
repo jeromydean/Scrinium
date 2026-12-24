@@ -18,13 +18,13 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
     AnswerSearchWith(apiClient, FactsHit(10423, 1, "Invoice.pdf", null) with { BundleId = bundleId, SheetId = bundleId });
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       window.Width = 1100;
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 1);
-      Assert.True(viewModel.Search.Filters.IsOpen);
+      Assert.True(viewModel.Search.Filters.Panel.IsDocked);
 
       Click(window, ResultRow(window, 0));
       Dispatcher.UIThread.RunJobs();
@@ -51,7 +51,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
     AnswerSearchWith(apiClient, FactsHit(10423, 1, "Invoice.pdf", null) with { BundleId = bundleId, SheetId = bundleId });
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);

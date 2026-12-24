@@ -12,7 +12,9 @@
              xmlns:planned="using:Scrinium.Client.Planned"
              xmlns:api="using:Scrinium.Client.Api"
              x:Class="Scrinium.Desktop.Views.Documents.InspectorPanel"
-             x:DataType="vm:InspectorViewModel">
+             x:DataType="vm:InspectorViewModel"
+             Focusable="True"
+             FocusAdorner="{x:Null}">
   <UserControl.Styles>
     <Style Selector="Button.inTab">
       <Setter Property="Padding" Value="8,0,8,8" />
@@ -91,6 +93,8 @@
             <Button x:Name="InspectorLinkButton" Classes="ghost" views:Planned.Feature="{x:Static planned:PlannedFeatures.LinkToRecord}">
               <mi:MaterialIcon Kind="LinkVariant" />
             </Button>
+            <!-- UI-38: the document's view gives it its panel. -->
+            <views:PanelPinButton x:Name="DetailsPinButton" VerticalAlignment="Center" />
           </StackPanel>
         </Grid>
         <TextBlock x:Name="InspectorStatusText" Classes="small muted" Text="{Binding StatusLine}" />

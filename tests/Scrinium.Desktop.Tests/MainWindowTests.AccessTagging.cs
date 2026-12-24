@@ -179,7 +179,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     AnswerLists(apiClient);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       await SignInWithListsAsync(viewModel);
@@ -205,7 +205,7 @@ public sealed partial class MainWindowTests
     apiClient.Setup(c => c.GetAccessTagsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new MetadataList<AccessTagSummary>(
       [new AccessTagSummary(CodingTagId, "Coding", "teal", null, [new AccessTagGrant(EngineeringGroupId, "Engineering", "write", true)], false, true)],
       "a"));
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, pinFilters: true);
     try
     {
       await SignInWithListsAsync(viewModel);

@@ -4,6 +4,7 @@
 // Messages to the app: "ready" (pdf.js loaded), "rendered", "error:<text>", "key:<name>" (a viewer key:
 // a KeyboardEvent.key value, or Shift+F3, Control+Plus, Control+Minus, Control+0, Control+F,
 // Control+WheelUp, Control+WheelDown), "info:<json>" (UI-18: the page was drawn; see PageInfoMessage.cs),
+// "pointer" (UI-38: the page was pressed),
 // "asset:<id>:<kind>:<filename>" (VIEW-1: pdf.js wants an optional file; answered by assetLoaded or
 // assetFailed).
 //
@@ -656,6 +657,10 @@
       post("key:" + name);
     }
   });
+
+  // The app closes its flyouts on a click in the page, which it can't see itself (UI-38). Nothing is
+  // prevented, so selecting text works as before.
+  window.addEventListener("pointerdown", () => post("pointer"), { capture: true, passive: true });
 
   // Ctrl+wheel zooms (one level per notch; a touchpad's stream of events is thinned out).
   window.addEventListener("wheel", (e) => {

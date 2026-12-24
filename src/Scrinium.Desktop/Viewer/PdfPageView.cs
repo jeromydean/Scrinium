@@ -88,6 +88,9 @@ public sealed class PdfPageView : Decorator
   /// <summary>Raised when a viewer key (see <see cref="ViewerKeys.FromBrowserKey"/>) is pressed while the web page has the keyboard focus.</summary>
   public event EventHandler<PageKeyEventArgs>? PageKeyPressed;
 
+  /// <summary>Raised when the page is pressed with the mouse, a pen or a finger (UI-38): the window sees nothing of it, since the web view is a native control.</summary>
+  public event EventHandler? PagePressed;
+
   /// <summary>Raised when the web page has drawn the current page (its zoom level, text layer and OCR font).</summary>
   public event EventHandler<PageInfoEventArgs>? PageInfoReported;
 
@@ -271,7 +274,14 @@ public sealed class PdfPageView : Decorator
 
   private void OnWebMessageReceived(object? sender, WebMessageReceivedEventArgs e)
   {
-    string body = e.Body ?? string.Empty;
+    ReceiveMessage(e.Body ?? string.Empty);
+  }
+
+  /// <summary>Handles one of <c>viewer.js</c>'s messages (public for the headless tests, which have no web view).</summary>
+  /// <param name="body">The message; an unknown one is ignored.</param>
+  public void ReceiveMessage(string body)
+  {
+    ArgumentNullException.ThrowIfNull(body);
     if (body == "ready")
     {
       _ready = true;
@@ -280,6 +290,10 @@ public sealed class PdfPageView : Decorator
     else if (body.StartsWith("key:", StringComparison.Ordinal))
     {
       PageKeyPressed?.Invoke(this, new PageKeyEventArgs(body["key:".Length..]));
+    }
+    else if (body == "pointer")
+    {
+      PagePressed?.Invoke(this, EventArgs.Empty);
     }
     else if (PageInfoMessage.TryParse(body, out int sequence, out PageInfo info))
     {

@@ -675,14 +675,14 @@ public sealed class DocumentViewModelTests : IDisposable
   }
 
   [Fact]
-  public async Task IsInspectorOpen_WithTheTextTab_TheInspectorFollowsThePage()
+  public async Task DetailsPanel_OpenWithTheTextTab_TheInspectorFollowsThePage()
   {
     List<Guid> sheets = SetupBundle(10423, 3);
     _apiClient.Setup(c => c.GetSheetTextAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((Guid id, CancellationToken _) => new SheetText(id, "Text of " + id, SheetText.TextLayerSource));
     await _viewer.OpenAsync(sheets[0]);
 
-    _viewer.IsInspectorOpen = true;
+    _viewer.DetailsPanel.Toggle();
     await _viewer.Inspector.SelectTabCommand.ExecuteAsync(Inspecting.InspectorTab.Text);
     Assert.True(_viewer.Inspector.IsActive);
     Assert.Equal("Text of " + sheets[0], _viewer.Inspector.PageText);
@@ -691,6 +691,82 @@ public sealed class DocumentViewModelTests : IDisposable
 
     Assert.Equal(sheets[1], _viewer.Inspector.CurrentSheetId);
     Assert.Equal("Text of " + sheets[1], _viewer.Inspector.PageText);
+  }
+
+  // UI-38: flyout or docked, the inspector loads while its panel is open.
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public void DetailsPanel_OpenedThenClosed_TheInspectorIsActiveMeanwhile(bool pinned)
+  {
+    if (pinned)
+    {
+      _viewer.DetailsPanel.TogglePin();
+    }
+    else
+    {
+      _viewer.DetailsPanel.Toggle();
+    }
+
+    Assert.Equal(pinned, _viewer.DetailsPanel.IsDocked);
+    Assert.True(_viewer.Inspector.IsActive);
+
+    _viewer.DetailsPanel.Toggle();
+
+    Assert.False(_viewer.Inspector.IsActive);
+  }
+
+  [Fact]
+  public void Panels_New_OnlyPagesIsPinnedAndOpen()
+  {
+    Assert.True(_viewer.PagesPanel.IsDocked);
+    Assert.False(_viewer.DetailsPanel.IsPinned);
+    Assert.False(_viewer.DetailsPanel.IsOpen);
+  }
+
+  [Fact]
+  public void Panels_SecondFlyoutOpened_ClosesTheFirst()
+  {
+    _viewer.PagesPanel.TogglePin();
+    Assert.True(_viewer.PagesPanel.IsFlyout);
+
+    _viewer.DetailsPanel.Toggle();
+    Assert.True(_viewer.DetailsPanel.IsFlyout);
+    Assert.False(_viewer.PagesPanel.IsOpen);
+
+    _viewer.PagesPanel.Toggle();
+    Assert.True(_viewer.PagesPanel.IsFlyout);
+    Assert.False(_viewer.DetailsPanel.IsOpen);
+  }
+
+  [Fact]
+  public void Panels_FlyoutOpenedBesideADockedPanel_LeavesTheDockedOneOpen()
+  {
+    _viewer.DetailsPanel.Toggle();
+
+    Assert.True(_viewer.DetailsPanel.IsFlyout);
+    Assert.True(_viewer.PagesPanel.IsDocked);
+  }
+
+  [Fact]
+  public void DismissFlyouts_DockedAndFlyout_ClosesOnlyTheFlyout()
+  {
+    _viewer.DetailsPanel.Toggle();
+
+    _viewer.DismissFlyouts();
+
+    Assert.False(_viewer.DetailsPanel.IsOpen);
+    Assert.True(_viewer.PagesPanel.IsDocked);
+  }
+
+  [Fact]
+  public void CloseFlyouts_CalledTwice_ReportsWhetherOneWasClosed()
+  {
+    _viewer.DetailsPanel.Toggle();
+
+    Assert.True(_viewer.CloseFlyouts());
+    Assert.False(_viewer.CloseFlyouts());
+    Assert.False(_viewer.DetailsPanel.IsOpen);
   }
 
   private static byte[] PdfOf(Guid sheetId) => sheetId.ToByteArray()[..4];

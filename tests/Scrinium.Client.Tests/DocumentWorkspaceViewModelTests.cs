@@ -735,25 +735,152 @@ public sealed class DocumentWorkspaceViewModelTests
     }
   }
 
+  // UI-38: pins are shared by the open documents; open or closed is each document's own.
   [Fact]
-  public async Task IsInspectorOpen_OneDocumentToggles_EveryOpenDocumentAndTheNextOneFollow()
+  public async Task DetailsPanel_ToggledInOneDocument_OpensOnlyThere()
   {
-    List<Guid> first = Bundle(1, 1);
-    List<Guid> second = Bundle(2, 1);
-    await _workspace.OpenAsync(first[0], first[0]);
-    await _workspace.OpenAsync(second[0], second[0]);
+    await OpenThreeAsync();
 
-    _workspace.Documents[0].IsInspectorOpen = true;
+    _workspace.Documents[2].DetailsPanel.Toggle();
 
-    Assert.True(_workspace.IsInspectorOpen);
-    Assert.All(_workspace.Documents, d => Assert.True(d.IsInspectorOpen));
+    Assert.Equal([false, false, true], _workspace.Documents.Select(d => d.DetailsPanel.IsFlyout));
+  }
 
-    List<Guid> third = Bundle(3, 1);
-    await _workspace.OpenAsync(third[0], third[0]);
-    Assert.True(_workspace.Documents[2].IsInspectorOpen);
+  [Fact]
+  public async Task DetailsPanel_PinnedInOneDocument_DocksInEveryDocumentAndTheNextOne()
+  {
+    await OpenThreeAsync();
 
-    _workspace.Documents[2].IsInspectorOpen = false;
-    Assert.All(_workspace.Documents, d => Assert.False(d.IsInspectorOpen));
+    _workspace.Documents[1].DetailsPanel.TogglePin();
+
+    Assert.All(_workspace.Documents, d => Assert.True(d.DetailsPanel.IsDocked));
+    List<Guid> fourth = Bundle(4, 1);
+    await _workspace.OpenAsync(fourth[0], fourth[0]);
+    Assert.True(_workspace.Documents[3].DetailsPanel.IsDocked);
+  }
+
+  [Fact]
+  public async Task DetailsPanel_Unpinned_StaysOpenAsAFlyoutThereAndClosesInTheOthers()
+  {
+    await OpenThreeAsync();
+    _workspace.Documents[0].DetailsPanel.TogglePin();
+
+    _workspace.Documents[2].DetailsPanel.TogglePin();
+
+    Assert.True(_workspace.Documents[2].DetailsPanel.IsFlyout);
+    Assert.All(_workspace.Documents.Take(2), d => Assert.False(d.DetailsPanel.IsOpen));
+    Assert.All(_workspace.Documents, d => Assert.False(d.DetailsPanel.IsPinned));
+    List<Guid> fourth = Bundle(4, 1);
+    await _workspace.OpenAsync(fourth[0], fourth[0]);
+    Assert.False(_workspace.Documents[3].DetailsPanel.IsOpen);
+  }
+
+  [Fact]
+  public async Task PagesPanel_UnpinnedInOneDocument_ClosesInTheOthersAndInLaterOnes()
+  {
+    await OpenThreeAsync();
+    Assert.All(_workspace.Documents, d => Assert.True(d.PagesPanel.IsDocked));
+
+    _workspace.Documents[2].PagesPanel.TogglePin();
+
+    Assert.Equal([false, false, true], _workspace.Documents.Select(d => d.PagesPanel.IsFlyout));
+    List<Guid> fourth = Bundle(4, 1);
+    await _workspace.OpenAsync(fourth[0], fourth[0]);
+    Assert.False(_workspace.Documents[3].PagesPanel.IsOpen);
+  }
+
+  [Fact]
+  public async Task DockedPanel_HiddenInOneDocument_StaysPinnedAndOpenInTheOthers()
+  {
+    await OpenThreeAsync();
+
+    _workspace.Documents[0].PagesPanel.Toggle();
+
+    Assert.Equal([false, true, true], _workspace.Documents.Select(d => d.PagesPanel.IsDocked));
+    Assert.All(_workspace.Documents, d => Assert.True(d.PagesPanel.IsPinned));
+    Assert.True(_preferences.Current.PageStripPinned);
+  }
+
+  [Fact]
+  public async Task DismissFlyouts_FlyoutsInTwoDocuments_ClosesBothAndLeavesDockedPanels()
+  {
+    await OpenThreeAsync();
+    _workspace.Documents[0].DetailsPanel.Toggle();
+    _workspace.Documents[1].DetailsPanel.Toggle();
+
+    _workspace.DismissFlyouts();
+
+    Assert.All(_workspace.Documents, d => Assert.False(d.DetailsPanel.IsOpen));
+    Assert.All(_workspace.Documents, d => Assert.True(d.PagesPanel.IsDocked));
+  }
+
+  [Fact]
+  public async Task ReportPagePressed_FlyoutOpen_ClosesItAndRaisesPagePressed()
+  {
+    await OpenThreeAsync();
+    _workspace.Documents[2].DetailsPanel.Toggle();
+    int raised = 0;
+    _workspace.PagePressed += (_, _) => raised++;
+
+    _workspace.ReportPagePressed();
+
+    Assert.False(_workspace.Documents[2].DetailsPanel.IsOpen);
+    Assert.Equal(1, raised);
+  }
+
+  [Fact]
+  public async Task CloseFlyouts_CalledTwice_ReportsWhetherOneWasClosed()
+  {
+    await OpenThreeAsync();
+    _workspace.Documents[1].DetailsPanel.Toggle();
+
+    Assert.True(_workspace.CloseFlyouts());
+    Assert.False(_workspace.CloseFlyouts());
+  }
+
+  [Fact]
+  public async Task Activate_AnotherDocument_ClosesTheLeftDocumentsFlyout()
+  {
+    await OpenThreeAsync();
+    DocumentViewModel left = _workspace.Documents[2];
+    left.DetailsPanel.Toggle();
+
+    _workspace.Activate(_workspace.Documents[0]);
+
+    Assert.False(left.DetailsPanel.IsOpen);
+    Assert.True(left.PagesPanel.IsDocked);
+  }
+
+  [Fact]
+  public async Task ActivateSearch_FlyoutOpen_ClosesIt()
+  {
+    await OpenThreeAsync();
+    _workspace.Documents[2].DetailsPanel.Toggle();
+
+    _workspace.ActivateSearch();
+
+    Assert.False(_workspace.Documents[2].DetailsPanel.IsOpen);
+  }
+
+  // The edit exceptions: a click elsewhere leaves Details open while the title is being edited.
+  [Fact]
+  public async Task DismissFlyouts_TitleBeingEdited_LeavesDetailsOpenUntilTheEditEnds()
+  {
+    List<Guid> sheets = Bundle(1, 1);
+    _apiClient.Setup(c => c.GetBundleDetailsAsync(sheets[0], It.IsAny<CancellationToken>())).ReturnsAsync(
+      new BundleDetails(sheets[0], 1, "Lease", "Lease", DateTimeOffset.UnixEpoch, BundleDetails.CreatedByYou, 1, [], new PageTextCounts(1, 0, 0), new AccessSummary(1, 0, 0, 0), Title: "Lease", CanEdit: true));
+    await _workspace.OpenAsync(sheets[0], sheets[0]);
+    DocumentViewModel document = _workspace.Documents[0];
+    document.DetailsPanel.Toggle();
+    await document.Inspector.Properties.StartEditTitleCommand.ExecuteAsync(null);
+    Assert.True(document.Inspector.Properties.IsEditingTitle);
+
+    _workspace.ReportPagePressed();
+    Assert.True(document.DetailsPanel.IsFlyout);
+
+    document.Inspector.Properties.CancelTitleCommand.Execute(null);
+    _workspace.ReportPagePressed();
+    Assert.False(document.DetailsPanel.IsOpen);
   }
 
   // PREF-1: the default zoom and the remembered inspector.
@@ -786,45 +913,65 @@ public sealed class DocumentWorkspaceViewModelTests
   }
 
   [Theory]
-  [InlineData(true)]
-  [InlineData(false)]
-  public async Task Constructor_SavedInspector_StartsFromItAndIsNotSavedAgain(bool open)
+  [InlineData(true, false)]
+  [InlineData(false, true)]
+  [InlineData(true, true)]
+  [InlineData(false, false)]
+  public async Task OpenAsync_SavedPins_DocumentStartsFromThemAndTheyAreNotSavedAgain(bool details, bool pages)
   {
-    Mock<ILocalPreferencesStore> store = TestPreferences.Mock(new LocalPreferences(InspectorOpen: open));
+    Mock<ILocalPreferencesStore> store = TestPreferences.Mock(new LocalPreferences(InspectorPinned: details, PageStripPinned: pages));
     LocalPreferencesService preferences = new(store.Object);
-
     DocumentWorkspaceViewModel workspace = new(_apiClient.Object, preferences);
+    List<Guid> sheets = Bundle(1, 1);
+
+    await workspace.OpenAsync(sheets[0], sheets[0]);
     await preferences.PendingSave;
 
-    Assert.Equal(open, workspace.IsInspectorOpen);
+    DocumentViewModel document = Assert.Single(workspace.Documents);
+    Assert.Equal(details, document.DetailsPanel.IsDocked);
+    Assert.Equal(details, document.DetailsPanel.IsOpen);
+    Assert.Equal(pages, document.PagesPanel.IsDocked);
+    Assert.Equal(pages, document.PagesPanel.IsOpen);
     store.Verify(s => s.SaveAsync(It.IsAny<LocalPreferences>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]
-  public async Task IsInspectorOpen_ToggledInADocument_IsSaved()
+  public async Task DetailsPanel_PinnedInADocument_IsSavedOnce()
   {
-    List<Guid> sheets = Bundle(1, 1);
-    await _workspace.OpenAsync(sheets[0], sheets[0]);
+    await OpenThreeAsync();
 
-    _workspace.Documents[0].IsInspectorOpen = true;
+    _workspace.Documents[0].DetailsPanel.TogglePin();
     await _preferences.PendingSave;
 
-    Assert.True(_preferences.Current.InspectorOpen);
-    LocalPreferences saved = new(InspectorOpen: true);
+    LocalPreferences saved = new(InspectorPinned: true);
+    Assert.Equal(saved, _preferences.Current);
+    _store.Verify(s => s.SaveAsync(It.IsAny<LocalPreferences>(), It.IsAny<CancellationToken>()), Times.Once);
     _store.Verify(s => s.SaveAsync(saved, It.IsAny<CancellationToken>()), Times.Once);
   }
 
   [Fact]
-  public async Task InspectorOpenChangedByTheService_Reset_ClosesTheOpenDocumentsInspector()
+  public async Task PagesPanel_UnpinnedInADocument_IsSaved()
   {
-    List<Guid> sheets = Bundle(1, 1);
-    await _workspace.OpenAsync(sheets[0], sheets[0]);
-    _workspace.IsInspectorOpen = true;
+    await OpenThreeAsync();
+
+    _workspace.Documents[0].PagesPanel.TogglePin();
+    await _preferences.PendingSave;
+
+    LocalPreferences saved = new(PageStripPinned: false);
+    _store.Verify(s => s.SaveAsync(saved, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task PinsChangedByTheService_Reset_ClosesDetailsAndDocksPagesInEveryDocument()
+  {
+    await OpenThreeAsync();
+    _workspace.Documents[0].DetailsPanel.TogglePin();
+    _workspace.Documents[0].PagesPanel.TogglePin();
 
     _preferences.Update(_ => LocalPreferences.Default);
 
-    Assert.False(_workspace.IsInspectorOpen);
-    Assert.False(_workspace.Documents[0].IsInspectorOpen);
+    Assert.All(_workspace.Documents, d => Assert.False(d.DetailsPanel.IsPinned || d.DetailsPanel.IsOpen));
+    Assert.All(_workspace.Documents, d => Assert.True(d.PagesPanel.IsDocked));
   }
 
   // A bundle whose first sheet's id is the bundle's id.

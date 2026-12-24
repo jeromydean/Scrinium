@@ -16,7 +16,7 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// layer holds the word and draws a mark on it; zoom in and rotate redraw the page without loading it again, and after the
 /// rotation every text span still sits over the page. Then opens a fresh scan, with the word only its picture holds to
 /// find: the page is an OCR page, its OCR text layer holds the word and marks it, "Show OCR text" tints it, and a rotation
-/// keeps the spans over the page. Saves screen captures (Windows). Runs with <c>--real-window</c> only.
+/// keeps the spans over the page. UI-38: a real click in the page closes the Details flyout (Windows). Saves screen captures (Windows). Runs with <c>--real-window</c> only.
 /// </summary>
 public sealed class ViewerWebViewCheck : ILiveCheck
 {
@@ -45,6 +45,7 @@ public sealed class ViewerWebViewCheck : ILiveCheck
     await WaitForDiagnosticsAsync(session, page, d => !d.OverflowsWidth, "Fit width to fill the pane without a sideways scrollbar", ct);
     string loadId = shown.LoadId ?? throw new LiveCheckFailedException("The page reports no load id.");
     await SaveCaptureAsync(session, "viewer-webview-pdf", ct);
+    await ExpectPageClickClosesFlyoutAsync(session, document, page, ct);
 
     int before = shown.Percent;
     document.ZoomInCommand.Execute(null);
@@ -85,6 +86,23 @@ public sealed class ViewerWebViewCheck : ILiveCheck
     LiveSession.Expect(scanRotated.SpansOnPage == scanRotated.Spans, $"Every OCR span sits over the rotated scan ({scanRotated.SpansOnPage} of {scanRotated.Spans}).");
     LiveSession.Expect(scanRotated.Tinted && scanRotated.Marks > 0, "The tint and the mark stay after rotating.");
     await SaveCaptureAsync(session, "viewer-webview-ocr-rotated", ct);
+  }
+
+  // UI-38: the page is a native control, so the app only learns of a click in it from viewer.js.
+  private static async Task ExpectPageClickClosesFlyoutAsync(LiveSession session, DocumentViewModel document, PdfPageView page, CancellationToken ct)
+  {
+    if (!OperatingSystem.IsWindows())
+    {
+      return;
+    }
+
+    document.DetailsPanel.Toggle();
+    Dispatcher.UIThread.RunJobs();
+    LiveSession.Expect(document.DetailsPanel.IsFlyout, "Details opens as a flyout over the page.");
+    PixelRect area = RealInput.ScreenRect(page);
+    await RealInput.ClickAsync(new PixelPoint(area.X + (area.Width / 3), area.Y + (area.Height / 2)));
+    await session.WaitForAsync(() => !document.DetailsPanel.IsOpen, "a click in the page to close the Details flyout", ct);
+    session.Note("A click in the page closed the Details flyout.");
   }
 
   private static async Task<(DocumentViewModel Document, PdfPageView Page)> OpenAsync(LiveSession session, Guid bundleId, string findQuery, CancellationToken ct)

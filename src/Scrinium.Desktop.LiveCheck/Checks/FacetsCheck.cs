@@ -98,6 +98,7 @@ public sealed class FacetsCheck : ILiveCheck
     // The lists were loaded at sign-in, before the run's tag and type existed.
     await search.Lists.LoadAsync(ct);
     admin.Reset();
+    admin.PinFilters();
     admin.ViewModel.Documents.ActivateSearch();
     TextBox box = admin.Find<TextBox>("SearchBox");
     admin.Click(box);

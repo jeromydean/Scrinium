@@ -149,7 +149,7 @@ public sealed partial class MainWindowTests
       viewModel.Documents.Activate(viewModel.Documents.Documents[0]);
 
       Assert.False(IsShown(window, "PageStrip"));
-      Assert.False(viewModel.Documents.Documents[0].IsStripOpen);
+      Assert.False(viewModel.Documents.Documents[0].PagesPanel.IsOpen);
     }
     finally
     {

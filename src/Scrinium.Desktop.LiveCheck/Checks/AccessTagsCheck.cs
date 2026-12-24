@@ -231,6 +231,7 @@ public sealed class AccessTagsCheck : ILiveCheck
     SearchFiltersViewModel filters = session.ViewModel.Search.Filters;
     await session.WaitForAsync(() => filters.HasRoutedTags, "the user's lists to have an Access tag routed to engineering", ct);
     await session.SearchForAsync(upload, ct);
+    session.PinFilters();
     ToggleSwitch routed = session.Find<ToggleSwitch>("RoutedToMeToggle");
     LiveSession.Expect(routed.IsEffectivelyEnabled, "Routed to me is enabled.");
     session.Click(routed);
@@ -377,15 +378,8 @@ public sealed class AccessTagsCheck : ILiveCheck
     session.Reset();
   }
 
-  // The details toggle opens the inspector; an earlier check may have left it open, and a click would close it.
-  private static void OpenInspector(LiveSession session)
-  {
-    ToggleButton details = session.Find<ToggleButton>("DetailsPanelButton");
-    if (details.IsChecked != true)
-    {
-      session.Click(details);
-    }
-  }
+  // Docked (UI-38), so clicks beside the inspector leave it open.
+  private static void OpenInspector(LiveSession session) => session.PinDetails();
 
   // The side panel scrolls: bring the control into view before the real click.
   private static void ClickShown(LiveSession session, Control control)

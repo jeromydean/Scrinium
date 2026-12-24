@@ -38,6 +38,7 @@
 - In tests a dialog is `window.OwnedWindows[0]`, and its **`Content`** is the dialog type.
 - Name scopes: controls of the shell are found with `NamedControlFinder`, not with `FindControl` on the window.
 - UI-36 (toasts) also changes `MainWindow` and `App`. Whichever comes second must put its popup in `ShellView`.
+- UI-38 changed `MainWindowViewModel`'s rail command, `KeyboardShortcuts.cs`, `SearchView.axaml.cs` and desktop tests the patch also changes. Clicks elsewhere are seen by `OutsidePressWatcher`, a class handler for every `TopLevel`, so it needs no change for the `ShellView`; check it there. The Escape that closes a flyout is a bubbling handler in `MainWindow` (`OnUnhandledKeyDown`) and must move to the `ShellView`.
 
 ## Out of scope
 

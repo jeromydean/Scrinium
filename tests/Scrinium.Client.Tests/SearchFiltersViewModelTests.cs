@@ -468,8 +468,11 @@ public sealed class SearchFiltersViewModelTests
     1);
 
   [Fact]
-  public void IsOpen_New_IsTrue()
+  public void Panel_New_IsClosedAndNotPinned()
   {
-    Assert.True(new SearchFiltersViewModel().IsOpen);
+    SidePanelState panel = new SearchFiltersViewModel().Panel;
+
+    Assert.False(panel.IsOpen);
+    Assert.False(panel.IsPinned);
   }
 }

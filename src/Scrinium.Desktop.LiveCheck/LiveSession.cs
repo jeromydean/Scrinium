@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Client;
+using Scrinium.Client.Preferences;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Views;
 
@@ -273,13 +274,40 @@ public sealed class LiveSession
   public DocumentViewModel ActiveDocument =>
     ViewModel.Documents.ActiveDocument ?? throw new LiveCheckFailedException("No document tab is active.");
 
-  /// <summary>Closes the document tabs, empties the results and the filters, and opens the filter panel as at start, so the next check starts the same way.</summary>
+  /// <summary>Closes the document tabs, empties the results and the filters, and puts the pins back to a first start's (UI-38: only Pages is pinned, so the filters are closed), so the next check starts the same way.</summary>
   public void Reset()
   {
     ViewModel.Documents.CloseAll();
     ViewModel.Search.Clear();
     ViewModel.Search.Filters.Clear();
-    ViewModel.Search.Filters.IsOpen = true;
+    ViewModel.PreferencesService.Update(p => p with
+    {
+      FilterPanelPinned = LocalPreferences.Default.FilterPanelPinned,
+      InspectorPinned = LocalPreferences.Default.InspectorPinned,
+      PageStripPinned = LocalPreferences.Default.PageStripPinned,
+    });
+    ViewModel.CloseFlyouts();
+    Dispatcher.UIThread.RunJobs();
+  }
+
+  /// <summary>Docks the filter panel (UI-38), for a check that uses the filters and the results in turn. <see cref="Reset"/> undoes it.</summary>
+  public void PinFilters() => Pin(ViewModel.Search.Filters.Panel);
+
+  /// <summary>Docks the active document's Details (UI-38), for a check that uses the inspector and the page in turn. <see cref="Reset"/> undoes it.</summary>
+  /// <exception cref="LiveCheckFailedException">The search tab is active.</exception>
+  public void PinDetails() => Pin(ActiveDocument.DetailsPanel);
+
+  private static void Pin(SidePanelState panel)
+  {
+    if (!panel.IsPinned)
+    {
+      panel.TogglePin();
+    }
+    else if (!panel.IsOpen)
+    {
+      panel.Toggle();
+    }
+
     Dispatcher.UIThread.RunJobs();
   }
 

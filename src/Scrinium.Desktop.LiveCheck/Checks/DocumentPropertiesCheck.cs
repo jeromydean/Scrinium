@@ -263,6 +263,7 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
     await admin.WaitForAsync(() => !search.IsSearching && search.Results.Count == 3, "all three documents with the tag", ct);
     LiveSession.Expect(uploads.All(u => search.Results.Any(r => r.BundleId == u.BundleId)), "The three results are the run's uploads.");
 
+    admin.PinFilters();
     admin.Click(FilterCheckBox(admin, "No type"));
     await admin.WaitForAsync(() => !search.IsSearching && search.Results.Count == 0, "no document with the tag and no type", ct);
     admin.Click(FilterCheckBox(admin, "No type"));
@@ -375,15 +376,8 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
     session.Click(session.Find<Button>("ClearSelectionButton"));
   }
 
-  // The details toggle opens the inspector; an earlier check may have left it open, and a click would close it.
-  private static void OpenInspector(LiveSession session)
-  {
-    ToggleButton details = session.Find<ToggleButton>("DetailsPanelButton");
-    if (details.IsChecked != true)
-    {
-      session.Click(details);
-    }
-  }
+  // Docked (UI-38), so clicks beside the inspector leave it open.
+  private static void OpenInspector(LiveSession session) => session.PinDetails();
 
   private static async Task<UploadRowViewModel> SearchableRowAsync(LiveSession admin, string runId, CancellationToken ct)
   {

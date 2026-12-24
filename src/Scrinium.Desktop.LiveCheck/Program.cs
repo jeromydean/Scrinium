@@ -24,10 +24,10 @@ namespace Scrinium.Desktop.LiveCheck;
 internal static class Program
 {
   // Add a new check here (one per UI behavior; see Checks/).
-  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new ShellCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck(), new SearchScreenCheck(), new PlannedCheck(), new DocumentTabsCheck(), new SideBySideCheck(), new InspectorCheck(), new StatusBarCheck(), new ProcessingCheck(), new AccessCheck(), new SystemHealthCheck(), new SearchActivityCheck(), new HelpMenuCheck(), new SimilarCheck(), new DocumentPropertiesCheck(), new AccessTagsCheck(), new FacetsCheck(), new ResultViewsCheck(), new PreferencesCheck(), new AccountCheck()];
+  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new ShellCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck(), new SearchScreenCheck(), new PlannedCheck(), new DocumentTabsCheck(), new SideBySideCheck(), new InspectorCheck(), new StatusBarCheck(), new ProcessingCheck(), new AccessCheck(), new SystemHealthCheck(), new SearchActivityCheck(), new HelpMenuCheck(), new SimilarCheck(), new DocumentPropertiesCheck(), new AccessTagsCheck(), new FacetsCheck(), new ResultViewsCheck(), new PreferencesCheck(), new PanelsCheck(), new AccountCheck()];
 
   // Checks that need the real desktop platform and real web views; run with --real-window (DOCK-1).
-  private static readonly ILiveCheck[] RealWindowChecks = [new DockingWebViewCheck(), new ViewerWebViewCheck()];
+  private static readonly ILiveCheck[] RealWindowChecks = [new DockingWebViewCheck(), new ViewerWebViewCheck(), new PanelsWebViewCheck()];
 
   // The Keycloak client get-dev-token.ps1 gets tokens from; a refresh must use the client that issued the token.
   private const string DevClientId = "scrinium-dev";

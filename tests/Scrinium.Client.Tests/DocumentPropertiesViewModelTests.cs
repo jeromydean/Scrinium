@@ -526,6 +526,45 @@ public sealed class DocumentPropertiesViewModelTests
     Assert.Equal("Mine", properties.StoredTitle);
   }
 
+  // UI-38: Details stays open under an unfinished edit.
+  [Fact]
+  public async Task HasUnfinishedEdit_TitleEditedAndSaved_IsTrueUntilTheSaveIsAnswered()
+  {
+    DocumentPropertiesViewModel properties = Create(Details(title: "Lease", version: 3));
+    Assert.False(properties.HasUnfinishedEdit);
+    AnswerDetails(Details(title: "Lease", version: 3));
+    await properties.StartEditTitleCommand.ExecuteAsync(null);
+    Assert.True(properties.HasUnfinishedEdit);
+    properties.TitleText = "Mine";
+    TaskCompletionSource<BundlePropertiesSave> answer = new();
+    _api.Setup(a => a.UpdateBundlePropertiesAsync(BundleId, 3, It.IsAny<BundlePropertiesChange>(), It.IsAny<CancellationToken>())).Returns(answer.Task);
+
+    Task saving = properties.CommitTitleCommand.ExecuteAsync(null);
+    Assert.True(properties.HasUnfinishedEdit);
+    answer.SetResult(new BundlePropertiesSave(Props(4, "Mine"), IsConflict: false));
+    await saving;
+
+    Assert.True(properties.CanUndo);
+    Assert.False(properties.HasUnfinishedEdit);
+  }
+
+  [Fact]
+  public async Task HasUnfinishedEdit_SaveFailed_IsTrueUntilTheRetryWorks()
+  {
+    DocumentPropertiesViewModel properties = Create(Details(version: 3));
+    _api.Setup(a => a.UpdateBundlePropertiesAsync(BundleId, 3, It.IsAny<BundlePropertiesChange>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new ScriniumApiException("The API cannot be reached.", (HttpStatusCode?)null));
+
+    await properties.SetDocumentTypeCommand.ExecuteAsync(new DocumentTypeChoice(Contract.Id, Contract.Name));
+    Assert.True(properties.CanRetry);
+    Assert.False(properties.IsEditingTitle);
+    Assert.True(properties.HasUnfinishedEdit);
+
+    AnswerSave(3, Props(4, null, Contract));
+    await properties.RetryCommand.ExecuteAsync(null);
+    Assert.False(properties.HasUnfinishedEdit);
+  }
+
   [Fact]
   public async Task AddTag_AccessLost_LocksTheFields()
   {

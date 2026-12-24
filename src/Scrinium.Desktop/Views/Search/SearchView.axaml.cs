@@ -15,8 +15,9 @@ namespace Scrinium.Desktop.Views.Search;
 /// the next page near the end of the list, tells the view model which rows are on screen (their
 /// thumbnails load only then, UI-10), opens the selected result on a double-click or Enter (beside
 /// the open documents on Ctrl+Enter or a middle click, UI-19), and closes the preview on Escape. In a
-/// narrow pane, or while a document is beside it, it hides the preview and moves the filter panel over
-/// the results (UI-19). A click on a row's check box or Space ticks the row (UI-26), Shift for a range.
+/// narrow pane, or while a document is beside it, it hides the preview (UI-19). It keeps the filter panel
+/// in the layout while it is pinned and there is room, and otherwise over the results, where a click elsewhere or Escape
+/// closes it (UI-38). A click on a row's check box or Space ticks the row (UI-26), Shift for a range.
 /// UI-30: the list, the table and the grid are three ListBoxes over the same results, with the same handlers; the
 /// keys and opening act on the visible one, and a view change moves the focus and the scroll to the selected result.
 /// </summary>
@@ -25,6 +26,10 @@ public sealed partial class SearchView : UserControl
   public SearchView()
   {
     InitializeComponent();
+
+    // Its own value from the start (see OnDataContextChanged). Avalonia never finishes the change for a child that stops
+    // inheriting in the middle of it, and the bindings in the panel would stay empty.
+    FilterPanelArea.DataContext = null;
     foreach (ListBox list in ResultLists)
     {
       list.AddHandler(ScrollViewer.ScrollChangedEvent, OnResultsScrolled);
@@ -36,6 +41,8 @@ public sealed partial class SearchView : UserControl
       // Tunnel: the list would otherwise take Enter for itself.
       list.AddHandler(KeyDownEvent, OnResultsKeyDown, RoutingStrategies.Tunnel);
     }
+
+    PreviewArea.PreviewPageView.PagePressed += (_, _) => ViewModel?.DismissFlyouts();
   }
 
   private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
@@ -54,17 +61,17 @@ public sealed partial class SearchView : UserControl
     _ => ResultsList,
   };
 
-  // Whether the filter panel was open when the search became narrow, to open it again when it widens.
-  private bool _filtersOpenBeforeNarrow;
-
   // The open documents, watched for a beside pane.
   private DocumentWorkspaceViewModel? _workspace;
 
-  // The filters, watched for the panel opening and closing (UI-27).
-  private SearchFiltersViewModel? _filters;
+  // The filter panel's state, and whether it was a flyout or docked when last looked at (UI-38).
+  private SidePanelState? _filters;
+  private OutsidePressWatcher? _outsidePress;
+  private bool _filtersWereFlyout;
+  private bool _filtersWereDocked;
 
   // The search area is about 1024 px wide in a window at its 1100 px minimum (wide).
-  /// <summary>Below this width the search is narrow (UI-19): no preview, and the filter panel opens over the results.</summary>
+  /// <summary>Below this width the search is narrow (UI-19): no preview, and the filter panel only opens over the results.</summary>
   public const double NarrowWidth = 640;
 
   /// <summary>The filter panel's width when it is in the layout.</summary>
@@ -82,7 +89,7 @@ public sealed partial class SearchView : UserControl
   /// window widens. At the window's 1100 px minimum that is so while the filter panel is open.
   /// </summary>
   /// <param name="width">The area's width; 0 before it is laid out.</param>
-  /// <param name="filtersOpen">Whether the filter panel is open in the layout.</param>
+  /// <param name="filtersOpen">Whether the filter panel is docked in the layout.</param>
   public static bool IsPreviewCrowded(double width, bool filtersOpen) =>
     width > 0 && width - (filtersOpen ? FilterPanelWidth : 0) - PreviewWidth < MinResultsWidth;
 
@@ -123,14 +130,21 @@ public sealed partial class SearchView : UserControl
 
     if (_filters is not null)
     {
-      _filters.PropertyChanged -= OnFiltersPropertyChanged;
+      _filters.PropertyChanged -= OnFilterPanelChanged;
+      _outsidePress?.Stop();
     }
 
-    _filters = ViewModel?.Search.Filters;
-    if (_filters is not null)
+    // Set here and not inherited, so moving the panel between its places doesn't empty its lists.
+    FilterPanelArea.DataContext = ViewModel;
+    _filters = ViewModel?.Search.Filters.Panel;
+    _outsidePress = null;
+    if (_filters is { } filters)
     {
-      _filters.PropertyChanged += OnFiltersPropertyChanged;
+      filters.PropertyChanged += OnFilterPanelChanged;
+      _outsidePress = new OutsidePressWatcher(FilterPanelArea, filters, () => filters.Dismiss());
     }
+
+    UpdateFilterPanel();
 
     if (_search is not null)
     {
@@ -170,12 +184,79 @@ public sealed partial class SearchView : UserControl
     }, DispatcherPriority.Loaded);
   }
 
-  private void OnFiltersPropertyChanged(object? sender, PropertyChangedEventArgs e)
+  // The panel's focus rules (UI-38): opening the flyout moves the focus into it; its toggle closing it moves the focus
+  // to the results. A click elsewhere leaves the focus where it put it, and pinning leaves it on the pin.
+  private void OnFilterPanelChanged(object? sender, PropertyChangedEventArgs e)
   {
-    if (e.PropertyName == nameof(SearchFiltersViewModel.IsOpen))
+    if (_filters is not { } filters)
     {
-      UpdateCrowded();
+      return;
     }
+
+    bool wasFlyout = _filtersWereFlyout;
+    bool wasOpen = wasFlyout || _filtersWereDocked;
+    bool hadFocus = FilterPanelArea.IsKeyboardFocusWithin;
+    UpdateFilterPanel();
+    UpdateCrowded();
+    if (wasOpen && filters.IsOpen && wasFlyout != filters.IsFlyout)
+    {
+      if (hadFocus)
+      {
+        Dispatcher.UIThread.Post(() => FilterPanelArea.FilterPinButton.Focus(), DispatcherPriority.Input);
+      }
+    }
+    else if (!wasOpen && filters.IsFlyout)
+    {
+      Dispatcher.UIThread.Post(() => FilterPanelArea.Focus(), DispatcherPriority.Input);
+    }
+    else if (wasFlyout && !filters.IsOpen)
+    {
+      // Looked at when it runs: by then a press elsewhere has put the focus where it belongs.
+      Dispatcher.UIThread.Post(() => FocusResultsFromToggle(filters), DispatcherPriority.Input);
+    }
+  }
+
+  private void FocusResultsFromToggle(SidePanelState filters)
+  {
+    if (SidePanel.IsToggleFocused(this, filters))
+    {
+      FocusResults();
+    }
+  }
+
+  // The one filter panel sits in the layout while it docks, and in the host over the results otherwise.
+  private void UpdateFilterPanel()
+  {
+    bool docks = _filters?.DocksWhenOpen != false;
+    if (docks && !ReferenceEquals(FilterPanelArea.Parent, SearchLayout))
+    {
+      FilterFlyoutHost.Child = null;
+      SearchLayout.Children.Insert(0, FilterPanelArea);
+    }
+    else if (!docks && !ReferenceEquals(FilterFlyoutHost.Child, FilterPanelArea))
+    {
+      SearchLayout.Children.Remove(FilterPanelArea);
+      FilterFlyoutHost.Child = FilterPanelArea;
+    }
+
+    _filtersWereFlyout = _filters?.IsFlyout == true;
+    _filtersWereDocked = _filters?.IsDocked == true;
+    FilterFlyoutHost.IsVisible = _filtersWereFlyout;
+    FilterPanelArea.FiltersPanel.MaxWidth = docks ? double.PositiveInfinity : SidePanel.FlyoutWidth(FilterPanelWidth, Bounds.Width);
+    _outsidePress?.Update();
+  }
+
+  /// <summary>Closes the filter panel when it lies over the results, and moves the focus to the results (Escape, UI-38).</summary>
+  /// <returns><c>true</c> when it was closed.</returns>
+  public bool CloseFilterFlyout()
+  {
+    if (_filters?.Dismiss() != true)
+    {
+      return false;
+    }
+
+    FocusResults();
+    return true;
   }
 
   // UI-27: the preview gives way while it would squeeze the results; narrow, it is hidden anyway.
@@ -183,7 +264,7 @@ public sealed partial class SearchView : UserControl
   {
     if (ViewModel is { } viewModel)
     {
-      viewModel.IsPreviewCrowded = !IsNarrow && IsPreviewCrowded(Bounds.Width, viewModel.Search.Filters.IsOpen);
+      viewModel.IsPreviewCrowded = !IsNarrow && IsPreviewCrowded(Bounds.Width, viewModel.Search.Filters.Panel.IsDocked);
     }
   }
 
@@ -198,11 +279,12 @@ public sealed partial class SearchView : UserControl
   private void UpdateNarrow()
   {
     SetNarrow(IsNarrowLayout(Bounds.Width, _workspace?.HasBesidePane == true));
+    UpdateFilterPanel();
     UpdateCrowded();
   }
 
-  // Narrow: the preview stays closed (a document beside the search shows the selected result), and
-  // the filter panel leaves the layout for an overlay that starts closed. Wide again, both come back.
+  // Narrow: the preview stays closed (a document beside the search shows the selected result), and the view model closes
+  // the filter panel, which then only opens over the results. Wide again, both come back.
   private void SetNarrow(bool narrow)
   {
     if (narrow == IsNarrow)
@@ -212,31 +294,9 @@ public sealed partial class SearchView : UserControl
 
     Classes.Set("narrow", narrow);
     PreviewArea.IsVisible = !narrow;
-    if (narrow)
-    {
-      SearchLayout.Children.Remove(FilterPanelArea);
-      NarrowFilterHost.Child = FilterPanelArea;
-      NarrowFilterHost.IsVisible = true;
-    }
-    else
-    {
-      NarrowFilterHost.Child = null;
-      NarrowFilterHost.IsVisible = false;
-      SearchLayout.Children.Insert(0, FilterPanelArea);
-    }
-
     if (ViewModel is { } viewModel)
     {
       viewModel.IsSearchNarrow = narrow;
-      if (narrow)
-      {
-        _filtersOpenBeforeNarrow = viewModel.Search.Filters.IsOpen;
-        viewModel.Search.Filters.IsOpen = false;
-      }
-      else if (_filtersOpenBeforeNarrow)
-      {
-        viewModel.Search.Filters.IsOpen = true;
-      }
     }
   }
 
@@ -350,6 +410,10 @@ public sealed partial class SearchView : UserControl
     {
       // UI-26: Space ticks the focused row (Shift+Space the range from the last ticked row).
       selectViewModel.Search.ToggleSelection(focused, e.KeyModifiers == KeyModifiers.Shift);
+      e.Handled = true;
+    }
+    else if (e.Key == Key.Escape && CloseFilterFlyout())
+    {
       e.Handled = true;
     }
     else if (e.Key == Key.Escape && ViewModel is { Search.Preview.IsOpen: true } viewModel)

@@ -55,6 +55,9 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   private PendingConflict? _conflict;
   private bool _disposed;
 
+  // How many saves and questions to the server about a change are on their way.
+  private int _pendingChanges;
+
   /// <summary>Creates the properties of one document, empty until <see cref="Load"/>.</summary>
   /// <param name="apiClient">The API client.</param>
   /// <param name="bundleId">The document.</param>
@@ -247,6 +250,13 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
 
   /// <summary><c>true</c> when the error offers Retry.</summary>
   public bool CanRetry => ErrorText is not null && _retry is not null;
+
+  /// <summary>
+  /// <c>true</c> while an edit isn't finished (UI-38): the title is being edited, a change is on its way to the server, a
+  /// conflict or a failed save waits for an answer, or the "what changes" notice is open. A click elsewhere then leaves
+  /// the Details panel open.
+  /// </summary>
+  public bool HasUnfinishedEdit => IsEditingTitle || _pendingChanges > 0 || HasConflict || CanRetry || Notice.IsOpen;
 
   /// <summary>The "Saved · Undo" timer; for tests.</summary>
   public Task SavedNoticeExpiry { get; private set; } = Task.CompletedTask;
@@ -601,6 +611,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   {
     ClearNotices();
     BundleProperties? before = _base;
+    _pendingChanges++;
     try
     {
       BundlePropertiesSave answer = await _apiClient.UpdateBundlePropertiesAsync(BundleId, before?.PropertiesVersion ?? 1, change, _cancellation.Token);
@@ -641,6 +652,10 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     {
       // Closed.
     }
+    finally
+    {
+      _pendingChanges--;
+    }
   }
 
   private static BundlePropertiesChange UndoChange(PropertyField field, object? previous) => field == PropertyField.Title
@@ -652,6 +667,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   {
     ClearNotices();
     IReadOnlyList<AccessTagEffectLine>? lines;
+    _pendingChanges++;
     try
     {
       lines = await _apiClient.GetTagEffectAsync(BundleId, tag.Id, add, _cancellation.Token);
@@ -670,6 +686,10 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     {
       return false;
     }
+    finally
+    {
+      _pendingChanges--;
+    }
 
     return !_disposed && await Notice.AskAsync(tag.Name, add, lines ?? []);
   }
@@ -677,6 +697,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   private async Task ChangeTagAsync(PropertyTagItem tag, bool add)
   {
     ClearNotices();
+    _pendingChanges++;
     try
     {
       bool canUndo = true;
@@ -742,6 +763,10 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     catch (OperationCanceledException) when (_disposed)
     {
       // Closed.
+    }
+    finally
+    {
+      _pendingChanges--;
     }
   }
 

@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-24: UI-38 panels that open when needed and can be pinned
+
+Spec `docs/tasks/UI-38.md`. Passed the Definition of done; no container tests, because nothing on the server changed. The real-window checks `panels-webview`, `viewer-webview` and `docking-webview` passed. The full UI live check passed 29 of 30: `document-properties` failed because the check doesn't wait for the type and tag to be indexed, then passed two of three reruns (TEST-11). The agent looked at the new checks' screenshots. Linux is not checked (XPLAT-1).
+
+- [x] **UI-38** ([spec](tasks/UI-38.md)) The filters, Pages and Details open over the content, close on a click elsewhere (the page included) or Escape, and dock beside the content when pinned. **Client:** `SidePanelState` holds the rules; the three pins replace the "panel open" preferences, and only Pages is pinned on a first start; pins are shared by all open documents, open or closed is per document. The rail's Search opens the filters while the search is shown. **Desktop:** Pages and Details are popups over the native page, the filters an overlay; `OutsidePressWatcher`, `PanelPinButton`, `NativeKeyboard` (typing works again after a click in the page) and the `pointer` message from `viewer.js`. **Live checks:** `panels` and, in a real window, `panels-webview`. The compact toolbar's "Details panel" entry, which did nothing before, now works; "Show OCR text" beside it is UI-39.
+
 ## 2026-12-24: crash while scrolling the results (bug fix)
 
 Reported by the user; no plan item and no spec. Found from the crash reports in the Windows event log. The live app was not driven.

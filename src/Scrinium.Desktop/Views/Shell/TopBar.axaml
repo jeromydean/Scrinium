@@ -117,7 +117,8 @@
                       Classes="outline withIcon"
                       views:ButtonIcon.Kind="FilterVariant"
                       Content="{Binding Search.Filters.Label}"
-                      IsChecked="{Binding Search.Filters.IsOpen}"
+                      IsChecked="{Binding Search.Filters.Panel.IsOpen}"
+                      views:SidePanel.ToggleOf="{Binding Search.Filters.Panel}"
                       IsEnabled="{Binding CanUseDocuments}" />
       </Grid>
 

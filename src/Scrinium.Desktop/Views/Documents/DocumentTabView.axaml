@@ -102,7 +102,8 @@
             BorderThickness="0,0,0,1">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto">
         <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" MinHeight="42">
-          <ToggleButton x:Name="StripToggle" Classes="iconOnly" IsChecked="{Binding IsStripOpen}"
+          <ToggleButton x:Name="StripToggle" Classes="iconOnly" IsChecked="{Binding PagesPanel.IsOpen}"
+                        views:SidePanel.ToggleOf="{Binding PagesPanel}"
                         ToolTip.Tip="Pages" AutomationProperties.Name="Show the page strip">
             <mi:MaterialIcon Kind="ViewSequentialOutline" />
           </ToggleButton>
@@ -194,7 +195,8 @@
             <mi:MaterialIcon Kind="TrayArrowDown" />
           </Button>
           <ToggleButton x:Name="DetailsPanelButton" Classes="iconOnly wideOnly"
-                        IsChecked="{Binding IsInspectorOpen}"
+                        IsChecked="{Binding DetailsPanel.IsOpen}"
+                        views:SidePanel.ToggleOf="{Binding DetailsPanel}"
                         ToolTip.Tip="Details: facts, file metadata, page text and access beside the page"
                         AutomationProperties.Name="Details panel">
             <mi:MaterialIcon Kind="PageLayoutSidebarRight" />
@@ -204,7 +206,9 @@
                         ToolTip.Tip="Find in document (Ctrl+F)" AutomationProperties.Name="Find in document">
             <mi:MaterialIcon Kind="Magnify" />
           </ToggleButton>
+          <!-- Its menu holds the Details toggle, so opening the menu must not close Details first (UI-38). -->
           <Button x:Name="MoreToolsButton" Classes="iconOnly compactOnly"
+                  views:SidePanel.ToggleOf="{Binding DetailsPanel}"
                   ToolTip.Tip="More" AutomationProperties.Name="More">
             <mi:MaterialIcon Kind="DotsVertical" />
             <Button.Flyout>
@@ -217,7 +221,7 @@
                 <MenuItem x:Name="MoreOcrTextItem" Header="Show OCR text" ToggleType="CheckBox"
                           IsChecked="{Binding ShowOcrText}" IsEnabled="{Binding IsOcrPage}" />
                 <MenuItem x:Name="MoreDownloadItem" Header="Download" views:Planned.Feature="{x:Static planned:PlannedFeatures.Download}" />
-                <MenuItem x:Name="MoreDetailsItem" Header="Details panel" ToggleType="CheckBox" IsChecked="{Binding IsInspectorOpen}" />
+                <MenuItem x:Name="MoreDetailsItem" Header="Details panel" ToggleType="CheckBox" IsChecked="{Binding DetailsPanel.IsOpen, Mode=TwoWay}" />
               </MenuFlyout>
             </Button.Flyout>
           </Button>
@@ -241,55 +245,65 @@
       </StackPanel>
     </StackPanel>
 
-    <!-- Page strip: matching pages carry an accent dot numbered in find order. -->
-    <Border x:Name="PageStrip"
-            DockPanel.Dock="Left"
-            Width="132"
-            IsVisible="{Binding IsStripOpen}"
-            Background="{DynamicResource ScSurfaceAltBrush}"
-            BorderBrush="{DynamicResource ScCardBorderBrush}"
-            BorderThickness="0,0,1,0">
-      <ScrollViewer x:Name="ThumbnailScroller"
-                    HorizontalScrollBarVisibility="Disabled"
-                    VerticalScrollBarVisibility="Auto">
-        <ItemsControl x:Name="ThumbnailList" ItemsSource="{Binding Thumbnails}" Margin="0,10">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <VirtualizingStackPanel />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:ThumbnailItem">
-              <!-- Not focusable: the viewer panel keeps the focus, so its keys keep flipping pages. -->
-              <Button Classes="thumbnail"
-                      Focusable="False"
-                      AutomationProperties.Name="{Binding Label}"
-                      Margin="0,0,0,8"
-                      Command="{Binding $parent[ItemsControl].((vm:DocumentViewModel)DataContext).GoToPageCommand}"
-                      CommandParameter="{Binding}">
-                <StackPanel Spacing="4" HorizontalAlignment="Center">
-                  <Border Classes="thumbnailFrame" Classes.current="{Binding IsCurrent}">
-                    <Panel Width="84" Height="108">
-                      <Border Classes="thumbnailPlaceholder" />
-                      <Image Source="{Binding Image, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}"
-                             Stretch="Uniform" />
-                    </Panel>
-                  </Border>
-                  <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                    <TextBlock Classes="tiny muted" Text="{Binding PageNumber}" VerticalAlignment="Center" />
-                    <Border x:Name="FindMark" Classes="badge" IsVisible="{Binding HasFindMark}" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding FindMarkText}" />
-                    </Border>
-                  </StackPanel>
-                </StackPanel>
-              </Button>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
-    </Border>
+    <!-- Page strip (Pages): matching pages carry an accent dot numbered in find order. UI-38: here while it is pinned,
+         otherwise in PagesFlyout; the code-behind moves it and shows it. -->
+    <Decorator x:Name="PagesDock" DockPanel.Dock="Left">
+      <Border x:Name="PageStrip"
+              Width="{x:Static documents:DocumentTabView.StripWidth}"
+              Background="{DynamicResource ScSurfaceAltBrush}"
+              BorderBrush="{DynamicResource ScCardBorderBrush}"
+              BorderThickness="0,0,1,0">
+        <DockPanel>
+          <Grid x:Name="PageStripHeader" DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="12,4,4,0">
+            <TextBlock Classes="label" Text="PAGES" VerticalAlignment="Center" Margin="0" />
+            <views:PanelPinButton x:Name="PagesPinButton" Grid.Column="1" Focusable="False" Panel="{Binding PagesPanel}" />
+          </Grid>
+          <ScrollViewer x:Name="ThumbnailScroller"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="ThumbnailList" ItemsSource="{Binding Thumbnails}" Margin="0,10">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ThumbnailItem">
+                  <!-- Not focusable: the viewer panel keeps the focus, so its keys keep flipping pages. -->
+                  <Button Classes="thumbnail"
+                          Focusable="False"
+                          AutomationProperties.Name="{Binding Label}"
+                          Margin="0,0,0,8"
+                          Command="{Binding $parent[ItemsControl].((vm:DocumentViewModel)DataContext).GoToPageCommand}"
+                          CommandParameter="{Binding}">
+                    <StackPanel Spacing="4" HorizontalAlignment="Center">
+                      <Border Classes="thumbnailFrame" Classes.current="{Binding IsCurrent}">
+                        <Panel Width="84" Height="108">
+                          <Border Classes="thumbnailPlaceholder" />
+                          <Image Source="{Binding Image, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}"
+                                 Stretch="Uniform" />
+                        </Panel>
+                      </Border>
+                      <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                        <TextBlock Classes="tiny muted" Text="{Binding PageNumber}" VerticalAlignment="Center" />
+                        <Border x:Name="FindMark" Classes="badge" IsVisible="{Binding HasFindMark}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding FindMarkText}" />
+                        </Border>
+                      </StackPanel>
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+    </Decorator>
 
-    <!-- UI-14: the inspector right of the page, resizable with the splitter; the code-behind sets its column's width. -->
+    <!-- UI-14: the inspector (Details) right of the page, resizable with the splitter; the code-behind sets its column's
+         width. UI-38: in DetailsDock while it is pinned, otherwise in DetailsFlyout. The flyouts are popups because the
+         page is a native web view, which covers anything drawn in the window. Each has a clear strip at its inner edge
+         for the shadow; the code-behind sets their size and opens them. -->
     <Grid x:Name="PageAndInspector" ColumnDefinitions="*,Auto,0">
       <Border x:Name="PageArea" Background="{DynamicResource ScWindowBackgroundBrush}" ClipToBounds="True">
         <viewer:PdfPageView x:Name="PageView" Pdf="{Binding CurrentPdf}" View="{Binding View}" KeepAlive="True" />
@@ -299,11 +313,31 @@
                     Width="4"
                     ResizeDirection="Columns"
                     Background="Transparent"
-                    IsVisible="{Binding IsInspectorOpen}" />
-      <documents:InspectorPanel x:Name="Inspector"
-                                Grid.Column="2"
-                                DataContext="{Binding Inspector}"
-                                IsVisible="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).IsInspectorOpen}" />
+                    IsVisible="{Binding DetailsPanel.IsDocked}" />
+      <Decorator x:Name="DetailsDock" Grid.Column="2">
+        <documents:InspectorPanel x:Name="Inspector" IsVisible="False" />
+      </Decorator>
+      <Popup x:Name="PagesFlyout"
+             PlacementTarget="{Binding #PageArea}"
+             Placement="AnchorAndGravity"
+             PlacementAnchor="TopLeft"
+             PlacementGravity="BottomRight"
+             PlacementConstraintAdjustment="None"
+             TakesFocusFromNativeControl="False">
+        <Border x:Name="PagesFlyoutArea" Padding="0,0,16,0">
+          <Border x:Name="PagesFlyoutHost" BoxShadow="4 0 12 0 #33000000" />
+        </Border>
+      </Popup>
+      <Popup x:Name="DetailsFlyout"
+             PlacementTarget="{Binding #PageArea}"
+             Placement="AnchorAndGravity"
+             PlacementAnchor="TopRight"
+             PlacementGravity="BottomLeft"
+             PlacementConstraintAdjustment="None">
+        <Border x:Name="DetailsFlyoutArea" Padding="16,0,0,0">
+          <Border x:Name="DetailsFlyoutHost" BoxShadow="-4 0 12 0 #33000000" />
+        </Border>
+      </Popup>
     </Grid>
   </DockPanel>
 </UserControl>

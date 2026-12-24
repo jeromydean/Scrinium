@@ -99,7 +99,10 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
       Filters.SetLists(Lists.DocumentTypes, Lists.Tags, Lists.AccessTip);
       Filters.SetRouting(Lists.HasRoutedTags);
     };
-    Filters.PropertyChanged += OnFiltersPanelChanged;
+
+    // Before the subscription: a pinned panel that is open from the start asks for no lists; signing in loads them.
+    Filters.Panel.Restore(preferences.Current.FilterPanelPinned);
+    Filters.Panel.PropertyChanged += OnFiltersPanelChanged;
     Thumbnails = new ResultThumbnailLoader(apiClient);
     Preview = new PreviewViewModel(apiClient, timeProvider);
     Preview.TagFilterRequested += (_, tag) => _ = FilterByTagCommand.ExecuteAsync(tag);
@@ -888,7 +891,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   // Opening the panel refreshes the tag and type lists, at most once a minute (MetadataLists.RefreshInterval).
   private void OnFiltersPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
   {
-    if (e.PropertyName == nameof(SearchFiltersViewModel.IsOpen) && Filters.IsOpen)
+    if (e.PropertyName == nameof(SidePanelState.IsOpen) && Filters.Panel.IsOpen)
     {
       PendingListRefresh = Lists.RefreshAsync();
     }

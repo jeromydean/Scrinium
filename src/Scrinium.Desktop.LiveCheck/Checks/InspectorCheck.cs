@@ -71,6 +71,10 @@ public sealed class InspectorCheck : ILiveCheck
     session.SaveScreenshot("inspector-dark");
     session.Window.RequestedThemeVariant = null;
 
+    // Docked from here on (UI-38): turning the page is a click elsewhere, which closes a flyout.
+    session.Click(session.Find<Button>("DetailsPinButton"));
+    LiveSession.Expect(document.DetailsPanel.IsDocked, "The pin docks the inspector beside the page.");
+
     session.Click(session.Find<Button>("InspectorTabText"));
     await session.WaitForAsync(() => document.Inspector.PageText.Contains("First page of the inspector check.", StringComparison.Ordinal), "page 1's text in the Text tab", ct);
     LiveSession.Expect(document.Inspector.PageTextSource == InspectorFormat.FromTextLayer, $"Page 1's text comes from the text layer (got '{document.Inspector.PageTextSource}').");
@@ -86,6 +90,6 @@ public sealed class InspectorCheck : ILiveCheck
     LiveSession.Expect(sentence.StartsWith("Shared with ", StringComparison.Ordinal), $"The Access tab reads 'Shared with …' (got '{sentence}').");
 
     session.Click(details);
-    LiveSession.Expect(!document.IsInspectorOpen, "The details toggle closes the inspector.");
+    LiveSession.Expect(!document.DetailsPanel.IsOpen, "The details toggle closes the inspector.");
   }
 }

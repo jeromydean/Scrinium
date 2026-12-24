@@ -4,7 +4,7 @@ using Scrinium.Client.ViewModels;
 namespace Scrinium.Client.Preferences;
 
 /// <summary>
-/// The person's preferences and the remembered panels (PREF-1), all kept on this machine in
+/// The person's preferences and the pinned panels (PREF-1, UI-38), all kept on this machine in
 /// <see cref="ScriniumClientOptions.PreferencesFilePath"/>, one file per OS account. Nothing here is a secret or
 /// personal data. <see cref="LocalPreferencesService"/> owns the current value.
 /// </summary>
@@ -13,16 +13,18 @@ namespace Scrinium.Client.Preferences;
 /// <param name="DefaultSortField">What the search is sorted by when the app starts and after signing in.</param>
 /// <param name="DefaultSortDescending">The default sort's direction; always <c>false</c> for relevance.</param>
 /// <param name="DefaultZoom">The zoom documents opened next start at.</param>
-/// <param name="FilterPanelOpen">Whether the filter panel was left open.</param>
-/// <param name="InspectorOpen">Whether documents' inspector was left open.</param>
+/// <param name="FilterPanelPinned">Whether the search's filter panel is pinned (docked beside the results).</param>
+/// <param name="InspectorPinned">Whether documents' Details panel (the inspector) is pinned.</param>
+/// <param name="PageStripPinned">Whether documents' Pages panel (the page strip) is pinned.</param>
 public sealed record LocalPreferences(
   ResultView View = ResultView.List,
   ThemePreference Theme = ThemePreference.System,
   SearchSortField DefaultSortField = SearchSortField.Relevance,
   bool DefaultSortDescending = false,
   ViewerZoom DefaultZoom = ViewerZoom.FitWidth,
-  bool FilterPanelOpen = true,
-  bool InspectorOpen = false)
+  bool FilterPanelPinned = false,
+  bool InspectorPinned = false,
+  bool PageStripPinned = true)
 {
   /// <summary>The preferences of a first start.</summary>
   public static LocalPreferences Default { get; } = new();

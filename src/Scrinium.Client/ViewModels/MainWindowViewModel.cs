@@ -88,8 +88,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Search.Preview.DocumentHandedOn += (_, title) => StatusNote = HandedOnNote(title);
     Processing.OpenRequested += OnProcessingOpenRequested;
     Settings.ProcessingRequested += OnSettingsProcessingRequested;
-    Search.Filters.IsOpen = preferences.Current.FilterPanelOpen;
-    Search.Filters.PropertyChanged += OnFiltersPropertyChanged;
+    Documents.PagePressed += (_, _) => Search.Filters.Panel.Dismiss();
+    Search.Filters.Panel.PropertyChanged += OnFilterPanelChanged;
     preferences.Changed += OnPreferencesChanged;
     Account.ProfileLoaded += (_, profile) => Profile = profile;
     RefreshSignedIn();
@@ -103,11 +103,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
   [ObservableProperty]
   public partial bool IsSearchNarrow { get; set; }
 
-  partial void OnIsSearchNarrowChanged(bool value) => UpdatePreviewSuppressed();
+  partial void OnIsSearchNarrowChanged(bool value)
+  {
+    Search.Filters.Panel.CanDock = !value;
+    UpdatePreviewSuppressed();
+  }
 
   /// <summary>
   /// <c>true</c> while the preview would leave the results column too narrow (UI-27; set by the view): the
-  /// preview then stays closed. At the window's minimum width that is so while the filter panel is open.
+  /// preview then stays closed. At the window's minimum width that is so while the filter panel is docked.
   /// </summary>
   [ObservableProperty]
   public partial bool IsPreviewCrowded { get; set; }
@@ -184,7 +188,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
   [NotifyPropertyChangedFor(nameof(IsProcessingShown), nameof(IsDockShown), nameof(IsSettingsShown), nameof(IsPreferencesShown), nameof(IsRailSearchActive), nameof(IsRailOpenActive))]
   public partial AppArea ActiveArea { get; private set; }
 
-  partial void OnActiveAreaChanged(AppArea value) => UpdateAreaShown();
+  partial void OnActiveAreaChanged(AppArea value)
+  {
+    if (value != AppArea.Search)
+    {
+      CloseFlyouts();
+    }
+
+    UpdateAreaShown();
+  }
+
+  /// <summary>A click elsewhere that the window can't see, e.g. in the preview's page (UI-38): closes the flyouts.</summary>
+  public void DismissFlyouts()
+  {
+    Search.Filters.Panel.Dismiss();
+    Documents.DismissFlyouts();
+  }
+
+  /// <summary>Closes the filter flyout and every document's flyout (Escape, or another screen is shown).</summary>
+  /// <returns><c>true</c> when a flyout was closed.</returns>
+  public bool CloseFlyouts() => Search.Filters.Panel.Dismiss() | Documents.CloseFlyouts();
 
   /// <summary><c>true</c> while the Settings area is shown.</summary>
   public bool IsSettingsShown => ActiveArea == AppArea.Settings;
@@ -519,7 +542,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
   }
 
-  /// <summary>Shows the dock with the search tab active (the rail's Search).</summary>
+  /// <summary>
+  /// The rail's Search: goes to the search; when the search is already shown, it opens the filter panel or closes its
+  /// flyout (UI-38). It never hides a docked panel.
+  /// </summary>
+  [RelayCommand]
+  private void SearchOrFilters()
+  {
+    if (!IsRailSearchActive)
+    {
+      ShowSearch();
+    }
+    else if (CanUseDocuments && !Search.Filters.Panel.IsDocked)
+    {
+      Search.Filters.Panel.Toggle();
+    }
+  }
+
+  /// <summary>Shows the dock with the search tab active, and leaves the filter panel as it is.</summary>
   [RelayCommand]
   private void ShowSearch()
   {
@@ -610,6 +650,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
       Processing.Clear();
       Settings.Clear();
       Search.Lists.Clear();
+      Search.Filters.Panel.Dismiss();
       Profile = null;
       Account.Clear();
 
@@ -668,6 +709,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
       OnPropertyChanged(nameof(IsRailSearchActive));
       OnPropertyChanged(nameof(IsRailOpenActive));
+      if (!Documents.IsSearchActive)
+      {
+        Search.Filters.Panel.Dismiss();
+      }
     }
   }
 
@@ -685,22 +730,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
     _ = Documents.OpenAsync(entry.BundleId, entry.BundleId);
   }
 
-  // Only the person's own opens and closes are kept (PREF-1): the view closes the panel while the search is narrow.
-  private void OnFiltersPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+  // The pin is kept, not whether the panel is open (UI-38).
+  private void OnFilterPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
   {
-    if (e.PropertyName == nameof(SearchFiltersViewModel.IsOpen) && !IsSearchNarrow)
+    if (e.PropertyName == nameof(SidePanelState.IsPinned))
     {
-      bool open = Search.Filters.IsOpen;
-      _preferences.Update(p => p with { FilterPanelOpen = open });
+      bool pinned = Search.Filters.Panel.IsPinned;
+      _preferences.Update(p => p with { FilterPanelPinned = pinned });
     }
   }
 
-  // Reset to defaults on the Preferences screen opens or closes the filter panel too, unless the narrow search keeps it closed.
+  // Reset to defaults on the Preferences screen resets the pin too; the person's own pin is already as saved.
   private void OnPreferencesChanged(object? sender, LocalPreferencesChangedEventArgs e)
   {
-    if (e.Current.FilterPanelOpen != e.Previous.FilterPanelOpen && !IsSearchNarrow)
+    if (e.Current.FilterPanelPinned != Search.Filters.Panel.IsPinned)
     {
-      Search.Filters.IsOpen = e.Current.FilterPanelOpen;
+      Search.Filters.Panel.Restore(e.Current.FilterPanelPinned);
     }
   }
 

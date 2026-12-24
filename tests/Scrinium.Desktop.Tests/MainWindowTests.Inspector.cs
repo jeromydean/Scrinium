@@ -29,18 +29,18 @@ public sealed partial class MainWindowTests
     try
     {
       await OpenDocumentAsync(window, viewModel, bundleId);
-      Assert.False(IsShown(window, "ViewerPanel") && Active(viewModel).IsInspectorOpen);
+      Assert.False(IsShown(window, "ViewerPanel") && Active(viewModel).DetailsPanel.IsOpen);
 
       Click(window, Find<ToggleButton>(window, "DetailsPanelButton"));
       await WaitForAsync(() => IsShown(window, "Inspector") && Find<TextBlock>(window, "InspectorTitleText").Text == "Lease agreement");
 
-      Assert.True(viewModel.Documents.IsInspectorOpen);
+      Assert.True(Active(viewModel).DetailsPanel.IsFlyout);
       Assert.Equal(DocumentTabView.InspectorWidth, Find<InspectorPanel>(window, "Inspector").Bounds.Width, 1);
       Assert.Equal("Text: 1 page text layer, 1 OCR", Find<TextBlock>(window, "InspectorStatusText").Text);
 
       Click(window, Find<ToggleButton>(window, "DetailsPanelButton"));
-      Assert.False(viewModel.Documents.IsInspectorOpen);
-      Assert.False(Find<InspectorPanel>(window, "Inspector").IsVisible);
+      Assert.False(Active(viewModel).DetailsPanel.IsOpen);
+      Assert.False(IsShown(window, "Inspector"));
     }
     finally
     {
@@ -252,10 +252,11 @@ public sealed partial class MainWindowTests
     }
   }
 
+  // Docked (UI-38), so the tests can use the page and the inspector in turn; MainWindowTests.Panels.cs covers the flyout.
   private static async Task OpenWithInspectorAsync(MainWindow window, MainWindowViewModel viewModel, Guid bundleId)
   {
     await OpenDocumentAsync(window, viewModel, bundleId);
-    Click(window, Find<ToggleButton>(window, "DetailsPanelButton"));
+    Active(viewModel).DetailsPanel.TogglePin();
     await WaitForAsync(() => IsShown(window, "Inspector") && Find<TextBlock>(window, "InspectorTitleText").Text == "Lease agreement");
   }
 

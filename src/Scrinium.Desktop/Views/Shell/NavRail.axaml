@@ -1,6 +1,7 @@
 <!-- UI-16: the navigation rail, dark in both themes. It shows the final layout; Search, Open, Preferences (PREF-1, shown
      to everyone, also signed out), Admin (ADMIN-1: Settings, shown only to callers with system.health; hidden for everyone else) and
-     Processing are built (UI-18: Search activates the search tab, Open the last active document, with
+     Processing are built (UI-18: Search activates the search tab, and opens the filters when it is
+     shown already (UI-38), Open the last active document, with
      the number of open documents as a badge; UI-20: Processing shows the Processing screen, with the
      uploads in progress as a badge), so the other areas are planned parts (UI-28): disabled, with a
      tooltip naming their PLAN items. -->
@@ -40,8 +41,9 @@
           <StackPanel><mi:MaterialIcon Kind="ViewDashboardOutline" /><TextBlock Text="Home" /></StackPanel>
         </Button>
         <Button x:Name="RailSearch" Classes="rail" Classes.active="{Binding IsRailSearchActive}"
-                Command="{Binding ShowSearchCommand}"
-                ToolTip.Tip="Search" AutomationProperties.Name="Search">
+                Command="{Binding SearchOrFiltersCommand}"
+                views:SidePanel.ToggleOf="{Binding Search.Filters.Panel}"
+                ToolTip.Tip="Search; again: the filters" AutomationProperties.Name="Search">
           <StackPanel><mi:MaterialIcon Kind="Magnify" /><TextBlock Text="Search" /></StackPanel>
         </Button>
         <Button x:Name="RailOpen" Classes="rail" Classes.active="{Binding IsRailOpenActive}"

@@ -73,7 +73,7 @@ Do them in order. Each leaves the whole solution building, tested and usable.
 | [WEB-6](WEB-6.md) | Browser live check, wording for the web, warning before an upload is lost |
 | WEB-7 (needs a spec) | Production: TLS and proxies in front, several instances, container image |
 
-**The code is supplied.** `docs/tasks/web/` holds a patch per slice (a script for WEB-3), made against commit `a6f8c50`. They were applied in order to a fresh clone, which then built with 0 warnings under the repository's own rules and passed the tests. The slices touch more than the usual five files because of that. How to use a patch:
+**The code is supplied.** `docs/tasks/web/` holds a patch per slice (a script for WEB-3), made against commit `a6f8c50`. UI-38 (panels that open when needed) came later and changed files that WEB-1 and WEB-2 patch; see their "Watch out". They were applied in order to a fresh clone, which then built with 0 warnings under the repository's own rules and passed the tests. The slices touch more than the usual five files because of that. How to use a patch:
 
 ```powershell
 git apply --check docs/tasks/web/WEB-1.patch   # says nothing when it fits

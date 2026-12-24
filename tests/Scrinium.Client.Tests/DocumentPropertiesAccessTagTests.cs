@@ -29,6 +29,7 @@ public sealed class DocumentPropertiesAccessTagTests
     Task adding = properties.AddTagCommand.ExecuteAsync(Coding);
 
     Assert.True(properties.Notice.IsOpen);
+    Assert.True(properties.HasUnfinishedEdit);
     Assert.Equal("Adding \u201CCoding\u201D changes access", properties.Notice.Heading);
     Assert.Equal("Add tag", properties.Notice.ConfirmText);
     Assert.Equal(["Engineering gets Write while this tag is on"], properties.Notice.Lines.Select(l => l.Text));

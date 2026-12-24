@@ -22,6 +22,7 @@ public static partial class NativeDesktop
   private const int SourceCopy = 0x00CC0020;
   private const int CaptureBlt = 0x40000000;
   private const int ProcessBasicInformationClass = 0;
+  private const uint RootWindow = 2;
 
   /// <summary>Moves the system mouse pointer to <paramref name="point"/> (screen pixels).</summary>
   /// <exception cref="Win32Exception">Windows refused.</exception>
@@ -44,11 +45,19 @@ public static partial class NativeDesktop
 
   /// <summary>Presses and releases the system Escape key; the foreground window gets it.</summary>
   [SupportedOSPlatform("windows")]
-  public static void PressEscape()
+  public static void PressEscape() => PressKey(EscapeKey);
+
+  /// <summary>Presses and releases a system key (a virtual key code; a letter's is its capital); the window with the keyboard gets it.</summary>
+  [SupportedOSPlatform("windows")]
+  public static void PressKey(byte virtualKey)
   {
-    keybd_event(EscapeKey, 0, 0, 0);
-    keybd_event(EscapeKey, 0, KeyUp, 0);
+    keybd_event(virtualKey, 0, 0, 0);
+    keybd_event(virtualKey, 0, KeyUp, 0);
   }
+
+  /// <summary>The top-level window the screen shows at <paramref name="point"/> (screen pixels), or 0 (UI-38).</summary>
+  [SupportedOSPlatform("windows")]
+  public static nint WindowAt(PixelPoint point) => GetAncestor(WindowFromPoint(new NativePoint { X = point.X, Y = point.Y }), RootWindow);
 
   /// <summary>
   /// Captures <paramref name="area"/> of the screen as it is shown, native web views included, as
@@ -165,6 +174,13 @@ public static partial class NativeDesktop
   }
 
   [StructLayout(LayoutKind.Sequential)]
+  private struct NativePoint
+  {
+    public int X;
+    public int Y;
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
   private struct ProcessBasicInformation
   {
     public nint ExitStatus;
@@ -184,6 +200,12 @@ public static partial class NativeDesktop
 
   [LibraryImport("user32.dll")]
   private static partial void keybd_event(byte virtualKey, byte scanCode, uint flags, nint extraInfo);
+
+  [LibraryImport("user32.dll")]
+  private static partial nint WindowFromPoint(NativePoint point);
+
+  [LibraryImport("user32.dll")]
+  private static partial nint GetAncestor(nint window, uint flags);
 
   [LibraryImport("user32.dll")]
   private static partial nint GetDC(nint window);

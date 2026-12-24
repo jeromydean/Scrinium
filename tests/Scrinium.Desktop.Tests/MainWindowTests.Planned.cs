@@ -27,7 +27,7 @@ public sealed partial class MainWindowTests
   [InlineData("ExportResultsButton", nameof(PlannedFeatures.ExportResults))]
   public async Task PlannedPart_SignedIn_IsDisabledWithItsToolTipAndName(string name, string feature)
   {
-    (MainWindow window, MainWindowViewModel viewModel) = Show(NoResults(), SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(NoResults(), SignedInFlow(), pinFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -58,7 +58,7 @@ public sealed partial class MainWindowTests
       await OpenDocumentAsync(window, viewModel, bundleId);
 
       // The inspector's parts (UI-14) are built when it opens.
-      viewModel.Documents.IsInspectorOpen = name.StartsWith("Inspector", StringComparison.Ordinal);
+      Active(viewModel).DetailsPanel.IsOpen = name.StartsWith("Inspector", StringComparison.Ordinal);
       Dispatcher.UIThread.RunJobs();
 
       AssertPlanned(Find<Control>(window, name), Feature(feature));
@@ -84,7 +84,7 @@ public sealed partial class MainWindowTests
   public async Task PlannedSection_SignedIn_ShowsHeadingPlanTagAndDescriptionOnly(string name, string feature)
   {
     PlannedFeature expected = Feature(feature);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(NoResults(), SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(NoResults(), SignedInFlow(), pinFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -110,7 +110,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
     AnswerSearches(apiClient, total: 1, count: 1);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), options: options);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), options: options, pinFilters: true);
     try
     {
       await OpenDocumentAsync(window, viewModel, bundleId);
@@ -175,8 +175,7 @@ public sealed partial class MainWindowTests
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 1);
 
-      // At the minimum width the preview has room once the filter panel is closed (UI-27).
-      Click(window, Find<Button>(window, "FiltersButton"));
+      // At the minimum width the preview has room while the filter panel isn't docked (UI-27, UI-38).
       Click(window, ResultRow(window, 0));
       await WaitForAsync(() => viewModel.Search.Preview.IsOpen && !viewModel.Search.Preview.IsLoading);
 

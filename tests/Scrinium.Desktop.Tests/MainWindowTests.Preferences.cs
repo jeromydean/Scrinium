@@ -254,7 +254,7 @@ public sealed partial class MainWindowTests
   [AvaloniaFact]
   public void ResetPreferencesButton_Clicked_RestoresTheDefaults()
   {
-    LocalPreferencesService preferences = TestPreferences.Service(new LocalPreferences(ResultView.Table, DefaultSortField: SearchSortField.Title, FilterPanelOpen: false, InspectorOpen: true));
+    LocalPreferencesService preferences = TestPreferences.Service(new LocalPreferences(ResultView.Table, DefaultSortField: SearchSortField.Title, FilterPanelPinned: true, InspectorPinned: true, PageStripPinned: false));
     (MainWindow window, MainWindowViewModel viewModel) = Show(new Mock<IScriniumApiClient>().Object, preferences: preferences);
     try
     {

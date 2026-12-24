@@ -559,11 +559,11 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task FiltersButton_ClickedTwice_HidesThenShowsThePanelThatStartsOpen()
+  public async Task FiltersButton_ClickedTwice_HidesThenShowsThePinnedPanel()
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -587,7 +587,7 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -619,7 +619,7 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -645,7 +645,7 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -687,12 +687,11 @@ public sealed partial class MainWindowTests
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
     Mock<IFilePicker> picker = new();
     picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([UploadSource("Scan-0001.png")]);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object, pinFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
       viewModel.Search.Query = "invoice";
-      viewModel.Search.Filters.IsOpen = true;
       viewModel.Search.Filters.FileTypes[0].IsSelected = true;
       await viewModel.Upload.PickAndUploadCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 4 && viewModel.Search.Results.All(r => r.Image is not null));
@@ -1337,7 +1336,7 @@ public sealed partial class MainWindowTests
       string signedOut = ViewCapture.SavePng(window, "main-window-dark-signed-out");
 
       await viewModel.SignInCommand.ExecuteAsync(null);
-      viewModel.Search.Filters.IsOpen = true;
+      viewModel.Search.Filters.Panel.TogglePin();
       await WaitForAsync(() => viewModel.Search.Results.Count == 2 && viewModel.Search.Results.All(r => r.Image is not null));
       string results = ViewCapture.SavePng(window, "main-window-dark-search-results");
 
@@ -1761,9 +1760,10 @@ public sealed partial class MainWindowTests
     ResultView resultView = ResultView.List,
     LocalPreferencesService? preferences = null,
     ITokenClient? tokenClient = null,
-    TimeProvider? accountClock = null)
+    TimeProvider? accountClock = null,
+    bool pinFilters = false)
   {
-    LocalPreferencesService prefs = preferences ?? TestPreferences.Service(resultView);
+    LocalPreferencesService prefs = preferences ?? TestPreferences.Service(new LocalPreferences(resultView, FilterPanelPinned: pinFilters));
     AuthenticationService authentication = new(
       signInFlow ?? new Mock<ISignInFlow>().Object,
       new InMemoryTokenStore(TimeProvider.System),

@@ -47,7 +47,7 @@ public sealed class ResultViewsCheck : ILiveCheck
         runIds.Add(runId);
       }
 
-      search.Filters.IsOpen = false;
+      LiveSession.Expect(!search.Filters.Panel.IsOpen, "The filter panel is closed at the start (UI-38).");
       TextBox searchBox = session.Find<TextBox>("SearchBox");
       session.Click(searchBox);
       searchBox.Clear();

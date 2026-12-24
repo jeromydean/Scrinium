@@ -374,16 +374,16 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     List<Guid> bundles = AnswerBundles(apiClient, 10423);
     AnswerSearchWith(apiClient, new SearchHit(bundles[0], bundles[0], 1, 10423));
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      Assert.True(viewModel.Search.Filters.IsOpen);
+      Assert.True(viewModel.Search.Filters.Panel.IsDocked);
 
       await viewModel.Documents.OpenAsync(bundles[0], bundles[0], null, DocumentPlacement.Beside);
       viewModel.Documents.ActivateSearch();
       await WaitForAsync(() => viewModel.IsSearchNarrow && IsShown(window, "ResultsList"));
-      Assert.False(viewModel.Search.Filters.IsOpen);
+      Assert.False(viewModel.Search.Filters.Panel.IsOpen);
       Assert.False(IsShown(window, "FiltersPanel"));
 
       Click(window, Find<ToggleButton>(window, "FiltersButton"));
@@ -400,7 +400,7 @@ public sealed partial class MainWindowTests
       Click(window, CloseButton(TabItem(window, viewModel.Documents.Documents[0])));
       await WaitForAsync(() => !viewModel.IsSearchNarrow);
 
-      Assert.True(viewModel.Search.Filters.IsOpen);
+      Assert.True(viewModel.Search.Filters.Panel.IsDocked);
       Assert.True(Find<Control>(window, "PreviewArea").IsVisible);
     }
     finally
