@@ -10,15 +10,22 @@
 
 Scrinium ingests documents, stores each file once in S3-compatible object storage (SeaweedFS by default), turns every page into a **Sheet** grouped in a **Bundle**, keeps their metadata and access rules in PostgreSQL, and makes them searchable in OpenSearch. Every search is filtered by the user's identity inside the index, so people only ever find what they are allowed to see.
 
-**Status:** early development, working toward a proof of concept. Working end to end on the dev stack:
+**Status:** in active development, and not ready for real documents yet: the audit log, encryption at rest, and deletion and retention are still to be built. Working end to end on the dev stack:
 
-- **Ingestion:** uploads return `202` at once; separate processing workers then convert, split and render, extract, and OCR each file in retryable stages. PDF, JPEG, PNG and multi-page TIFF are split into pages (PDFium, out of process); Office and text formats are converted to PDF through Gotenberg first. Apache Tika reads file metadata and each page's text layer, and pages without usable text are OCR'd with Tesseract. Thumbnails are made at upload; previews are rendered on request.
-- **Search:** OpenSearch full-text search over page text with filters, sorting, one hit per bundle with its matching pages, highlighted snippets, and every search filtered by the caller's user, group and role tokens. The index sits behind an alias, is kept in sync through a transactional outbox, and the Worker can be scaled out.
-- **Access:** users and groups from any configured OIDC provider (Keycloak in the dev stack) become stable internal principals; provider groups map to Scrinium roles (User, Contributor, System administrator, Access administrator, Import service), and each bundle has an access list with cumulative levels Read < Write < Delete < Manage. Every outbox event records who did it, with which client, from where and when.
-- **System health:** admins see whether PostgreSQL, SeaweedFS, OpenSearch, Tika, Gotenberg and Keycloak answer, the running instances, the outbox backlog and dead letters (with retry), the processing queue, stuck jobs and failures, upload and stage-time statistics, and the search cluster; they can rebuild the search index online and change its settings.
-- **Desktop client:** signs in through Keycloak; searches with filters (result rows show thumbnails, facts and snippets); opens documents in docked tabs, side by side or in their own windows, with a page viewer (thumbnail strip, zoom, OCR text layer) and an inspector (document facts, file metadata, access list); a Processing screen for uploads (drag and drop, stages, failures and Retry, timeline); a status bar with index, session and problem indicators; and Settings pages for System status (with charts) and the Search index. Parts that are planned but not built yet are shown disabled, naming their PLAN item.
+- **Ingestion:** uploads return `202` at once; separate processing workers then convert, split and render, extract, and OCR each file in retryable stages. PDF, JPEG, PNG and multi-page TIFF are split into pages (PDFium, out of process); Office and text formats are converted to PDF through Gotenberg first. Apache Tika reads file metadata and each page's text layer, and pages without usable text are OCR'd with Tesseract. When a scan is crooked, sideways or faint and reads poorly, OCR tries again on a straightened, cleaned-up copy and keeps the better result; the stored page never changes, and the selectable text and search marks still line up with it. Thumbnails are made at upload; previews are rendered on request.
+- **Search:** OpenSearch full-text search over titles and page text, with one hit per bundle, its matching pages and highlighted snippets. Filters show live counts (file type, document type, tags, uploader, upload date with a histogram), results sort by seven fields, and "Similar" finds documents like the selected one. Every search is filtered by the caller's user, group and role tokens. The index sits behind an alias, is kept in sync through a transactional outbox, and the Worker can be scaled out.
+- **Document properties:** a title, a document type from a managed list, and tags, set at upload, in the inspector, or (type and tags) on many documents at once. When two people edit the same document, the second is told instead of overwriting the first.
+- **Access:** users and groups from any configured OIDC provider (Keycloak in the dev stack) become stable internal principals; provider groups map to Scrinium roles (User, Contributor, System administrator, Access administrator, Records manager, Import service), and each bundle has an access list with cumulative levels Read < Write < Delete < Manage. Every outbox event records who did it, with which client, from where and when.
+- **Routing with Access tags:** an Access tag gives chosen groups Read or Write while it is on a document, so one department hands a document to the next by tagging it. Rules on each tag say who may add and remove it, and people see what a tag changes before they apply it.
+- **System health:** admins see whether PostgreSQL, blob storage, OpenSearch, Tika, Gotenberg and Keycloak answer, the running instances, the outbox backlog and dead letters (with retry), the processing queue, stuck jobs and failures, upload and stage-time statistics, search counts and response times, and the search cluster; they can rebuild the search index online and change its settings.
+- **Desktop client:** signs in through Keycloak.
+  - *Search:* results as a list, table or grid with a preview, and bulk tagging and typing.
+  - *Documents:* open in docked tabs, side by side or in their own windows, with a page viewer (thumbnail strip, zoom, rotate, find, OCR text layer) and an inspector (properties, file metadata, page text, access list). Panels open when needed and can be pinned.
+  - *Processing:* uploads by drag and drop, with stages, failures and Retry, and a timeline.
+  - *Settings and account:* tags, document types, Access tags, System status (with charts) and the search index; personal preferences (theme, default sort, zoom); and "My account" with the user's groups, roles and permissions.
+  - Parts that are planned but not built yet are shown disabled, naming their PLAN item.
 
-Next up are the rest of the proof of concept: document properties (title, type, tags), routing tags, facets, then typed fields and records. S3 storage, signed URLs and resumable uploads come after: [PLAN.md](PLAN.md).
+Still to come, among others: typed fields and records, document versions with moving and merging pages, PDF and original downloads, saved searches, resumable uploads, and the audit, encryption and retention work needed before a real deployment. The full list is in [PLAN.md](PLAN.md).
 
 ## ⚡ Local development
 
@@ -31,7 +38,7 @@ dotnet test                    # unit and integration tests (no containers neede
 .\docker\down.ps1              # stop (-Volumes wipes data)
 ```
 
-The dev realm has two users: `user` / `password` and `admin` / `password` (an admin sees the System status and Search index pages).
+The main dev users are `user` / `password` and `admin` / `password` (`admin` also sees the Settings pages). Three more, for trying out Access tags, are listed in [docker/README.md](docker/README.md).
 
 To check the running system end to end, start the API, the Worker and the processing worker against the stack, then run the smoke test and the desktop UI live check:
 
@@ -65,7 +72,7 @@ Service URLs, dev credentials and troubleshooting: [docker/README.md](docker/REA
 | **Backend** | .NET 10 | API (upload, search, renditions), Worker (outbox processor) and processing worker (ingestion pipeline) |
 | **Primary Database** | PostgreSQL | Metadata, hierarchy, ACLs, and transactional outbox |
 | **Object Storage** | Any S3-compatible store, through the S3 API; SeaweedFS by default | Original files and conversions, plus a page PDF, thumbnail and preview per page |
-| **Rendering** | PDFium, PDFsharp, SkiaSharp, LibTiff.NET | Splitting files into pages and rendering thumbnails and previews (in a separate process) |
+| **Rendering** | PDFium, PDFsharp, SkiaSharp, LibTiff.NET | Splitting files into pages, rendering thumbnails and previews, and straightening scans for OCR (in a separate process) |
 | **Conversion** | Gotenberg (LibreOffice) | Office and text formats to PDF |
 | **Search Engine** | OpenSearch | Full-text and identity-aware search |
 | **Identity** | OIDC providers (Keycloak in the dev stack) | Sign-in; users and groups become internal principals, and groups map to Scrinium roles |
@@ -81,7 +88,7 @@ How the pieces fit together, a glossary, and the reasons behind each choice: [do
 | :--- | :--- |
 | `src/Scrinium.Core` | Domain models, interfaces, and pure logic (validation, roles and access decisions, access tokens, outbox payloads, health rules) |
 | `src/Scrinium.Infrastructure` | EF Core/PostgreSQL repositories, S3 blob storage, OpenSearch search and index admin, Gotenberg and Tika clients, ingestion pipeline stages, outbox dispatcher, health checks |
-| `src/Scrinium.API` | REST API with JWT auth: uploads (`202` + status, list, retry), search, bundles and their sheets, sheet renditions, access lists and role mappings, admin endpoints (health, outbox, processing, stats, search index) |
+| `src/Scrinium.API` | REST API with JWT auth: uploads (`202` + status, list, retry), search, facets and similar documents, bundles with their sheets and properties, tags and document types, sheet renditions, access lists, Access tags and role mappings, admin endpoints (health, outbox, processing, stats, search index) |
 | `src/Scrinium.Worker` | Background service that syncs the OpenSearch index from the outbox and runs online index rebuilds |
 | `src/Scrinium.Processing` | Processing worker: runs the ingestion pipeline (convert, split, extract, OCR) and on-request renditions; also the out-of-process renderer |
 | `src/Scrinium.Ingestion` | Rendering and splitting (PDF, images, TIFF), Office file inspection, the out-of-process splitter |
