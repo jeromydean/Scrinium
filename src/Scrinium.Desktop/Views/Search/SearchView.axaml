@@ -125,17 +125,23 @@
                 IsVisible="{Binding CanUseDocuments}">
           <StackPanel Spacing="8">
             <Grid ColumnDefinitions="*,Auto" MinHeight="30">
-              <StackPanel Orientation="Horizontal" Spacing="10">
+              <!-- Wraps, so the texts never run under the sort controls in a narrow results column (UI-35). -->
+              <WrapPanel x:Name="ResultTexts" ItemSpacing="10" LineSpacing="2" VerticalAlignment="Center">
                 <TextBlock x:Name="ResultSummaryText"
                            Classes="h2"
                            Text="{Binding Search.ResultSummary}"
+                           VerticalAlignment="Center" />
+                <TextBlock x:Name="ResultLimitHintText"
+                           Classes="small muted"
+                           Text="{Binding Search.ResultLimitHint}"
+                           IsVisible="{Binding Search.ResultLimitHint, Converter={x:Static ObjectConverters.IsNotNull}}"
                            VerticalAlignment="Center" />
                 <TextBlock x:Name="MatchingPagesText"
                            Classes="small muted"
                            Text="{Binding Search.MatchingPagesSummary}"
                            IsVisible="{Binding Search.MatchingPagesSummary, Converter={x:Static ObjectConverters.IsNotNull}}"
                            VerticalAlignment="Center" />
-              </StackPanel>
+              </WrapPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
                 <StackPanel x:Name="ResultViewButtons" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                   <RadioButton x:Name="ListViewButton"
@@ -456,6 +462,25 @@
                   </Border>
                 </Popup>
               </StackPanel>
+            </Border>
+            <!-- UI-35: where the list ends before the last match; below all three views, not an item of them. -->
+            <Border x:Name="ResultLimitStrip"
+                    DockPanel.Dock="Bottom"
+                    Background="{DynamicResource ScSurfaceAltBrush}"
+                    BorderBrush="{DynamicResource ScCardBorderBrush}"
+                    BorderThickness="0,1,0,0"
+                    Padding="16,8"
+                    IsVisible="{Binding Search.ResultLimitMessage, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                <mi:MaterialIcon Kind="InformationOutline" Width="18" Height="18" Foreground="{DynamicResource ScMutedForegroundBrush}" VerticalAlignment="Top" />
+                <TextBlock x:Name="ResultLimitText"
+                           Grid.Column="1"
+                           Classes="small"
+                           Text="{Binding Search.ResultLimitMessage}"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center"
+                           AutomationProperties.LiveSetting="Polite" />
+              </Grid>
             </Border>
             <Panel x:Name="ResultViews">
             <ListBox x:Name="ResultsList"

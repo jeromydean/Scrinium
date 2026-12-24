@@ -236,25 +236,106 @@ public class SearchViewModelTests
   }
 
   [Fact]
-  public async Task LoadMoreCommand_NextOffsetOverTheApiLimit_DoesNothingAndSummarySaysSo()
+  public async Task LoadMoreCommand_MaxResultsLoaded_SendsNothingMoreAndTheMessageSaysSo()
   {
-    // Pages of 50 up to offset 10000 load 10050 results; the next offset (10050) is over the limit.
+    // 200 pages of 50 are the 10,000 results the list loads; the first came with the search.
     Mock<IScriniumApiClient> apiClient = new();
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), 50, It.IsAny<CancellationToken>()))
       .ReturnsAsync((string _, SearchFilters _, SearchSort _, int offset, int _, CancellationToken _) => Page(total: 20_000, offset: offset, count: 50));
     SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service());
     await viewModel.SearchCommand.ExecuteAsync(null);
-    for (int i = 0; i < 200; i++)
+    Assert.Equal("first 10,000 can be browsed", viewModel.ResultLimitHint);
+    for (int i = 0; i < 198; i++)
     {
       await viewModel.LoadMoreCommand.ExecuteAsync(null);
     }
 
+    Assert.Equal(9_950, viewModel.Results.Count);
+    Assert.Null(viewModel.ResultLimitMessage);
+    List<string?> changed = [];
+    viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+    await viewModel.LoadMoreCommand.ExecuteAsync(null);
     await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
-    Assert.Equal(10_050, viewModel.Results.Count);
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 10_000, 50, It.IsAny<CancellationToken>()), Times.Once);
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 10_050, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
-    Assert.Equal("20,000 documents (showing the first 10,000)", viewModel.ResultSummary);
+    Assert.Equal(10_000, viewModel.Results.Count);
+    Assert.Contains(nameof(SearchViewModel.ResultLimitHint), changed);
+    Assert.Contains(nameof(SearchViewModel.ResultLimitMessage), changed);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 9_950, 50, It.IsAny<CancellationToken>()), Times.Once);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsInRange(10_000, int.MaxValue, Moq.Range.Inclusive), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    Assert.Equal("20,000 documents", viewModel.ResultSummary);
+    Assert.Equal("first 10,000 can be browsed", viewModel.ResultLimitHint);
+    Assert.Equal("Showing the first 10,000 of 20,000 documents. Narrow your search or change the sort to see others.", viewModel.ResultLimitMessage);
+  }
+
+  [Fact]
+  public async Task LoadMoreCommand_ShortPageBeforeTheLimit_AsksOnlyForWhatIsLeft()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((string _, SearchFilters _, SearchSort _, int offset, int limit, CancellationToken _) => Page(total: 20_000, offset: offset, count: offset == 0 ? 9_970 : limit));
+    SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service());
+    await viewModel.SearchCommand.ExecuteAsync(null);
+
+    await viewModel.LoadMoreCommand.ExecuteAsync(null);
+
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 9_970, 30, It.IsAny<CancellationToken>()), Times.Once);
+    Assert.Equal(10_000, viewModel.Results.Count);
+  }
+
+  [Fact]
+  public async Task SearchCommand_AfterTheLimitWasReached_RemovesHintAndMessage()
+  {
+    TaskCompletionSource<SearchPage> second = new();
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.SetupSequence(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, 50, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(Page(total: 20_000, offset: 0, count: 10_000))
+      .Returns(second.Task);
+    SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service());
+    await viewModel.SearchCommand.ExecuteAsync(null);
+    Assert.NotNull(viewModel.ResultLimitMessage);
+
+    Task searching = viewModel.SearchCommand.ExecuteAsync(null);
+
+    Assert.Null(viewModel.ResultLimitHint);
+    Assert.Null(viewModel.ResultLimitMessage);
+    second.SetResult(Page(total: 10_000, offset: 0, count: 50));
+    await searching;
+    Assert.Null(viewModel.ResultLimitHint);
+    Assert.Null(viewModel.ResultLimitMessage);
+  }
+
+  [Fact]
+  public async Task Clear_AfterTheLimitWasReached_RemovesHintAndMessage()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerAnySearch(apiClient, Page(total: 20_000, offset: 0, count: 10_000));
+    SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service());
+    await viewModel.SearchCommand.ExecuteAsync(null);
+    Assert.NotNull(viewModel.ResultLimitHint);
+    Assert.NotNull(viewModel.ResultLimitMessage);
+
+    viewModel.Clear();
+
+    Assert.Null(viewModel.ResultLimitHint);
+    Assert.Null(viewModel.ResultLimitMessage);
+  }
+
+  [Fact]
+  public async Task LoadMoreCommand_TotalCorrectedToTheLimit_RemovesHintAndShowsNoMessage()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 10_001, offset: 0, count: 9_950));
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 9_950, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 10_000, offset: 9_950, count: 50));
+    SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service());
+    await viewModel.SearchCommand.ExecuteAsync(null);
+    Assert.NotNull(viewModel.ResultLimitHint);
+
+    await viewModel.LoadMoreCommand.ExecuteAsync(null);
+
+    Assert.Equal(10_000, viewModel.Results.Count);
+    Assert.Null(viewModel.ResultLimitHint);
+    Assert.Null(viewModel.ResultLimitMessage);
   }
 
   [Fact]
@@ -396,11 +477,30 @@ public class SearchViewModelTests
   [InlineData(2, 2, "2 documents")]
   [InlineData(50, 1234, "1,234 documents")]
   [InlineData(10_000, 20_000, "20,000 documents")]
-  [InlineData(10_050, 20_000, "20,000 documents (showing the first 10,000)")]
-  [InlineData(10_050, 10_050, "10,050 documents")]
+  [InlineData(10_000, 10_000, "10,000 documents")]
   public void Summarize_Counts_ReturnsTheSentence(int shown, long total, string expected)
   {
     Assert.Equal(expected, SearchViewModel.Summarize(shown, total));
+  }
+
+  [Theory]
+  [InlineData(0, null)]
+  [InlineData(10_000, null)]
+  [InlineData(10_001, "first 10,000 can be browsed")]
+  public void DescribeResultLimit_Total_ReturnsTheHintOnlyOverTheLimit(long total, string? expected)
+  {
+    Assert.Equal(expected, SearchViewModel.DescribeResultLimit(total));
+  }
+
+  [Theory]
+  [InlineData(0, 0, null)]
+  [InlineData(9_950, 48_210, null)]
+  [InlineData(10_000, 10_000, null)]
+  [InlineData(10_000, 10_001, "Showing the first 10,000 of 10,001 documents. Narrow your search or change the sort to see others.")]
+  [InlineData(10_000, 48_210, "Showing the first 10,000 of 48,210 documents. Narrow your search or change the sort to see others.")]
+  public void DescribeResultLimitReached_Counts_ReturnsTheMessageOnlyAtTheLimit(int shown, long total, string? expected)
+  {
+    Assert.Equal(expected, SearchViewModel.DescribeResultLimitReached(shown, total));
   }
 
   [Theory]

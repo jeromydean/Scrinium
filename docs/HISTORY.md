@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-24: UI-35 only the first 10,000 results can be browsed
+
+Spec `docs/tasks/UI-35.md`. Passed the Definition of done; no container tests, because nothing on the server changed. The new live check `result-limit` passed with 10,150 documents (the list ended at exactly 10,000) and with 9,995 (hint and strip hidden), and the agent looked at its screenshots. `search-screen`, `result-row` and `result-views` passed too; the full UI live check was not run, and the strip's announcement was not tried with a real screen reader.
+
+- [x] **UI-35** ([spec](tasks/UI-35.md)) When more than 10,000 documents match, the results header adds "first 10,000 can be browsed", and where the list ends a strip below the list, table or grid says "Showing the first 10,000 of 48,210 documents. Narrow your search or change the sort to see others." The list stops at exactly 10,000 (before: 10,050). `SearchViewModel.MaxResults`, `DescribeResultLimit` and `DescribeResultLimitReached` hold the rules. The header's texts wrap in a narrow results column.
+
 ## 2026-12-24: UI-37 Copy in the inspector says "Copied"
 
 Spec `docs/tasks/UI-37.md`. Passed the Definition of done; no container tests, because nothing on the server changed. The live check `inspector` (extended for this) passed, and the agent looked at the new screenshots. The full UI live check was not run, and the announcement was not tried with a real screen reader.

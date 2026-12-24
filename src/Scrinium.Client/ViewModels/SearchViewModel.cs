@@ -27,8 +27,8 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   /// <summary>How long after the last click on a filter that applies at once the search runs.</summary>
   public static readonly TimeSpan FilterDebounce = TimeSpan.FromMilliseconds(300);
 
-  /// <summary>The largest <c>offset</c> the API accepts.</summary>
-  public const int MaxOffset = 10_000;
+  /// <summary>The most results the list loads (UI-35); the API serves no search deeper than this.</summary>
+  public const int MaxResults = 10_000;
 
   /// <summary>The most results that can be selected at once (UI-26; the bulk API's limit).</summary>
   public const int MaxSelection = 100;
@@ -360,6 +360,18 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   public string? ResultSummary => _hasResults ? Summarize(Results.Count, Total) : null;
 
   /// <summary>
+  /// "first 10,000 can be browsed" (UI-35) as soon as more documents match than the list loads; otherwise <c>null</c>.
+  /// See <see cref="DescribeResultLimit"/>.
+  /// </summary>
+  public string? ResultLimitHint => _hasResults ? DescribeResultLimit(Total) : null;
+
+  /// <summary>
+  /// What the strip below the list says once the list has ended before the last match (UI-35); otherwise <c>null</c>.
+  /// See <see cref="DescribeResultLimitReached"/>.
+  /// </summary>
+  public string? ResultLimitMessage => _hasResults ? DescribeResultLimitReached(Results.Count, Total) : null;
+
+  /// <summary>
   /// "3,912 matching pages · 0.21 s" (UI-18); <c>null</c> until a search has answered, and for a
   /// blank query (it lists every document, so every page "matches"). See <see cref="DescribeMatchingPages"/>.
   /// </summary>
@@ -415,8 +427,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   public bool IsEmptyResult => _hasResults && Results.Count == 0;
 
   /// <summary>
-  /// Returns the results header: "No documents found.", "1 document" or "1,284 documents", with
-  /// " (showing the first 10,000)" once the list has reached the API's offset limit.
+  /// Returns the results header: "No documents found.", "1 document" or "1,284 documents".
   /// </summary>
   /// <param name="shown">How many results are loaded.</param>
   /// <param name="total">How many match in all.</param>
@@ -427,11 +438,35 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
       return "No documents found.";
     }
 
-    string summary = total == 1
+    return total == 1
       ? "1 document"
       : string.Format(CultureInfo.InvariantCulture, "{0:N0} documents", total);
-    return IsAtOffsetLimit(shown, total) ? summary + " (showing the first 10,000)" : summary;
   }
+
+  /// <summary>
+  /// Returns the header's hint "first 10,000 can be browsed" when more than <see cref="MaxResults"/> documents match,
+  /// or <c>null</c>.
+  /// </summary>
+  /// <param name="total">How many match in all.</param>
+  public static string? DescribeResultLimit(long total) =>
+    total > MaxResults
+      ? string.Format(CultureInfo.InvariantCulture, "first {0:N0} can be browsed", MaxResults)
+      : null;
+
+  /// <summary>
+  /// Returns the message for the end of the list, "Showing the first 10,000 of 48,210 documents. Narrow your search or
+  /// change the sort to see others.", once <see cref="MaxResults"/> are loaded and more match; or <c>null</c>.
+  /// </summary>
+  /// <param name="shown">How many results are loaded.</param>
+  /// <param name="total">How many match in all.</param>
+  public static string? DescribeResultLimitReached(int shown, long total) =>
+    shown >= MaxResults && total > shown
+      ? string.Format(
+        CultureInfo.InvariantCulture,
+        "Showing the first {0:N0} of {1:N0} documents. Narrow your search or change the sort to see others.",
+        shown,
+        total)
+      : null;
 
   /// <summary>Cancels everything still loading.</summary>
   public void Dispose()
@@ -697,14 +732,13 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   private void NotifyResultState()
   {
     OnPropertyChanged(nameof(ResultSummary));
+    OnPropertyChanged(nameof(ResultLimitHint));
+    OnPropertyChanged(nameof(ResultLimitMessage));
     OnPropertyChanged(nameof(HasAnswered));
     OnPropertyChanged(nameof(IsEmptyResult));
     OnPropertyChanged(nameof(TabTitle));
     OnPropertyChanged(nameof(AnsweredQuery));
   }
-
-  // More pages exist, but the next offset is beyond what the API serves.
-  private static bool IsAtOffsetLimit(int shown, long total) => shown < total && shown > MaxOffset;
 
   // Concurrent runs are allowed: a new search starts at once and the older one is dropped.
   [RelayCommand(AllowConcurrentExecutions = true)]
@@ -929,11 +963,13 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   private async Task LoadMoreAsync()
   {
     int offset = Results.Count;
-    if (!_hasResults || IsSearching || IsLoadingMore || offset >= Total || offset > MaxOffset)
+    if (!_hasResults || IsSearching || IsLoadingMore || offset >= Total || offset >= MaxResults)
     {
       return;
     }
 
+    // A short page can leave the count between page boundaries; the last page then asks only for what is left.
+    int limit = Math.Min(PageSize, MaxResults - offset);
     int generation = _generation;
     CancellationTokenSource cancel = new();
     _loadMoreCancel = cancel;
@@ -941,7 +977,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     IsLoadingMore = true;
     try
     {
-      SearchPage page = await _apiClient.SearchAsync(_currentQuery, _currentFilters, _currentSort, offset, PageSize, cancel.Token);
+      SearchPage page = await _apiClient.SearchAsync(_currentQuery, _currentFilters, _currentSort, offset, limit, cancel.Token);
       if (generation != _generation)
       {
         return;
