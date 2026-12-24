@@ -14,8 +14,8 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// <summary>
 /// UI-14: the inspector of a document tab against the running stack. It uploads a PDF with a known
 /// title and author, opens it, opens the inspector with the details toggle, and checks the title,
-/// the document facts, the file metadata from Tika, the page text (following a page flip) and the
-/// access summary, with screenshots in light and dark.
+/// the document facts, the file metadata from Tika, the page text (following a page flip, and
+/// copied with the button that then says "Copied", UI-37) and the access summary, with screenshots in light and dark.
 /// </summary>
 public sealed class InspectorCheck : ILiveCheck
 {
@@ -78,6 +78,15 @@ public sealed class InspectorCheck : ILiveCheck
     session.Click(session.Find<Button>("InspectorTabText"));
     await session.WaitForAsync(() => document.Inspector.PageText.Contains("First page of the inspector check.", StringComparison.Ordinal), "page 1's text in the Text tab", ct);
     LiveSession.Expect(document.Inspector.PageTextSource == InspectorFormat.FromTextLayer, $"Page 1's text comes from the text layer (got '{document.Inspector.PageTextSource}').");
+
+    Button copy = session.Find<Button>("CopyPageTextButton");
+    double copyWidth = copy.Bounds.Width;
+    session.SaveScreenshot("inspector-copy");
+    session.Click(copy);
+    await session.WaitForAsync(() => copy.Content as string == "Copied", "the Copy button to say 'Copied'", ct);
+    session.SaveScreenshot("inspector-copied");
+    LiveSession.Expect(Math.Abs(copy.Bounds.Width - copyWidth) < 0.5, $"The Copy button keeps its width ({copyWidth} before, {copy.Bounds.Width} after).");
+    await session.WaitForAsync(() => copy.Content as string == "Copy", "the button to say 'Copy' again", ct);
 
     // Focus is on the tab just clicked, where the arrows move between tabs; the toolbar turns the page.
     session.Click(session.Find<Button>("NextPageButton"));

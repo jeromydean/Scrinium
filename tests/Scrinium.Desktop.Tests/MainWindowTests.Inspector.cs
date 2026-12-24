@@ -1,3 +1,5 @@
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
@@ -5,6 +7,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Dock.Avalonia.Controls;
+using Material.Icons;
 using Moq;
 using Scrinium.Client;
 using Scrinium.Client.Api;
@@ -135,7 +138,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task InspectorCopyButton_Clicked_PutsThePageTextOnTheClipboard()
+  public async Task InspectorCopyButton_Clicked_PutsThePageTextOnTheClipboardAndSaysCopied()
   {
     Mock<IScriniumApiClient> apiClient = new();
     (Guid bundleId, _) = AnswerInspector(apiClient);
@@ -148,8 +151,28 @@ public sealed partial class MainWindowTests
       IClipboard clipboard = window.Clipboard ?? throw new InvalidOperationException("The headless window has no clipboard.");
       await clipboard.SetTextAsync("something else");
 
-      await Find<InspectorPanel>(window, "Inspector").CopyPageTextAsync();
+      Button copy = Find<Button>(window, "CopyPageTextButton");
+      double width = copy.Bounds.Width;
+      Assert.Equal("Copy", copy.Content);
+      Assert.Equal(MaterialIconKind.ContentCopy, ButtonIcon.GetKind(copy));
+      List<object?> announcedNames = [];
+      ControlAutomationPeer.CreatePeerForElement(copy).PropertyChanged += (_, e) =>
+      {
+        if (e.Property == AutomationElementIdentifiers.NameProperty)
+        {
+          announcedNames.Add(e.NewValue);
+        }
+      };
 
+      Click(window, copy);
+      await WaitForAsync(() => copy.Content as string == "Copied");
+      Dispatcher.UIThread.RunJobs();
+
+      Assert.Equal(width, copy.Bounds.Width, 1);
+      Assert.Equal(MaterialIconKind.Check, ButtonIcon.GetKind(copy));
+      Assert.Equal("Page text copied", AutomationProperties.GetName(copy));
+      Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(copy));
+      Assert.Equal("Page text copied", Assert.Single(announcedNames));
       Assert.Equal(LeaseText, await clipboard.TryGetTextAsync());
     }
     finally

@@ -16,6 +16,13 @@
              Focusable="True"
              FocusAdorner="{x:Null}">
   <UserControl.Styles>
+    <!-- UI-37: the icons are set here, not on the button, so that "copied" can change them. -->
+    <Style Selector="Button#CopyPageTextButton">
+      <Setter Property="views:ButtonIcon.Kind" Value="ContentCopy" />
+    </Style>
+    <Style Selector="Button#CopyPageTextButton.copied">
+      <Setter Property="views:ButtonIcon.Kind" Value="Check" />
+    </Style>
     <Style Selector="Button.inTab">
       <Setter Property="Padding" Value="8,0,8,8" />
       <Setter Property="MinHeight" Value="0" />
@@ -129,11 +136,14 @@
             <Button x:Name="CopyPageTextButton"
                     Grid.Column="1"
                     Classes="outline withIcon"
-                    views:ButtonIcon.Kind="ContentCopy"
-                    Content="Copy"
+                    Classes.copied="{Binding IsPageTextCopied}"
+                    MinWidth="100"
+                    HorizontalContentAlignment="Center"
+                    Content="{Binding CopyText}"
                     IsEnabled="{Binding HasPageText}"
                     ToolTip.Tip="Copy the page's text"
-                    AutomationProperties.Name="Copy the page's text" />
+                    AutomationProperties.Name="{Binding CopyAccessibleName}"
+                    AutomationProperties.LiveSetting="Polite" />
           </Grid>
           <ProgressBar DockPanel.Dock="Top" x:Name="PageTextLoadingIndicator" IsIndeterminate="True" IsVisible="{Binding IsPageTextLoading}" />
           <TextBlock DockPanel.Dock="Top" x:Name="PageTextErrorText" Classes="error" Text="{Binding PageTextError}" IsVisible="{Binding HasPageTextError}" TextWrapping="Wrap" />

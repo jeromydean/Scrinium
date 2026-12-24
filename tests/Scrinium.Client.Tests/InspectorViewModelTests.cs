@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Client.Api;
 using Scrinium.Client.Inspecting;
@@ -12,6 +13,7 @@ public sealed class InspectorViewModelTests
   private static readonly Guid SecondSheet = Guid.Parse("66666666-6666-6666-6666-666666666662");
 
   private readonly Mock<IScriniumApiClient> _api = new();
+  private readonly FakeTimeProvider _time = new();
 
   [Fact]
   public async Task LoadAsync_Answers_FillsTitleStatusDocumentRowsMetadataAndAccess()
@@ -305,6 +307,97 @@ public sealed class InspectorViewModelTests
     _api.Verify(a => a.GetBundleAccessAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
+  [Fact]
+  public async Task MarkPageTextCopied_CurrentPage_SaysCopiedForTwoSeconds()
+  {
+    using InspectorViewModel inspector = await CreateWithPageAsync();
+    Assert.Equal("Copy", inspector.CopyText);
+    Assert.Equal("Copy the page's text", inspector.CopyAccessibleName);
+
+    inspector.MarkPageTextCopied(FirstSheet);
+
+    Assert.True(inspector.IsPageTextCopied);
+    Assert.Equal("Copied", inspector.CopyText);
+    Assert.Equal("Page text copied", inspector.CopyAccessibleName);
+    _time.Advance(InspectorViewModel.CopiedDuration - TimeSpan.FromMilliseconds(1));
+    Assert.True(inspector.IsPageTextCopied);
+    _time.Advance(TimeSpan.FromMilliseconds(1));
+    await inspector.CopiedExpiry;
+    Assert.False(inspector.IsPageTextCopied);
+    Assert.Equal("Copy", inspector.CopyText);
+  }
+
+  [Fact]
+  public async Task MarkPageTextCopied_AgainWhileCopied_StartsTheTimeAgain()
+  {
+    using InspectorViewModel inspector = await CreateWithPageAsync();
+    inspector.MarkPageTextCopied(FirstSheet);
+    Task firstExpiry = inspector.CopiedExpiry;
+    _time.Advance(TimeSpan.FromSeconds(1.5));
+
+    inspector.MarkPageTextCopied(FirstSheet);
+    await firstExpiry;
+    _time.Advance(TimeSpan.FromSeconds(1.5));
+
+    Assert.True(inspector.IsPageTextCopied);
+    _time.Advance(TimeSpan.FromSeconds(0.5));
+    await inspector.CopiedExpiry;
+    Assert.False(inspector.IsPageTextCopied);
+  }
+
+  [Theory]
+  [InlineData(InspectorTab.Text)]
+  [InlineData(InspectorTab.Details)]
+  public async Task ShowPageAsync_AnotherPageWhileCopied_EndsCopiedAtOnce(InspectorTab tab)
+  {
+    using InspectorViewModel inspector = await CreateWithPageAsync();
+    inspector.MarkPageTextCopied(FirstSheet);
+    await inspector.SelectTabCommand.ExecuteAsync(tab);
+
+    await inspector.ShowPageAsync(SecondSheet);
+
+    Assert.False(inspector.IsPageTextCopied);
+    await inspector.CopiedExpiry;
+  }
+
+  [Fact]
+  public async Task MarkPageTextCopied_AnotherPageShownMeanwhile_StaysCopy()
+  {
+    using InspectorViewModel inspector = await CreateWithPageAsync();
+    await inspector.ShowPageAsync(SecondSheet);
+
+    inspector.MarkPageTextCopied(FirstSheet);
+
+    Assert.False(inspector.IsPageTextCopied);
+  }
+
+  [Fact]
+  public void MarkPageTextCopied_NoPage_StaysCopy()
+  {
+    using InspectorViewModel inspector = Create();
+
+    inspector.MarkPageTextCopied(null);
+
+    Assert.False(inspector.IsPageTextCopied);
+  }
+
+  [Fact]
+  public async Task Dispose_WhileCopied_EndsItAndNothingRunsAfter()
+  {
+    InspectorViewModel inspector = await CreateWithPageAsync();
+    inspector.MarkPageTextCopied(FirstSheet);
+
+    inspector.Dispose();
+
+    Assert.False(inspector.IsPageTextCopied);
+    await inspector.CopiedExpiry;
+    List<string?> changes = [];
+    inspector.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+    _time.Advance(InspectorViewModel.CopiedDuration);
+    inspector.MarkPageTextCopied(FirstSheet);
+    Assert.Empty(changes);
+  }
+
   private static BundleDetails Details(IReadOnlyList<BundleFile>? files = null) =>
     new(BundleId, 10423, "Lease agreement", "Lease agreement", new DateTimeOffset(2026, 12, 19, 9, 0, 0, TimeSpan.Zero), BundleDetails.CreatedByYou, 3,
       files ?? [new BundleFile(Guid.NewGuid(), "Lease.pdf", "application/pdf", 2048, 3)], new PageTextCounts(2, 1, 0), new AccessSummary(1, 0, 2, 0));
@@ -319,7 +412,16 @@ public sealed class InspectorViewModelTests
   private void AnswerText(Guid sheetId, string? text, string source) =>
     _api.Setup(a => a.GetSheetTextAsync(sheetId, It.IsAny<CancellationToken>())).ReturnsAsync(new SheetText(sheetId, text, source));
 
-  private InspectorViewModel Create() => new(_api.Object, BundleId, TimeZoneInfo.Utc);
+  private InspectorViewModel Create() => new(_api.Object, BundleId, TimeZoneInfo.Utc, _time);
+
+  private async Task<InspectorViewModel> CreateWithPageAsync()
+  {
+    AnswerText(FirstSheet, "First page", "TextLayer");
+    AnswerText(SecondSheet, "Second page", "TextLayer");
+    InspectorViewModel inspector = await CreateWithTextTabAsync();
+    await inspector.ShowPageAsync(FirstSheet);
+    return inspector;
+  }
 
   private async Task<InspectorViewModel> CreateWithTextTabAsync()
   {

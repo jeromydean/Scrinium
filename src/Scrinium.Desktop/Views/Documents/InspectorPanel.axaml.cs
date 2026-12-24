@@ -1,3 +1,5 @@
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -58,13 +60,24 @@ public sealed partial class InspectorPanel : UserControl
     }
   }
 
-  /// <summary>Puts the current page's text on the clipboard (the Copy button).</summary>
+  /// <summary>Puts the current page's text on the clipboard (the Copy button), which then says "Copied" (UI-37).</summary>
   public async Task CopyPageTextAsync()
   {
     if (DataContext is InspectorViewModel { HasPageText: true } inspector
       && TopLevel.GetTopLevel(this)?.Clipboard is IClipboard clipboard)
     {
+      Guid? sheetId = inspector.CurrentSheetId;
+      string previousName = inspector.CopyAccessibleName;
       await clipboard.SetTextAsync(inspector.PageText);
+      inspector.MarkPageTextCopied(sheetId);
+      if (inspector.IsPageTextCopied)
+      {
+        // Avalonia raises nothing when only the accessible name changes; without this, the live setting has no effect.
+        ControlAutomationPeer.FromElement(CopyPageTextButton)?.RaisePropertyChangedEvent(
+          AutomationElementIdentifiers.NameProperty,
+          previousName,
+          inspector.CopyAccessibleName);
+      }
     }
   }
 

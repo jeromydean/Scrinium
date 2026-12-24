@@ -19,10 +19,15 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
   /// <summary>The title until the facts arrive.</summary>
   public const string PendingTitle = "Details";
 
+  /// <summary>How long the Copy button says "Copied".</summary>
+  public static readonly TimeSpan CopiedDuration = TimeSpan.FromSeconds(2);
+
   private readonly IScriniumApiClient _apiClient;
   private readonly TimeZoneInfo _zone;
+  private readonly TimeProvider _timeProvider;
   private readonly CancellationTokenSource _cancellation = new();
   private IReadOnlyList<InspectorRow> _allMetadataRows = [];
+  private CancellationTokenSource? _copiedTimer;
   private Task? _loading;
   private bool _loaded;
   private bool _disposed;
@@ -36,7 +41,7 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
   /// <param name="apiClient">The API client.</param>
   /// <param name="bundleId">The bundle the inspector describes.</param>
   /// <param name="zone">The time zone dates are shown in; the machine's when <c>null</c>.</param>
-  /// <param name="timeProvider">The clock of the properties' "Saved · Undo" notice; the system's when <c>null</c>.</param>
+  /// <param name="timeProvider">The clock of "Copied" and of the properties' "Saved · Undo" notice; the system's when <c>null</c>.</param>
   /// <exception cref="ArgumentNullException"><paramref name="apiClient"/> is null.</exception>
   public InspectorViewModel(IScriniumApiClient apiClient, Guid bundleId, TimeZoneInfo? zone = null, TimeProvider? timeProvider = null)
   {
@@ -44,8 +49,9 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     _apiClient = apiClient;
     BundleId = bundleId;
     _zone = zone ?? TimeZoneInfo.Local;
+    _timeProvider = timeProvider ?? TimeProvider.System;
     AccessList = new AccessListViewModel(apiClient, bundleId);
-    Properties = new DocumentPropertiesViewModel(apiClient, bundleId, timeProvider ?? TimeProvider.System, _zone);
+    Properties = new DocumentPropertiesViewModel(apiClient, bundleId, _timeProvider, _zone);
 
     // The properties live as long as the inspector, so the handler needs no unsubscribing.
     Properties.TitleChanged += (_, _) => OnPropertiesTitleChanged();
@@ -155,6 +161,20 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
   [ObservableProperty]
   public partial bool HasPageText { get; private set; }
 
+  /// <summary><c>true</c> for <see cref="CopiedDuration"/> after the current page's text was copied (UI-37).</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(CopyText), nameof(CopyAccessibleName))]
+  public partial bool IsPageTextCopied { get; private set; }
+
+  /// <summary>The copy button's text.</summary>
+  public string CopyText => IsPageTextCopied ? "Copied" : "Copy";
+
+  /// <summary>The copy button's name for screen readers.</summary>
+  public string CopyAccessibleName => IsPageTextCopied ? "Page text copied" : "Copy the page's text";
+
+  /// <summary>The "Copied" timer; for tests.</summary>
+  public Task CopiedExpiry { get; private set; } = Task.CompletedTask;
+
   /// <summary><c>true</c> when the current page's text is loaded and empty: "This page has no text."</summary>
   [ObservableProperty]
   public partial bool IsPageTextEmpty { get; private set; }
@@ -197,8 +217,31 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
   /// </summary>
   public Task ShowPageAsync(Guid sheetId)
   {
+    if (CurrentSheetId != sheetId)
+    {
+      EndCopied();
+    }
+
     CurrentSheetId = sheetId;
     return RefreshPageTextAsync();
+  }
+
+  /// <summary>
+  /// The page's text is on the clipboard: says "Copied" for <see cref="CopiedDuration"/>, from now on when it
+  /// already says so. Does nothing when another page is shown by now, or after <see cref="Dispose"/>.
+  /// </summary>
+  /// <param name="sheetId">The page whose text was copied.</param>
+  public void MarkPageTextCopied(Guid? sheetId)
+  {
+    if (_disposed || sheetId is null || sheetId != CurrentSheetId)
+    {
+      return;
+    }
+
+    EndCopiedTimer();
+    _copiedTimer = new CancellationTokenSource();
+    IsPageTextCopied = true;
+    CopiedExpiry = EndCopiedLaterAsync(_copiedTimer.Token);
   }
 
   /// <summary>Selects a tab; the Text tab fetches the current page's text.</summary>
@@ -231,9 +274,36 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
 
     _disposed = true;
     _textGeneration++;
+    EndCopied();
     Properties.Dispose();
     _cancellation.Cancel();
     _cancellation.Dispose();
+  }
+
+  private async Task EndCopiedLaterAsync(CancellationToken ct)
+  {
+    try
+    {
+      await Task.Delay(CopiedDuration, _timeProvider, ct);
+      EndCopied();
+    }
+    catch (OperationCanceledException)
+    {
+      // Copied again, another page or closed.
+    }
+  }
+
+  private void EndCopied()
+  {
+    EndCopiedTimer();
+    IsPageTextCopied = false;
+  }
+
+  private void EndCopiedTimer()
+  {
+    _copiedTimer?.Cancel();
+    _copiedTimer?.Dispose();
+    _copiedTimer = null;
   }
 
   partial void OnIsActiveChanged(bool value)

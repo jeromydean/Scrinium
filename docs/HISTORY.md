@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-24: UI-37 Copy in the inspector says "Copied"
+
+Spec `docs/tasks/UI-37.md`. Passed the Definition of done; no container tests, because nothing on the server changed. The live check `inspector` (extended for this) passed, and the agent looked at the new screenshots. The full UI live check was not run, and the announcement was not tried with a real screen reader.
+
+- [x] **UI-37** ([spec](tasks/UI-37.md)) After Copy on the inspector's Text tab, the button says "Copied" with a check mark for 2 seconds, at the same width, and tells screen readers "Page text copied". Copying again starts the 2 seconds again; another page or closing the document ends it at once. `InspectorViewModel.MarkPageTextCopied` holds the rules.
+
 ## 2026-12-24: UI-39 "Show OCR text" in the More menu
 
 No spec: the user agreed to do it without one. Passed the Definition of done; no container tests, because nothing on the server changed. The live checks `ocr-search` (extended for this), `panels` and `side-by-side` passed, and the agent looked at the new screenshot. The full UI live check and the real-window checks were not run.
