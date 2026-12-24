@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Scrinium.Client.Preferences;
+using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Client.Tests;
 
@@ -59,6 +60,21 @@ public sealed class ClientServiceCollectionExtensionsTests
       string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Scrinium", "desktop-preferences.json");
       Assert.Equal(expected, provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.PreferencesFilePath);
       Assert.IsType<JsonFileLocalPreferencesStore>(provider.GetRequiredService<ILocalPreferencesStore>());
+    }
+  }
+
+  // PREF-1: one owner of the preferences for the whole app.
+  [Fact]
+  public void AddScriniumClient_Always_RegistersOnePreferencesServiceAndTheScreen()
+  {
+    ServiceCollection services = new();
+    services.AddScriniumClient(ClientSettings.Default);
+    services.AddSingleton<ILocalPreferencesStore>(TestPreferences.Mock().Object);
+
+    using (ServiceProvider provider = services.BuildServiceProvider())
+    {
+      Assert.Same(provider.GetRequiredService<LocalPreferencesService>(), provider.GetRequiredService<LocalPreferencesService>());
+      Assert.NotNull(provider.GetRequiredService<PreferencesViewModel>());
     }
   }
 }

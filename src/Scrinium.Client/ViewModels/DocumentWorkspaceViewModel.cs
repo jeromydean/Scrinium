@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Scrinium.Client.Preferences;
 using Scrinium.Client.Viewing;
 
 namespace Scrinium.Client.ViewModels;
@@ -18,6 +19,7 @@ namespace Scrinium.Client.ViewModels;
 public sealed partial class DocumentWorkspaceViewModel : ObservableObject
 {
   private readonly IScriniumApiClient _apiClient;
+  private readonly LocalPreferencesService _preferences;
 
   // The document that was active last, so "Open" can go back to it after the search tab was shown.
   private DocumentViewModel? _lastActiveDocument;
@@ -26,11 +28,25 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
   private DocumentViewModel? _previewDocument;
 
   /// <param name="apiClient">The API client the documents load their pages with.</param>
-  /// <exception cref="ArgumentNullException"><paramref name="apiClient"/> is null.</exception>
-  public DocumentWorkspaceViewModel(IScriniumApiClient apiClient)
+  /// <param name="preferences">The person's preferences: the zoom new documents start at, and whether the inspector is open (PREF-1).</param>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  public DocumentWorkspaceViewModel(IScriniumApiClient apiClient, LocalPreferencesService preferences)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
+    ArgumentNullException.ThrowIfNull(preferences);
     _apiClient = apiClient;
+    _preferences = preferences;
+    IsInspectorOpen = preferences.Current.InspectorOpen;
+    preferences.Changed += OnPreferencesChanged;
+  }
+
+  // Reset to defaults on the Preferences screen closes or opens the inspector too (PREF-1).
+  private void OnPreferencesChanged(object? sender, LocalPreferencesChangedEventArgs e)
+  {
+    if (e.Current.InspectorOpen != e.Previous.InspectorOpen)
+    {
+      IsInspectorOpen = e.Current.InspectorOpen;
+    }
   }
 
   /// <summary>The open documents, in the order they were opened.</summary>
@@ -38,7 +54,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
 
   /// <summary>
   /// <c>true</c> while documents show their inspector (UI-14). One state for every open document and the
-  /// ones opened next, for as long as the app runs (saved preferences come with PREF-1).
+  /// ones opened next; it is kept on the machine and comes back on the next start (PREF-1).
   /// </summary>
   [ObservableProperty]
   public partial bool IsInspectorOpen { get; set; }
@@ -187,7 +203,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
   // A new document: its placement is asked for first, so its tab is created where it belongs.
   private DocumentViewModel Add(Guid bundleId, DocumentPlacement placement, bool activate)
   {
-    DocumentViewModel document = new(_apiClient, bundleId) { IsInspectorOpen = IsInspectorOpen };
+    DocumentViewModel document = new(_apiClient, bundleId, ZoomOption.For(_preferences.Current.DefaultZoom)) { IsInspectorOpen = IsInspectorOpen };
     PlacementRequested?.Invoke(this, new DocumentPlacementEventArgs(document, placement, activate));
     document.PageFlipped += OnPageFlipped;
     document.PropertyChanged += OnDocumentPropertyChanged;
@@ -399,6 +415,9 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     {
       document.IsInspectorOpen = value;
     }
+
+    // The constructor's saved value is equal, so it isn't saved again.
+    _preferences.Update(p => p with { InspectorOpen = value });
   }
 
   private void RefreshCanLinkPages()

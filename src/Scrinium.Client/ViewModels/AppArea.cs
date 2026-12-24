@@ -11,4 +11,7 @@ public enum AppArea
 
   /// <summary>The Settings area (ADMIN-1): System status and Search index.</summary>
   Settings,
+
+  /// <summary>The Preferences screen (PREF-1).</summary>
+  Preferences,
 }

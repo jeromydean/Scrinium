@@ -1,6 +1,7 @@
 <!-- The main window: the shell (rail, top bar, status bar; UI-16) around the dock (DOCK-1), whose
      first tab is the search screen and whose other tabs are the open documents, or around the
-     Processing screen (UI-20). The dock stays loaded while Processing shows, so open pages don't reload. -->
+     Processing screen (UI-20), Settings (ADMIN-1) or Preferences (PREF-1). The dock stays loaded while they show, so
+     open pages don't reload. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
@@ -10,6 +11,7 @@
         xmlns:dock="using:Dock.Avalonia.Controls"
         xmlns:processing="using:Scrinium.Desktop.Views.Processing"
         xmlns:settings="using:Scrinium.Desktop.Views.Settings"
+        xmlns:preferences="using:Scrinium.Desktop.Views.Preferences"
         x:Class="Scrinium.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="Scrinium"
@@ -49,6 +51,7 @@
         <dock:DockControl x:Name="DocumentDock" InitializeLayout="False" InitializeFactory="True" IsVisible="{Binding IsDockShown}" />
         <processing:ProcessingView x:Name="ProcessingArea" IsVisible="{Binding IsProcessingShown}" />
         <settings:SettingsView x:Name="SettingsArea" DataContext="{Binding Settings}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSettingsShown, FallbackValue=False}" />
+        <preferences:PreferencesView x:Name="PreferencesArea" DataContext="{Binding Preferences}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsPreferencesShown, FallbackValue=False}" />
       </Panel>
     </DockPanel>
 

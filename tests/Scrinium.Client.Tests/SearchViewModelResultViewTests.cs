@@ -14,9 +14,11 @@ public class SearchViewModelResultViewTests
 
   private readonly Mock<IScriniumApiClient> _api = new();
   private readonly Mock<ILocalPreferencesStore> _preferences = TestPreferences.Mock();
+  private readonly LocalPreferencesService _service;
 
   public SearchViewModelResultViewTests()
   {
+    _service = new LocalPreferencesService(_preferences.Object);
     _api.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(3, 0, SearchViewModel.PageSize, Enumerable.Range(1, 3).Select(i => new SearchHit(Guid.NewGuid(), Guid.NewGuid(), 1, i)).ToList()));
     _api.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
@@ -139,9 +141,9 @@ public class SearchViewModelResultViewTests
   [Fact]
   public void Constructor_SavedView_IsTheStartViewAndIsNotSavedAgain()
   {
-    Mock<ILocalPreferencesStore> store = TestPreferences.Mock(ResultView.Grid);
+    Mock<ILocalPreferencesStore> store = TestPreferences.Mock(new LocalPreferences(ResultView.Grid));
 
-    SearchViewModel viewModel = new(_api.Object, Time, new MetadataLists(_api.Object, Time), store.Object);
+    SearchViewModel viewModel = new(_api.Object, Time, new MetadataLists(_api.Object, Time), new LocalPreferencesService(store.Object));
 
     Assert.Equal(ResultView.Grid, viewModel.ResultView);
     Assert.True(viewModel.IsGridView);
@@ -166,7 +168,7 @@ public class SearchViewModelResultViewTests
     List<SearchResultItem> before = [.. viewModel.Results];
 
     (view == ResultView.Table ? viewModel.ShowTableCommand : viewModel.ShowGridCommand).Execute(null);
-    await viewModel.PendingPreferencesSave;
+    await _service.PendingSave;
 
     Assert.Equal(view, viewModel.ResultView);
     Assert.Equal(before, viewModel.Results);
@@ -183,10 +185,82 @@ public class SearchViewModelResultViewTests
     viewModel.ShowGridCommand.Execute(null);
 
     viewModel.ShowListCommand.Execute(null);
-    await viewModel.PendingPreferencesSave;
+    await _service.PendingSave;
 
     Assert.True(viewModel.IsListView);
     _preferences.Verify(s => s.SaveAsync(new LocalPreferences(ResultView.List), It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  // PREF-1: the default sort and the view kept by the preferences service.
+  [Fact]
+  public void Constructor_DefaultSort_IsTheStartSortWithoutASearch()
+  {
+    LocalPreferencesService service = TestPreferences.Service(new LocalPreferences(DefaultSortField: SearchSortField.Title, DefaultSortDescending: true));
+
+    SearchViewModel viewModel = new(_api.Object, Time, new MetadataLists(_api.Object, Time), service);
+
+    Assert.Equal((SearchSortField.Title, true), (viewModel.SelectedSortField, viewModel.IsSortDescending));
+    Assert.Equal(SearchSort.TitleDescending, viewModel.CurrentSort);
+    Assert.True(viewModel.TitleHeader.ShowsDescending);
+    VerifySearches(Times.Never());
+  }
+
+  [Fact]
+  public async Task DefaultSortChanged_ResultsShown_SearchesOnceWithItAndShowsIt()
+  {
+    SearchViewModel viewModel = await SearchedAsync();
+
+    _service.Update(p => p with { DefaultSortField = SearchSortField.Title, DefaultSortDescending = false });
+    await WaitAsync(viewModel);
+
+    Assert.Equal(SearchSortField.Title, viewModel.SelectedSortField);
+    Assert.Equal("Sorted by Title, A to Z", viewModel.SortDescription);
+    VerifySearches(SearchSort.TitleAscending, Times.Once());
+    VerifySearches(Times.Exactly(2));
+  }
+
+  [Fact]
+  public async Task SessionSortChanges_BoxReverseAndHeaders_NeverChangeTheDefault()
+  {
+    SearchViewModel viewModel = await SearchedAsync();
+
+    viewModel.SelectedSortField = SearchSortField.Title;
+    await WaitAsync(viewModel);
+    viewModel.ReverseSortCommand.Execute(null);
+    await WaitAsync(viewModel);
+    viewModel.SortByColumnCommand.Execute(SearchSortField.Pages);
+    await WaitAsync(viewModel);
+    await _service.PendingSave;
+
+    Assert.Equal(LocalPreferences.Default, _service.Current);
+    _preferences.Verify(s => s.SaveAsync(It.IsAny<LocalPreferences>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task Clear_AfterASessionSort_RestoresTheDefaultSortWithoutASearch()
+  {
+    LocalPreferencesService service = TestPreferences.Service(new LocalPreferences(DefaultSortField: SearchSortField.Pages, DefaultSortDescending: true));
+    SearchViewModel viewModel = new(_api.Object, Time, new MetadataLists(_api.Object, Time), service);
+    await viewModel.SearchCommand.ExecuteAsync(null);
+    viewModel.SelectedSortField = SearchSortField.Title;
+    await WaitAsync(viewModel);
+
+    viewModel.Clear();
+
+    Assert.Equal((SearchSortField.Pages, true), (viewModel.SelectedSortField, viewModel.IsSortDescending));
+    VerifySearches(Times.Exactly(2));
+  }
+
+  [Fact]
+  public async Task ViewChangedByTheService_SwitchesTheViewWithoutASearch()
+  {
+    SearchViewModel viewModel = await SearchedAsync();
+
+    _service.Update(p => p with { View = ResultView.Grid });
+
+    Assert.Equal(ResultView.Grid, viewModel.ResultView);
+    Assert.True(viewModel.IsGridView);
+    VerifySearches(Times.Once());
   }
 
   [Fact]
@@ -214,7 +288,7 @@ public class SearchViewModelResultViewTests
     Assert.Equal([1], viewModel.Results[0].Image);
   }
 
-  private SearchViewModel Create() => new(_api.Object, Time, new MetadataLists(_api.Object, Time), _preferences.Object);
+  private SearchViewModel Create() => new(_api.Object, Time, new MetadataLists(_api.Object, Time), _service);
 
   private async Task<SearchViewModel> SearchedAsync()
   {

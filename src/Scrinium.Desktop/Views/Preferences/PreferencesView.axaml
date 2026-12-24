@@ -1,0 +1,190 @@
+<!-- PREF-1: the Preferences screen (the rail's Preferences, shown to everyone, also signed out). Theme, default sort,
+     results view and default viewer zoom; each change applies and is saved at once in the machine's preferences file.
+     Notifications and saved searches are planned rows (UI-28). Its data context is PreferencesViewModel. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:planned="using:Scrinium.Client.Planned"
+             x:Class="Scrinium.Desktop.Views.Preferences.PreferencesView"
+             x:DataType="vm:PreferencesViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.card">
+      <Setter Property="Padding" Value="16,14" />
+    </Style>
+    <Style Selector="TextBlock.field">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <!-- The results view switch, as on the search screen (UI-30). -->
+    <Style Selector="RadioButton.viewToggle">
+      <Setter Property="Foreground" Value="{DynamicResource ScMutedForegroundBrush}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="PART_Border" CornerRadius="4" Padding="6" Background="Transparent">
+            <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.viewToggle:pointerover /template/ Border#PART_Border">
+      <Setter Property="Background" Value="{DynamicResource ScSurfaceAltBrush}" />
+    </Style>
+    <Style Selector="RadioButton.viewToggle:checked /template/ Border#PART_Border">
+      <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+    </Style>
+    <Style Selector="RadioButton.viewToggle:checked">
+      <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+    </Style>
+    <Style Selector="RadioButton.viewToggle mi|MaterialIcon">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
+    </Style>
+    <Style Selector="Button.plannedRow">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="6,6" />
+    </Style>
+    <Style Selector="Button.plannedRow:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="Button.plannedRow:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource ScForegroundBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <ScrollViewer x:Name="PreferencesScroll">
+    <StackPanel Margin="24,18" Spacing="14" MaxWidth="720" HorizontalAlignment="Left">
+      <StackPanel Spacing="2">
+        <TextBlock x:Name="PreferencesHeading" Classes="h1" Text="Preferences" />
+        <TextBlock Classes="muted" Text="Your choices for this app. They apply at once." />
+      </StackPanel>
+
+      <Border x:Name="AppearanceCard" Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="Appearance" />
+          <Grid ColumnDefinitions="150,*">
+            <TextBlock Classes="field" Text="Theme" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16">
+              <RadioButton x:Name="ThemeSystemOption" GroupName="Theme" Content="Match system"
+                           IsChecked="{Binding IsThemeSystem}" AutomationProperties.Name="Theme: match system" />
+              <RadioButton x:Name="ThemeLightOption" GroupName="Theme" Content="Light"
+                           IsChecked="{Binding IsThemeLight}" AutomationProperties.Name="Theme: light" />
+              <RadioButton x:Name="ThemeDarkOption" GroupName="Theme" Content="Dark"
+                           IsChecked="{Binding IsThemeDark}" AutomationProperties.Name="Theme: dark" />
+            </StackPanel>
+          </Grid>
+          <TextBlock Classes="small muted" Margin="150,0,0,0" TextWrapping="Wrap"
+                     Text="The sun or moon button in the top bar switches between light and dark." />
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="SearchCard" Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="Search" />
+          <Grid ColumnDefinitions="150,*">
+            <TextBlock Classes="field" Text="Default sort" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+              <ComboBox x:Name="DefaultSortBox"
+                        MinWidth="170"
+                        ItemsSource="{x:Static vm:SearchSortFieldOption.All}"
+                        SelectedValueBinding="{ReflectionBinding Field}"
+                        SelectedValue="{Binding DefaultSortField}"
+                        AutomationProperties.Name="Default sort">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SearchSortFieldOption">
+                    <TextBlock Text="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Button x:Name="DefaultSortDirectionButton"
+                      Classes="ghost"
+                      Command="{Binding ReverseDefaultSortCommand}"
+                      ToolTip.Tip="{Binding ReverseDefaultSortLabel}"
+                      ToolTip.ShowOnDisabled="True"
+                      AutomationProperties.Name="{Binding ReverseDefaultSortLabel}">
+                <Panel>
+                  <mi:MaterialIcon Kind="SortAscending" IsVisible="{Binding !DefaultSortDescending}" />
+                  <mi:MaterialIcon Kind="SortDescending" IsVisible="{Binding DefaultSortDescending}" />
+                </Panel>
+              </Button>
+            </StackPanel>
+          </Grid>
+          <TextBlock x:Name="DefaultSortNote" Classes="small muted" Margin="150,0,0,0" TextWrapping="Wrap">
+            <Run Text="{Binding DefaultSortDescription}" /><Run Text=" · Used when the app starts and after signing in." />
+          </TextBlock>
+          <Grid ColumnDefinitions="150,*">
+            <TextBlock Classes="field" Text="Results view" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+              <RadioButton x:Name="DefaultViewList" Classes="viewToggle" GroupName="DefaultResultView"
+                           IsChecked="{Binding IsViewList}" ToolTip.Tip="List" AutomationProperties.Name="List view">
+                <mi:MaterialIcon Kind="ViewAgendaOutline" />
+              </RadioButton>
+              <RadioButton x:Name="DefaultViewTable" Classes="viewToggle" GroupName="DefaultResultView"
+                           IsChecked="{Binding IsViewTable}" ToolTip.Tip="Table" AutomationProperties.Name="Table view">
+                <mi:MaterialIcon Kind="TableLarge" />
+              </RadioButton>
+              <RadioButton x:Name="DefaultViewGrid" Classes="viewToggle" GroupName="DefaultResultView"
+                           IsChecked="{Binding IsViewGrid}" ToolTip.Tip="Grid" AutomationProperties.Name="Grid view">
+                <mi:MaterialIcon Kind="ViewGridOutline" />
+              </RadioButton>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="DocumentsCard" Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="Documents" />
+          <Grid ColumnDefinitions="150,*">
+            <TextBlock Classes="field" Text="Default zoom" />
+            <ComboBox x:Name="DefaultZoomBox"
+                      Grid.Column="1"
+                      MinWidth="170"
+                      ItemsSource="{x:Static vm:PreferencesViewModel.ZoomChoices}"
+                      SelectedValueBinding="{ReflectionBinding Zoom}"
+                      SelectedValue="{Binding DefaultZoom}"
+                      AutomationProperties.Name="Default zoom">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ViewerZoomChoice">
+                  <TextBlock Text="{Binding Label}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </Grid>
+          <TextBlock Classes="small muted" Margin="150,0,0,0" Text="For documents you open next." />
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="MoreCard" Classes="card">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="h2" Text="More" Margin="0,0,0,6" />
+          <Button x:Name="PreferencesNotificationsRow" Classes="plannedRow" views:Planned.Feature="{x:Static planned:PlannedFeatures.PreferencesNotifications}">
+            <StackPanel Orientation="Horizontal" Spacing="8"><mi:MaterialIcon Kind="BellOutline" Width="16" Height="16" /><TextBlock Text="Notifications" /></StackPanel>
+          </Button>
+          <Button x:Name="PreferencesSavedSearchesRow" Classes="plannedRow" views:Planned.Feature="{x:Static planned:PlannedFeatures.PreferencesSavedSearches}">
+            <StackPanel Orientation="Horizontal" Spacing="8"><mi:MaterialIcon Kind="StarOutline" Width="16" Height="16" /><TextBlock Text="Saved searches" /></StackPanel>
+          </Button>
+        </StackPanel>
+      </Border>
+
+      <StackPanel Spacing="8">
+        <Button x:Name="ResetPreferencesButton"
+                Classes="outline"
+                Content="Reset to defaults"
+                Command="{Binding ResetCommand}"
+                AutomationProperties.Name="Reset preferences to defaults" />
+        <StackPanel Spacing="2">
+          <TextBlock Classes="small muted" Text="Kept on this computer in" />
+          <SelectableTextBlock x:Name="PreferencesFileLocation" Classes="small muted" Text="{Binding FileLocation}"
+                               TextWrapping="Wrap" AutomationProperties.Name="Preferences file location" />
+        </StackPanel>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

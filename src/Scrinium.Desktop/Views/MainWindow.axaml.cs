@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using Dock.Avalonia.Controls;
 using Dock.Model.Controls;
 using Dock.Model.Core.Events;
+using Scrinium.Client.Preferences;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Docking;
@@ -30,7 +31,8 @@ namespace Scrinium.Desktop.Views;
 /// Ctrl+Tab and Ctrl+Shift+Tab between tabs), moves the keyboard focus to the active tab, and
 /// maximizes the window on screens smaller than its size. Floating document windows (UI-19) get the
 /// app's icon, theme and keys, and a title ending in "· Scrinium"; Escape there (back to the search)
-/// brings this window forward.
+/// brings this window forward. The person's theme (PREF-1) is applied to the whole application as soon as the view
+/// model is set, before the window shows, and again on every change.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -41,6 +43,9 @@ public sealed partial class MainWindow : Window
   private ScriniumDockFactory? _factory;
   private DockWorkspaceSync? _sync;
   private DocumentWorkspaceViewModel? _observedWorkspace;
+
+  // The preferences whose theme the application follows (PREF-1); unsubscribed when the window closes.
+  private LocalPreferencesService? _observedPreferences;
 
   // A mouse button is held in this window or a floating one, and the focus move that waits for its
   // release (see FocusWhenShown).
@@ -143,8 +148,10 @@ public sealed partial class MainWindow : Window
   {
     base.OnDataContextChanged(e);
     TearDownDock();
+    StopFollowingTheme();
     if (ViewModel is { } viewModel)
     {
+      FollowTheme(viewModel.PreferencesService);
       BuildDock(viewModel);
     }
   }
@@ -152,7 +159,35 @@ public sealed partial class MainWindow : Window
   protected override void OnClosed(EventArgs e)
   {
     TearDownDock();
+    StopFollowingTheme();
     base.OnClosed(e);
+  }
+
+  private void FollowTheme(LocalPreferencesService preferences)
+  {
+    _observedPreferences = preferences;
+    preferences.Changed += OnPreferencesChanged;
+    if (Application.Current is { } application)
+    {
+      AppTheme.Apply(application, preferences.Current.Theme);
+    }
+  }
+
+  private void StopFollowingTheme()
+  {
+    if (_observedPreferences is not null)
+    {
+      _observedPreferences.Changed -= OnPreferencesChanged;
+      _observedPreferences = null;
+    }
+  }
+
+  private void OnPreferencesChanged(object? sender, LocalPreferencesChangedEventArgs e)
+  {
+    if (e.Current.Theme != e.Previous.Theme && Application.Current is { } application)
+    {
+      AppTheme.Apply(application, e.Current.Theme);
+    }
   }
 
   private void BuildDock(MainWindowViewModel viewModel)

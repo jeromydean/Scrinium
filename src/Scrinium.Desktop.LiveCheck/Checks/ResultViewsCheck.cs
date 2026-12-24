@@ -83,10 +83,7 @@ public sealed class ResultViewsCheck : ILiveCheck
       await session.WaitForAsync(() => search.Results.All(r => r.Image is not null), "every tile's thumbnail", ct);
       SaveLightAndDark(session, "result-views-grid");
 
-      if (search.PendingPreferencesSave is { } save)
-      {
-        await save;
-      }
+      await session.ViewModel.PreferencesService.PendingSave;
 
       await ExpectNewWindowOpensInGridAsync(session, newClient, ct);
     }
@@ -94,10 +91,7 @@ public sealed class ResultViewsCheck : ILiveCheck
     {
       // The next checks expect the list.
       search.ResultView = ResultView.List;
-      if (search.PendingPreferencesSave is { } restore)
-      {
-        await restore;
-      }
+      await session.ViewModel.PreferencesService.PendingSave;
 
       session.Window.RequestedThemeVariant = ThemeVariant.Light;
       Dispatcher.UIThread.RunJobs();

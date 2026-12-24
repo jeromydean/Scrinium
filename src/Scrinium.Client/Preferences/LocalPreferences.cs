@@ -1,14 +1,33 @@
+using Scrinium.Client.Viewing;
 using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Client.Preferences;
 
 /// <summary>
-/// The desktop app's choices kept on this machine (UI-30), in <see cref="ScriniumClientOptions.PreferencesFilePath"/>.
-/// Nothing here is a secret. Choices that follow a person between machines belong on the server (PREF-1).
+/// The person's preferences and the remembered panels (PREF-1), all kept on this machine in
+/// <see cref="ScriniumClientOptions.PreferencesFilePath"/>, one file per OS account. Nothing here is a secret or
+/// personal data. <see cref="LocalPreferencesService"/> owns the current value.
 /// </summary>
 /// <param name="View">How the search results are shown.</param>
-public sealed record LocalPreferences(ResultView View = ResultView.List)
+/// <param name="Theme">Match system, Light or Dark.</param>
+/// <param name="DefaultSortField">What the search is sorted by when the app starts and after signing in.</param>
+/// <param name="DefaultSortDescending">The default sort's direction; always <c>false</c> for relevance.</param>
+/// <param name="DefaultZoom">The zoom documents opened next start at.</param>
+/// <param name="FilterPanelOpen">Whether the filter panel was left open.</param>
+/// <param name="InspectorOpen">Whether documents' inspector was left open.</param>
+public sealed record LocalPreferences(
+  ResultView View = ResultView.List,
+  ThemePreference Theme = ThemePreference.System,
+  SearchSortField DefaultSortField = SearchSortField.Relevance,
+  bool DefaultSortDescending = false,
+  ViewerZoom DefaultZoom = ViewerZoom.FitWidth,
+  bool FilterPanelOpen = true,
+  bool InspectorOpen = false)
 {
-  /// <summary>The choices of a first start: the list view.</summary>
+  /// <summary>The preferences of a first start.</summary>
   public static LocalPreferences Default { get; } = new();
+
+  /// <summary>Returns a copy whose relevance sort has no direction (<see cref="DefaultSortDescending"/> is <c>false</c>).</summary>
+  public LocalPreferences Normalized() =>
+    DefaultSortField == SearchSortField.Relevance && DefaultSortDescending ? this with { DefaultSortDescending = false } : this;
 }

@@ -6,6 +6,7 @@ using Scrinium.Client.Api;
 using Scrinium.Client.Authentication;
 using Scrinium.Client.Help;
 using Scrinium.Client.Metadata;
+using Scrinium.Client.Preferences;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 
@@ -142,24 +143,28 @@ public class MainWindowViewModelTests
   {
     IScriniumApiClient api = new Mock<IScriniumApiClient>().Object;
     AuthenticationService auth = CreateAuthentication(new Mock<ISignInFlow>());
-    SearchViewModel search = new(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System), TestPreferences.Store());
+    SearchViewModel search = new(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System), TestPreferences.Service());
     UploadViewModel upload = new(api, new Mock<IFilePicker>().Object, TimeProvider.System, new UploadChoiceViewModel(api, new MetadataLists(api, TimeProvider.System)));
-    DocumentWorkspaceViewModel documents = new(api);
+    DocumentWorkspaceViewModel documents = new(api, TestPreferences.Service());
     SystemStatusViewModel status = new(api, auth, TimeProvider.System);
     ProcessingViewModel processing = new(api, auth, upload, TimeProvider.System);
     MetadataLists lists = new(api, TimeProvider.System);
     SettingsViewModel settings = new(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, lists, TimeProvider.System), new DocumentTypeListViewModel(api, lists, TimeProvider.System), new AccessTagListViewModel(api, lists, TimeProvider.System));
     HelpViewModel help = Help();
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents, status, processing, settings, help)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents, status, processing, settings, help)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents, status, processing, settings, help)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents, status, processing, settings, help)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents, status, processing, settings, help)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!, status, processing, settings, help)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, null!, processing, settings, help)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, null!, settings, help)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, null!, help)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, null!)); // null! tests the guard.
+    LocalPreferencesService prefs = TestPreferences.Service();
+    PreferencesViewModel screen = new(prefs, Options);
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents, status, processing, settings, help, prefs, screen)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents, status, processing, settings, help, prefs, screen)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents, status, processing, settings, help, prefs, screen)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents, status, processing, settings, help, prefs, screen)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents, status, processing, settings, help, prefs, screen)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!, status, processing, settings, help, prefs, screen)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, null!, processing, settings, help, prefs, screen)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, null!, settings, help, prefs, screen)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, null!, help, prefs, screen)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, null!, prefs, screen)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, help, null!, screen)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, help, prefs, null!)); // null! tests the guard.
   }
 
   [Fact]
@@ -171,8 +176,9 @@ public class MainWindowViewModelTests
     ProcessingViewModel processing = new(api, auth, new UploadViewModel(api, new Mock<IFilePicker>().Object, TimeProvider.System, new UploadChoiceViewModel(api, new MetadataLists(api, TimeProvider.System))), TimeProvider.System);
 
     Assert.Throws<ArgumentException>(() => new MainWindowViewModel(
-      api, auth, Options, new SearchViewModel(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System), TestPreferences.Store()), upload, new DocumentWorkspaceViewModel(api), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
-      new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new DocumentTypeListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new AccessTagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System)), Help()));
+      api, auth, Options, new SearchViewModel(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System), TestPreferences.Service()), upload, new DocumentWorkspaceViewModel(api, TestPreferences.Service()), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
+      new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new DocumentTypeListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new AccessTagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System)), Help(),
+      TestPreferences.Service(), new PreferencesViewModel(TestPreferences.Service(), Options)));
   }
 
   [Fact]
@@ -1016,6 +1022,120 @@ public class MainWindowViewModelTests
     Assert.False(viewModel.LeaveProcessing());
   }
 
+  // PREF-1: the Preferences screen, the theme switch and the remembered filter panel.
+  [Fact]
+  public void ShowPreferencesCommand_SignedOut_ShowsPreferences()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), new Mock<ISignInFlow>());
+    List<string?> changed = [];
+    viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+    viewModel.ShowPreferencesCommand.Execute(null);
+
+    Assert.False(viewModel.IsSignedIn);
+    Assert.True(viewModel.IsPreferencesShown);
+    Assert.Equal(AppArea.Preferences, viewModel.ActiveArea);
+    Assert.False(viewModel.IsDockShown);
+    Assert.Contains(nameof(MainWindowViewModel.IsPreferencesShown), changed);
+  }
+
+  [Fact]
+  public void LeaveProcessing_PreferencesShown_GoesBackToTheDock()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), new Mock<ISignInFlow>());
+    viewModel.ShowPreferencesCommand.Execute(null);
+
+    Assert.True(viewModel.LeaveProcessing());
+
+    Assert.True(viewModel.IsDockShown);
+    Assert.False(viewModel.IsPreferencesShown);
+  }
+
+  [Fact]
+  public async Task SignOutCommand_PreferencesShown_StaysOnPreferences()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.ShowPreferencesCommand.Execute(null);
+
+    await viewModel.SignOutCommand.ExecuteAsync(null);
+
+    Assert.False(viewModel.IsSignedIn);
+    Assert.True(viewModel.IsPreferencesShown);
+  }
+
+  [Theory]
+  [InlineData(true, ThemePreference.Light)]
+  [InlineData(false, ThemePreference.Dark)]
+  public void ToggleThemeCommand_ShownTheme_SetsTheOtherExplicitly(bool shownDark, ThemePreference expected)
+  {
+    LocalPreferencesService preferences = TestPreferences.Service();
+    MainWindowViewModel viewModel = CreateWithPreferences(preferences);
+
+    viewModel.ToggleThemeCommand.Execute(shownDark);
+
+    Assert.Equal(expected, preferences.Current.Theme);
+    Assert.Equal(expected == ThemePreference.Dark, viewModel.Preferences.IsThemeDark);
+  }
+
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public void Constructor_SavedFilterPanel_OpensTheFilterPanelAsLeft(bool open)
+  {
+    MainWindowViewModel viewModel = CreateWithPreferences(TestPreferences.Service(new LocalPreferences(FilterPanelOpen: open)));
+
+    Assert.Equal(open, viewModel.Search.Filters.IsOpen);
+  }
+
+  [Fact]
+  public void FiltersIsOpen_ToggledWhileWide_IsSaved()
+  {
+    LocalPreferencesService preferences = TestPreferences.Service();
+    MainWindowViewModel viewModel = CreateWithPreferences(preferences);
+
+    viewModel.Search.Filters.IsOpen = false;
+
+    Assert.False(preferences.Current.FilterPanelOpen);
+  }
+
+  [Fact]
+  public void FilterPanelOpenChangedByTheService_Reset_OpensThePanel()
+  {
+    LocalPreferencesService preferences = TestPreferences.Service(new LocalPreferences(FilterPanelOpen: false));
+    MainWindowViewModel viewModel = CreateWithPreferences(preferences);
+
+    preferences.Update(_ => LocalPreferences.Default);
+
+    Assert.True(viewModel.Search.Filters.IsOpen);
+  }
+
+  [Fact]
+  public void FilterPanelOpenChangedByTheService_WhileNarrow_LeavesThePanelClosed()
+  {
+    LocalPreferencesService preferences = TestPreferences.Service(new LocalPreferences(FilterPanelOpen: false));
+    MainWindowViewModel viewModel = CreateWithPreferences(preferences);
+    viewModel.IsSearchNarrow = true;
+
+    preferences.Update(_ => LocalPreferences.Default);
+
+    Assert.False(viewModel.Search.Filters.IsOpen);
+  }
+
+  [Fact]
+  public void FiltersIsOpen_ToggledWhileNarrow_IsNotSaved()
+  {
+    LocalPreferencesService preferences = TestPreferences.Service();
+    MainWindowViewModel viewModel = CreateWithPreferences(preferences);
+    viewModel.IsSearchNarrow = true;
+
+    viewModel.Search.Filters.IsOpen = false;
+    viewModel.Search.Filters.IsOpen = true;
+    viewModel.Search.Filters.IsOpen = false;
+
+    Assert.True(preferences.Current.FilterPanelOpen);
+  }
+
   [Fact]
   public async Task ShowSearchCommand_FromProcessing_ShowsTheSearchTab()
   {
@@ -1132,6 +1252,16 @@ public class MainWindowViewModelTests
   private static MainWindowViewModel CreateViewModel(Mock<IScriniumApiClient> apiClient, Mock<ISignInFlow> flow) =>
     CreateViewModel(apiClient, CreateAuthentication(flow));
 
+  private static MainWindowViewModel CreateWithPreferences(LocalPreferencesService preferences)
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    return CreateViewModel(
+      apiClient,
+      CreateAuthentication(new Mock<ISignInFlow>()),
+      new UploadViewModel(apiClient.Object, new Mock<IFilePicker>().Object, TimeProvider.System, new UploadChoiceViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System))),
+      preferences: preferences);
+  }
+
   // An API whose caller has the given permissions and whose health has one warning.
   private static Mock<IScriniumApiClient> AdminApi(params string[] permissions)
   {
@@ -1153,21 +1283,25 @@ public class MainWindowViewModelTests
     AuthenticationService authentication,
     UploadViewModel upload,
     IOptions<ScriniumClientOptions>? options = null,
-    TimeProvider? processingClock = null)
+    TimeProvider? processingClock = null,
+    LocalPreferencesService? preferences = null)
   {
+    LocalPreferencesService prefs = preferences ?? TestPreferences.Service();
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(1, 0, SearchViewModel.PageSize, [new SearchHit(Guid.NewGuid(), Guid.NewGuid(), 1, 7)]));
     return new(
       apiClient.Object,
       authentication,
       options ?? Options,
-      new SearchViewModel(apiClient.Object, TimeProvider.System, new MetadataLists(apiClient.Object, TimeProvider.System), TestPreferences.Store()),
+      new SearchViewModel(apiClient.Object, TimeProvider.System, new MetadataLists(apiClient.Object, TimeProvider.System), prefs),
       upload,
-      new DocumentWorkspaceViewModel(apiClient.Object),
+      new DocumentWorkspaceViewModel(apiClient.Object, prefs),
       new SystemStatusViewModel(apiClient.Object, authentication, new FakeTimeProvider()),
       new ProcessingViewModel(apiClient.Object, authentication, upload, processingClock ?? new FakeTimeProvider()),
       new SettingsViewModel(new SystemHealthViewModel(apiClient.Object, new FakeTimeProvider()), new SearchIndexViewModel(apiClient.Object, new FakeTimeProvider()), new TagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new DocumentTypeListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new AccessTagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider())),
-      Help());
+      Help(),
+      prefs,
+      new PreferencesViewModel(prefs, options ?? Options));
   }
 
   private static HelpViewModel Help() => new(ScriniumClientOptions.DefaultUserGuideUrl, new Mock<IThirdPartyNotices>().Object, "1.0.0");

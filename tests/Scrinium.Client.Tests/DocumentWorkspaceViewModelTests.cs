@@ -1,5 +1,7 @@
 using Moq;
 using Scrinium.Client.Api;
+using Scrinium.Client.Preferences;
+using Scrinium.Client.Viewing;
 using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Client.Tests;
@@ -7,6 +9,8 @@ namespace Scrinium.Client.Tests;
 public sealed class DocumentWorkspaceViewModelTests
 {
   private readonly Mock<IScriniumApiClient> _apiClient = new();
+  private readonly Mock<ILocalPreferencesStore> _store = TestPreferences.Mock();
+  private readonly LocalPreferencesService _preferences;
   private readonly DocumentWorkspaceViewModel _workspace;
 
   public DocumentWorkspaceViewModelTests()
@@ -15,7 +19,8 @@ public sealed class DocumentWorkspaceViewModelTests
       .ReturnsAsync((Guid id, CancellationToken _) => PdfOf(id));
     _apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync([1]);
-    _workspace = new DocumentWorkspaceViewModel(_apiClient.Object);
+    _preferences = new LocalPreferencesService(_store.Object);
+    _workspace = new DocumentWorkspaceViewModel(_apiClient.Object, _preferences);
   }
 
   [Fact]
@@ -364,7 +369,13 @@ public sealed class DocumentWorkspaceViewModelTests
   [Fact]
   public void Constructor_NullApiClient_ThrowsArgumentNullException()
   {
-    Assert.Throws<ArgumentNullException>(() => new DocumentWorkspaceViewModel(null!)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new DocumentWorkspaceViewModel(null!, TestPreferences.Service())); // null! tests the guard.
+  }
+
+  [Fact]
+  public void Constructor_NullPreferences_ThrowsArgumentNullException()
+  {
+    Assert.Throws<ArgumentNullException>(() => new DocumentWorkspaceViewModel(_apiClient.Object, null!)); // null! tests the guard.
   }
 
   // UI-19: where tabs go.
@@ -743,6 +754,77 @@ public sealed class DocumentWorkspaceViewModelTests
 
     _workspace.Documents[2].IsInspectorOpen = false;
     Assert.All(_workspace.Documents, d => Assert.False(d.IsInspectorOpen));
+  }
+
+  // PREF-1: the default zoom and the remembered inspector.
+  [Theory]
+  [InlineData(ViewerZoom.FitWidth)]
+  [InlineData(ViewerZoom.FitPage)]
+  [InlineData(ViewerZoom.ActualSize)]
+  public async Task OpenAsync_DefaultZoom_NewDocumentStartsAtIt(ViewerZoom zoom)
+  {
+    _preferences.Update(p => p with { DefaultZoom = zoom });
+    List<Guid> sheets = Bundle(1, 1);
+
+    await _workspace.OpenAsync(sheets[0], sheets[0]);
+
+    Assert.Same(ZoomOption.For(zoom), Assert.Single(_workspace.Documents).Zoom);
+  }
+
+  [Fact]
+  public async Task DefaultZoom_ChangedWhileADocumentIsOpen_TheOpenDocumentKeepsItsZoom()
+  {
+    List<Guid> first = Bundle(1, 1);
+    await _workspace.OpenAsync(first[0], first[0]);
+
+    _preferences.Update(p => p with { DefaultZoom = ViewerZoom.FitPage });
+    List<Guid> second = Bundle(2, 1);
+    await _workspace.OpenAsync(second[0], second[0]);
+
+    Assert.Same(ZoomOption.FitWidth, _workspace.Documents[0].Zoom);
+    Assert.Same(ZoomOption.FitPage, _workspace.Documents[1].Zoom);
+  }
+
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public async Task Constructor_SavedInspector_StartsFromItAndIsNotSavedAgain(bool open)
+  {
+    Mock<ILocalPreferencesStore> store = TestPreferences.Mock(new LocalPreferences(InspectorOpen: open));
+    LocalPreferencesService preferences = new(store.Object);
+
+    DocumentWorkspaceViewModel workspace = new(_apiClient.Object, preferences);
+    await preferences.PendingSave;
+
+    Assert.Equal(open, workspace.IsInspectorOpen);
+    store.Verify(s => s.SaveAsync(It.IsAny<LocalPreferences>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task IsInspectorOpen_ToggledInADocument_IsSaved()
+  {
+    List<Guid> sheets = Bundle(1, 1);
+    await _workspace.OpenAsync(sheets[0], sheets[0]);
+
+    _workspace.Documents[0].IsInspectorOpen = true;
+    await _preferences.PendingSave;
+
+    Assert.True(_preferences.Current.InspectorOpen);
+    LocalPreferences saved = new(InspectorOpen: true);
+    _store.Verify(s => s.SaveAsync(saved, It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task InspectorOpenChangedByTheService_Reset_ClosesTheOpenDocumentsInspector()
+  {
+    List<Guid> sheets = Bundle(1, 1);
+    await _workspace.OpenAsync(sheets[0], sheets[0]);
+    _workspace.IsInspectorOpen = true;
+
+    _preferences.Update(_ => LocalPreferences.Default);
+
+    Assert.False(_workspace.IsInspectorOpen);
+    Assert.False(_workspace.Documents[0].IsInspectorOpen);
   }
 
   // A bundle whose first sheet's id is the bundle's id.

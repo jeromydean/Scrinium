@@ -24,6 +24,7 @@ using Scrinium.Client.Api;
 using Scrinium.Client.Authentication;
 using Scrinium.Client.Help;
 using Scrinium.Client.Metadata;
+using Scrinium.Client.Preferences;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Viewer;
@@ -1757,8 +1758,10 @@ public sealed partial class MainWindowTests
     TimeProvider? processingClock = null,
     TimeProvider? settingsClock = null,
     IThirdPartyNotices? notices = null,
-    ResultView resultView = ResultView.List)
+    ResultView resultView = ResultView.List,
+    LocalPreferencesService? preferences = null)
   {
+    LocalPreferencesService prefs = preferences ?? TestPreferences.Service(resultView);
     AuthenticationService authentication = new(
       signInFlow ?? new Mock<ISignInFlow>().Object,
       new InMemoryTokenStore(TimeProvider.System),
@@ -1772,9 +1775,9 @@ public sealed partial class MainWindowTests
       apiClient,
       authentication,
       options ?? ClientOptions,
-      new SearchViewModel(apiClient, searchClock ?? LocalClock(), lists, TestPreferences.Store(resultView)),
+      new SearchViewModel(apiClient, searchClock ?? LocalClock(), lists, prefs),
       upload,
-      new DocumentWorkspaceViewModel(apiClient),
+      new DocumentWorkspaceViewModel(apiClient, prefs),
       new SystemStatusViewModel(apiClient, authentication, statusClock ?? new FakeTimeProvider()),
       new ProcessingViewModel(apiClient, authentication, upload, processingClock ?? new FakeTimeProvider()),
       new SettingsViewModel(
@@ -1783,7 +1786,9 @@ public sealed partial class MainWindowTests
         new TagListViewModel(apiClient, lists, settingsClock ?? new FakeTimeProvider()),
         new DocumentTypeListViewModel(apiClient, lists, settingsClock ?? new FakeTimeProvider()),
         new AccessTagListViewModel(apiClient, lists, settingsClock ?? new FakeTimeProvider())),
-      new HelpViewModel((options ?? ClientOptions).Value.UserGuideUrl, notices ?? new Mock<IThirdPartyNotices>().Object, "1.0.0 (abc1234)"));
+      new HelpViewModel((options ?? ClientOptions).Value.UserGuideUrl, notices ?? new Mock<IThirdPartyNotices>().Object, "1.0.0 (abc1234)"),
+      prefs,
+      new PreferencesViewModel(prefs, options ?? ClientOptions));
     MainWindow window = new() { DataContext = viewModel };
 
     // WebView2 can't start on the headless platform's thread; the page areas show a placeholder.

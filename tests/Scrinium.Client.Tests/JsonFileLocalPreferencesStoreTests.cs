@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Scrinium.Client.Preferences;
+using Scrinium.Client.Viewing;
 using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Client.Tests;
@@ -69,6 +70,107 @@ public sealed class JsonFileLocalPreferencesStoreTests : IDisposable
     Assert.Equal(LocalPreferences.Default, Store().Load());
   }
 
+  // PREF-1: every field.
+  [Fact]
+  public async Task SaveAsyncThenLoad_EveryField_RoundTrips()
+  {
+    LocalPreferences saved = new(ResultView.Table, ThemePreference.Dark, SearchSortField.Title, true, ViewerZoom.ActualSize, false, true);
+
+    await Store().SaveAsync(saved, TestContext.Current.CancellationToken);
+
+    Assert.Equal(saved, Store().Load());
+  }
+
+  [Fact]
+  public async Task SaveAsync_EveryField_WritesCamelCaseNamesAndEnumNames()
+  {
+    await Store().SaveAsync(new LocalPreferences(Theme: ThemePreference.Light, DefaultZoom: ViewerZoom.FitPage), TestContext.Current.CancellationToken);
+
+    string json = await File.ReadAllTextAsync(FilePath, TestContext.Current.CancellationToken);
+    Assert.Contains("\"theme\": \"Light\"", json, StringComparison.Ordinal);
+    Assert.Contains("\"defaultZoom\": \"FitPage\"", json, StringComparison.Ordinal);
+    Assert.Contains("\"filterPanelOpen\": true", json, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task Load_OneFieldFileFromUI30_GivesTheOtherFieldsTheirDefaults()
+  {
+    await WriteAsync("""{"view":"Grid"}""");
+
+    Assert.Equal(new LocalPreferences(ResultView.Grid), Store().Load());
+  }
+
+  [Fact]
+  public async Task Load_OneFieldInvalid_KeepsTheOthers()
+  {
+    await WriteAsync("""{"theme":"Neon","view":"Grid"}""");
+
+    LocalPreferences loaded = Store().Load();
+
+    Assert.Equal(ResultView.Grid, loaded.View);
+    Assert.Equal(ThemePreference.System, loaded.Theme);
+  }
+
+  [Theory]
+  [InlineData("""{"theme":"1","view":"Table"}""")]
+  [InlineData("""{"theme":1,"view":"Table"}""")]
+  [InlineData("""{"theme":"dark","view":"Table"}""")]
+  [InlineData("""{"theme":null,"view":"Table"}""")]
+  public async Task Load_EnumNotAnExactName_IsRejected(string content)
+  {
+    await WriteAsync(content);
+
+    Assert.Equal(new LocalPreferences(ResultView.Table), Store().Load());
+  }
+
+  [Theory]
+  [InlineData("""{"inspectorOpen":"true","filterPanelOpen":false}""")]
+  [InlineData("""{"inspectorOpen":1,"filterPanelOpen":false}""")]
+  public async Task Load_BoolNotJsonTrueOrFalse_IsRejected(string content)
+  {
+    await WriteAsync(content);
+
+    Assert.Equal(new LocalPreferences(FilterPanelOpen: false), Store().Load());
+  }
+
+  [Fact]
+  public async Task Load_UnknownProperties_AreIgnored()
+  {
+    await WriteAsync("""{"pageSize":25,"dashboard":{"a":1},"defaultZoom":"FitPage"}""");
+
+    Assert.Equal(new LocalPreferences(DefaultZoom: ViewerZoom.FitPage), Store().Load());
+  }
+
+  [Theory]
+  [InlineData("\"Grid\"")]
+  [InlineData("42")]
+  [InlineData("true")]
+  public async Task Load_RootNotAnObject_ReturnsTheDefaults(string content)
+  {
+    await WriteAsync(content);
+
+    Assert.Equal(LocalPreferences.Default, Store().Load());
+  }
+
+  [Fact]
+  public async Task Load_RelevanceDescending_LoadsAscending()
+  {
+    await WriteAsync("""{"defaultSortField":"Relevance","defaultSortDescending":true}""");
+
+    LocalPreferences loaded = Store().Load();
+
+    Assert.Equal(SearchSortField.Relevance, loaded.DefaultSortField);
+    Assert.False(loaded.DefaultSortDescending);
+  }
+
+  [Fact]
+  public async Task Load_TitleDescending_KeepsTheDirection()
+  {
+    await WriteAsync("""{"defaultSortField":"Title","defaultSortDescending":true}""");
+
+    Assert.Equal(new LocalPreferences(DefaultSortField: SearchSortField.Title, DefaultSortDescending: true), Store().Load());
+  }
+
   [Fact]
   public async Task SaveAsync_FolderIsAFile_IsIgnored()
   {
@@ -84,6 +186,12 @@ public sealed class JsonFileLocalPreferencesStoreTests : IDisposable
   public void Constructor_BlankPath_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(() => new JsonFileLocalPreferencesStore(" ", NullLogger<JsonFileLocalPreferencesStore>.Instance));
+  }
+
+  private async Task WriteAsync(string content)
+  {
+    Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!); // FilePath always has a folder.
+    await File.WriteAllTextAsync(FilePath, content, TestContext.Current.CancellationToken);
   }
 
   private JsonFileLocalPreferencesStore Store() => new(FilePath, NullLogger<JsonFileLocalPreferencesStore>.Instance);

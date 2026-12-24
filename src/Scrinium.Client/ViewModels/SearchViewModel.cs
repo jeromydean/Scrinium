@@ -15,8 +15,9 @@ namespace Scrinium.Client.ViewModels;
 /// after <see cref="FilterDebounce"/> so several clicks send one search. After each search's first page answers, the
 /// filter counts are asked for separately (POC-6, <see cref="Facets"/>): results never wait for them, and paging and a
 /// sort change don't ask again. The results show as a list, a table or a grid (UI-30, <see cref="ResultView"/>), all
-/// over the same <see cref="Results"/>; the view is kept on the machine (<see cref="ILocalPreferencesStore"/>). Every
-/// sort runs on the server, as a field and a direction.
+/// over the same <see cref="Results"/>; the view is kept on the machine (<see cref="LocalPreferencesService"/>). Every
+/// sort runs on the server, as a field and a direction. The search starts, and starts again after <see cref="Clear"/>, with
+/// the person's default sort (PREF-1); sorting during a session never changes that default.
 /// </summary>
 public sealed partial class SearchViewModel : ObservableObject, IDisposable
 {
@@ -37,7 +38,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
 
   private readonly IScriniumApiClient _apiClient;
   private readonly TimeProvider _timeProvider;
-  private readonly ILocalPreferencesStore _preferences;
+  private readonly LocalPreferencesService _preferences;
 
   // Bumped by every search and by Clear; an answer for an older generation is dropped.
   private int _generation;
@@ -73,9 +74,9 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   // Set once the saved view is applied, so applying it isn't saved again.
   private bool _preferencesLoaded;
 
-  /// <summary>Creates the search screen; it starts in the view <paramref name="preferences"/> saved.</summary>
+  /// <summary>Creates the search screen; it starts in the view and with the default sort <paramref name="preferences"/> hold.</summary>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
-  public SearchViewModel(IScriniumApiClient apiClient, TimeProvider timeProvider, MetadataLists lists, ILocalPreferencesStore preferences)
+  public SearchViewModel(IScriniumApiClient apiClient, TimeProvider timeProvider, MetadataLists lists, LocalPreferencesService preferences)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(timeProvider);
@@ -84,8 +85,9 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     _apiClient = apiClient;
     _timeProvider = timeProvider;
     _preferences = preferences;
-    ResultView = preferences.Load().View;
+    ResultView = preferences.Current.View;
     _preferencesLoaded = true;
+    preferences.Changed += OnPreferencesChanged;
     Lists = lists;
     Filters.SetLists(lists.DocumentTypes, lists.Tags, lists.AccessTip);
     Filters.SetRouting(lists.HasRoutedTags);
@@ -100,7 +102,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Preview.TagFilterRequested += (_, tag) => _ = FilterByTagCommand.ExecuteAsync(tag);
     Preview.TagCreated += (_, _) => _ = Lists.LoadAsync();
     Bulk = new BulkEditViewModel(apiClient, lists, () => SelectedItems);
-    RefreshSortState();
+    ApplyDefaultSort();
     Results.CollectionChanged += (_, _) => NotifyResultState();
     Filters.AppliesAtOnceChanged += OnFiltersAppliesAtOnce;
     Filters.FacetLimitsChanged += (_, _) =>
@@ -189,9 +191,6 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
 
   /// <summary><c>true</c> in the grid view.</summary>
   public bool IsGridView => ResultView == ResultView.Grid;
-
-  /// <summary>The save of the last view change, for tests; a failed save is logged by the store and ignored.</summary>
-  public Task PendingPreferencesSave { get; private set; } = Task.CompletedTask;
 
   /// <summary>The results loaded so far.</summary>
   public ObservableCollection<SearchResultItem> Results { get; } = [];
@@ -486,6 +485,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Facets = null;
     FacetsError = null;
     Filters.ApplyFacets(null);
+    ApplyDefaultSort();
     NotifyResultState();
   }
 
@@ -529,7 +529,28 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
       return;
     }
 
-    PendingPreferencesSave = _preferences.SaveAsync(new LocalPreferences(value));
+    _preferences.Update(p => p with { View = value });
+  }
+
+  // Another screen changed the preferences (PREF-1): the view follows, and a new default sort applies at once.
+  private void OnPreferencesChanged(object? sender, LocalPreferencesChangedEventArgs e)
+  {
+    if (e.Current.View != e.Previous.View)
+    {
+      ResultView = e.Current.View;
+    }
+
+    if (e.Current.DefaultSortField != e.Previous.DefaultSortField || e.Current.DefaultSortDescending != e.Previous.DefaultSortDescending)
+    {
+      SetSort(e.Current.DefaultSortField, e.Current.DefaultSortDescending);
+    }
+  }
+
+  // The person's default sort, without searching (no results are shown when it runs).
+  private void ApplyDefaultSort()
+  {
+    LocalPreferences current = _preferences.Current;
+    SetSort(current.DefaultSortField, current.DefaultSortDescending);
   }
 
   /// <summary>Shows the results as a list.</summary>

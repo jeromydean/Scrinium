@@ -10,7 +10,7 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
 /// UI-28: the concept's planned parts are on screen, disabled, with their catalog tooltip and name, in
-/// every area (rail, top bar, status bar, filter panel, results header, selection bar, preview, viewer). A
+/// every area (rail, top bar, status bar, filter panel, results header, selection bar, preview, viewer, Preferences). A
 /// real hover opens a disabled part's tooltip. Saves the search screen in both themes and the viewer,
 /// to compare with design/ui-revamp/02-search-*.png and 03-document-tabs-light.png.
 /// </summary>
@@ -27,6 +27,12 @@ public sealed class PlannedCheck : ILiveCheck
     ExpectPlanned(session.Find<Control>("SearchScopeButton"), PlannedFeatures.SearchScope);
     ExpectPlanned(session.Find<Control>("NotificationsButton"), PlannedFeatures.Notifications);
     ExpectPlanned(session.Find<Control>("PlannedSavedSearches"), PlannedFeatures.SavedSearches);
+    // PREF-1 moved Settings' Personal entries to the Preferences screen, which every user reaches from the rail.
+    session.Click(session.Find<Button>("RailPreferences"));
+    ExpectPlanned(session.Find<Control>("PreferencesNotificationsRow"), PlannedFeatures.PreferencesNotifications);
+    ExpectPlanned(session.Find<Control>("PreferencesSavedSearchesRow"), PlannedFeatures.PreferencesSavedSearches);
+    session.ViewModel.ShowSearchCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
 
     await session.SearchForUploadAsync(ct);
     ExpectPlanned(session.Find<Control>("SaveSearchButton"), PlannedFeatures.SaveSearch);

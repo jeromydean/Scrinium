@@ -24,7 +24,8 @@ public static class ClientServiceCollectionExtensions
   /// Adds the API client (which sends the signed-in user's token, renewed when needed), the
   /// authentication service, the identity provider's <see cref="OidcTokenClient.HttpClientName"/>
   /// client, the machine's preferences file (<see cref="JsonFileLocalPreferencesStore"/>, unless the host registered
-  /// another <see cref="ILocalPreferencesStore"/> first) and the view models. The host must also register an
+  /// another <see cref="ILocalPreferencesStore"/> first) with the one <see cref="LocalPreferencesService"/> that owns
+  /// it (PREF-1), and the view models. The host must also register an
   /// <see cref="ISignInFlow"/> and an <see cref="IFilePicker"/>.
   /// </summary>
   /// <param name="services">The service collection.</param>
@@ -60,6 +61,7 @@ public static class ClientServiceCollectionExtensions
     services.TryAddSingleton<ILocalPreferencesStore>(provider => new JsonFileLocalPreferencesStore(
       provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.PreferencesFilePath,
       provider.GetRequiredService<ILogger<JsonFileLocalPreferencesStore>>()));
+    services.AddSingleton<LocalPreferencesService>();
     services.AddSingleton<Metadata.MetadataLists>();
     services.AddTransient<SearchViewModel>();
     services.AddTransient<UploadChoiceViewModel>();
@@ -72,6 +74,7 @@ public static class ClientServiceCollectionExtensions
     services.AddTransient<DocumentTypeListViewModel>();
     services.AddTransient<AccessTagListViewModel>();
     services.AddTransient<SettingsViewModel>();
+    services.AddTransient<PreferencesViewModel>();
     services.TryAddSingleton<IThirdPartyNotices>(_ => new FolderThirdPartyNotices(Path.Combine(AppContext.BaseDirectory, FolderThirdPartyNotices.FolderName)));
     services.AddTransient(provider => new HelpViewModel(
       provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.UserGuideUrl,
@@ -93,7 +96,9 @@ public static class ClientServiceCollectionExtensions
         provider.GetRequiredService<SystemStatusViewModel>(),
         new ProcessingViewModel(apiClient, authentication, upload, provider.GetRequiredService<TimeProvider>()),
         provider.GetRequiredService<SettingsViewModel>(),
-        provider.GetRequiredService<HelpViewModel>());
+        provider.GetRequiredService<HelpViewModel>(),
+        provider.GetRequiredService<LocalPreferencesService>(),
+        provider.GetRequiredService<PreferencesViewModel>());
     });
     return services;
   }

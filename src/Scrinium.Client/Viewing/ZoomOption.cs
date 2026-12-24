@@ -33,6 +33,19 @@ public sealed record ZoomOption(string Label, ZoomFit Fit, int Percent)
     FitPage,
   ];
 
+  /// <summary>100%: the page at its printed size (the entry of <see cref="All"/>).</summary>
+  public static ZoomOption ActualSize { get; } = All.First(o => o.Fit == ZoomFit.None && o.Percent == 100);
+
+  /// <summary>Returns the entry a document opened next starts at for <paramref name="zoom"/> (PREF-1).</summary>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="zoom"/> isn't a defined value.</exception>
+  public static ZoomOption For(ViewerZoom zoom) => zoom switch
+  {
+    ViewerZoom.FitWidth => FitWidth,
+    ViewerZoom.FitPage => FitPage,
+    ViewerZoom.ActualSize => ActualSize,
+    _ => throw new ArgumentOutOfRangeException(nameof(zoom), zoom, "Unknown viewer zoom."),
+  };
+
   /// <summary>
   /// Returns the next zoom level above <paramref name="shownPercent"/> (the size the page has now,
   /// also under a fit option), or <c>null</c> at <see cref="MaxPercent"/>.

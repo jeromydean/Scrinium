@@ -8,7 +8,7 @@ namespace Scrinium.Client.Preferences;
 /// Keeps the desktop app's choices in a JSON file (UI-30), by default under the user's local app data folder
 /// (<see cref="ScriniumClientOptions.DefaultPreferencesFilePath"/>). A save writes a temporary file in the same folder
 /// and then moves it over the old one, so a crash mid-write never leaves half a file. A missing, empty or broken
-/// file gives the defaults.
+/// file gives the defaults, and a wrong value gives that field's default (PREF-1).
 /// </summary>
 public sealed partial class JsonFileLocalPreferencesStore : ILocalPreferencesStore
 {
@@ -17,6 +17,14 @@ public sealed partial class JsonFileLocalPreferencesStore : ILocalPreferencesSto
     WriteIndented = true,
     Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
   };
+
+  private const string ViewProperty = "view";
+  private const string ThemeProperty = "theme";
+  private const string DefaultSortFieldProperty = "defaultSortField";
+  private const string DefaultSortDescendingProperty = "defaultSortDescending";
+  private const string DefaultZoomProperty = "defaultZoom";
+  private const string FilterPanelOpenProperty = "filterPanelOpen";
+  private const string InspectorOpenProperty = "inspectorOpen";
 
   private readonly string _filePath;
   private readonly ILogger<JsonFileLocalPreferencesStore> _logger;
@@ -35,6 +43,11 @@ public sealed partial class JsonFileLocalPreferencesStore : ILocalPreferencesSto
   }
 
   /// <inheritdoc />
+  /// <remarks>
+  /// Each known property is read on its own (PREF-1): a missing or invalid one gets its default and the others are
+  /// kept. An enum must be a JSON string naming a member exactly; a bool must be JSON <c>true</c> or <c>false</c>.
+  /// Unknown properties are ignored; a root that isn't an object gives all defaults.
+  /// </remarks>
   public LocalPreferences Load()
   {
     try
@@ -51,14 +64,30 @@ public sealed partial class JsonFileLocalPreferencesStore : ILocalPreferencesSto
         return LocalPreferences.Default;
       }
 
-      LocalPreferences? preferences = JsonSerializer.Deserialize<LocalPreferences>(json, JsonOptions);
-      if (preferences is null || !Enum.IsDefined(preferences.View))
+      using JsonDocument document = JsonDocument.Parse(json);
+      JsonElement root = document.RootElement;
+      if (root.ValueKind != JsonValueKind.Object)
       {
         LogUnreadable(_logger, _filePath, "the file holds no known preferences");
         return LocalPreferences.Default;
       }
 
-      return preferences;
+      LocalPreferences defaults = LocalPreferences.Default;
+      List<string> invalid = [];
+      LocalPreferences preferences = new(
+        ReadEnum(root, ViewProperty, defaults.View, invalid),
+        ReadEnum(root, ThemeProperty, defaults.Theme, invalid),
+        ReadEnum(root, DefaultSortFieldProperty, defaults.DefaultSortField, invalid),
+        ReadBool(root, DefaultSortDescendingProperty, defaults.DefaultSortDescending, invalid),
+        ReadEnum(root, DefaultZoomProperty, defaults.DefaultZoom, invalid),
+        ReadBool(root, FilterPanelOpenProperty, defaults.FilterPanelOpen, invalid),
+        ReadBool(root, InspectorOpenProperty, defaults.InspectorOpen, invalid));
+      if (invalid.Count > 0)
+      {
+        LogInvalidProperties(_logger, _filePath, string.Join(", ", invalid));
+      }
+
+      return preferences.Normalized();
     }
     catch (JsonException ex)
     {
@@ -74,6 +103,45 @@ public sealed partial class JsonFileLocalPreferencesStore : ILocalPreferencesSto
     }
 
     return LocalPreferences.Default;
+  }
+
+  // A string naming a member exactly (ordinal); numbers and numeric strings such as "1" are rejected.
+  private static T ReadEnum<T>(JsonElement root, string name, T fallback, List<string> invalid)
+    where T : struct, Enum
+  {
+    if (!root.TryGetProperty(name, out JsonElement value))
+    {
+      return fallback;
+    }
+
+    if (value.ValueKind == JsonValueKind.String
+      && value.GetString() is { } text
+      && Enum.GetNames<T>().Contains(text, StringComparer.Ordinal))
+    {
+      return Enum.Parse<T>(text, ignoreCase: false);
+    }
+
+    invalid.Add(name);
+    return fallback;
+  }
+
+  private static bool ReadBool(JsonElement root, string name, bool fallback, List<string> invalid)
+  {
+    if (!root.TryGetProperty(name, out JsonElement value))
+    {
+      return fallback;
+    }
+
+    switch (value.ValueKind)
+    {
+      case JsonValueKind.True:
+        return true;
+      case JsonValueKind.False:
+        return false;
+      default:
+        invalid.Add(name);
+        return fallback;
+    }
   }
 
   /// <inheritdoc />
@@ -127,6 +195,9 @@ public sealed partial class JsonFileLocalPreferencesStore : ILocalPreferencesSto
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "Preferences file {Path} could not be read ({Reason}); using the defaults")]
   private static partial void LogUnreadable(ILogger logger, string path, string reason);
+
+  [LoggerMessage(Level = LogLevel.Warning, Message = "Preferences file {Path} has invalid values for {Properties}; those use their defaults")]
+  private static partial void LogInvalidProperties(ILogger logger, string path, string properties);
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "Preferences could not be saved to {Path} ({Reason})")]
   private static partial void LogNotSaved(ILogger logger, string path, string reason);

@@ -1,4 +1,5 @@
-<!-- UI-16: the navigation rail, dark in both themes. It shows the final layout; Search, Open, Admin (ADMIN-1: Settings, shown only to callers with system.health; hidden for everyone else) and
+<!-- UI-16: the navigation rail, dark in both themes. It shows the final layout; Search, Open, Preferences (PREF-1, shown
+     to everyone, also signed out), Admin (ADMIN-1: Settings, shown only to callers with system.health; hidden for everyone else) and
      Processing are built (UI-18: Search activates the search tab, Open the last active document, with
      the number of open documents as a badge; UI-20: Processing shows the Processing screen, with the
      uploads in progress as a badge), so the other areas are planned parts (UI-28): disabled, with a
@@ -20,6 +21,12 @@
              Margin="0,0,0,14"
              AutomationProperties.Name="Scrinium" />
       <StackPanel DockPanel.Dock="Bottom" Spacing="2">
+        <Button x:Name="RailPreferences" Classes="rail" Classes.active="{Binding IsPreferencesShown}"
+                Command="{Binding ShowPreferencesCommand}"
+                ToolTip.Tip="Preferences: theme, default sort, viewer"
+                AutomationProperties.Name="Preferences">
+          <StackPanel><mi:MaterialIcon Kind="AccountCogOutline" /><TextBlock x:Name="RailPreferencesLabel" Text="Preferences" /></StackPanel>
+        </Button>
         <Button x:Name="RailSettings" Classes="rail" Classes.active="{Binding IsSettingsShown}"
                 Command="{Binding ShowSettingsCommand}"
                 IsVisible="{Binding CanUseAdmin}"

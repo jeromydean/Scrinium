@@ -20,7 +20,7 @@ public sealed class DocumentWorkspaceHandOffTests
     api.Setup(a => a.RemoveBundleTagAsync(BundleId, CodingId, It.IsAny<CancellationToken>())).ReturnsAsync(new TagRemoval(null, false));
     api.Setup(a => a.GetBundleSheetsAsync(BundleId, It.IsAny<CancellationToken>()))
       .ReturnsAsync(new BundleSheets(BundleId, 10423, [new BundleSheet(SheetId, 1)]));
-    DocumentWorkspaceViewModel workspace = new(api.Object);
+    DocumentWorkspaceViewModel workspace = new(api.Object, TestPreferences.Service());
     await workspace.OpenAsync(BundleId, SheetId);
     DocumentViewModel document = Assert.Single(workspace.Documents);
     document.Inspector.Properties.Load(Details());

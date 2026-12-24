@@ -1,6 +1,7 @@
 <!-- UI-16: the top bar. The app name, the global search box (Ctrl+K reaches it from anywhere) with the
      syntax help (UI-15; the ? button or F1) and the Search button at its right end, Filters, Upload,
-     the Help menu (HELP-1: keyboard shortcuts, search syntax, user guide, about) and the signed-in user.
+     the theme switch (PREF-1), the Help menu (HELP-1: keyboard shortcuts, search syntax, user guide, about) and the
+     signed-in user.
      UI-28: the scope picker and notifications are planned parts, shown disabled. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -132,6 +133,12 @@
                 Classes="ghost"
                 views:Planned.Feature="{x:Static planned:PlannedFeatures.Notifications}">
           <mi:MaterialIcon Kind="BellOutline" />
+        </Button>
+        <!-- PREF-1: one click flips between light and dark; the code-behind sets the icon, tooltip and name from the theme shown. -->
+        <Button x:Name="ThemeToggleButton"
+                Classes="ghost"
+                Click="OnThemeToggleClick">
+          <mi:MaterialIcon x:Name="ThemeToggleIcon" Kind="WeatherNight" />
         </Button>
         <Button x:Name="HelpButton"
                 Classes="ghost"

@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Options;
 using Scrinium.Client.Api;
 using Scrinium.Client.Authentication;
+using Scrinium.Client.Preferences;
 
 namespace Scrinium.Client.ViewModels;
 
@@ -20,6 +21,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   private readonly IScriniumApiClient _apiClient;
   private readonly IAuthenticationService _authentication;
+  private readonly LocalPreferencesService _preferences;
 
   // The UI thread's context, captured at construction: SessionEnded can be raised on an HTTP thread.
   private readonly SynchronizationContext? _uiContext;
@@ -34,7 +36,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     SystemStatusViewModel systemStatus,
     ProcessingViewModel processing,
     SettingsViewModel settings,
-    HelpViewModel help)
+    HelpViewModel help,
+    LocalPreferencesService preferences,
+    PreferencesViewModel preferencesScreen)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(authentication);
@@ -46,6 +50,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     ArgumentNullException.ThrowIfNull(processing);
     ArgumentNullException.ThrowIfNull(settings);
     ArgumentNullException.ThrowIfNull(help);
+    ArgumentNullException.ThrowIfNull(preferences);
+    ArgumentNullException.ThrowIfNull(preferencesScreen);
     if (!ReferenceEquals(processing.Upload, upload))
     {
       throw new ArgumentException("The Processing screen must show the same uploads as the window.", nameof(processing));
@@ -60,6 +66,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Processing = processing;
     Settings = settings;
     Help = help;
+    _preferences = preferences;
+    Preferences = preferencesScreen;
     ApiBaseUrl = options.Value.ApiBaseUrl.ToString();
     ApiHost = options.Value.ApiBaseUrl.Authority;
     HidePlanned = options.Value.HidePlanned;
@@ -74,6 +82,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Search.Preview.DocumentHandedOn += (_, title) => StatusNote = HandedOnNote(title);
     Processing.OpenRequested += OnProcessingOpenRequested;
     Settings.ProcessingRequested += OnSettingsProcessingRequested;
+    Search.Filters.IsOpen = preferences.Current.FilterPanelOpen;
+    Search.Filters.PropertyChanged += OnFiltersPropertyChanged;
+    preferences.Changed += OnPreferencesChanged;
     RefreshSignedIn();
   }
 
@@ -100,8 +111,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   private void OnSearchPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
   {
-    // A search typed in the top bar while Processing or Settings shows: its results come into view.
-    if (e.PropertyName == nameof(SearchViewModel.AnsweredQuery) && !IsDockShown)
+    // A search typed in the top bar while Processing, Settings or Preferences shows: its results come into view. The
+    // search cleared by a sign-out brings nothing into view (Preferences stays).
+    if (e.PropertyName == nameof(SearchViewModel.AnsweredQuery) && !IsDockShown && IsSignedIn)
     {
       ShowSearch();
     }
@@ -148,15 +160,27 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary>The top bar's Help menu (HELP-1).</summary>
   public HelpViewModel Help { get; }
 
-  /// <summary>What is shown right of the rail: the dock, the Processing screen (UI-20) or Settings (ADMIN-1). The dock stays loaded while hidden.</summary>
+  /// <summary>The Preferences screen (PREF-1, the rail's Preferences).</summary>
+  public PreferencesViewModel Preferences { get; }
+
+  /// <summary>The person's preferences (PREF-1); the desktop app applies their theme.</summary>
+  public LocalPreferencesService PreferencesService => _preferences;
+
+  /// <summary>
+  /// What is shown right of the rail: the dock, the Processing screen (UI-20), Settings (ADMIN-1) or Preferences
+  /// (PREF-1). The dock stays loaded while hidden.
+  /// </summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(IsProcessingShown), nameof(IsDockShown), nameof(IsSettingsShown), nameof(IsRailSearchActive), nameof(IsRailOpenActive))]
+  [NotifyPropertyChangedFor(nameof(IsProcessingShown), nameof(IsDockShown), nameof(IsSettingsShown), nameof(IsPreferencesShown), nameof(IsRailSearchActive), nameof(IsRailOpenActive))]
   public partial AppArea ActiveArea { get; private set; }
 
   partial void OnActiveAreaChanged(AppArea value) => UpdateAreaShown();
 
   /// <summary><c>true</c> while the Settings area is shown.</summary>
   public bool IsSettingsShown => ActiveArea == AppArea.Settings;
+
+  /// <summary><c>true</c> while the Preferences screen is shown.</summary>
+  public bool IsPreferencesShown => ActiveArea == AppArea.Preferences;
 
   /// <summary>Who is signed in and what they may do (<c>GET /api/me</c>), or <c>null</c> while unknown or signed out.</summary>
   [ObservableProperty]
@@ -446,6 +470,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
   }
 
+  /// <summary>Shows the Preferences screen (the rail's Preferences), signed in or out: nothing on it needs the API.</summary>
+  [RelayCommand]
+  private void ShowPreferences() => ActiveArea = AppArea.Preferences;
+
+  /// <summary>
+  /// The top bar's theme switch (PREF-1): Light when the window shows dark now, otherwise Dark. Match system is chosen
+  /// again only on the Preferences screen.
+  /// </summary>
+  /// <param name="shownDark"><c>true</c> when the window shows the dark theme now.</param>
+  [RelayCommand]
+  private void ToggleTheme(bool shownDark) => _preferences.Update(p => p with { Theme = ThemeToggle.Next(shownDark) });
+
   /// <summary>Shows Settings at System status (the status bar's problems badge).</summary>
   [RelayCommand]
   private void ShowSystemStatus()
@@ -473,10 +509,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Documents.ActivateLastDocument();
   }
 
-  /// <summary>Leaves the Processing screen or Settings for the dock as it was (Escape). Returns <c>false</c> when neither was shown.</summary>
+  /// <summary>Leaves the Processing screen, Settings or Preferences for the dock as it was (Escape). Returns <c>false</c> when none was shown.</summary>
   public bool LeaveProcessing()
   {
-    if (!IsProcessingShown && !IsSettingsShown)
+    if (!IsProcessingShown && !IsSettingsShown && !IsPreferencesShown)
     {
       return false;
     }
@@ -547,7 +583,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
       Settings.Clear();
       Search.Lists.Clear();
       Profile = null;
-      ActiveArea = AppArea.Search;
+
+      // Preferences needs no sign-in, so it stays.
+      if (!IsPreferencesShown)
+      {
+        ActiveArea = AppArea.Search;
+      }
     }
   }
 
@@ -613,6 +654,25 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     // The page loads in the background; the document shows its own errors.
     _ = Documents.OpenAsync(entry.BundleId, entry.BundleId);
+  }
+
+  // Only the person's own opens and closes are kept (PREF-1): the view closes the panel while the search is narrow.
+  private void OnFiltersPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName == nameof(SearchFiltersViewModel.IsOpen) && !IsSearchNarrow)
+    {
+      bool open = Search.Filters.IsOpen;
+      _preferences.Update(p => p with { FilterPanelOpen = open });
+    }
+  }
+
+  // Reset to defaults on the Preferences screen opens or closes the filter panel too, unless the narrow search keeps it closed.
+  private void OnPreferencesChanged(object? sender, LocalPreferencesChangedEventArgs e)
+  {
+    if (e.Current.FilterPanelOpen != e.Previous.FilterPanelOpen && !IsSearchNarrow)
+    {
+      Search.Filters.IsOpen = e.Current.FilterPanelOpen;
+    }
   }
 
   // A finished upload changed the index backlog: say so now rather than at the next poll.

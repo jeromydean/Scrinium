@@ -87,14 +87,15 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
 
   /// <param name="apiClient">The API client.</param>
   /// <param name="bundleId">The bundle this document shows.</param>
+  /// <param name="zoom">The zoom it starts at (the person's default, PREF-1); <c>null</c> for Fit width.</param>
   /// <exception cref="ArgumentNullException"><paramref name="apiClient"/> is null.</exception>
-  public DocumentViewModel(IScriniumApiClient apiClient, Guid bundleId)
+  public DocumentViewModel(IScriniumApiClient apiClient, Guid bundleId, ZoomOption? zoom = null)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     _apiClient = apiClient;
     BundleId = bundleId;
     _thumbnailLoader = new ResultThumbnailLoader(apiClient);
-    Zoom = ZoomOption.FitWidth;
+    Zoom = zoom ?? ZoomOption.FitWidth;
     Inspector = new InspectorViewModel(apiClient, bundleId);
     Inspector.PropertyChanged += OnInspectorPropertyChanged;
   }

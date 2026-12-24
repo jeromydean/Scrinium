@@ -120,9 +120,6 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaTheory]
-  [InlineData("NavPreferences", "Preferences", "PREF-1")]
-  [InlineData("NavNotifications", "Notifications", "NOTIFY-1")]
-  [InlineData("NavSavedSearches", "Saved searches", "SEARCH-18")]
   [InlineData("NavUsersAndGroups", "Users and groups", "UI-22")]
   [InlineData("NavRoles", "Roles and permissions", "UI-22")]
   [InlineData("NavFields", "Fields", "FIELD-1")]

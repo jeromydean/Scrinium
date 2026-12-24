@@ -139,7 +139,7 @@ public sealed class SearchSelectionTests
     List<SearchHit> hits = Enumerable.Range(1, count).Select(i => new SearchHit(Guid.NewGuid(), Guid.NewGuid(), 1, i, Title: "Document " + i)).ToList();
     _api.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(count, 0, count, hits));
-    SearchViewModel search = new(_api.Object, _time, new MetadataLists(_api.Object, _time), TestPreferences.Store()) { Query = "invoice" };
+    SearchViewModel search = new(_api.Object, _time, new MetadataLists(_api.Object, _time), TestPreferences.Service()) { Query = "invoice" };
     await search.SearchCommand.ExecuteAsync(null);
     return search;
   }

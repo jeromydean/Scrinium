@@ -15,7 +15,7 @@ public static class KeyboardShortcuts
       new("Ctrl+Tab", "Next tab"),
       new("Ctrl+Shift+Tab", "Previous tab"),
       new("Ctrl+W or Ctrl+F4", "Close the document tab"),
-      new("Esc", "Leave the Processing screen"),
+      new("Esc", "Leave Processing, Admin or Preferences"),
     ]),
     new("Search",
     [

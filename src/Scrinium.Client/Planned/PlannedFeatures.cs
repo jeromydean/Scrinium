@@ -23,13 +23,13 @@ public static class PlannedFeatures
   /// <summary>The rail's Audit.</summary>
   public static PlannedFeature Audit { get; } = new("Audit", "Who read and changed what, and when", ["AUDIT-2"]);
 
+  // Preferences screen (PREF-1 builds the screen)
+  /// <summary>Preferences: Notifications.</summary>
+  public static PlannedFeature PreferencesNotifications { get; } = new("Notifications", "Which events notify you, and how", ["NOTIFY-1"]);
+  /// <summary>Preferences: Saved searches.</summary>
+  public static PlannedFeature PreferencesSavedSearches { get; } = new("Saved searches", "Rename and delete your saved searches", ["SEARCH-18"]);
+
   // Settings area's navigation (ADMIN-1 builds System status and Search index, POC-5 Tags and Document types; UI-22 the rest)
-  /// <summary>Settings: Preferences.</summary>
-  public static PlannedFeature SettingsPreferences { get; } = new("Preferences", "Theme, page size, default sort and your dashboard", ["PREF-1"]);
-  /// <summary>Settings: Notifications.</summary>
-  public static PlannedFeature SettingsNotifications { get; } = new("Notifications", "Which events notify you, and how", ["NOTIFY-1"]);
-  /// <summary>Settings: Saved searches.</summary>
-  public static PlannedFeature SettingsSavedSearches { get; } = new("Saved searches", "Rename and delete your saved searches", ["SEARCH-18"]);
   /// <summary>Settings: Users and groups.</summary>
   public static PlannedFeature SettingsUsersAndGroups { get; } = new("Users and groups", "People and groups from the identity provider", ["UI-22"]);
   /// <summary>Settings: Roles and permissions.</summary>
@@ -115,7 +115,8 @@ public static class PlannedFeatures
   public static IReadOnlyList<PlannedFeature> All { get; } =
   [
     Home, Saved, Tags, Inbox, Audit,
-    SettingsPreferences, SettingsNotifications, SettingsSavedSearches, SettingsUsersAndGroups, SettingsRoles, MergeTags,
+    PreferencesNotifications, PreferencesSavedSearches,
+    SettingsUsersAndGroups, SettingsRoles, MergeTags,
     SettingsFields, SettingsAccessRules, SettingsRetention, SettingsImportSources, SettingsWorkflows,
     SettingsAuditLog,
     SearchScope, Notifications,
