@@ -1,0 +1,1340 @@
+diff --git a/Scrinium.slnx b/Scrinium.slnx
+index 5f19b5d..816421a 100644
+--- a/Scrinium.slnx
++++ b/Scrinium.slnx
+@@ -1,6 +1,7 @@
+ <Solution>
+   <Folder Name="/src/">
+     <Project Path="src/Scrinium.API/Scrinium.API.csproj" />
++    <Project Path="src/Scrinium.Browser/Scrinium.Browser.csproj" />
+     <Project Path="src/Scrinium.Client/Scrinium.Client.csproj" />
+     <Project Path="src/Scrinium.Core/Scrinium.Core.csproj" />
+     <Project Path="src/Scrinium.Desktop.LiveCheck/Scrinium.Desktop.LiveCheck.csproj" />
+diff --git a/src/Scrinium.Browser/Authentication/HostAuthenticationService.cs b/src/Scrinium.Browser/Authentication/HostAuthenticationService.cs
+new file mode 100644
+index 0000000..16710ce
+--- /dev/null
++++ b/src/Scrinium.Browser/Authentication/HostAuthenticationService.cs
+@@ -0,0 +1,85 @@
++using Scrinium.Browser.Interop;
++using Scrinium.Client.Authentication;
++
++namespace Scrinium.Browser.Authentication;
++
++/// <summary>Signs in and out by going to the web host's pages, which keep the tokens; the page is loaded again afterwards.</summary>
++internal sealed class HostAuthenticationService(HostSession session, IHttpClientFactory http, TimeProvider clock) : IAuthenticationService
++{
++  // The host renews the session while it is used, so its end moves; asked again at most this often.
++  private static readonly TimeSpan AskEvery = TimeSpan.FromMinutes(1);
++
++  private HostSession _session = session;
++  private DateTimeOffset _askedAt = clock.GetUtcNow();
++
++  public event EventHandler? SignedInChanged;
++
++  public event EventHandler? SessionEnded;
++
++  public bool IsSignedIn => _session.SignedIn;
++
++  public string? CurrentUser => _session.User;
++
++  public DateTimeOffset? SessionEndsAt => _session.EndsAt;
++
++  public Task SignInAsync(CancellationToken ct = default) => LeaveAsync("/bff/login", ct);
++
++  public Task SignOutAsync(CancellationToken ct = default) => LeaveAsync("/bff/logout", ct);
++
++  public async Task<bool> RenewAsync(CancellationToken ct = default)
++  {
++    try
++    {
++      using HttpResponseMessage answer = await http.CreateClient(HostSessionHandler.HttpClientName).PostAsync(new Uri("bff/renew", UriKind.Relative), null, ct);
++      return answer.IsSuccessStatusCode;
++    }
++    catch (HttpRequestException)
++    {
++      return false;
++    }
++  }
++
++  /// <summary>The host answered 401: the session is over.</summary>
++  public void End()
++  {
++    if (_session.SignedIn)
++    {
++      _session = _session with { SignedIn = false, User = null, EndsAt = null };
++      SignedInChanged?.Invoke(this, EventArgs.Empty);
++      SessionEnded?.Invoke(this, EventArgs.Empty);
++    }
++  }
++
++  /// <summary>A call succeeded, so the session may last longer now: asks the host for its new end now and then.</summary>
++  public void NoteUse()
++  {
++    if (_session.SignedIn && clock.GetUtcNow() - _askedAt >= AskEvery)
++    {
++      _askedAt = clock.GetUtcNow();
++      _ = AskAsync();
++    }
++  }
++
++  private async Task AskAsync()
++  {
++    try
++    {
++      HostSession now = await HostSession.LoadAsync(http.CreateClient(HostSessionHandler.HttpClientName));
++      if (_session.SignedIn && now.SignedIn)
++      {
++        _session = now;
++      }
++    }
++    catch (HttpRequestException)
++    {
++      // Asked again after AskEvery.
++    }
++  }
++
++  // Never completes: the browser leaves the page.
++  private static Task LeaveAsync(string page, CancellationToken ct)
++  {
++    PageInterop.Navigate(page);
++    return Task.Delay(Timeout.Infinite, ct);
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/Authentication/HostSession.cs b/src/Scrinium.Browser/Authentication/HostSession.cs
+new file mode 100644
+index 0000000..38c384a
+--- /dev/null
++++ b/src/Scrinium.Browser/Authentication/HostSession.cs
+@@ -0,0 +1,14 @@
++using System.Net.Http.Json;
++
++namespace Scrinium.Browser.Authentication;
++
++/// <summary>What the web host says about the session (<c>/bff/session</c>). Tokens never reach the browser.</summary>
++/// <param name="SignedIn"><c>true</c> while a session exists.</param>
++/// <param name="User">The user's name.</param>
++/// <param name="EndsAt">When the session ends if it isn't used.</param>
++/// <param name="HidePlanned">Whether the planned parts of the UI are hidden.</param>
++internal sealed record HostSession(bool SignedIn, string? User, DateTimeOffset? EndsAt, bool HidePlanned)
++{
++  public static async Task<HostSession> LoadAsync(HttpClient http, CancellationToken ct = default) =>
++    await http.GetFromJsonAsync("bff/session", BrowserJson.Default.HostSession, ct) ?? new HostSession(false, null, null, false);
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/Authentication/HostSessionHandler.cs b/src/Scrinium.Browser/Authentication/HostSessionHandler.cs
+new file mode 100644
+index 0000000..534b560
+--- /dev/null
++++ b/src/Scrinium.Browser/Authentication/HostSessionHandler.cs
+@@ -0,0 +1,31 @@
++using System.Net;
++using Microsoft.Extensions.DependencyInjection;
++using Scrinium.Client.Authentication;
++
++namespace Scrinium.Browser.Authentication;
++
++/// <summary>Marks each call as the app's own, which the host requires (CSRF), and notices the end of the session.</summary>
++internal sealed class HostSessionHandler(IServiceProvider services) : DelegatingHandler
++{
++  /// <summary>The <see cref="IHttpClientFactory"/> client for the host's own endpoints.</summary>
++  public const string HttpClientName = "host";
++
++  protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
++  {
++    request.Headers.Add("X-Scrinium-Client", "web");
++    HttpResponseMessage answer = await base.SendAsync(request, cancellationToken);
++
++    // Resolved here: the service's own client has this handler too.
++    HostAuthenticationService? authentication = services.GetRequiredService<IAuthenticationService>() as HostAuthenticationService;
++    if (answer.StatusCode == HttpStatusCode.Unauthorized)
++    {
++      authentication?.End();
++    }
++    else if (answer.IsSuccessStatusCode)
++    {
++      authentication?.NoteUse();
++    }
++
++    return answer;
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/BrowserJson.cs b/src/Scrinium.Browser/BrowserJson.cs
+new file mode 100644
+index 0000000..3dbca6a
+--- /dev/null
++++ b/src/Scrinium.Browser/BrowserJson.cs
+@@ -0,0 +1,14 @@
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Scrinium.Browser.Authentication;
++using Scrinium.Client.Help;
++using Scrinium.Client.Preferences;
++
++namespace Scrinium.Browser;
++
++/// <summary>The JSON this project reads and writes.</summary>
++[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UseStringEnumConverter = true)]
++[JsonSerializable(typeof(HostSession))]
++[JsonSerializable(typeof(LocalPreferences))]
++[JsonSerializable(typeof(ThirdPartyNotice[]))]
++internal sealed partial class BrowserJson : JsonSerializerContext;
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/Fonts/WebFontCollection.cs b/src/Scrinium.Browser/Fonts/WebFontCollection.cs
+new file mode 100644
+index 0000000..e6434a4
+--- /dev/null
++++ b/src/Scrinium.Browser/Fonts/WebFontCollection.cs
+@@ -0,0 +1,83 @@
++using System.Diagnostics.CodeAnalysis;
++using Avalonia.Controls;
++using Avalonia.Controls.Documents;
++using Avalonia.Media;
++using Avalonia.Media.Fonts;
++using Scrinium.Browser.Authentication;
++
++namespace Scrinium.Browser.Fonts;
++
++/// <summary>
++/// Fonts for scripts the app's own font lacks, downloaded the first time a character needs them: a browser
++/// gives the canvas no local fonts. Until a font arrives the characters show as boxes; <see cref="FontAdded"/>
++/// is raised then.
++/// </summary>
++internal sealed class WebFontCollection(IHttpClientFactory http) : FontCollectionBase
++{
++  /// <summary>The app's own font, inside the app.</summary>
++  public const string DefaultFamily = "fonts:Inter#Inter";
++
++  private static readonly WebFont[] Fonts =
++  [
++    new("Noto Sans SC", "NotoSansSC-Regular.otf", "2E80-2FDF, 3000-30FF, 3100-312F, 31A0-9FFF, F900-FAFF, FE30-FE4F, FF00-FFEF, 20000-2FA1F"),
++    new("Noto Sans KR", "NotoSansKR-Regular.otf", "1100-11FF, 3130-318F, A960-A97F, AC00-D7FF"),
++    new("Noto Sans Arabic", "NotoSansArabic-Regular.ttf", "0600-06FF, 0750-077F, 08A0-08FF, FB50-FDFF, FE70-FEFF"),
++    new("Noto Sans Hebrew", "NotoSansHebrew-Regular.ttf", "0590-05FF, FB1D-FB4F"),
++    new("Noto Sans Thai", "NotoSansThai-Regular.ttf", "0E00-0E7F"),
++    new("Noto Sans Devanagari", "NotoSansDevanagari-Regular.ttf", "0900-097F, A8E0-A8FF"),
++  ];
++
++  private readonly HashSet<string> _asked = [];
++  private bool _otherFamily;
++
++  public event EventHandler? FontAdded;
++
++  public override Uri Key { get; } = new("fonts:ScriniumWeb");
++
++  public static IReadOnlyList<FontFallback> Fallbacks { get; } =
++    [.. Fonts.Select(f => new FontFallback { FontFamily = new FontFamily("fonts:ScriniumWeb#" + f.Family), UnicodeRange = UnicodeRange.Parse(f.Range) })];
++
++  public override bool TryGetGlyphTypeface(string familyName, FontStyle style, FontWeight weight, FontStretch stretch, [NotNullWhen(true)] out GlyphTypeface? glyphTypeface)
++  {
++    if (base.TryGetGlyphTypeface(familyName, style, weight, stretch, out glyphTypeface))
++    {
++      return true;
++    }
++
++    if (Fonts.FirstOrDefault(f => f.Family == familyName) is { } font && _asked.Add(font.Family))
++    {
++      _ = LoadAsync(font);
++    }
++
++    return false;
++  }
++
++  /// <summary>
++  /// Makes every text under <paramref name="top"/> look for its characters again. Text keeps its layout until a text
++  /// property changes, so the inherited font family switches between two that look the same.
++  /// </summary>
++  /// <param name="top">The top level.</param>
++  public void LayOutTextAgain(TopLevel top)
++  {
++    _otherFamily = !_otherFamily;
++    TextElement.SetFontFamily(top, new FontFamily(_otherFamily ? DefaultFamily + ", fonts:ScriniumWeb#Noto Sans SC" : DefaultFamily));
++  }
++
++  private async Task LoadAsync(WebFont font)
++  {
++    try
++    {
++      using MemoryStream file = new(await http.CreateClient(HostSessionHandler.HttpClientName).GetByteArrayAsync(new Uri("fonts/" + font.File, UriKind.Relative)));
++      if (TryAddGlyphTypeface(file, out _))
++      {
++        FontAdded?.Invoke(this, EventArgs.Empty);
++      }
++    }
++    catch (HttpRequestException)
++    {
++      _asked.Remove(font.Family); // asked again the next time a character needs it
++    }
++  }
++
++  private sealed record WebFont(string Family, string File, string Range);
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/Help/HostThirdPartyNotices.cs b/src/Scrinium.Browser/Help/HostThirdPartyNotices.cs
+new file mode 100644
+index 0000000..90204d1
+--- /dev/null
++++ b/src/Scrinium.Browser/Help/HostThirdPartyNotices.cs
+@@ -0,0 +1,36 @@
++using System.Net.Http.Json;
++using Scrinium.Browser.Authentication;
++using Scrinium.Client.Help;
++
++namespace Scrinium.Browser.Help;
++
++/// <summary>Reads the license and notice texts from the web host.</summary>
++internal sealed class HostThirdPartyNotices(IHttpClientFactory http) : IThirdPartyNotices
++{
++  public async Task<IReadOnlyList<ThirdPartyNotice>> ListAsync(CancellationToken ct = default)
++  {
++    try
++    {
++      return await Client.GetFromJsonAsync("notices", BrowserJson.Default.ThirdPartyNoticeArray, ct) ?? [];
++    }
++    catch (HttpRequestException)
++    {
++      return [];
++    }
++  }
++
++  public async Task<string> ReadAsync(ThirdPartyNotice notice, CancellationToken ct = default)
++  {
++    ArgumentNullException.ThrowIfNull(notice);
++    try
++    {
++      return await Client.GetStringAsync(new Uri("notices/text?path=" + Uri.EscapeDataString(notice.Path), UriKind.Relative), ct);
++    }
++    catch (HttpRequestException ex)
++    {
++      throw new IOException("The notice could not be read.", ex); // What IThirdPartyNotices promises.
++    }
++  }
++
++  private HttpClient Client => http.CreateClient(HostSessionHandler.HttpClientName);
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/Interop/PageInterop.cs b/src/Scrinium.Browser/Interop/PageInterop.cs
+new file mode 100644
+index 0000000..17f17ef
+--- /dev/null
++++ b/src/Scrinium.Browser/Interop/PageInterop.cs
+@@ -0,0 +1,51 @@
++using System.Runtime.InteropServices.JavaScript;
++
++namespace Scrinium.Browser.Interop;
++
++/// <summary>The functions of <c>wwwroot/pages.js</c>.</summary>
++internal static partial class PageInterop
++{
++  public const string Module = "pages";
++
++  [JSImport("create", Module)]
++  internal static partial JSObject Create([JSMarshalAs<JSType.Function>] Action onLoaded, [JSMarshalAs<JSType.Function<JSType.String>>] Action<string> onMessage);
++
++  [JSImport("loadPdfJs", Module)]
++  internal static partial Task LoadPdfJs(JSObject frame);
++
++  [JSImport("showPage", Module)]
++  internal static partial void ShowPage(JSObject frame, byte[] pdf, string view);
++
++  [JSImport("setView", Module)]
++  internal static partial void SetView(JSObject frame, string view);
++
++  [JSImport("clear", Module)]
++  internal static partial void Clear(JSObject frame);
++
++  [JSImport("answerAsset", Module)]
++  internal static partial Task AnswerAsset(JSObject frame, int id, string? path);
++
++  [JSImport("readLoadId", Module)]
++  internal static partial string ReadLoadId(JSObject frame);
++
++  [JSImport("readDiagnostics", Module)]
++  internal static partial string ReadDiagnostics(JSObject frame);
++
++  [JSImport("place", Module)]
++  internal static partial void Place(JSObject frame, bool visible, double x, double y, double width, double height, double[] holes);
++
++  [JSImport("remove", Module)]
++  internal static partial void Remove(JSObject frame);
++
++  [JSImport("getItem", Module)]
++  internal static partial string? GetItem(string key);
++
++  [JSImport("setItem", Module)]
++  internal static partial void SetItem(string key, string value);
++
++  [JSImport("focusApp", Module)]
++  internal static partial void FocusApp();
++
++  [JSImport("navigate", Module)]
++  internal static partial void Navigate(string path);
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/Preferences/BrowserPreferencesStore.cs b/src/Scrinium.Browser/Preferences/BrowserPreferencesStore.cs
+new file mode 100644
+index 0000000..f04eeb6
+--- /dev/null
++++ b/src/Scrinium.Browser/Preferences/BrowserPreferencesStore.cs
+@@ -0,0 +1,32 @@
++using System.Text.Json;
++using Scrinium.Browser.Interop;
++using Scrinium.Client.Preferences;
++
++namespace Scrinium.Browser.Preferences;
++
++/// <summary>Keeps the preferences in this browser's local storage. Nothing in them is secret or personal.</summary>
++internal sealed class BrowserPreferencesStore : ILocalPreferencesStore
++{
++  private const string Key = "scrinium.preferences";
++
++  public LocalPreferences Load()
++  {
++    try
++    {
++      return PageInterop.GetItem(Key) is { } json
++        ? JsonSerializer.Deserialize(json, BrowserJson.Default.LocalPreferences) ?? LocalPreferences.Default
++        : LocalPreferences.Default;
++    }
++    catch (JsonException)
++    {
++      return LocalPreferences.Default;
++    }
++  }
++
++  public Task SaveAsync(LocalPreferences preferences, CancellationToken ct = default)
++  {
++    ArgumentNullException.ThrowIfNull(preferences);
++    PageInterop.SetItem(Key, JsonSerializer.Serialize(preferences, BrowserJson.Default.LocalPreferences));
++    return Task.CompletedTask;
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/Program.cs b/src/Scrinium.Browser/Program.cs
+new file mode 100644
+index 0000000..154d30f
+--- /dev/null
++++ b/src/Scrinium.Browser/Program.cs
+@@ -0,0 +1,82 @@
++using System.Runtime.InteropServices.JavaScript;
++using System.Runtime.Versioning;
++using Avalonia;
++using Avalonia.Browser;
++using Avalonia.Controls;
++using Avalonia.Controls.ApplicationLifetimes;
++using Avalonia.Media;
++using Microsoft.Extensions.DependencyInjection;
++using Scrinium.Browser.Authentication;
++using Scrinium.Browser.Fonts;
++using Scrinium.Browser.Help;
++using Scrinium.Browser.Interop;
++using Scrinium.Browser.Preferences;
++using Scrinium.Browser.Viewer;
++using Scrinium.Client;
++using Scrinium.Client.Authentication;
++using Scrinium.Client.Help;
++using Scrinium.Client.Preferences;
++using Scrinium.Client.Uploads;
++using Scrinium.UI;
++using Scrinium.UI.Storage;
++using Scrinium.UI.Viewer;
++
++[assembly: SupportedOSPlatform("browser")]
++
++namespace Scrinium.Browser;
++
++/// <summary>The browser app's entry point and composition root. The web host (<c>Scrinium.Web</c>) serves it.</summary>
++internal static class Program
++{
++  // main.js passes the page's origin.
++  private static async Task Main(string[] args)
++  {
++    await JSHost.ImportAsync(PageInterop.Module, "../pages.js");
++    Uri origin = new(args[0]);
++    HostSession session;
++    using (HttpClient http = new() { BaseAddress = origin })
++    {
++      session = await HostSession.LoadAsync(http);
++    }
++
++    ServiceCollection services = new();
++    services.AddSingleton(session);
++    services.AddTransient<HostSessionHandler>();
++    // The app talks to its own origin only: the host passes /api on with the user's token.
++    services.AddScriniumClientCore(new ClientSettings(origin, origin, session.HidePlanned)).AddHttpMessageHandler<HostSessionHandler>();
++    services.AddHttpClient(HostSessionHandler.HttpClientName, client => client.BaseAddress = origin).AddHttpMessageHandler<HostSessionHandler>();
++    services.AddSingleton<IAuthenticationService, HostAuthenticationService>();
++    services.AddSingleton<ILocalPreferencesStore, BrowserPreferencesStore>();
++    services.AddSingleton<IThirdPartyNotices, HostThirdPartyNotices>();
++    services.AddSingleton<IPageSurfaceFactory, FramePageSurfaceFactory>();
++    services.AddSingleton<IFilePicker>(_ => new AvaloniaFilePicker(FindTopLevel));
++    services.AddSingleton<WebFontCollection>();
++    ServiceProvider provider = services.BuildServiceProvider();
++
++    await AppBuilder.Configure(() => new App(provider))
++      .WithInterFont()
++      .With(new FontManagerOptions { DefaultFamilyName = WebFontCollection.DefaultFamily, FontFallbacks = WebFontCollection.Fallbacks })
++      .ConfigureFonts(manager => AddWebFonts(manager, provider))
++      .LogToTrace()
++      // The file dialog polyfill is a normal file input: it works in every browser.
++      .StartBrowserAppAsync("out", new BrowserPlatformOptions { PreferFileDialogPolyfill = true });
++    PageInterop.FocusApp();
++  }
++
++  // Here, not in the container's setup: a font collection can only be created once Avalonia's platform is there.
++  private static void AddWebFonts(FontManager manager, ServiceProvider provider)
++  {
++    WebFontCollection fonts = provider.GetRequiredService<WebFontCollection>();
++    fonts.FontAdded += (_, _) =>
++    {
++      if (FindTopLevel() is { } top)
++      {
++        fonts.LayOutTextAgain(top);
++      }
++    };
++    manager.AddFontCollection(fonts);
++  }
++
++  private static TopLevel? FindTopLevel() =>
++    TopLevel.GetTopLevel((Application.Current?.ApplicationLifetime as ISingleViewApplicationLifetime)?.MainView);
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/Scrinium.Browser.csproj b/src/Scrinium.Browser/Scrinium.Browser.csproj
+new file mode 100644
+index 0000000..f458cd3
+--- /dev/null
++++ b/src/Scrinium.Browser/Scrinium.Browser.csproj
+@@ -0,0 +1,23 @@
++<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
++
++  <PropertyGroup>
++    <TargetFramework>net10.0-browser</TargetFramework>
++    <OutputType>Exe</OutputType>
++    <!-- [JSImport] generates unsafe code. -->
++    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
++    <!-- Fills index.html's import map with the fingerprinted file names. -->
++    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
++    <!-- Dock and the client's JSON use reflection: a trimmed app starts, but searches find nothing (WEB-5). -->
++    <PublishTrimmed>false</PublishTrimmed>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <PackageReference Include="Avalonia.Browser" Version="12.2.2" />
++    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
++  </ItemGroup>
++
++  <ItemGroup>
++    <ProjectReference Include="..\Scrinium.UI\Scrinium.UI.csproj" />
++  </ItemGroup>
++
++</Project>
+diff --git a/src/Scrinium.Browser/Viewer/FramePageSurface.cs b/src/Scrinium.Browser/Viewer/FramePageSurface.cs
+new file mode 100644
+index 0000000..1dc7026
+--- /dev/null
++++ b/src/Scrinium.Browser/Viewer/FramePageSurface.cs
+@@ -0,0 +1,118 @@
++using System.Runtime.InteropServices.JavaScript;
++using Avalonia;
++using Avalonia.Controls;
++using Scrinium.Browser.Interop;
++using Scrinium.Client.Viewing;
++using Scrinium.UI.Viewer;
++
++namespace Scrinium.Browser.Viewer;
++
++/// <summary>
++/// Draws pages in an iframe over the app's canvas, always where <see cref="Control"/> is in the layout. The iframe keeps
++/// its place in the document (moving one loads it again), so the page survives tab switches, splits and in-app windows.
++/// </summary>
++internal sealed class FramePageSurface : IPageSurface
++{
++  private readonly Border _area = new();
++  private readonly JSObject _frame;
++  private TopLevel? _top;
++
++  // What was last sent to the page, to send only changes: layout updates are frequent.
++  private string? _placed;
++  private bool _released;
++
++  public FramePageSurface()
++  {
++    _frame = PageInterop.Create(
++      () => Loaded?.Invoke(this, EventArgs.Empty),
++      message => MessageReceived?.Invoke(this, message));
++    _area.AttachedToVisualTree += OnAttached;
++    _area.DetachedFromVisualTree += OnDetached;
++  }
++
++  public event EventHandler? Loaded;
++
++  public event EventHandler<string>? MessageReceived;
++
++  public Control Control => _area;
++
++  public Task LoadPdfJsAsync() => PageInterop.LoadPdfJs(_frame);
++
++  public Task ShowPageAsync(byte[] pdf, PageViewState view, int sequence)
++  {
++    PageInterop.ShowPage(_frame, pdf, PdfPageScript.SerializeView(view, sequence));
++    return Task.CompletedTask;
++  }
++
++  public Task SetViewAsync(PageViewState view, int sequence)
++  {
++    PageInterop.SetView(_frame, PdfPageScript.SerializeView(view, sequence));
++    return Task.CompletedTask;
++  }
++
++  public Task ClearAsync()
++  {
++    PageInterop.Clear(_frame);
++    return Task.CompletedTask;
++  }
++
++  public Task AnswerAssetAsync(int id, PdfAssetRequest? request) =>
++    PageInterop.AnswerAsset(_frame, id, request?.GetPath(string.Empty).Replace('\\', '/'));
++
++  public Task<string?> ReadLoadIdAsync() => Task.FromResult<string?>(PageInterop.ReadLoadId(_frame));
++
++  public Task<string?> ReadDiagnosticsAsync() => Task.FromResult<string?>(PageInterop.ReadDiagnostics(_frame));
++
++  public Task ReleaseAsync()
++  {
++    if (!_released)
++    {
++      _released = true;
++      PageInterop.Remove(_frame);
++    }
++
++    return Task.CompletedTask;
++  }
++
++  private void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
++  {
++    _top = TopLevel.GetTopLevel(_area);
++    if (_top is not null)
++    {
++      _top.LayoutUpdated += OnLayoutUpdated;
++    }
++
++    Place();
++  }
++
++  private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e)
++  {
++    if (_top is not null)
++    {
++      _top.LayoutUpdated -= OnLayoutUpdated;
++      _top = null;
++    }
++
++    Place();
++  }
++
++  private void OnLayoutUpdated(object? sender, EventArgs e) => Place();
++
++  private void Place()
++  {
++    Rect bounds = default;
++    double[] holes = [];
++    if (_top is not null && _area.IsEffectivelyVisible && _area.TransformToVisual(_top) is { } toTop)
++    {
++      bounds = new Rect(_area.Bounds.Size).TransformToAABB(toTop);
++      holes = PageOverlays.HolesIn(_area, _top, bounds);
++    }
++
++    string place = FormattableString.Invariant($"{bounds} {string.Join(',', holes)}");
++    if (place != _placed && !_released)
++    {
++      _placed = place;
++      PageInterop.Place(_frame, bounds is { Width: > 0, Height: > 0 }, bounds.X, bounds.Y, bounds.Width, bounds.Height, holes);
++    }
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/Viewer/FramePageSurfaceFactory.cs b/src/Scrinium.Browser/Viewer/FramePageSurfaceFactory.cs
+new file mode 100644
+index 0000000..db7cf82
+--- /dev/null
++++ b/src/Scrinium.Browser/Viewer/FramePageSurfaceFactory.cs
+@@ -0,0 +1,9 @@
++using Scrinium.UI.Viewer;
++
++namespace Scrinium.Browser.Viewer;
++
++/// <summary>Creates a <see cref="FramePageSurface"/> per page; an iframe always survives moves, because it never moves in the document.</summary>
++internal sealed class FramePageSurfaceFactory : IPageSurfaceFactory
++{
++  public IPageSurface Create(bool keepAlive) => new FramePageSurface();
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/wwwroot/app.css b/src/Scrinium.Browser/wwwroot/app.css
+new file mode 100644
+index 0000000..9f2e351
+--- /dev/null
++++ b/src/Scrinium.Browser/wwwroot/app.css
+@@ -0,0 +1,6 @@
++html, body { margin: 0; height: 100%; overflow: hidden; }
++#out { position: absolute; inset: 0; }
++.splash { font-family: sans-serif; text-align: center; margin-top: 40vh; }
++#pages { position: absolute; inset: 0; pointer-events: none; }
++#pages iframe { position: absolute; border: 0; pointer-events: auto; visibility: hidden; }
++#pages.dragging iframe { pointer-events: none; }
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/wwwroot/index.html b/src/Scrinium.Browser/wwwroot/index.html
+new file mode 100644
+index 0000000..2e98dd7
+--- /dev/null
++++ b/src/Scrinium.Browser/wwwroot/index.html
+@@ -0,0 +1,16 @@
++<!DOCTYPE html>
++<html lang="en">
++<head>
++  <meta charset="utf-8" />
++  <title>Scrinium</title>
++  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++  <link rel="icon" href="favicon.ico" />
++  <script type="importmap"></script>
++  <link rel="stylesheet" href="app.css" />
++</head>
++<body>
++  <div id="out"><p class="splash">Loading Scrinium…</p></div>
++  <div id="pages"></div>
++  <script type="module" src="main.js"></script>
++</body>
++</html>
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/wwwroot/main.js b/src/Scrinium.Browser/wwwroot/main.js
+new file mode 100644
+index 0000000..a5e99b6
+--- /dev/null
++++ b/src/Scrinium.Browser/wwwroot/main.js
+@@ -0,0 +1,8 @@
++import { dotnet } from "./_framework/dotnet.js";
++// Safari: Screen is not an EventTarget, but Avalonia 12.2.2 listens to its "change" event.
++if (!screen.addEventListener) {
++  Screen.prototype.addEventListener = () => {};
++  Screen.prototype.removeEventListener = () => {};
++}
++const { getConfig, runMain } = await dotnet.withApplicationArguments(location.origin).create();
++await runMain(getConfig().mainAssemblyName, [location.origin]);
+\ No newline at end of file
+diff --git a/src/Scrinium.Browser/wwwroot/pages.js b/src/Scrinium.Browser/wwwroot/pages.js
+new file mode 100644
+index 0000000..c322ca6
+--- /dev/null
++++ b/src/Scrinium.Browser/wwwroot/pages.js
+@@ -0,0 +1,58 @@
++// The iframes that draw PDF pages. They never change parent (moving an iframe reloads it).
++const layer = document.getElementById("pages");
++let pdfJs = null;
++function sources() {
++  pdfJs ??= Promise.all(["pdf.mjs", "pdf.worker.mjs"].map(async f => (await fetch("viewer/pdfjs/" + f)).text()));
++  return pdfJs;
++}
++for (const [type, on] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false], ["dragenter", true], ["dragend", false], ["drop", false]]) {
++  window.addEventListener(type, () => layer.classList.toggle("dragging", on), true);
++}
++export function create(onLoaded, onMessage) {
++  const frame = document.createElement("iframe");
++  frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
++  frame.title = "Page";
++  frame.addEventListener("load", () => {
++    frame.contentWindow.invokeCSharpAction = onMessage;
++    onLoaded();
++  });
++  frame.src = "viewer/viewer.html";
++  layer.appendChild(frame);
++  return frame;
++}
++export async function loadPdfJs(frame) {
++  const [library, worker] = await sources();
++  frame.contentWindow.scrinium.loadPdfJs(library, worker);
++}
++function base64(bytes) {
++  let s = "";
++  for (let i = 0; i < bytes.length; i += 32768) { s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); }
++  return btoa(s);
++}
++export function showPage(frame, bytes, view) { frame.contentWindow.scrinium.showPage(base64(bytes), JSON.parse(view)); }
++export function setView(frame, view) { frame.contentWindow.scrinium.setView(JSON.parse(view)); }
++export function clear(frame) { frame.contentWindow.scrinium.clear(); }
++export async function answerAsset(frame, id, path) {
++  const answer = path ? await fetch("viewer/pdfjs/" + path) : null;
++  if (answer?.ok) { frame.contentWindow.scrinium.assetLoaded(id, base64(new Uint8Array(await answer.arrayBuffer()))); }
++  else { frame.contentWindow.scrinium.assetFailed(id); }
++}
++export function readLoadId(frame) { return String(frame.contentWindow.scriniumLoadId); }
++export function readDiagnostics(frame) { return JSON.stringify(frame.contentWindow.scrinium.diagnostics()); }
++// holes: x,y,w,h quadruples in the frame's coordinates, where the app draws over the page.
++export function place(frame, visible, x, y, w, h, holes) {
++  const s = frame.style;
++  s.visibility = visible ? "visible" : "hidden";
++  s.left = x + "px"; s.top = y + "px"; s.width = w + "px"; s.height = h + "px";
++  let path = "";
++  for (let i = 0; i < holes.length; i += 4) {
++    const [a, b, c, d] = holes.slice(i, i + 4);
++    path += `M${a} ${b}h${c}v${d}h${-c}z`;
++  }
++  s.clipPath = path ? `path(evenodd, "M0 0h${w}v${h}h${-w}z${path}")` : "";
++}
++export function remove(frame) { frame.remove(); }
++export function getItem(key) { return localStorage.getItem(key); }
++export function setItem(key, value) { localStorage.setItem(key, value); }
++export function navigate(url) { location.assign(url); }
++export function focusApp() { document.getElementById("out").focus(); }
+\ No newline at end of file
+diff --git a/src/Scrinium.Client/ClientServiceCollectionExtensions.cs b/src/Scrinium.Client/ClientServiceCollectionExtensions.cs
+index c36d40f..8b887d8 100644
+--- a/src/Scrinium.Client/ClientServiceCollectionExtensions.cs
++++ b/src/Scrinium.Client/ClientServiceCollectionExtensions.cs
+@@ -36,6 +36,35 @@ public static class ClientServiceCollectionExtensions
+     ArgumentNullException.ThrowIfNull(services);
+     ArgumentNullException.ThrowIfNull(settings);
+ 
++    services.AddSingleton<ITokenStore, InMemoryTokenStore>();
++    services.AddHttpClient(OidcTokenClient.HttpClientName, client => client.Timeout = ApiTimeout);
++    services.AddSingleton<ITokenClient, OidcTokenClient>();
++    services.AddSingleton<AuthenticationService>();
++    services.AddSingleton<IAuthenticationService>(provider => provider.GetRequiredService<AuthenticationService>());
++    services.AddSingleton<IAccessTokenSource>(provider => provider.GetRequiredService<AuthenticationService>());
++    services.AddTransient<BearerTokenHandler>();
++    services.AddScriniumClientCore(settings).AddHttpMessageHandler<BearerTokenHandler>();
++    services.TryAddSingleton<ILocalPreferencesStore>(provider => new JsonFileLocalPreferencesStore(
++      provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.PreferencesFilePath,
++      provider.GetRequiredService<ILogger<JsonFileLocalPreferencesStore>>()));
++    services.TryAddSingleton<IThirdPartyNotices>(_ => new FolderThirdPartyNotices(Path.Combine(AppContext.BaseDirectory, FolderThirdPartyNotices.FolderName)));
++    return services;
++  }
++
++  /// <summary>
++  /// Adds what every host shares: the options, the API client, the preferences service and the view models. The host
++  /// adds its own <see cref="IAuthenticationService"/>, <see cref="ILocalPreferencesStore"/>,
++  /// <see cref="IThirdPartyNotices"/> and <see cref="IFilePicker"/>, and the handler that authenticates the API client's
++  /// calls. <see cref="AddScriniumClient"/> does that for the desktop.
++  /// </summary>
++  /// <param name="services">The service collection.</param>
++  /// <param name="settings">The host's settings.</param>
++  /// <returns>The API client's builder.</returns>
++  public static IHttpClientBuilder AddScriniumClientCore(this IServiceCollection services, ClientSettings settings)
++  {
++    ArgumentNullException.ThrowIfNull(services);
++    ArgumentNullException.ThrowIfNull(settings);
++
+     services.Configure<ScriniumClientOptions>(o =>
+     {
+       o.ApiBaseUrl = BaseAddress.Create(settings.ApiBaseUrl.ToString());
+@@ -44,23 +73,12 @@ public static class ClientServiceCollectionExtensions
+       o.UserGuideUrl = settings.UserGuideUrl ?? ScriniumClientOptions.DefaultUserGuideUrl;
+     });
+     services.TryAddSingleton(TimeProvider.System);
+-    services.AddSingleton<ITokenStore, InMemoryTokenStore>();
+-    services.AddHttpClient(OidcTokenClient.HttpClientName, client => client.Timeout = ApiTimeout);
+-    services.AddSingleton<ITokenClient, OidcTokenClient>();
+-    services.AddSingleton<AuthenticationService>();
+-    services.AddSingleton<IAuthenticationService>(provider => provider.GetRequiredService<AuthenticationService>());
+-    services.AddSingleton<IAccessTokenSource>(provider => provider.GetRequiredService<AuthenticationService>());
+-    services.AddTransient<BearerTokenHandler>();
+-    services.AddHttpClient<IScriniumApiClient, ScriniumApiClient>((provider, client) =>
++    IHttpClientBuilder api = services.AddHttpClient<IScriniumApiClient, ScriniumApiClient>((provider, client) =>
+     {
+       client.BaseAddress = provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.ApiBaseUrl;
+       // The longest call (an upload); ScriniumApiClient cuts every other call off after ApiTimeout.
+       client.Timeout = UploadTimeout;
+-    })
+-      .AddHttpMessageHandler<BearerTokenHandler>();
+-    services.TryAddSingleton<ILocalPreferencesStore>(provider => new JsonFileLocalPreferencesStore(
+-      provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.PreferencesFilePath,
+-      provider.GetRequiredService<ILogger<JsonFileLocalPreferencesStore>>()));
++    });
+     services.AddSingleton<LocalPreferencesService>();
+     services.AddSingleton<Metadata.MetadataLists>();
+     services.AddTransient<SearchViewModel>();
+@@ -76,7 +94,6 @@ public static class ClientServiceCollectionExtensions
+     services.AddTransient<SettingsViewModel>();
+     services.AddTransient<PreferencesViewModel>();
+     services.AddTransient<AccountViewModel>();
+-    services.TryAddSingleton<IThirdPartyNotices>(_ => new FolderThirdPartyNotices(Path.Combine(AppContext.BaseDirectory, FolderThirdPartyNotices.FolderName)));
+     services.AddTransient(provider => new HelpViewModel(
+       provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.UserGuideUrl,
+       provider.GetRequiredService<IThirdPartyNotices>(),
+@@ -102,6 +119,6 @@ public static class ClientServiceCollectionExtensions
+         provider.GetRequiredService<PreferencesViewModel>(),
+         provider.GetRequiredService<AccountViewModel>());
+     });
+-    return services;
++    return api;
+   }
+ }
+\ No newline at end of file
+diff --git a/src/Scrinium.UI/App.axaml.cs b/src/Scrinium.UI/App.axaml.cs
+index da97210..f671b64 100644
+--- a/src/Scrinium.UI/App.axaml.cs
++++ b/src/Scrinium.UI/App.axaml.cs
+@@ -45,7 +45,8 @@ public sealed partial class App : Application
+     DockSettings.ShowDockablePreviewOnDrag = false;
+     DockSettings.SelectorEnabled = false;
+     DockSettings.CloseFloatingWindowsOnMainWindowClose = true;
+-    DockSettings.UseFloatingDockAdorner = true;
++    DockSettings.UseFloatingDockAdorner = !OperatingSystem.IsBrowser();
++    DockSettings.UseManagedWindows = OperatingSystem.IsBrowser();
+     DockDropHighlight.Register();
+   }
+ 
+@@ -61,6 +62,18 @@ public sealed partial class App : Application
+       viewModel.CheckApiCommand.Execute(null);
+     }
+ 
++    if (_services is not null && ApplicationLifetime is ISingleViewApplicationLifetime single)
++    {
++      MainWindowViewModel viewModel = _services.GetRequiredService<MainWindowViewModel>();
++      single.MainView = new ShellView
++      {
++        PageSurfaces = _services.GetService<IPageSurfaceFactory>(),
++        DialogPresenter = new OverlayDialogPresenter(),
++        DataContext = viewModel,
++      };
++      viewModel.CheckApiCommand.Execute(null);
++    }
++
+     base.OnFrameworkInitializationCompleted();
+   }
+ }
+\ No newline at end of file
+diff --git a/src/Scrinium.UI/Viewer/PageOverlays.cs b/src/Scrinium.UI/Viewer/PageOverlays.cs
+new file mode 100644
+index 0000000..0724852
+--- /dev/null
++++ b/src/Scrinium.UI/Viewer/PageOverlays.cs
+@@ -0,0 +1,72 @@
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Controls.Primitives;
++using Avalonia.VisualTree;
++using Dock.Avalonia.Controls;
++using Scrinium.UI.Views;
++
++namespace Scrinium.UI.Viewer;
++
++/// <summary>
++/// Finds what the app draws over a page. The page's iframe lies above the app's canvas, so holes are cut in it there:
++/// menus and other popups, dialogs, the drop overlay, Dock's drag guides, and in-app windows above the page's own.
++/// </summary>
++public static class PageOverlays
++{
++  /// <summary>Returns the holes as x, y, width, height in the page area's coordinates.</summary>
++  /// <param name="area">The control that takes the page's place.</param>
++  /// <param name="top">The top level.</param>
++  /// <param name="bounds">The area's bounds in <paramref name="top"/>.</param>
++  public static double[] HolesIn(Control area, TopLevel top, Rect bounds)
++  {
++    ArgumentNullException.ThrowIfNull(area);
++    ArgumentNullException.ThrowIfNull(top);
++    MdiDocumentWindow? own = area.FindAncestorOfType<MdiDocumentWindow>();
++    List<double> holes = [];
++    foreach (Visual visual in top.GetVisualDescendants())
++    {
++      if (IsOver(visual, own) && visual.IsEffectivelyVisible && visual.TransformToVisual(top) is { } toTop)
++      {
++        Rect hole = new Rect(visual.Bounds.Size).TransformToAABB(toTop).Intersect(bounds);
++        if (hole is { Width: > 0, Height: > 0 })
++        {
++          holes.AddRange([hole.X - bounds.X, hole.Y - bounds.Y, hole.Width, hole.Height]);
++        }
++      }
++    }
++
++    return [.. holes];
++  }
++
++  private static bool IsOver(Visual visual, MdiDocumentWindow? own) => visual switch
++  {
++    MdiDocumentWindow window => window != own && (own is null || IsAbove(window, own)),
++    OverlayPopupHost or DialogHost or DockTargetBase => true,
++    _ => visual.Name == "DropOverlay",
++  };
++
++  private static bool IsAbove(MdiDocumentWindow window, MdiDocumentWindow other)
++  {
++    Visual a = ChildOfPanel(window);
++    Visual b = ChildOfPanel(other);
++    if (a.ZIndex != b.ZIndex)
++    {
++      return a.ZIndex > b.ZIndex;
++    }
++
++    List<Visual> all = a.GetVisualParent()?.GetVisualChildren().ToList() ?? [];
++    return all.IndexOf(a) > all.IndexOf(b);
++  }
++
++  // The panel's child that holds the window: that is the one with the ZIndex.
++  private static Visual ChildOfPanel(Visual window)
++  {
++    Visual current = window;
++    while (current.GetVisualParent() is { } parent and not Panel)
++    {
++      current = parent;
++    }
++
++    return current;
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/Scrinium.Web.csproj b/src/Scrinium.Web/Scrinium.Web.csproj
+index b264649..9ec0dbf 100644
+--- a/src/Scrinium.Web/Scrinium.Web.csproj
++++ b/src/Scrinium.Web/Scrinium.Web.csproj
+@@ -24,4 +24,9 @@
+     <None Include="..\Scrinium.UI\Viewer\pdfjs\**" LinkBase="Viewer\pdfjs" CopyToOutputDirectory="PreserveNewest" />
+   </ItemGroup>
+ 
++  <!-- The browser app: its files are served as static web assets; nothing references its assembly. -->
++  <ItemGroup>
++    <ProjectReference Include="..\Scrinium.Browser\Scrinium.Browser.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
++  </ItemGroup>
++
+ </Project>
+diff --git a/src/Scrinium.Web/wwwroot/index.html b/src/Scrinium.Web/wwwroot/index.html
+deleted file mode 100644
+index c2d77e2..0000000
+--- a/src/Scrinium.Web/wwwroot/index.html
++++ /dev/null
+@@ -1,12 +0,0 @@
+-<!DOCTYPE html>
+-<html lang="en">
+-<head>
+-  <meta charset="utf-8" />
+-  <title>Scrinium</title>
+-</head>
+-<body>
+-  <!-- A placeholder until WEB-5 serves the browser app; that item deletes this file. -->
+-  <h1>Scrinium web host</h1>
+-  <p><a href="/bff/login">Sign in</a> · <a href="/bff/session">Session</a> · <a href="/bff/logout">Sign out</a></p>
+-</body>
+-</html>
+diff --git a/tests/Scrinium.Desktop.Tests/Viewer/PageOverlaysTests.cs b/tests/Scrinium.Desktop.Tests/Viewer/PageOverlaysTests.cs
+new file mode 100644
+index 0000000..4423b2d
+--- /dev/null
++++ b/tests/Scrinium.Desktop.Tests/Viewer/PageOverlaysTests.cs
+@@ -0,0 +1,80 @@
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Headless.XUnit;
++using Avalonia.Threading;
++using Scrinium.UI.Viewer;
++using Scrinium.UI.Views;
++
++namespace Scrinium.Desktop.Tests.Viewer;
++
++// WEB-5: in a browser the page's iframe lies over the app, so holes are cut where the app draws over the page.
++public sealed class PageOverlaysTests
++{
++  [AvaloniaFact]
++  public void HolesIn_NothingOverThePage_ReturnsNone()
++  {
++    (Window window, Border area, _) = Show();
++    try
++    {
++      Assert.Empty(HolesIn(window, area));
++    }
++    finally
++    {
++      window.Close();
++    }
++  }
++
++  [AvaloniaFact]
++  public void HolesIn_VisibleDropOverlay_ReturnsItsPartInsideThePage()
++  {
++    (Window window, Border area, Border overlay) = Show();
++    try
++    {
++      overlay.IsVisible = true;
++      Dispatcher.UIThread.RunJobs();
++
++      // The page starts at 100, 50; the overlay covers 60..200 x 30..90 of the window.
++      Assert.Equal([0, 0, 100, 40], HolesIn(window, area));
++    }
++    finally
++    {
++      window.Close();
++    }
++  }
++
++  [AvaloniaFact]
++  public void HolesIn_OpenDialog_CoversThePage()
++  {
++    (Window window, Border area, _) = Show();
++    try
++    {
++      DialogHost dialogs = new();
++      Assert.IsType<Panel>(window.Content).Children.Add(dialogs);
++      dialogs.Show(new TestDialog());
++      Dispatcher.UIThread.RunJobs();
++
++      Assert.Equal([0, 0, 300, 200], HolesIn(window, area));
++    }
++    finally
++    {
++      window.Close();
++    }
++  }
++
++  private static double[] HolesIn(Window window, Border area) =>
++    PageOverlays.HolesIn(area, window, new Rect(100, 50, 300, 200));
++
++  private static (Window Window, Border Area, Border Overlay) Show()
++  {
++    Border area = new() { Width = 300, Height = 200, Margin = new Thickness(100, 50, 0, 0), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
++    Border overlay = new() { Name = "DropOverlay", IsVisible = false, Width = 140, Height = 60, Margin = new Thickness(60, 30, 0, 0), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
++    Window window = new() { Width = 800, Height = 600, Content = new Panel { Children = { area, overlay } } };
++    window.Show();
++    Dispatcher.UIThread.RunJobs();
++    return (window, area, overlay);
++  }
++
++  private sealed class TestDialog : DialogView
++  {
++  }
++}
+\ No newline at end of file
+diff --git a/tests/Scrinium.Web.Tests/WebHostTests.cs b/tests/Scrinium.Web.Tests/WebHostTests.cs
+index d847f0a..d562e41 100644
+--- a/tests/Scrinium.Web.Tests/WebHostTests.cs
++++ b/tests/Scrinium.Web.Tests/WebHostTests.cs
+@@ -11,14 +11,15 @@ public sealed class WebHostTests : IClassFixture<WebHostTests.Factory>
+   public WebHostTests(Factory factory) => _factory = factory;
+ 
+   [Fact]
+-  public async Task Get_ThePage_SendsAPolicyWithoutUnsafeScripts()
++  public async Task Get_TheApp_SendsAPolicyThatAllowsItsImportMap()
+   {
+     using HttpClient client = _factory.CreateClient();
+ 
+     using HttpResponseMessage answer = await client.GetAsync(new Uri("/", UriKind.Relative), TestContext.Current.CancellationToken);
+ 
++    string html = await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+     string policy = Assert.Single(answer.Headers.GetValues("Content-Security-Policy"));
+-    Assert.Contains("script-src 'self' 'wasm-unsafe-eval';", policy, StringComparison.Ordinal);
++    Assert.Contains(ImportMapHash.Compute(html) ?? "no import map", policy, StringComparison.Ordinal);
+     Assert.DoesNotContain("'unsafe-eval'", policy, StringComparison.Ordinal);
+   }
+ 
+diff --git a/third-party/licenses/inter-font.txt b/third-party/licenses/inter-font.txt
+new file mode 100644
+index 0000000..71e1cd7
+--- /dev/null
++++ b/third-party/licenses/inter-font.txt
+@@ -0,0 +1,95 @@
++Inter (inside Avalonia.Fonts.Inter):
++Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
++
++This Font Software is licensed under the SIL Open Font License,
++Version 1.1.
++
++This license is copied below, and is also available with a FAQ at:
++http://scripts.sil.org/OFL
++
++-----------------------------------------------------------
++SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
++-----------------------------------------------------------
++
++PREAMBLE
++The goals of the Open Font License (OFL) are to stimulate worldwide
++development of collaborative font projects, to support the font
++creation efforts of academic and linguistic communities, and to
++provide a free and open framework in which fonts may be shared and
++improved in partnership with others.
++
++The OFL allows the licensed fonts to be used, studied, modified and
++redistributed freely as long as they are not sold by themselves. The
++fonts, including any derivative works, can be bundled, embedded,
++redistributed and/or sold with any software provided that any reserved
++names are not used by derivative works. The fonts and derivatives,
++however, cannot be released under any other type of license. The
++requirement for fonts to remain under this license does not apply to
++any document created using the fonts or their derivatives.
++
++DEFINITIONS
++"Font Software" refers to the set of files released by the Copyright
++Holder(s) under this license and clearly marked as such. This may
++include source files, build scripts and documentation.
++
++"Reserved Font Name" refers to any names specified as such after the
++copyright statement(s).
++
++"Original Version" refers to the collection of Font Software
++components as distributed by the Copyright Holder(s).
++
++"Modified Version" refers to any derivative made by adding to,
++deleting, or substituting -- in part or in whole -- any of the
++components of the Original Version, by changing formats or by porting
++the Font Software to a new environment.
++
++"Author" refers to any designer, engineer, programmer, technical
++writer or other person who contributed to the Font Software.
++
++PERMISSION & CONDITIONS
++Permission is hereby granted, free of charge, to any person obtaining
++a copy of the Font Software, to use, study, copy, merge, embed,
++modify, redistribute, and sell modified and unmodified copies of the
++Font Software, subject to the following conditions:
++
++1) Neither the Font Software nor any of its individual components, in
++Original or Modified Versions, may be sold by itself.
++
++2) Original or Modified Versions of the Font Software may be bundled,
++redistributed and/or sold with any software, provided that each copy
++contains the above copyright notice and this license. These can be
++included either as stand-alone text files, human-readable headers or
++in the appropriate machine-readable metadata fields within text or
++binary files as long as those fields can be easily viewed by the user.
++
++3) No Modified Version of the Font Software may use the Reserved Font
++Name(s) unless explicit written permission is granted by the
++corresponding Copyright Holder. This restriction only applies to the
++primary font name as presented to the users.
++
++4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
++Software shall not be used to promote, endorse or advertise any
++Modified Version, except to acknowledge the contribution(s) of the
++Copyright Holder(s) and the Author(s) or with their explicit written
++permission.
++
++5) The Font Software, modified or unmodified, in part or in whole,
++must be distributed entirely under this license, and must not be
++distributed under any other license. The requirement for fonts to
++remain under this license does not apply to any document created using
++the Font Software.
++
++TERMINATION
++This license becomes null and void if any of the above conditions are
++not met.
++
++DISCLAIMER
++THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
++EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
++MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
++OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
++COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
++INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
++DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
++FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
++OTHER DEALINGS IN THE FONT SOFTWARE.
+diff --git a/third-party/licenses/noto-fonts.txt b/third-party/licenses/noto-fonts.txt
+new file mode 100644
+index 0000000..389dcc2
+--- /dev/null
++++ b/third-party/licenses/noto-fonts.txt
+@@ -0,0 +1,107 @@
++Noto Sans SC, Noto Sans KR:
++Copyright 2014-2021 Adobe (http://www.adobe.com/).
++
++Noto Sans Arabic:
++Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
++
++Noto Sans Devanagari:
++Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari)
++
++Noto Sans Hebrew:
++Copyright 2024 The Noto Project Authors (https://github.com/notofonts/hebrew)
++
++Noto Sans Thai:
++Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thai)
++
++This Font Software is licensed under the SIL Open Font License,
++Version 1.1.
++
++This license is copied below, and is also available with a FAQ at:
++http://scripts.sil.org/OFL
++
++-----------------------------------------------------------
++SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
++-----------------------------------------------------------
++
++PREAMBLE
++The goals of the Open Font License (OFL) are to stimulate worldwide
++development of collaborative font projects, to support the font
++creation efforts of academic and linguistic communities, and to
++provide a free and open framework in which fonts may be shared and
++improved in partnership with others.
++
++The OFL allows the licensed fonts to be used, studied, modified and
++redistributed freely as long as they are not sold by themselves. The
++fonts, including any derivative works, can be bundled, embedded,
++redistributed and/or sold with any software provided that any reserved
++names are not used by derivative works. The fonts and derivatives,
++however, cannot be released under any other type of license. The
++requirement for fonts to remain under this license does not apply to
++any document created using the fonts or their derivatives.
++
++DEFINITIONS
++"Font Software" refers to the set of files released by the Copyright
++Holder(s) under this license and clearly marked as such. This may
++include source files, build scripts and documentation.
++
++"Reserved Font Name" refers to any names specified as such after the
++copyright statement(s).
++
++"Original Version" refers to the collection of Font Software
++components as distributed by the Copyright Holder(s).
++
++"Modified Version" refers to any derivative made by adding to,
++deleting, or substituting -- in part or in whole -- any of the
++components of the Original Version, by changing formats or by porting
++the Font Software to a new environment.
++
++"Author" refers to any designer, engineer, programmer, technical
++writer or other person who contributed to the Font Software.
++
++PERMISSION & CONDITIONS
++Permission is hereby granted, free of charge, to any person obtaining
++a copy of the Font Software, to use, study, copy, merge, embed,
++modify, redistribute, and sell modified and unmodified copies of the
++Font Software, subject to the following conditions:
++
++1) Neither the Font Software nor any of its individual components, in
++Original or Modified Versions, may be sold by itself.
++
++2) Original or Modified Versions of the Font Software may be bundled,
++redistributed and/or sold with any software, provided that each copy
++contains the above copyright notice and this license. These can be
++included either as stand-alone text files, human-readable headers or
++in the appropriate machine-readable metadata fields within text or
++binary files as long as those fields can be easily viewed by the user.
++
++3) No Modified Version of the Font Software may use the Reserved Font
++Name(s) unless explicit written permission is granted by the
++corresponding Copyright Holder. This restriction only applies to the
++primary font name as presented to the users.
++
++4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
++Software shall not be used to promote, endorse or advertise any
++Modified Version, except to acknowledge the contribution(s) of the
++Copyright Holder(s) and the Author(s) or with their explicit written
++permission.
++
++5) The Font Software, modified or unmodified, in part or in whole,
++must be distributed entirely under this license, and must not be
++distributed under any other license. The requirement for fonts to
++remain under this license does not apply to any document created using
++the Font Software.
++
++TERMINATION
++This license becomes null and void if any of the above conditions are
++not met.
++
++DISCLAIMER
++THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
++EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
++MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
++OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
++COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
++INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
++DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
++FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
++OTHER DEALINGS IN THE FONT SOFTWARE.

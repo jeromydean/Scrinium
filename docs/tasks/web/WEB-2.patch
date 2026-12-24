@@ -1,0 +1,2032 @@
+diff --git a/src/Scrinium.Client/Help/KeyboardShortcuts.cs b/src/Scrinium.Client/Help/KeyboardShortcuts.cs
+index 9040563..14e1491 100644
+--- a/src/Scrinium.Client/Help/KeyboardShortcuts.cs
++++ b/src/Scrinium.Client/Help/KeyboardShortcuts.cs
+@@ -12,9 +12,9 @@ public static class KeyboardShortcuts
+     new("Anywhere",
+     [
+       new("Ctrl+K", "Go to the search box"),
+-      new("Ctrl+Tab", "Next tab"),
+-      new("Ctrl+Shift+Tab", "Previous tab"),
+-      new("Ctrl+W or Ctrl+F4", "Close the document tab"),
++      new("Ctrl+Tab or Alt+Page Down", "Next tab"),
++      new("Ctrl+Shift+Tab or Alt+Page Up", "Previous tab"),
++      new("Ctrl+W, Ctrl+F4 or Alt+W", "Close the document tab"),
+       new("Esc", "Leave Processing, Admin or Preferences"),
+     ]),
+     new("Search",
+diff --git a/src/Scrinium.Desktop.LiveCheck/Checks/AccountCheck.cs b/src/Scrinium.Desktop.LiveCheck/Checks/AccountCheck.cs
+index 0232d52..6775767 100644
+--- a/src/Scrinium.Desktop.LiveCheck/Checks/AccountCheck.cs
++++ b/src/Scrinium.Desktop.LiveCheck/Checks/AccountCheck.cs
+@@ -29,7 +29,7 @@ public sealed class AccountCheck : ILiveCheck
+       ?? throw new LiveCheckFailedException($"No second user: run docker/ui-live-check.ps1, which sets {LiveCheckOptions.WitnessTokenVariable}.");
+ 
+     AccountViewModel account = session.ViewModel.Account;
+-    AccountWindow window = await OpenAsync(session, "account-menu", ct);
++    Window window = await OpenAsync(session, "account-menu", ct);
+     Describe(session, account);
+     LiveSession.Expect(account.Email == "user@example.com" && account.HasProvider, "The window shows the user's email and identity provider.");
+     LiveSession.Expect(account.Groups.SequenceEqual(["engineering", "scrinium-users"]), "The user's groups are engineering and scrinium-users.");
+@@ -60,7 +60,7 @@ public sealed class AccountCheck : ILiveCheck
+       Dispatcher.UIThread.RunJobs();
+       LiveSession.Expect(viewModel.IsSignedIn, "The admin window signed in: " + viewModel.SignInError);
+       LiveSession admin = session.For(adminWindow, viewModel, witness.ApiClient, session.Upload);
+-      AccountWindow window = await OpenAsync(admin, null, ct);
++      Window window = await OpenAsync(admin, null, ct);
+       AccountViewModel account = viewModel.Account;
+       Describe(admin, account);
+       LiveSession.Expect(
+@@ -77,7 +77,7 @@ public sealed class AccountCheck : ILiveCheck
+     }
+   }
+ 
+-  private static async Task<AccountWindow> OpenAsync(LiveSession session, string? menuScreenshot, CancellationToken ct)
++  private static async Task<Window> OpenAsync(LiveSession session, string? menuScreenshot, CancellationToken ct)
+   {
+     await session.WaitForAsync(() => session.ViewModel.Profile is not null, "the profile", ct);
+     Button button = session.Find<Button>("AccountButton");
+@@ -95,7 +95,8 @@ public sealed class AccountCheck : ILiveCheck
+     menu.Hide();
+     item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+     await session.WaitForAsync(() => session.Window.OwnedWindows.Count == 1 && session.ViewModel.Account.HasProfile, "My account to open", ct);
+-    AccountWindow window = session.Window.OwnedWindows[0] as AccountWindow ?? throw new LiveCheckFailedException("My account opens its window.");
++    Window window = session.Window.OwnedWindows[0];
++    LiveSession.Expect(window.Content is AccountDialog, "My account opens its dialog.");
+ 
+     // The window asks the API again when it opens.
+     await session.WaitForAsync(() => !session.ViewModel.Account.LoadCommand.IsRunning, "My account to load", ct);
+diff --git a/src/Scrinium.Desktop.LiveCheck/Checks/HelpMenuCheck.cs b/src/Scrinium.Desktop.LiveCheck/Checks/HelpMenuCheck.cs
+index b21c65a..22d1485 100644
+--- a/src/Scrinium.Desktop.LiveCheck/Checks/HelpMenuCheck.cs
++++ b/src/Scrinium.Desktop.LiveCheck/Checks/HelpMenuCheck.cs
+@@ -35,14 +35,14 @@ public sealed class HelpMenuCheck : ILiveCheck
+     session.Note("User guide: " + ToolTip.GetTip(guide));
+ 
+     Window shortcuts = await OpenAsync(session, menu, "HelpShortcutsItem", ct);
+-    LiveSession.Expect(shortcuts is KeyboardShortcutsWindow, "Keyboard shortcuts opens its dialog.");
++    LiveSession.Expect(shortcuts.Content is KeyboardShortcutsDialog, "Keyboard shortcuts opens its dialog.");
+     session.Note("Saved " + session.SaveScreenshotOf(shortcuts, "help-shortcuts"));
+     await CloseWithEscAsync(session, shortcuts, ct);
+ 
+     session.Click(help);
+     await session.WaitForAsync(() => menu.IsOpen, "the Help menu to open again", ct);
+     Window about = await OpenAsync(session, menu, "HelpAboutItem", ct);
+-    LiveSession.Expect(about is AboutWindow, "About Scrinium opens its dialog.");
++    LiveSession.Expect(about.Content is AboutDialog, "About Scrinium opens its dialog.");
+     HelpViewModel model = session.ViewModel.Help;
+     await session.WaitForAsync(() => model.Notices.Count > 1 && model.NoticeText.Length > 0, "the shipped notices and the overview's text", ct);
+     session.Note($"{model.Notices.Count} notices; {model.VersionText}");
+diff --git a/src/Scrinium.Desktop/Styles/Controls.axaml b/src/Scrinium.Desktop/Styles/Controls.axaml
+index ac342c4..b0068c9 100644
+--- a/src/Scrinium.Desktop/Styles/Controls.axaml
++++ b/src/Scrinium.Desktop/Styles/Controls.axaml
+@@ -5,7 +5,7 @@
+         xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+         xmlns:views="using:Scrinium.Desktop.Views"
+         xmlns:dock="using:Dock.Avalonia.Controls">
+-  <Style Selector="Window">
++  <Style Selector="Window, views|ShellView">
+     <Setter Property="FontSize" Value="13" />
+     <Setter Property="Foreground" Value="{DynamicResource ScForegroundBrush}" />
+   </Style>
+@@ -377,7 +377,7 @@
+     <Setter Property="FontWeight" Value="SemiBold" />
+     <Setter Property="Foreground" Value="{DynamicResource ScPlannedBrush}" />
+   </Style>
+-  <Style Selector="Window.hidePlanned :is(Control).planned">
++  <Style Selector="views|ShellView.hidePlanned :is(Control).planned">
+     <Setter Property="IsVisible" Value="False" />
+   </Style>
+ 
+diff --git a/src/Scrinium.Desktop/Views/Account/AccountWindow.axaml b/src/Scrinium.Desktop/Views/Account/AccountDialog.axaml
+similarity index 93%
+rename from src/Scrinium.Desktop/Views/Account/AccountWindow.axaml
+rename to src/Scrinium.Desktop/Views/Account/AccountDialog.axaml
+index 3dd8b0a..021f42e 100644
+--- a/src/Scrinium.Desktop/Views/Account/AccountWindow.axaml
++++ b/src/Scrinium.Desktop/Views/Account/AccountDialog.axaml
+@@ -1,21 +1,17 @@
+ <!-- UI-33: My account: who is signed in, their groups, their roles with the groups that give them, and what they may
+      do. Read-only: groups are managed at the identity provider. Esc or Close closes it, and so does a sign-out or the
+      end of the session. Its data context is AccountViewModel. -->
+-<Window xmlns="https://github.com/avaloniaui"
++<views:DialogView xmlns="https://github.com/avaloniaui"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
++        xmlns:views="using:Scrinium.Desktop.Views"
+         xmlns:vm="using:Scrinium.Client.ViewModels"
+         xmlns:account="using:Scrinium.Client.Account"
+-        x:Class="Scrinium.Desktop.Views.Account.AccountWindow"
++        x:Class="Scrinium.Desktop.Views.Account.AccountDialog"
+         x:DataType="vm:AccountViewModel"
+         Title="My account"
+-        Icon="avares://Scrinium.Desktop/Assets/scrinium.ico"
+         Width="480"
+-        SizeToContent="Height"
+         MinHeight="320"
+         MaxHeight="680"
+-        CanResize="False"
+-        ShowInTaskbar="False"
+-        WindowStartupLocation="CenterOwner"
+         Background="{DynamicResource ScWindowBackgroundBrush}">
+   <DockPanel Margin="20,18">
+     <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" Margin="0,0,0,14">
+@@ -88,4 +84,4 @@
+       </ScrollViewer>
+     </Border>
+   </DockPanel>
+-</Window>
+\ No newline at end of file
++</views:DialogView>
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Views/Account/AccountWindow.axaml.cs b/src/Scrinium.Desktop/Views/Account/AccountDialog.axaml.cs
+similarity index 75%
+rename from src/Scrinium.Desktop/Views/Account/AccountWindow.axaml.cs
+rename to src/Scrinium.Desktop/Views/Account/AccountDialog.axaml.cs
+index 75bd3bd..361d9d6 100644
+--- a/src/Scrinium.Desktop/Views/Account/AccountWindow.axaml.cs
++++ b/src/Scrinium.Desktop/Views/Account/AccountDialog.axaml.cs
+@@ -10,18 +10,18 @@ namespace Scrinium.Desktop.Views.Account;
+ /// My account (UI-33): asks the API again when it opens, puts the details on the clipboard, and closes with Esc,
+ /// Close, a sign-out or the end of the session.
+ /// </summary>
+-public sealed partial class AccountWindow : Window
++public sealed partial class AccountDialog : DialogView
+ {
+   private AccountViewModel? _account;
+ 
+-  public AccountWindow()
++  public AccountDialog()
+   {
+     InitializeComponent();
+   }
+ 
+-  protected override void OnOpened(EventArgs e)
++  /// <inheritdoc />
++  public override void OnDialogOpened()
+   {
+-    base.OnOpened(e);
+     if (DataContext is AccountViewModel account)
+     {
+       _account = account;
+@@ -30,7 +30,8 @@ public sealed partial class AccountWindow : Window
+     }
+   }
+ 
+-  protected override void OnClosed(EventArgs e)
++  /// <inheritdoc />
++  public override void OnDialogClosed()
+   {
+     if (_account is not null)
+     {
+@@ -38,24 +39,12 @@ public sealed partial class AccountWindow : Window
+       _account.OnWindowClosed();
+       _account = null;
+     }
+-
+-    base.OnClosed(e);
+-  }
+-
+-  protected override void OnKeyDown(KeyEventArgs e)
+-  {
+-    base.OnKeyDown(e);
+-    if (!e.Handled && e.Key == Key.Escape)
+-    {
+-      Close();
+-      e.Handled = true;
+-    }
+   }
+ 
+   /// <summary>Puts the account's details on the clipboard (the Copy details button).</summary>
+   public async Task CopyDetailsAsync()
+   {
+-    if (DataContext is AccountViewModel { HasProfile: true } account && Clipboard is IClipboard clipboard)
++    if (DataContext is AccountViewModel { HasProfile: true } account && TopLevel.GetTopLevel(this)?.Clipboard is IClipboard clipboard)
+     {
+       await clipboard.SetTextAsync(account.DetailsText);
+       account.MarkCopied();
+diff --git a/src/Scrinium.Desktop/Views/DialogHost.cs b/src/Scrinium.Desktop/Views/DialogHost.cs
+new file mode 100644
+index 0000000..a255f43
+--- /dev/null
++++ b/src/Scrinium.Desktop/Views/DialogHost.cs
+@@ -0,0 +1,64 @@
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Input;
++using Avalonia.Layout;
++using Avalonia.Media;
++
++namespace Scrinium.Desktop.Views;
++
++/// <summary>
++/// Shows one dialog over the shell, for hosts without windows (a browser). Tab stays in the dialog, and the focus goes back
++/// to where it was when it closes.
++/// </summary>
++public sealed class DialogHost : Panel
++{
++  private DialogView? _open;
++  private IInputElement? _focusBefore;
++
++  public DialogHost()
++  {
++    IsVisible = false;
++    Background = new SolidColorBrush(Colors.Black, 0.4);
++    KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
++  }
++
++  /// <summary>Shows a dialog; an open one closes first.</summary>
++  /// <param name="view">The dialog.</param>
++  public void Show(DialogView view)
++  {
++    ArgumentNullException.ThrowIfNull(view);
++    _open?.Close();
++    _open = view;
++    _focusBefore = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
++    view.CloseRequested += OnCloseRequested;
++    Border card = new()
++    {
++      Child = view,
++      CornerRadius = new CornerRadius(8),
++      ClipToBounds = true,
++      HorizontalAlignment = HorizontalAlignment.Center,
++      VerticalAlignment = VerticalAlignment.Center,
++      Margin = new Thickness(24),
++    };
++    Children.Add(card);
++    IsVisible = true;
++    view.Focusable = true;
++    view.OnDialogOpened();
++    view.Focus();
++  }
++
++  private void OnCloseRequested(object? sender, EventArgs e)
++  {
++    if (_open is not { } view)
++    {
++      return;
++    }
++
++    _open = null;
++    view.CloseRequested -= OnCloseRequested;
++    Children.Clear();
++    IsVisible = false;
++    view.OnDialogClosed();
++    _focusBefore?.Focus();
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Views/DialogView.cs b/src/Scrinium.Desktop/Views/DialogView.cs
+new file mode 100644
+index 0000000..419c158
+--- /dev/null
++++ b/src/Scrinium.Desktop/Views/DialogView.cs
+@@ -0,0 +1,44 @@
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Input;
++
++namespace Scrinium.Desktop.Views;
++
++/// <summary>
++/// The content of a dialog: a window of its own on the desktop, an overlay in a browser (<see cref="IDialogPresenter"/>).
++/// Escape closes it.
++/// </summary>
++public abstract class DialogView : UserControl
++{
++  /// <summary>Defines the <see cref="Title"/> property.</summary>
++  public static readonly StyledProperty<string?> TitleProperty = AvaloniaProperty.Register<DialogView, string?>(nameof(Title));
++
++  /// <summary>The dialog's name: the window's title on the desktop.</summary>
++  public string? Title { get => GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
++
++  /// <summary>Raised when the dialog wants to close; the presenter takes it down.</summary>
++  public event EventHandler? CloseRequested;
++
++  /// <summary>Asks the presenter to close the dialog.</summary>
++  public void Close() => CloseRequested?.Invoke(this, EventArgs.Empty);
++
++  /// <summary>Called when the dialog is shown, with its data context set.</summary>
++  public virtual void OnDialogOpened()
++  {
++  }
++
++  /// <summary>Called when the dialog has closed, whichever way.</summary>
++  public virtual void OnDialogClosed()
++  {
++  }
++
++  protected override void OnKeyDown(KeyEventArgs e)
++  {
++    base.OnKeyDown(e);
++    if (!e.Handled && e.Key == Key.Escape)
++    {
++      Close();
++      e.Handled = true;
++    }
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Views/Help/AboutWindow.axaml b/src/Scrinium.Desktop/Views/Help/AboutDialog.axaml
+similarity index 90%
+rename from src/Scrinium.Desktop/Views/Help/AboutWindow.axaml
+rename to src/Scrinium.Desktop/Views/Help/AboutDialog.axaml
+index cdcd291..f49028a 100644
+--- a/src/Scrinium.Desktop/Views/Help/AboutWindow.axaml
++++ b/src/Scrinium.Desktop/Views/Help/AboutDialog.axaml
+@@ -1,19 +1,16 @@
+ <!-- HELP-1: About Scrinium: the version, Scrinium's own license, and the third-party notices shipped in
+      third-party/ (the list on the left, the selected text on the right). A window of its own, like the
+      keyboard shortcuts. Esc or Close closes it. Its data context is HelpViewModel. -->
+-<Window xmlns="https://github.com/avaloniaui"
++<views:DialogView xmlns="https://github.com/avaloniaui"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
++        xmlns:views="using:Scrinium.Desktop.Views"
+         xmlns:vm="using:Scrinium.Client.ViewModels"
+         xmlns:help="using:Scrinium.Client.Help"
+-        x:Class="Scrinium.Desktop.Views.Help.AboutWindow"
++        x:Class="Scrinium.Desktop.Views.Help.AboutDialog"
+         x:DataType="vm:HelpViewModel"
+         Title="About Scrinium"
+-        Icon="avares://Scrinium.Desktop/Assets/scrinium.ico"
+         Width="860"
+         Height="620"
+-        CanResize="True"
+-        ShowInTaskbar="False"
+-        WindowStartupLocation="CenterOwner"
+         Background="{DynamicResource ScWindowBackgroundBrush}">
+   <DockPanel Margin="20,18">
+     <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,14">
+@@ -53,4 +50,4 @@
+       </Border>
+     </Grid>
+   </DockPanel>
+-</Window>
++</views:DialogView>
+diff --git a/src/Scrinium.Desktop/Views/Help/AboutWindow.axaml.cs b/src/Scrinium.Desktop/Views/Help/AboutDialog.axaml.cs
+similarity index 60%
+rename from src/Scrinium.Desktop/Views/Help/AboutWindow.axaml.cs
+rename to src/Scrinium.Desktop/Views/Help/AboutDialog.axaml.cs
+index e54622d..79a1050 100644
+--- a/src/Scrinium.Desktop/Views/Help/AboutWindow.axaml.cs
++++ b/src/Scrinium.Desktop/Views/Help/AboutDialog.axaml.cs
+@@ -6,31 +6,21 @@ using Scrinium.Client.ViewModels;
+ namespace Scrinium.Desktop.Views.Help;
+ 
+ /// <summary>About Scrinium (HELP-1): the version, the license and the third-party notices, listed when it opens.</summary>
+-public sealed partial class AboutWindow : Window
++public sealed partial class AboutDialog : DialogView
+ {
+-  public AboutWindow()
++  public AboutDialog()
+   {
+     InitializeComponent();
+   }
+ 
+-  protected override void OnOpened(EventArgs e)
++  /// <inheritdoc />
++  public override void OnDialogOpened()
+   {
+-    base.OnOpened(e);
+     if (DataContext is HelpViewModel help)
+     {
+       help.LoadNoticesCommand.Execute(null);
+     }
+   }
+ 
+-  protected override void OnKeyDown(KeyEventArgs e)
+-  {
+-    base.OnKeyDown(e);
+-    if (!e.Handled && e.Key == Key.Escape)
+-    {
+-      Close();
+-      e.Handled = true;
+-    }
+-  }
+-
+   private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
+ }
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Views/Help/KeyboardShortcutsWindow.axaml b/src/Scrinium.Desktop/Views/Help/KeyboardShortcutsDialog.axaml
+similarity index 87%
+rename from src/Scrinium.Desktop/Views/Help/KeyboardShortcutsWindow.axaml
+rename to src/Scrinium.Desktop/Views/Help/KeyboardShortcutsDialog.axaml
+index 43ac79c..e646fac 100644
+--- a/src/Scrinium.Desktop/Views/Help/KeyboardShortcutsWindow.axaml
++++ b/src/Scrinium.Desktop/Views/Help/KeyboardShortcutsDialog.axaml
+@@ -1,19 +1,16 @@
+ <!-- HELP-1: the Help menu's keyboard shortcuts, by where they work. A window of its own, because a page's
+      native web view would cover a dialog drawn inside the main window. Esc or Close closes it. Its data
+      context is HelpViewModel. -->
+-<Window xmlns="https://github.com/avaloniaui"
++<views:DialogView xmlns="https://github.com/avaloniaui"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
++        xmlns:views="using:Scrinium.Desktop.Views"
+         xmlns:vm="using:Scrinium.Client.ViewModels"
+         xmlns:help="using:Scrinium.Client.Help"
+-        x:Class="Scrinium.Desktop.Views.Help.KeyboardShortcutsWindow"
++        x:Class="Scrinium.Desktop.Views.Help.KeyboardShortcutsDialog"
+         x:DataType="vm:HelpViewModel"
+         Title="Keyboard shortcuts · Scrinium"
+-        Icon="avares://Scrinium.Desktop/Assets/scrinium.ico"
+         Width="560"
+         Height="640"
+-        CanResize="True"
+-        ShowInTaskbar="False"
+-        WindowStartupLocation="CenterOwner"
+         Background="{DynamicResource ScWindowBackgroundBrush}">
+   <DockPanel Margin="20,18">
+     <TextBlock DockPanel.Dock="Top" Classes="h2" Text="Keyboard shortcuts" Margin="0,0,0,12" />
+@@ -43,4 +40,4 @@
+       </ItemsControl>
+     </ScrollViewer>
+   </DockPanel>
+-</Window>
++</views:DialogView>
+diff --git a/src/Scrinium.Desktop/Views/Help/KeyboardShortcutsWindow.axaml.cs b/src/Scrinium.Desktop/Views/Help/KeyboardShortcutsDialog.axaml.cs
+similarity index 54%
+rename from src/Scrinium.Desktop/Views/Help/KeyboardShortcutsWindow.axaml.cs
+rename to src/Scrinium.Desktop/Views/Help/KeyboardShortcutsDialog.axaml.cs
+index 4e8d966..03efb72 100644
+--- a/src/Scrinium.Desktop/Views/Help/KeyboardShortcutsWindow.axaml.cs
++++ b/src/Scrinium.Desktop/Views/Help/KeyboardShortcutsDialog.axaml.cs
+@@ -5,22 +5,12 @@ using Avalonia.Interactivity;
+ namespace Scrinium.Desktop.Views.Help;
+ 
+ /// <summary>The Help menu's keyboard shortcuts (HELP-1). Esc or Close closes it.</summary>
+-public sealed partial class KeyboardShortcutsWindow : Window
++public sealed partial class KeyboardShortcutsDialog : DialogView
+ {
+-  public KeyboardShortcutsWindow()
++  public KeyboardShortcutsDialog()
+   {
+     InitializeComponent();
+   }
+ 
+-  protected override void OnKeyDown(KeyEventArgs e)
+-  {
+-    base.OnKeyDown(e);
+-    if (!e.Handled && e.Key == Key.Escape)
+-    {
+-      Close();
+-      e.Handled = true;
+-    }
+-  }
+-
+   private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
+ }
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Views/IDialogPresenter.cs b/src/Scrinium.Desktop/Views/IDialogPresenter.cs
+new file mode 100644
+index 0000000..4e56708
+--- /dev/null
++++ b/src/Scrinium.Desktop/Views/IDialogPresenter.cs
+@@ -0,0 +1,12 @@
++using Avalonia.Controls;
++
++namespace Scrinium.Desktop.Views;
++
++/// <summary>Shows dialogs the way the host can: <see cref="WindowDialogPresenter"/> or <see cref="OverlayDialogPresenter"/>.</summary>
++public interface IDialogPresenter
++{
++  /// <summary>Shows a dialog over the window or view that <paramref name="owner"/> is in.</summary>
++  /// <param name="view">The dialog, with its data context set.</param>
++  /// <param name="owner">The control that asked for it.</param>
++  void Show(DialogView view, Control owner);
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Views/MainWindow.axaml b/src/Scrinium.Desktop/Views/MainWindow.axaml
+index 07798bc..13bbe4e 100644
+--- a/src/Scrinium.Desktop/Views/MainWindow.axaml
++++ b/src/Scrinium.Desktop/Views/MainWindow.axaml
+@@ -1,73 +1,10 @@
+-<!-- The main window: the shell (rail, top bar, status bar; UI-16) around the dock (DOCK-1), whose
+-     first tab is the search screen and whose other tabs are the open documents, or around the
+-     Processing screen (UI-20), Settings (ADMIN-1) or Preferences (PREF-1). The dock stays loaded while they show, so
+-     open pages don't reload. -->
+ <Window xmlns="https://github.com/avaloniaui"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+-        xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+-        xmlns:vm="using:Scrinium.Client.ViewModels"
+         xmlns:views="using:Scrinium.Desktop.Views"
+-        xmlns:shell="using:Scrinium.Desktop.Views.Shell"
+-        xmlns:dock="using:Dock.Avalonia.Controls"
+-        xmlns:processing="using:Scrinium.Desktop.Views.Processing"
+-        xmlns:settings="using:Scrinium.Desktop.Views.Settings"
+-        xmlns:preferences="using:Scrinium.Desktop.Views.Preferences"
+         x:Class="Scrinium.Desktop.Views.MainWindow"
+-        x:DataType="vm:MainWindowViewModel"
+         Title="Scrinium"
+         Icon="avares://Scrinium.Desktop/Assets/scrinium.ico"
+-        Width="1440"
+-        Height="900"
+-        MinWidth="1100"
+-        MinHeight="680"
+-        Background="{DynamicResource ScWindowBackgroundBrush}"
+-        Classes.hidePlanned="{Binding HidePlanned}"
+-        DragDrop.AllowDrop="True">
+-  <Panel>
+-    <DockPanel>
+-      <shell:StatusBar x:Name="StatusBarArea" DockPanel.Dock="Bottom" />
+-      <shell:NavRail x:Name="RailArea" DockPanel.Dock="Left" />
+-      <shell:TopBar x:Name="TopBarArea" DockPanel.Dock="Top" />
+-
+-      <!-- Shown only when the API can't be reached or fails. -->
+-      <Border x:Name="InfoBar"
+-              DockPanel.Dock="Top"
+-              IsVisible="{Binding HasApiProblem}"
+-              Background="{DynamicResource ScErrorSoftBrush}"
+-              Padding="16,8">
+-        <StackPanel Orientation="Horizontal" Spacing="10">
+-          <mi:MaterialIcon Kind="AlertCircleOutline" Width="18" Height="18" Foreground="{DynamicResource ScErrorBrush}" VerticalAlignment="Center" />
+-          <TextBlock x:Name="StatusText" Text="{Binding StatusText}" VerticalAlignment="Center" TextWrapping="Wrap" />
+-          <Button x:Name="CheckAgainButton"
+-                  Classes="withIcon"
+-                  views:ButtonIcon.Kind="Refresh"
+-                  Content="Check again"
+-                  Command="{Binding CheckApiCommand}" />
+-        </StackPanel>
+-      </Border>
+-
+-      <Panel>
+-        <!-- The search tab and the document tabs; the code-behind gives it its factory and layout. -->
+-        <dock:DockControl x:Name="DocumentDock" InitializeLayout="False" InitializeFactory="True" IsVisible="{Binding IsDockShown}" />
+-        <processing:ProcessingView x:Name="ProcessingArea" IsVisible="{Binding IsProcessingShown}" />
+-        <settings:SettingsView x:Name="SettingsArea" DataContext="{Binding Settings}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSettingsShown, FallbackValue=False}" />
+-        <preferences:PreferencesView x:Name="PreferencesArea" DataContext="{Binding Preferences}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsPreferencesShown, FallbackValue=False}" />
+-      </Panel>
+-    </DockPanel>
+-
+-    <!-- Shown while files are dragged over the window. Never hit-tested, so drops reach the window. -->
+-    <Border x:Name="DropOverlay"
+-            IsVisible="False"
+-            IsHitTestVisible="False"
+-            Background="{DynamicResource ScOverlayBrush}"
+-            BorderBrush="{DynamicResource ScAccentBrush}"
+-            BorderThickness="3"
+-            CornerRadius="8"
+-            Margin="8">
+-      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
+-        <mi:MaterialIcon Kind="CloudUploadOutline" Width="64" Height="64" Foreground="{DynamicResource ScAccentBrush}" />
+-        <TextBlock Classes="emptyTitle" Text="Drop to upload" />
+-      </StackPanel>
+-    </Border>
+-  </Panel>
+-</Window>
++        Width="1440" Height="900" MinWidth="1100" MinHeight="680"
++        Background="{DynamicResource ScWindowBackgroundBrush}">
++  <views:ShellView x:Name="Shell" />
++</Window>
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Views/MainWindow.axaml.cs b/src/Scrinium.Desktop/Views/MainWindow.axaml.cs
+index a6efef2..be73ceb 100644
+--- a/src/Scrinium.Desktop/Views/MainWindow.axaml.cs
++++ b/src/Scrinium.Desktop/Views/MainWindow.axaml.cs
+@@ -1,439 +1,40 @@
+-using System.ComponentModel;
+ using Avalonia;
+ using Avalonia.Controls;
+-using Avalonia.Data;
+-using Avalonia.Data.Converters;
+-using Avalonia.Input;
+-using Avalonia.Interactivity;
+-using Avalonia.Platform;
+-using Avalonia.Platform.Storage;
+-using Avalonia.Threading;
+-using Dock.Avalonia.Controls;
+-using Dock.Model.Controls;
+-using Dock.Model.Core.Events;
+-using Scrinium.Client.Preferences;
+-using Scrinium.Client.Uploads;
+-using Scrinium.Client.ViewModels;
+ using Scrinium.Desktop.Docking;
+-using Scrinium.Desktop.Storage;
+ using Scrinium.Desktop.Viewer;
+-using Scrinium.Desktop.Views.Documents;
+-using Scrinium.Desktop.Views.Search;
+ 
+ namespace Scrinium.Desktop.Views;
+ 
+ /// <summary>
+-/// The main window: the shell (navigation rail, top bar, status bar, uploads pane) around the dock
+-/// (DOCK-1), whose first tab is the search screen and whose other tabs are the open documents. Its
+-/// data context is a <see cref="MainWindowViewModel"/>, which every shell view inherits. The
+-/// code-behind builds the dock and keeps it in step with the open documents
+-/// (<see cref="DockWorkspaceSync"/>), turns drops into uploads, shows the drop overlay while files
+-/// are dragged over the window, handles the window's keys (Ctrl+K search box, Ctrl+W close,
+-/// Ctrl+Tab and Ctrl+Shift+Tab between tabs), moves the keyboard focus to the active tab, and
+-/// maximizes the window on screens smaller than its size. Floating document windows (UI-19) get the
+-/// app's icon, theme and keys, and a title ending in "· Scrinium"; Escape there (back to the search)
+-/// brings this window forward. The person's theme (PREF-1) is applied to the whole application as soon as the view
+-/// model is set, before the window shows, and again on every change.
++/// The desktop's main window: a <see cref="ShellView"/>, which holds the whole app and is also what a browser shows. The
++/// window only does what needs a window: it maximizes on screens smaller than its size, and shuts the shell down on close.
+ /// </summary>
+ public sealed partial class MainWindow : Window
+ {
+-  // The search screen, created once: the search tab shows it wherever the dock builds the tab.
+-  private readonly SearchView _searchView = new() { Name = "SearchArea" };
++  public MainWindow() => InitializeComponent();
+ 
+-  private ScriniumDockFactory? _factory;
+-  private DockWorkspaceSync? _sync;
+-  private DocumentWorkspaceViewModel? _observedWorkspace;
++  /// <inheritdoc cref="ShellView.PageSurfaces"/>
++  public IPageSurfaceFactory? PageSurfaces { get => Shell.PageSurfaces; set => Shell.PageSurfaces = value; }
+ 
+-  // The preferences whose theme the application follows (PREF-1); unsubscribed when the window closes.
+-  private LocalPreferencesService? _observedPreferences;
++  /// <inheritdoc cref="ShellView.DockFactory"/>
++  public ScriniumDockFactory? DockFactory => Shell.DockFactory;
+ 
+-  // A mouse button is held in this window or a floating one, and the focus move that waits for its
+-  // release (see FocusWhenShown).
+-  private bool _pointerPressed;
+-  private Action? _focusAfterRelease;
+-
+-  public MainWindow()
+-  {
+-    InitializeComponent();
+-    AddHandler(DragDrop.DragEnterEvent, OnDragOver);
+-    AddHandler(DragDrop.DragOverEvent, OnDragOver);
+-    AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
+-    AddHandler(DragDrop.DropEvent, OnDrop);
+-
+-    // Tunnel: the window's keys work wherever the focus is, before a focused control can take them.
+-    AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+-    TrackPointer(this);
+-  }
+-
+-  /// <summary>
+-  /// Creates the pages of the preview and the documents; <c>null</c> shows a placeholder instead (headless tests and
+-  /// live checks). Set it before the data context.
+-  /// </summary>
+-  public IPageSurfaceFactory? PageSurfaces
+-  {
+-    get => _searchView.PageSurfaces;
+-    set => _searchView.PageSurfaces = value;
+-  }
+-
+-  /// <summary>The dock's factory, or <c>null</c> before a view model is set.</summary>
+-  public ScriniumDockFactory? DockFactory => _factory;
+-
+-  /// <summary>The dock and the open documents' sync, or <c>null</c> before a view model is set.</summary>
+-  public DockWorkspaceSync? DockSync => _sync;
+-
+-  private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
+-
+-  /// <summary>
+-  /// <c>true</c> when the visible part of a list is within one viewport height of its end, which is
+-  /// when the next page is loaded.
+-  /// </summary>
+-  public static bool IsNearEnd(double offset, double viewport, double extent) =>
+-    offset + viewport >= extent - viewport;
+-
+-  /// <summary>
+-  /// <c>true</c> when a window of <paramref name="windowSize"/> doesn't fit the screen's work area
+-  /// (both in device-independent pixels), so it opens maximized instead.
+-  /// </summary>
+-  public static bool ShouldMaximize(Size windowSize, Size workArea) =>
+-    windowSize.Width > workArea.Width || windowSize.Height > workArea.Height;
+-
+-  /// <summary>The suffix of a floating window's title (UI-19).</summary>
+-  public const string FloatingTitleSuffix = " · Scrinium";
+-
+-  /// <summary>Returns a floating window's title from its active tab's title (UI-19): "Document 10423 · Scrinium".</summary>
+-  /// <param name="tabTitle">The active tab's title, or <c>null</c>/blank for none.</param>
+-  public static string FloatingWindowTitle(string? tabTitle) =>
+-    string.IsNullOrWhiteSpace(tabTitle) ? FloatingTitleSuffix[3..]
+-      : tabTitle.EndsWith(FloatingTitleSuffix, StringComparison.Ordinal) ? tabTitle
+-      : tabTitle + FloatingTitleSuffix;
+-
+-  private static readonly FuncValueConverter<string?, string> FloatingTitleConverter = new(FloatingWindowTitle);
+-
+-  /// <summary><c>true</c> for the key press that moves the focus to the search box: Ctrl+K.</summary>
+-  public static bool IsFocusSearchGesture(Key key, KeyModifiers modifiers) =>
+-    key == Key.K && modifiers == KeyModifiers.Control;
+-
+-  /// <summary>Returns what a key press does to the tabs (Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab), if anything.</summary>
+-  public static TabGesture TabGestureOf(Key key, KeyModifiers modifiers) => (key, modifiers) switch
+-  {
+-    (Key.W, KeyModifiers.Control) => TabGesture.CloseActive,
+-    (Key.F4, KeyModifiers.Control) => TabGesture.CloseActive,
+-    (Key.Tab, KeyModifiers.Control) => TabGesture.Next,
+-    (Key.Tab, KeyModifiers.Control | KeyModifiers.Shift) => TabGesture.Previous,
+-    _ => TabGesture.None,
+-  };
++  /// <inheritdoc cref="ShellView.DockSync"/>
++  public DockWorkspaceSync? DockSync => Shell.DockSync;
+ 
+   protected override void OnOpened(EventArgs e)
+   {
+     base.OnOpened(e);
+-    if (Screens.ScreenFromWindow(this) is not { } screen)
+-    {
+-      return;
+-    }
+-
+-    Size workArea = screen.WorkingArea.Size.ToSize(screen.Scaling);
+-    if (ShouldMaximize(new Size(Width, Height), workArea))
++    if (Screens.ScreenFromWindow(this) is { } screen
++      && ShellView.ShouldMaximize(new Size(Width, Height), screen.WorkingArea.Size.ToSize(screen.Scaling)))
+     {
+       WindowState = WindowState.Maximized;
+     }
+   }
+ 
+-  protected override void OnDataContextChanged(EventArgs e)
+-  {
+-    base.OnDataContextChanged(e);
+-    TearDownDock();
+-    StopFollowingTheme();
+-    if (ViewModel is { } viewModel)
+-    {
+-      FollowTheme(viewModel.PreferencesService);
+-      BuildDock(viewModel);
+-    }
+-  }
+-
+   protected override void OnClosed(EventArgs e)
+   {
+-    TearDownDock();
+-    StopFollowingTheme();
++    Shell.Shutdown();
+     base.OnClosed(e);
+   }
+-
+-  private void FollowTheme(LocalPreferencesService preferences)
+-  {
+-    _observedPreferences = preferences;
+-    preferences.Changed += OnPreferencesChanged;
+-    if (Application.Current is { } application)
+-    {
+-      AppTheme.Apply(application, preferences.Current.Theme);
+-    }
+-  }
+-
+-  private void StopFollowingTheme()
+-  {
+-    if (_observedPreferences is not null)
+-    {
+-      _observedPreferences.Changed -= OnPreferencesChanged;
+-      _observedPreferences = null;
+-    }
+-  }
+-
+-  private void OnPreferencesChanged(object? sender, LocalPreferencesChangedEventArgs e)
+-  {
+-    if (e.Current.Theme != e.Previous.Theme && Application.Current is { } application)
+-    {
+-      AppTheme.Apply(application, e.Current.Theme);
+-    }
+-  }
+-
+-  private void BuildDock(MainWindowViewModel viewModel)
+-  {
+-    _searchView.DataContext = viewModel;
+-    ScriniumDockFactory factory = new(new SearchDocument(_searchView, viewModel.Search));
+-    IRootDock layout = factory.CreateLayout();
+-    factory.InitLayout(layout);
+-    DocumentDock.Factory = factory;
+-    DocumentDock.Layout = layout;
+-    _factory = factory;
+-    factory.WindowOpened += OnFloatingWindowOpened;
+-    _sync = new DockWorkspaceSync(factory, viewModel.Documents, document => new DocumentTabView(document, viewModel.Documents, PageSurfaces));
+-    _observedWorkspace = viewModel.Documents;
+-    _observedWorkspace.PropertyChanged += OnWorkspacePropertyChanged;
+-  }
+-
+-  private void TearDownDock()
+-  {
+-    if (_observedWorkspace is not null)
+-    {
+-      _observedWorkspace.PropertyChanged -= OnWorkspacePropertyChanged;
+-      _observedWorkspace = null;
+-    }
+-
+-    _sync?.Detach();
+-    _sync = null;
+-    if (_factory is not null)
+-    {
+-      _factory.WindowOpened -= OnFloatingWindowOpened;
+-    }
+-
+-    _factory?.Search.Detach();
+-    _factory = null;
+-  }
+-
+-  private void OnWindowKeyDown(object? sender, KeyEventArgs e) => HandleShellKey(e);
+-
+-  // A floating window's keys: the same as this window's; Ctrl+K brings this window forward first.
+-  private void OnFloatingWindowKeyDown(object? sender, KeyEventArgs e)
+-  {
+-    if (IsFocusSearchGesture(e.Key, e.KeyModifiers))
+-    {
+-      Activate();
+-    }
+-
+-    HandleShellKey(e);
+-  }
+-
+-  private void HandleShellKey(KeyEventArgs e)
+-  {
+-    if (IsFocusSearchGesture(e.Key, e.KeyModifiers) && TopBarArea.FocusSearchBox())
+-    {
+-      e.Handled = true;
+-      return;
+-    }
+-
+-    if (ViewModel is not { } viewModel)
+-    {
+-      return;
+-    }
+-
+-    // Escape on the Processing screen goes back to the dock as it was (UI-20).
+-    if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && viewModel.LeaveProcessing())
+-    {
+-      e.Handled = true;
+-      return;
+-    }
+-
+-    switch (TabGestureOf(e.Key, e.KeyModifiers))
+-    {
+-      case TabGesture.CloseActive:
+-        viewModel.Documents.CloseActive();
+-        e.Handled = true;
+-        break;
+-      case TabGesture.Next:
+-        viewModel.Documents.ActivateNext();
+-        e.Handled = true;
+-        break;
+-      case TabGesture.Previous:
+-        viewModel.Documents.ActivatePrevious();
+-        e.Handled = true;
+-        break;
+-    }
+-  }
+-
+-  private static bool CanTakeDrop(MainWindowViewModel? viewModel, DragEventArgs e) =>
+-    viewModel is { CanUseDocuments: true } && e.DataTransfer.Contains(DataFormat.File);
+-
+-  private void OnDragOver(object? sender, DragEventArgs e)
+-  {
+-    bool canTake = CanTakeDrop(ViewModel, e);
+-    e.DragEffects = canTake ? DragDropEffects.Copy : DragDropEffects.None;
+-    DropOverlay.IsVisible = canTake;
+-  }
+-
+-  // Moving between controls raises a leave and then an enter in the same input pass, so the overlay
+-  // doesn't flicker; leaving the window hides it.
+-  private void OnDragLeave(object? sender, DragEventArgs e)
+-  {
+-    DropOverlay.IsVisible = false;
+-  }
+-
+-  // async void: an event handler. Failures reading a file are reported per file by the view model.
+-  private async void OnDrop(object? sender, DragEventArgs e)
+-  {
+-    DropOverlay.IsVisible = false;
+-    MainWindowViewModel? viewModel = ViewModel;
+-    if (!CanTakeDrop(viewModel, e) || viewModel is null)
+-    {
+-      e.DragEffects = DragDropEffects.None;
+-      return;
+-    }
+-
+-    e.DragEffects = DragDropEffects.Copy;
+-    IStorageItem[]? items = e.DataTransfer.TryGetFiles();
+-    IReadOnlyList<IUploadSource> sources = await StorageFileUploadSource.FromItemsAsync(items);
+-    await viewModel.Upload.UploadFilesCommand.ExecuteAsync(sources);
+-  }
+-
+-  // The active tab gets the keyboard focus, so a document's keys flip its pages and the search tab's
+-  // keys move through the results. The dock may build the tab's content later, so the focus waits
+-  // until the view is in the window.
+-  private void OnWorkspacePropertyChanged(object? sender, PropertyChangedEventArgs e)
+-  {
+-    if (e.PropertyName != nameof(DocumentWorkspaceViewModel.ActiveDocument) || _observedWorkspace is not { } workspace)
+-    {
+-      return;
+-    }
+-
+-    if (workspace.ActiveDocument is { } document)
+-    {
+-      if (_sync?.TabOf(document)?.View is DocumentTabView view)
+-      {
+-        FocusWhenShown(view, view.FocusViewer);
+-      }
+-    }
+-    else
+-    {
+-      // Escape in a floating window goes back to the search, which lives in this window.
+-      if (!IsActive && IsVisible)
+-      {
+-        Activate();
+-      }
+-
+-      FocusWhenShown(_searchView, _searchView.FocusResults);
+-    }
+-  }
+-
+-  // Dock opened a floating window (UI-19): the app's icon, theme and keys, and the app's name in its
+-  // title. The window's data context is its root dock; Dock's own title binding (the focused tab's
+-  // title) is replaced by one that adds the app's name.
+-  private void OnFloatingWindowOpened(object? sender, WindowOpenedEventArgs e)
+-  {
+-    if (e.Window?.Host is not HostWindow host)
+-    {
+-      return;
+-    }
+-
+-    host.Icon = Icon;
+-    host.RequestedThemeVariant = RequestedThemeVariant;
+-    host.Bind(TitleProperty, new Binding("FocusedDockable.Title") { Converter = FloatingTitleConverter, TargetNullValue = FloatingWindowTitle(null) });
+-    host.AddHandler(KeyDownEvent, OnFloatingWindowKeyDown, RoutingStrategies.Tunnel);
+-    TrackPointer(host);
+-    host.Closed += OnFloatingWindowClosed;
+-  }
+-
+-  private void OnFloatingWindowClosed(object? sender, EventArgs e)
+-  {
+-    if (sender is HostWindow host)
+-    {
+-      host.RemoveHandler(KeyDownEvent, OnFloatingWindowKeyDown);
+-      host.RemoveHandler(PointerPressedEvent, OnAnyPointerPressed);
+-      host.RemoveHandler(PointerReleasedEvent, OnAnyPointerReleased);
+-      host.Closed -= OnFloatingWindowClosed;
+-    }
+-  }
+-
+-  // Handled events too: a button takes its own press and release.
+-  private void TrackPointer(Window window)
+-  {
+-    window.AddHandler(PointerPressedEvent, OnAnyPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+-    window.AddHandler(PointerReleasedEvent, OnAnyPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+-  }
+-
+-  private void OnAnyPointerPressed(object? sender, PointerPressedEventArgs e)
+-  {
+-    _pointerPressed = true;
+-  }
+-
+-  // After the release has reached the clicked control (bubble), the waiting focus move runs.
+-  private void OnAnyPointerReleased(object? sender, PointerReleasedEventArgs e)
+-  {
+-    _pointerPressed = false;
+-    if (_focusAfterRelease is { } focus)
+-    {
+-      _focusAfterRelease = null;
+-      Dispatcher.UIThread.Post(focus, DispatcherPriority.Input);
+-    }
+-  }
+-
+-  // Floating windows follow this window's theme.
+-  protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+-  {
+-    base.OnPropertyChanged(change);
+-    if (change.Property == RequestedThemeVariantProperty && _factory is not null)
+-    {
+-      foreach (HostWindow host in _factory.HostWindows.OfType<HostWindow>())
+-      {
+-        host.RequestedThemeVariant = RequestedThemeVariant;
+-      }
+-    }
+-  }
+-
+-  // A click on a button in another pane (or on an inactive tab's ×) activates that tab while the
+-  // button is pressed; taking the focus away from the button then would cancel its click (UI-19). So
+-  // while a mouse button is held the focus waits for its release, and a view that has the focus by
+-  // then keeps it where it is.
+-  private void FocusWhenShown(Control view, Action focus)
+-  {
+-    void FocusUnlessWithin()
+-    {
+-      if (!view.IsKeyboardFocusWithin)
+-      {
+-        focus();
+-      }
+-    }
+-
+-    void FocusNowOrAfterRelease()
+-    {
+-      if (_pointerPressed)
+-      {
+-        _focusAfterRelease = FocusUnlessWithin;
+-      }
+-      else
+-      {
+-        FocusUnlessWithin();
+-      }
+-    }
+-
+-    if (TopLevel.GetTopLevel(view) is not null)
+-    {
+-      Dispatcher.UIThread.Post(FocusNowOrAfterRelease, DispatcherPriority.Input);
+-      return;
+-    }
+-
+-    void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
+-    {
+-      view.AttachedToVisualTree -= OnAttached;
+-      Dispatcher.UIThread.Post(FocusNowOrAfterRelease, DispatcherPriority.Input);
+-    }
+-
+-    view.AttachedToVisualTree += OnAttached;
+-  }
+ }
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Views/OverlayDialogPresenter.cs b/src/Scrinium.Desktop/Views/OverlayDialogPresenter.cs
+new file mode 100644
+index 0000000..affe589
+--- /dev/null
++++ b/src/Scrinium.Desktop/Views/OverlayDialogPresenter.cs
+@@ -0,0 +1,15 @@
++using Avalonia.Controls;
++using Avalonia.VisualTree;
++
++namespace Scrinium.Desktop.Views;
++
++/// <summary>Shows dialogs in the shell's <see cref="DialogHost"/>: a browser has no windows.</summary>
++public sealed class OverlayDialogPresenter : IDialogPresenter
++{
++  /// <inheritdoc />
++  public void Show(DialogView view, Control owner)
++  {
++    ArgumentNullException.ThrowIfNull(owner);
++    owner.FindAncestorOfType<ShellView>()?.Dialogs.Show(view);
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Views/Search/SearchView.axaml.cs b/src/Scrinium.Desktop/Views/Search/SearchView.axaml.cs
+index 6b1e99a..005b664 100644
+--- a/src/Scrinium.Desktop/Views/Search/SearchView.axaml.cs
++++ b/src/Scrinium.Desktop/Views/Search/SearchView.axaml.cs
+@@ -267,7 +267,7 @@ public sealed partial class SearchView : UserControl
+   {
+     if (e.Source is ScrollViewer scroll
+       && ViewModel is { } viewModel
+-      && MainWindow.IsNearEnd(scroll.Offset.Y, scroll.Viewport.Height, scroll.Extent.Height))
++      && ShellView.IsNearEnd(scroll.Offset.Y, scroll.Viewport.Height, scroll.Extent.Height))
+     {
+       viewModel.Search.LoadMoreCommand.Execute(null);
+     }
+diff --git a/src/Scrinium.Desktop/Views/Shell/TopBar.axaml.cs b/src/Scrinium.Desktop/Views/Shell/TopBar.axaml.cs
+index 53616b3..c00e768 100644
+--- a/src/Scrinium.Desktop/Views/Shell/TopBar.axaml.cs
++++ b/src/Scrinium.Desktop/Views/Shell/TopBar.axaml.cs
+@@ -14,7 +14,7 @@ namespace Scrinium.Desktop.Views.Shell;
+ /// <summary>
+ /// The top bar (UI-16). Its data context is the main window's view model. The code-behind moves the
+ /// focus to the search box (Ctrl+K), opens the syntax help on F1 in the search box (UI-15), and runs the
+-/// Help menu (HELP-1): its dialogs open as windows owned by the main window, and the user guide in the
++/// Help menu (HELP-1): its dialogs open through <see cref="DialogPresenter"/>, and the user guide in the
+ /// browser. The account menu (UI-33) opens "My account" the same way. The theme switch (PREF-1) shows the moon in light and the sun in dark, and a click asks for the other.
+ /// </summary>
+ public sealed partial class TopBar : UserControl
+@@ -77,32 +77,25 @@ public sealed partial class TopBar : UserControl
+     SearchHelpButton.Flyout?.ShowAt(SearchHelpButton);
+   }
+ 
+-  /// <summary>Opens the keyboard shortcuts, owned by the main window; returns the window, or <c>null</c> when it can't open.</summary>
+-  public Window? ShowKeyboardShortcuts() => ShowHelpWindow(new KeyboardShortcutsWindow());
++  /// <summary>How the dialogs open.</summary>
++  public IDialogPresenter DialogPresenter { get; set; } = new WindowDialogPresenter();
+ 
+-  /// <summary>Opens About Scrinium, owned by the main window; returns the window, or <c>null</c> when it can't open.</summary>
+-  public Window? ShowAbout() => ShowHelpWindow(new AboutWindow());
++  /// <summary>Opens the keyboard shortcuts.</summary>
++  public void ShowKeyboardShortcuts() => ShowDialog(new KeyboardShortcutsDialog(), (DataContext as MainWindowViewModel)?.Help);
+ 
+-  /// <summary>Opens "My account" (UI-33), owned by the main window; returns the window, or <c>null</c> when nobody is signed in or it can't open.</summary>
+-  public Window? ShowAccount() =>
+-    DataContext is MainWindowViewModel { IsSignedIn: true } viewModel ? ShowDialog(new AccountWindow(), viewModel.Account) : null;
++  /// <summary>Opens About Scrinium.</summary>
++  public void ShowAbout() => ShowDialog(new AboutDialog(), (DataContext as MainWindowViewModel)?.Help);
+ 
+-  private Window? ShowHelpWindow(Window dialog) =>
+-    DataContext is MainWindowViewModel viewModel ? ShowDialog(dialog, viewModel.Help) : null;
++  /// <summary>Opens My account; nothing while signed out.</summary>
++  public void ShowAccount() => ShowDialog(new AccountDialog(), DataContext is MainWindowViewModel { IsSignedIn: true } viewModel ? viewModel.Account : null);
+ 
+-  private Window? ShowDialog(Window dialog, object dataContext)
++  private void ShowDialog(DialogView view, object? dataContext)
+   {
+-    if (TopLevel.GetTopLevel(this) is not Window owner)
++    if (dataContext is not null)
+     {
+-      return null;
++      view.DataContext = dataContext;
++      DialogPresenter.Show(view, this);
+     }
+-
+-    dialog.DataContext = dataContext;
+-    dialog.RequestedThemeVariant = owner.ActualThemeVariant;
+-
+-    // Not awaited: the dialog closes on its own (Esc or Close) and returns nothing.
+-    _ = dialog.ShowDialog(owner);
+-    return dialog;
+   }
+ 
+   private void OnShortcutsClick(object? sender, RoutedEventArgs e) => ShowKeyboardShortcuts();
+diff --git a/src/Scrinium.Desktop/Views/ShellView.axaml b/src/Scrinium.Desktop/Views/ShellView.axaml
+new file mode 100644
+index 0000000..fe920b0
+--- /dev/null
++++ b/src/Scrinium.Desktop/Views/ShellView.axaml
+@@ -0,0 +1,64 @@
++<UserControl xmlns="https://github.com/avaloniaui"
++        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
++        xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
++        xmlns:vm="using:Scrinium.Client.ViewModels"
++        xmlns:views="using:Scrinium.Desktop.Views"
++        xmlns:shell="using:Scrinium.Desktop.Views.Shell"
++        xmlns:dock="using:Dock.Avalonia.Controls"
++        xmlns:processing="using:Scrinium.Desktop.Views.Processing"
++        xmlns:settings="using:Scrinium.Desktop.Views.Settings"
++        xmlns:preferences="using:Scrinium.Desktop.Views.Preferences"
++        x:Class="Scrinium.Desktop.Views.ShellView"
++        x:DataType="vm:MainWindowViewModel"
++        Background="{DynamicResource ScWindowBackgroundBrush}"
++        Classes.hidePlanned="{Binding HidePlanned}"
++        DragDrop.AllowDrop="True">
++  <Panel>
++    <DockPanel>
++      <shell:StatusBar x:Name="StatusBarArea" DockPanel.Dock="Bottom" />
++      <shell:NavRail x:Name="RailArea" DockPanel.Dock="Left" />
++      <shell:TopBar x:Name="TopBarArea" DockPanel.Dock="Top" />
++
++      <!-- Shown only when the API can't be reached or fails. -->
++      <Border x:Name="InfoBar"
++              DockPanel.Dock="Top"
++              IsVisible="{Binding HasApiProblem}"
++              Background="{DynamicResource ScErrorSoftBrush}"
++              Padding="16,8">
++        <StackPanel Orientation="Horizontal" Spacing="10">
++          <mi:MaterialIcon Kind="AlertCircleOutline" Width="18" Height="18" Foreground="{DynamicResource ScErrorBrush}" VerticalAlignment="Center" />
++          <TextBlock x:Name="StatusText" Text="{Binding StatusText}" VerticalAlignment="Center" TextWrapping="Wrap" />
++          <Button x:Name="CheckAgainButton"
++                  Classes="withIcon"
++                  views:ButtonIcon.Kind="Refresh"
++                  Content="Check again"
++                  Command="{Binding CheckApiCommand}" />
++        </StackPanel>
++      </Border>
++
++      <Panel>
++        <!-- The search tab and the document tabs; the code-behind gives it its factory and layout. -->
++        <dock:DockControl x:Name="DocumentDock" InitializeLayout="False" InitializeFactory="True" IsVisible="{Binding IsDockShown}" />
++        <processing:ProcessingView x:Name="ProcessingArea" IsVisible="{Binding IsProcessingShown}" />
++        <settings:SettingsView x:Name="SettingsArea" DataContext="{Binding Settings}" IsVisible="{Binding $parent[views:ShellView].((vm:MainWindowViewModel)DataContext).IsSettingsShown, FallbackValue=False}" />
++        <preferences:PreferencesView x:Name="PreferencesArea" DataContext="{Binding Preferences}" IsVisible="{Binding $parent[views:ShellView].((vm:MainWindowViewModel)DataContext).IsPreferencesShown, FallbackValue=False}" />
++      </Panel>
++    </DockPanel>
++
++    <!-- Shown while files are dragged over the window. Never hit-tested, so drops reach the window. -->
++    <Border x:Name="DropOverlay"
++            IsVisible="False"
++            IsHitTestVisible="False"
++            Background="{DynamicResource ScOverlayBrush}"
++            BorderBrush="{DynamicResource ScAccentBrush}"
++            BorderThickness="3"
++            CornerRadius="8"
++            Margin="8">
++      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
++        <mi:MaterialIcon Kind="CloudUploadOutline" Width="64" Height="64" Foreground="{DynamicResource ScAccentBrush}" />
++        <TextBlock Classes="emptyTitle" Text="Drop to upload" />
++      </StackPanel>
++    </Border>
++    <views:DialogHost x:Name="Dialogs" />
++  </Panel>
++</UserControl>
+diff --git a/src/Scrinium.Desktop/Views/ShellView.axaml.cs b/src/Scrinium.Desktop/Views/ShellView.axaml.cs
+new file mode 100644
+index 0000000..4c5de0a
+--- /dev/null
++++ b/src/Scrinium.Desktop/Views/ShellView.axaml.cs
+@@ -0,0 +1,434 @@
++using System.ComponentModel;
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Data;
++using Avalonia.Data.Converters;
++using Avalonia.Input;
++using Avalonia.Interactivity;
++using Avalonia.Platform;
++using Avalonia.Platform.Storage;
++using Avalonia.Threading;
++using Dock.Avalonia.Controls;
++using Dock.Model.Controls;
++using Dock.Model.Core.Events;
++using Scrinium.Client.Preferences;
++using Scrinium.Client.Uploads;
++using Scrinium.Client.ViewModels;
++using Scrinium.Desktop.Docking;
++using Scrinium.Desktop.Storage;
++using Scrinium.Desktop.Viewer;
++using Scrinium.Desktop.Views.Documents;
++using Scrinium.Desktop.Views.Search;
++
++namespace Scrinium.Desktop.Views;
++
++/// <summary>
++/// The whole app in one view, for the desktop's <see cref="MainWindow"/> and for a browser: the shell (navigation rail,
++/// top bar, status bar, uploads pane) around the dock (DOCK-1), whose first tab is the search screen and whose other tabs
++/// are the open documents. Its data context is a <see cref="MainWindowViewModel"/>, which every shell view inherits. The
++/// code-behind builds the dock and keeps it in step with the open documents (<see cref="DockWorkspaceSync"/>), turns drops
++/// into uploads, shows the drop overlay while files are dragged over the window, handles the window's keys (Ctrl+K search
++/// box, Ctrl+W close, Ctrl+Tab and Ctrl+Shift+Tab between tabs; a browser keeps the last three for itself, so Alt+W,
++/// Alt+PageDown and Alt+PageUp do the same), and moves the keyboard focus to the active tab. Floating document windows
++/// (UI-19) get the app's icon, theme and keys, and a title ending in "· Scrinium"; Escape there (back to the search)
++/// brings this window forward. The person's theme (PREF-1) is applied to the whole application as soon as the view
++/// model is set, before the window shows, and again on every change.
++/// </summary>
++public sealed partial class ShellView : UserControl
++{
++  // The search screen, created once: the search tab shows it wherever the dock builds the tab.
++  private readonly SearchView _searchView = new() { Name = "SearchArea" };
++
++  private ScriniumDockFactory? _factory;
++  private DockWorkspaceSync? _sync;
++  private DocumentWorkspaceViewModel? _observedWorkspace;
++
++  // The preferences whose theme the application follows (PREF-1); unsubscribed when the window closes.
++  private LocalPreferencesService? _observedPreferences;
++
++  // A mouse button is held in this window or a floating one, and the focus move that waits for its
++  // release (see FocusWhenShown).
++  private bool _pointerPressed;
++  private Action? _focusAfterRelease;
++
++  public ShellView()
++  {
++    InitializeComponent();
++    AddHandler(DragDrop.DragEnterEvent, OnDragOver);
++    AddHandler(DragDrop.DragOverEvent, OnDragOver);
++    AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
++    AddHandler(DragDrop.DropEvent, OnDrop);
++
++    // Tunnel: the window's keys work wherever the focus is, before a focused control can take them.
++    TrackPointer(this);
++  }
++
++  /// <summary>The dock's factory, or <c>null</c> before a view model is set.</summary>
++  public ScriniumDockFactory? DockFactory => _factory;
++
++  /// <summary>The dock and the open documents' sync, or <c>null</c> before a view model is set.</summary>
++  public DockWorkspaceSync? DockSync => _sync;
++
++  /// <summary>
++  /// Creates the pages of the preview and the documents; <c>null</c> shows a placeholder instead (headless tests and
++  /// live checks). Set it before the data context.
++  /// </summary>
++  public IPageSurfaceFactory? PageSurfaces
++  {
++    get => _searchView.PageSurfaces;
++    set => _searchView.PageSurfaces = value;
++  }
++
++  /// <summary>How the top bar's dialogs open: windows on the desktop, an overlay in a browser.</summary>
++  public IDialogPresenter DialogPresenter
++  {
++    get => TopBarArea.DialogPresenter;
++    set => TopBarArea.DialogPresenter = value;
++  }
++
++  private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
++
++  /// <summary>
++  /// <c>true</c> when the visible part of a list is within one viewport height of its end, which is
++  /// when the next page is loaded.
++  /// </summary>
++  public static bool IsNearEnd(double offset, double viewport, double extent) =>
++    offset + viewport >= extent - viewport;
++
++  /// <summary>
++  /// <c>true</c> when a window of <paramref name="windowSize"/> doesn't fit the screen's work area
++  /// (both in device-independent pixels), so it opens maximized instead.
++  /// </summary>
++  public static bool ShouldMaximize(Size windowSize, Size workArea) =>
++    windowSize.Width > workArea.Width || windowSize.Height > workArea.Height;
++
++  /// <summary>The suffix of a floating window's title (UI-19).</summary>
++  public const string FloatingTitleSuffix = " · Scrinium";
++
++  /// <summary>Returns a floating window's title from its active tab's title (UI-19): "Document 10423 · Scrinium".</summary>
++  /// <param name="tabTitle">The active tab's title, or <c>null</c>/blank for none.</param>
++  public static string FloatingWindowTitle(string? tabTitle) =>
++    string.IsNullOrWhiteSpace(tabTitle) ? FloatingTitleSuffix[3..]
++      : tabTitle.EndsWith(FloatingTitleSuffix, StringComparison.Ordinal) ? tabTitle
++      : tabTitle + FloatingTitleSuffix;
++
++  private static readonly FuncValueConverter<string?, string> FloatingTitleConverter = new(FloatingWindowTitle);
++
++  /// <summary><c>true</c> for the key press that moves the focus to the search box: Ctrl+K.</summary>
++  public static bool IsFocusSearchGesture(Key key, KeyModifiers modifiers) =>
++    key == Key.K && modifiers == KeyModifiers.Control;
++
++  /// <summary>Returns what a key press does to the tabs (Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab and their Alt twins), if anything.</summary>
++  public static TabGesture TabGestureOf(Key key, KeyModifiers modifiers) => (key, modifiers) switch
++  {
++    (Key.W, KeyModifiers.Control) => TabGesture.CloseActive,
++    (Key.F4, KeyModifiers.Control) => TabGesture.CloseActive,
++    (Key.W, KeyModifiers.Alt) => TabGesture.CloseActive,
++    (Key.PageDown, KeyModifiers.Alt) => TabGesture.Next,
++    (Key.PageUp, KeyModifiers.Alt) => TabGesture.Previous,
++    (Key.Tab, KeyModifiers.Control) => TabGesture.Next,
++    (Key.Tab, KeyModifiers.Control | KeyModifiers.Shift) => TabGesture.Previous,
++    _ => TabGesture.None,
++  };
++
++  // On the top level, not on this view: with nothing focused the key goes to the top level only.
++  protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
++  {
++    base.OnAttachedToVisualTree(e);
++    TopLevel.GetTopLevel(this)?.AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
++  }
++
++  protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
++  {
++    TopLevel.GetTopLevel(this)?.RemoveHandler(KeyDownEvent, OnWindowKeyDown);
++    base.OnDetachedFromVisualTree(e);
++  }
++
++  protected override void OnDataContextChanged(EventArgs e)
++  {
++    base.OnDataContextChanged(e);
++    TearDownDock();
++    StopFollowingTheme();
++    if (ViewModel is { } viewModel)
++    {
++      FollowTheme(viewModel.PreferencesService);
++      BuildDock(viewModel);
++    }
++  }
++
++  /// <summary>Frees the dock and stops following the preferences; the desktop window calls it when it closes.</summary>
++  public void Shutdown()
++  {
++    TearDownDock();
++    StopFollowingTheme();
++  }
++
++  // The window around the shell on the desktop; null in a browser, which has none.
++  private Window? OwnerWindow => TopLevel.GetTopLevel(this) as Window;
++
++  private void FollowTheme(LocalPreferencesService preferences)
++  {
++    _observedPreferences = preferences;
++    preferences.Changed += OnPreferencesChanged;
++    if (Application.Current is { } application)
++    {
++      AppTheme.Apply(application, preferences.Current.Theme);
++    }
++  }
++
++  private void StopFollowingTheme()
++  {
++    if (_observedPreferences is not null)
++    {
++      _observedPreferences.Changed -= OnPreferencesChanged;
++      _observedPreferences = null;
++    }
++  }
++
++  private void OnPreferencesChanged(object? sender, LocalPreferencesChangedEventArgs e)
++  {
++    if (e.Current.Theme != e.Previous.Theme && Application.Current is { } application)
++    {
++      AppTheme.Apply(application, e.Current.Theme);
++    }
++  }
++
++  private void BuildDock(MainWindowViewModel viewModel)
++  {
++    _searchView.DataContext = viewModel;
++    ScriniumDockFactory factory = new(new SearchDocument(_searchView, viewModel.Search));
++    IRootDock layout = factory.CreateLayout();
++    factory.InitLayout(layout);
++    DocumentDock.Factory = factory;
++    DocumentDock.Layout = layout;
++    _factory = factory;
++    factory.WindowOpened += OnFloatingWindowOpened;
++    _sync = new DockWorkspaceSync(factory, viewModel.Documents, document => new DocumentTabView(document, viewModel.Documents, PageSurfaces));
++    _observedWorkspace = viewModel.Documents;
++    _observedWorkspace.PropertyChanged += OnWorkspacePropertyChanged;
++  }
++
++  private void TearDownDock()
++  {
++    if (_observedWorkspace is not null)
++    {
++      _observedWorkspace.PropertyChanged -= OnWorkspacePropertyChanged;
++      _observedWorkspace = null;
++    }
++
++    _sync?.Detach();
++    _sync = null;
++    if (_factory is not null)
++    {
++      _factory.WindowOpened -= OnFloatingWindowOpened;
++    }
++
++    _factory?.Search.Detach();
++    _factory = null;
++  }
++
++  private void OnWindowKeyDown(object? sender, KeyEventArgs e) => HandleShellKey(e);
++
++  // A floating window's keys: the same as this window's; Ctrl+K brings this window forward first.
++  private void OnFloatingWindowKeyDown(object? sender, KeyEventArgs e)
++  {
++    if (IsFocusSearchGesture(e.Key, e.KeyModifiers))
++    {
++      OwnerWindow?.Activate();
++    }
++
++    HandleShellKey(e);
++  }
++
++  private void HandleShellKey(KeyEventArgs e)
++  {
++    if (IsFocusSearchGesture(e.Key, e.KeyModifiers) && TopBarArea.FocusSearchBox())
++    {
++      e.Handled = true;
++      return;
++    }
++
++    if (ViewModel is not { } viewModel)
++    {
++      return;
++    }
++
++    // Escape on the Processing screen goes back to the dock as it was (UI-20).
++    if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && viewModel.LeaveProcessing())
++    {
++      e.Handled = true;
++      return;
++    }
++
++    switch (TabGestureOf(e.Key, e.KeyModifiers))
++    {
++      case TabGesture.CloseActive:
++        viewModel.Documents.CloseActive();
++        e.Handled = true;
++        break;
++      case TabGesture.Next:
++        viewModel.Documents.ActivateNext();
++        e.Handled = true;
++        break;
++      case TabGesture.Previous:
++        viewModel.Documents.ActivatePrevious();
++        e.Handled = true;
++        break;
++    }
++  }
++
++  private static bool CanTakeDrop(MainWindowViewModel? viewModel, DragEventArgs e) =>
++    viewModel is { CanUseDocuments: true } && e.DataTransfer.Contains(DataFormat.File);
++
++  private void OnDragOver(object? sender, DragEventArgs e)
++  {
++    bool canTake = CanTakeDrop(ViewModel, e);
++    e.DragEffects = canTake ? DragDropEffects.Copy : DragDropEffects.None;
++    DropOverlay.IsVisible = canTake;
++  }
++
++  // Moving between controls raises a leave and then an enter in the same input pass, so the overlay
++  // doesn't flicker; leaving the window hides it.
++  private void OnDragLeave(object? sender, DragEventArgs e)
++  {
++    DropOverlay.IsVisible = false;
++  }
++
++  // async void: an event handler. Failures reading a file are reported per file by the view model.
++  private async void OnDrop(object? sender, DragEventArgs e)
++  {
++    DropOverlay.IsVisible = false;
++    MainWindowViewModel? viewModel = ViewModel;
++    if (!CanTakeDrop(viewModel, e) || viewModel is null)
++    {
++      e.DragEffects = DragDropEffects.None;
++      return;
++    }
++
++    e.DragEffects = DragDropEffects.Copy;
++    IStorageItem[]? items = e.DataTransfer.TryGetFiles();
++    IReadOnlyList<IUploadSource> sources = await StorageFileUploadSource.FromItemsAsync(items);
++    await viewModel.Upload.UploadFilesCommand.ExecuteAsync(sources);
++  }
++
++  // The active tab gets the keyboard focus, so a document's keys flip its pages and the search tab's
++  // keys move through the results. The dock may build the tab's content later, so the focus waits
++  // until the view is in the window.
++  private void OnWorkspacePropertyChanged(object? sender, PropertyChangedEventArgs e)
++  {
++    if (e.PropertyName != nameof(DocumentWorkspaceViewModel.ActiveDocument) || _observedWorkspace is not { } workspace)
++    {
++      return;
++    }
++
++    if (workspace.ActiveDocument is { } document)
++    {
++      if (_sync?.TabOf(document)?.View is DocumentTabView view)
++      {
++        FocusWhenShown(view, view.FocusViewer);
++      }
++    }
++    else
++    {
++      // Escape in a floating window goes back to the search, which lives in this window.
++      if (OwnerWindow is { IsActive: false, IsVisible: true } window)
++      {
++        window.Activate();
++      }
++
++      FocusWhenShown(_searchView, _searchView.FocusResults);
++    }
++  }
++
++  // Dock opened a floating window (UI-19): the app's icon, theme and keys, and the app's name in its
++  // title. The window's data context is its root dock; Dock's own title binding (the focused tab's
++  // title) is replaced by one that adds the app's name.
++  private void OnFloatingWindowOpened(object? sender, WindowOpenedEventArgs e)
++  {
++    if (e.Window?.Host is not HostWindow host)
++    {
++      return;
++    }
++
++    host.Icon = OwnerWindow?.Icon;
++    host.Bind(Window.TitleProperty, new Binding("FocusedDockable.Title") { Converter = FloatingTitleConverter, TargetNullValue = FloatingWindowTitle(null) });
++    host.AddHandler(KeyDownEvent, OnFloatingWindowKeyDown, RoutingStrategies.Tunnel);
++    TrackPointer(host);
++    host.Closed += OnFloatingWindowClosed;
++  }
++
++  private void OnFloatingWindowClosed(object? sender, EventArgs e)
++  {
++    if (sender is HostWindow host)
++    {
++      host.RemoveHandler(KeyDownEvent, OnFloatingWindowKeyDown);
++      host.RemoveHandler(PointerPressedEvent, OnAnyPointerPressed);
++      host.RemoveHandler(PointerReleasedEvent, OnAnyPointerReleased);
++      host.Closed -= OnFloatingWindowClosed;
++    }
++  }
++
++  // Handled events too: a button takes its own press and release.
++  private void TrackPointer(InputElement window)
++  {
++    window.AddHandler(PointerPressedEvent, OnAnyPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
++    window.AddHandler(PointerReleasedEvent, OnAnyPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
++  }
++
++  private void OnAnyPointerPressed(object? sender, PointerPressedEventArgs e)
++  {
++    _pointerPressed = true;
++  }
++
++  // After the release has reached the clicked control (bubble), the waiting focus move runs.
++  private void OnAnyPointerReleased(object? sender, PointerReleasedEventArgs e)
++  {
++    _pointerPressed = false;
++    if (_focusAfterRelease is { } focus)
++    {
++      _focusAfterRelease = null;
++      Dispatcher.UIThread.Post(focus, DispatcherPriority.Input);
++    }
++  }
++
++  // A click on a button in another pane (or on an inactive tab's ×) activates that tab while the
++  // button is pressed; taking the focus away from the button then would cancel its click (UI-19). So
++  // while a mouse button is held the focus waits for its release, and a view that has the focus by
++  // then keeps it where it is.
++  private void FocusWhenShown(Control view, Action focus)
++  {
++    void FocusUnlessWithin()
++    {
++      if (!view.IsKeyboardFocusWithin)
++      {
++        focus();
++      }
++    }
++
++    void FocusNowOrAfterRelease()
++    {
++      if (_pointerPressed)
++      {
++        _focusAfterRelease = FocusUnlessWithin;
++      }
++      else
++      {
++        FocusUnlessWithin();
++      }
++    }
++
++    if (TopLevel.GetTopLevel(view) is not null)
++    {
++      Dispatcher.UIThread.Post(FocusNowOrAfterRelease, DispatcherPriority.Input);
++      return;
++    }
++
++    void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
++    {
++      view.AttachedToVisualTree -= OnAttached;
++      Dispatcher.UIThread.Post(FocusNowOrAfterRelease, DispatcherPriority.Input);
++    }
++
++    view.AttachedToVisualTree += OnAttached;
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Views/TabGesture.cs b/src/Scrinium.Desktop/Views/TabGesture.cs
+index ea655ed..7c7e0d8 100644
+--- a/src/Scrinium.Desktop/Views/TabGesture.cs
++++ b/src/Scrinium.Desktop/Views/TabGesture.cs
+@@ -1,17 +1,17 @@
+ namespace Scrinium.Desktop.Views;
+ 
+-/// <summary>What a key press does to the tabs (DOCK-1); see <see cref="MainWindow.TabGestureOf"/>.</summary>
++/// <summary>What a key press does to the tabs (DOCK-1); see <see cref="ShellView.TabGestureOf"/>.</summary>
+ public enum TabGesture
+ {
+   /// <summary>The key press does nothing to the tabs.</summary>
+   None,
+ 
+-  /// <summary>Close the active document (Ctrl+W, Ctrl+F4).</summary>
++  /// <summary>Close the active document (Ctrl+W, Ctrl+F4, Alt+W).</summary>
+   CloseActive,
+ 
+-  /// <summary>Activate the next tab (Ctrl+Tab).</summary>
++  /// <summary>Activate the next tab (Ctrl+Tab, Alt+PageDown).</summary>
+   Next,
+ 
+-  /// <summary>Activate the previous tab (Ctrl+Shift+Tab).</summary>
++  /// <summary>Activate the previous tab (Ctrl+Shift+Tab, Alt+PageUp).</summary>
+   Previous,
+ }
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Views/WindowDialogPresenter.cs b/src/Scrinium.Desktop/Views/WindowDialogPresenter.cs
+new file mode 100644
+index 0000000..c99bcd0
+--- /dev/null
++++ b/src/Scrinium.Desktop/Views/WindowDialogPresenter.cs
+@@ -0,0 +1,42 @@
++using Avalonia.Controls;
++using Avalonia.Input;
++
++namespace Scrinium.Desktop.Views;
++
++/// <summary>Shows each dialog as a modal window owned by the owner's window (the desktop).</summary>
++public sealed class WindowDialogPresenter : IDialogPresenter
++{
++  /// <inheritdoc />
++  public void Show(DialogView view, Control owner)
++  {
++    ArgumentNullException.ThrowIfNull(view);
++    if (TopLevel.GetTopLevel(owner) is not Window window)
++    {
++      return;
++    }
++
++    Window dialog = new()
++    {
++      Title = view.Title,
++      Icon = window.Icon,
++      Content = view,
++      SizeToContent = SizeToContent.WidthAndHeight,
++      WindowStartupLocation = WindowStartupLocation.CenterOwner,
++      ShowInTaskbar = false,
++      RequestedThemeVariant = window.ActualThemeVariant,
++    };
++    view.CloseRequested += (_, _) => dialog.Close();
++    // On the window: with nothing focused in the dialog, Escape goes to the window only.
++    dialog.KeyDown += (_, e) =>
++    {
++      if (!e.Handled && e.Key == Key.Escape)
++      {
++        view.Close();
++        e.Handled = true;
++      }
++    };
++    dialog.Opened += (_, _) => view.OnDialogOpened();
++    dialog.Closed += (_, _) => view.OnDialogClosed();
++    _ = dialog.ShowDialog(window);
++  }
++}
+\ No newline at end of file
+diff --git a/tests/Scrinium.Desktop.Tests/MainWindowTests.Account.cs b/tests/Scrinium.Desktop.Tests/MainWindowTests.Account.cs
+index 6bbbd32..1d8f768 100644
+--- a/tests/Scrinium.Desktop.Tests/MainWindowTests.Account.cs
++++ b/tests/Scrinium.Desktop.Tests/MainWindowTests.Account.cs
+@@ -80,7 +80,7 @@ public sealed partial class MainWindowTests
+     (MainWindow window, MainWindowViewModel viewModel) = Show(AccountApi(Jane()).Object, SignedInFlow(), accountClock: new FakeTimeProvider(AccessCheckedAt));
+     try
+     {
+-      AccountWindow dialog = await OpenAccountAsync(window, viewModel);
++      Window dialog = await OpenAccountAsync(window, viewModel);
+ 
+       Assert.Equal("Jane Doe", Named<TextBlock>(dialog, "AccountName").Text);
+       Assert.Equal("jane@example.com", Named<TextBlock>(dialog, "AccountEmail").Text);
+@@ -115,7 +115,7 @@ public sealed partial class MainWindowTests
+     (MainWindow window, MainWindowViewModel viewModel) = Show(AccountApi(loner).Object, SignedInFlow());
+     try
+     {
+-      AccountWindow dialog = await OpenAccountAsync(window, viewModel);
++      Window dialog = await OpenAccountAsync(window, viewModel);
+ 
+       Assert.Equal("You aren't in any groups.", Named<TextBlock>(dialog, "AccountNoGroups").Text);
+       Assert.True(Named<TextBlock>(dialog, "AccountNoGroups").IsEffectivelyVisible);
+@@ -142,7 +142,7 @@ public sealed partial class MainWindowTests
+     (MainWindow window, MainWindowViewModel viewModel) = Show(AccountApi(busy).Object, SignedInFlow());
+     try
+     {
+-      AccountWindow dialog = await OpenAccountAsync(window, viewModel);
++      Window dialog = await OpenAccountAsync(window, viewModel);
+ 
+       ScrollViewer scroll = Named<ItemsControl>(dialog, "AccountGroups").FindAncestorOfType<ScrollViewer>() ?? throw new InvalidOperationException("The content doesn't scroll.");
+       Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+@@ -162,7 +162,7 @@ public sealed partial class MainWindowTests
+     (MainWindow window, MainWindowViewModel viewModel) = Show(AccountApi(Jane()).Object, SignedInFlow());
+     try
+     {
+-      AccountWindow dialog = await OpenAccountAsync(window, viewModel);
++      Window dialog = await OpenAccountAsync(window, viewModel);
+       IClipboard clipboard = dialog.Clipboard ?? throw new InvalidOperationException("The headless window has no clipboard.");
+ 
+       Click(dialog, Named<Button>(dialog, "CopyAccountButton"));
+@@ -186,7 +186,7 @@ public sealed partial class MainWindowTests
+     (MainWindow window, MainWindowViewModel viewModel) = Show(AccountApi(Jane()).Object, SignedInFlow());
+     try
+     {
+-      AccountWindow dialog = await OpenAccountAsync(window, viewModel);
++      Window dialog = await OpenAccountAsync(window, viewModel);
+ 
+       Click(dialog, Named<Button>(dialog, "RefreshAccessButton"));
+       await WaitForAsync(() => viewModel.Account.HasError);
+@@ -212,7 +212,7 @@ public sealed partial class MainWindowTests
+     (MainWindow window, MainWindowViewModel viewModel) = Show(AccountApi(Jane()).Object, flow.Object, tokenClient: tokens.Object);
+     try
+     {
+-      AccountWindow dialog = await OpenAccountAsync(window, viewModel);
++      Window dialog = await OpenAccountAsync(window, viewModel);
+ 
+       Click(dialog, Named<Button>(dialog, "RefreshAccessButton"));
+       await WaitForAsync(() => window.OwnedWindows.Count == 0);
+@@ -245,11 +245,11 @@ public sealed partial class MainWindowTests
+     return apiClient;
+   }
+ 
+-  private static async Task<AccountWindow> OpenAccountAsync(MainWindow window, MainWindowViewModel viewModel)
++  private static async Task<Window> OpenAccountAsync(MainWindow window, MainWindowViewModel viewModel)
+   {
+     await viewModel.SignInCommand.ExecuteAsync(null);
+     ClickAccountItem(window, "AccountDetailsItem");
+-    AccountWindow dialog = Assert.IsType<AccountWindow>(Assert.Single(window.OwnedWindows));
++    Window dialog = DialogOf<AccountDialog>(window);
+     await WaitForAsync(() => viewModel.Account.HasProfile);
+     return dialog;
+   }
+diff --git a/tests/Scrinium.Desktop.Tests/MainWindowTests.Docking.cs b/tests/Scrinium.Desktop.Tests/MainWindowTests.Docking.cs
+index c3ba66b..690a64e 100644
+--- a/tests/Scrinium.Desktop.Tests/MainWindowTests.Docking.cs
++++ b/tests/Scrinium.Desktop.Tests/MainWindowTests.Docking.cs
+@@ -406,12 +406,16 @@ public sealed partial class MainWindowTests
+   [InlineData(Key.F4, KeyModifiers.Control, TabGesture.CloseActive)]
+   [InlineData(Key.Tab, KeyModifiers.Control, TabGesture.Next)]
+   [InlineData(Key.Tab, KeyModifiers.Control | KeyModifiers.Shift, TabGesture.Previous)]
++  [InlineData(Key.W, KeyModifiers.Alt, TabGesture.CloseActive)]
++  [InlineData(Key.PageDown, KeyModifiers.Alt, TabGesture.Next)]
++  [InlineData(Key.PageUp, KeyModifiers.Alt, TabGesture.Previous)]
++  [InlineData(Key.PageDown, KeyModifiers.None, TabGesture.None)]
+   [InlineData(Key.W, KeyModifiers.None, TabGesture.None)]
+   [InlineData(Key.Tab, KeyModifiers.None, TabGesture.None)]
+   [InlineData(Key.W, KeyModifiers.Control | KeyModifiers.Shift, TabGesture.None)]
+   public void TabGestureOf_Keys_MapsOnlyTheTabShortcuts(Key key, KeyModifiers modifiers, TabGesture expected)
+   {
+-    Assert.Equal(expected, MainWindow.TabGestureOf(key, modifiers));
++    Assert.Equal(expected, ShellView.TabGestureOf(key, modifiers));
+   }
+ 
+   // The active document; fails the test when the search tab is active.
+diff --git a/tests/Scrinium.Desktop.Tests/MainWindowTests.Help.cs b/tests/Scrinium.Desktop.Tests/MainWindowTests.Help.cs
+index c00ac0f..b768af9 100644
+--- a/tests/Scrinium.Desktop.Tests/MainWindowTests.Help.cs
++++ b/tests/Scrinium.Desktop.Tests/MainWindowTests.Help.cs
+@@ -75,7 +75,7 @@ public sealed partial class MainWindowTests
+ 
+       ClickMenuItem(window, "HelpShortcutsItem");
+ 
+-      KeyboardShortcutsWindow dialog = Assert.IsType<KeyboardShortcutsWindow>(Assert.Single(window.OwnedWindows));
++      Window dialog = DialogOf<KeyboardShortcutsDialog>(window);
+       List<string?> texts = TextsIn(dialog);
+       Assert.All(KeyboardShortcuts.Groups, g => Assert.Contains(g.Title, texts));
+       Assert.Contains("Go to the search box", texts);
+@@ -108,7 +108,7 @@ public sealed partial class MainWindowTests
+ 
+       ClickMenuItem(window, "HelpAboutItem");
+ 
+-      AboutWindow dialog = Assert.IsType<AboutWindow>(Assert.Single(window.OwnedWindows));
++      Window dialog = DialogOf<AboutDialog>(window);
+       await WaitForAsync(() => NamedControlFinder.Find<SelectableTextBlock>(dialog, "NoticeTextBlock").Text == "Third-party software overview");
+       Assert.Equal("Version 1.0.0 (abc1234)", NamedControlFinder.Find<TextBlock>(dialog, "AboutVersionText").Text);
+       Assert.Equal(HelpViewModel.LicenseText, NamedControlFinder.Find<TextBlock>(dialog, "AboutLicenseText").Text);
+@@ -154,11 +154,14 @@ public sealed partial class MainWindowTests
+   [Fact]
+   public void KeyboardShortcuts_ListedGestures_AreHandledByTheApp()
+   {
+-    Assert.True(MainWindow.IsFocusSearchGesture(Key.K, KeyModifiers.Control));
+-    Assert.Equal(TabGesture.Next, MainWindow.TabGestureOf(Key.Tab, KeyModifiers.Control));
+-    Assert.Equal(TabGesture.Previous, MainWindow.TabGestureOf(Key.Tab, KeyModifiers.Control | KeyModifiers.Shift));
+-    Assert.Equal(TabGesture.CloseActive, MainWindow.TabGestureOf(Key.W, KeyModifiers.Control));
+-    Assert.Equal(TabGesture.CloseActive, MainWindow.TabGestureOf(Key.F4, KeyModifiers.Control));
++    Assert.True(ShellView.IsFocusSearchGesture(Key.K, KeyModifiers.Control));
++    Assert.Equal(TabGesture.Next, ShellView.TabGestureOf(Key.Tab, KeyModifiers.Control));
++    Assert.Equal(TabGesture.Previous, ShellView.TabGestureOf(Key.Tab, KeyModifiers.Control | KeyModifiers.Shift));
++    Assert.Equal(TabGesture.CloseActive, ShellView.TabGestureOf(Key.W, KeyModifiers.Control));
++    Assert.Equal(TabGesture.CloseActive, ShellView.TabGestureOf(Key.F4, KeyModifiers.Control));
++    Assert.Equal(TabGesture.CloseActive, ShellView.TabGestureOf(Key.W, KeyModifiers.Alt));
++    Assert.Equal(TabGesture.Next, ShellView.TabGestureOf(Key.PageDown, KeyModifiers.Alt));
++    Assert.Equal(TabGesture.Previous, ShellView.TabGestureOf(Key.PageUp, KeyModifiers.Alt));
+     Assert.Equal(ViewerKeyAction.Previous, ViewerKeys.FromKey(Key.Left));
+     Assert.Equal(ViewerKeyAction.Previous, ViewerKeys.FromKey(Key.PageUp));
+     Assert.Equal(ViewerKeyAction.Next, ViewerKeys.FromKey(Key.Right));
+diff --git a/tests/Scrinium.Desktop.Tests/MainWindowTests.Preferences.cs b/tests/Scrinium.Desktop.Tests/MainWindowTests.Preferences.cs
+index fbeb920..cc71e33 100644
+--- a/tests/Scrinium.Desktop.Tests/MainWindowTests.Preferences.cs
++++ b/tests/Scrinium.Desktop.Tests/MainWindowTests.Preferences.cs
+@@ -104,7 +104,8 @@ public sealed partial class MainWindowTests
+       Assert.Equal(ThemePreference.Dark, viewModel.PreferencesService.Current.Theme);
+       Assert.Equal(ThemeVariant.Dark, Application.Current!.RequestedThemeVariant); // The headless app is always there.
+       Assert.Equal(ThemeVariant.Dark, window.ActualThemeVariant);
+-      Window dialog = Find<TopBar>(window, "TopBarArea").ShowKeyboardShortcuts() ?? throw new InvalidOperationException("No dialog.");
++      Find<TopBar>(window, "TopBarArea").ShowKeyboardShortcuts();
++      Window dialog = Assert.Single(window.OwnedWindows);
+       Dispatcher.UIThread.RunJobs();
+       Assert.Equal(ThemeVariant.Dark, dialog.ActualThemeVariant);
+       dialog.Close();
+diff --git a/tests/Scrinium.Desktop.Tests/MainWindowTests.cs b/tests/Scrinium.Desktop.Tests/MainWindowTests.cs
+index bcaad69..558374c 100644
+--- a/tests/Scrinium.Desktop.Tests/MainWindowTests.cs
++++ b/tests/Scrinium.Desktop.Tests/MainWindowTests.cs
+@@ -34,6 +34,13 @@ namespace Scrinium.Desktop.Tests;
+ 
+ public sealed partial class MainWindowTests
+ {
++  private static Window DialogOf<T>(Window owner)
++  {
++    Window dialog = Assert.Single(owner.OwnedWindows);
++    Assert.IsType<T>(dialog.Content);
++    return dialog;
++  }
++
+   private static readonly IOptions<ScriniumClientOptions> ClientOptions =
+     Options.Create(new ScriniumClientOptions { ApiBaseUrl = new Uri("http://api.test/") });
+ 
+@@ -484,7 +491,7 @@ public sealed partial class MainWindowTests
+   [InlineData(0, 0, 0, true)]
+   public void IsNearEnd_Positions_LoadWithinOneViewportOfTheEnd(double offset, double viewport, double extent, bool expected)
+   {
+-    Assert.Equal(expected, MainWindow.IsNearEnd(offset, viewport, extent));
++    Assert.Equal(expected, ShellView.IsNearEnd(offset, viewport, extent));
+   }
+ 
+   [AvaloniaFact]
+@@ -1489,7 +1496,7 @@ public sealed partial class MainWindowTests
+   [InlineData(Key.J, KeyModifiers.Control, false)]
+   public void IsFocusSearchGesture_Keys_OnlyCtrlK(Key key, KeyModifiers modifiers, bool expected)
+   {
+-    Assert.Equal(expected, MainWindow.IsFocusSearchGesture(key, modifiers));
++    Assert.Equal(expected, ShellView.IsFocusSearchGesture(key, modifiers));
+   }
+ 
+   [Theory]
+@@ -1499,7 +1506,7 @@ public sealed partial class MainWindowTests
+   [InlineData(1440, 900, 1600, 860, true)]
+   public void ShouldMaximize_WorkArea_MaximizesOnlyWhenTheWindowDoesNotFit(double width, double height, double workWidth, double workHeight, bool expected)
+   {
+-    Assert.Equal(expected, MainWindow.ShouldMaximize(new Size(width, height), new Size(workWidth, workHeight)));
++    Assert.Equal(expected, ShellView.ShouldMaximize(new Size(width, height), new Size(workWidth, workHeight)));
+   }
+ 
+   // UI-19: a floating window's title.
+@@ -1510,7 +1517,7 @@ public sealed partial class MainWindowTests
+   [InlineData("  ", "Scrinium")]
+   public void FloatingWindowTitle_TabTitle_EndsWithTheAppsNameOnce(string? tabTitle, string expected)
+   {
+-    Assert.Equal(expected, MainWindow.FloatingWindowTitle(tabTitle));
++    Assert.Equal(expected, ShellView.FloatingWindowTitle(tabTitle));
+   }
+ 
+   [AvaloniaTheory]
+diff --git a/tests/Scrinium.Desktop.Tests/Views/NamedControlFinderTests.cs b/tests/Scrinium.Desktop.Tests/Views/NamedControlFinderTests.cs
+index a9e392a..76d2ba1 100644
+--- a/tests/Scrinium.Desktop.Tests/Views/NamedControlFinderTests.cs
++++ b/tests/Scrinium.Desktop.Tests/Views/NamedControlFinderTests.cs
+@@ -57,7 +57,7 @@ public sealed class NamedControlFinderTests
+   [AvaloniaFact]
+   public void Find_ControlInsideAUserControl_FindsWhatFindControlMisses()
+   {
+-    MainWindow window = new();
++    ShellView window = new();
+     TopBar topBar = window.FindControl<TopBar>("TopBarArea")
+       ?? throw new InvalidOperationException("The main window has no top bar.");
+ 
+diff --git a/tests/Scrinium.Desktop.Tests/Views/OverlayDialogPresenterTests.cs b/tests/Scrinium.Desktop.Tests/Views/OverlayDialogPresenterTests.cs
+new file mode 100644
+index 0000000..278e62b
+--- /dev/null
++++ b/tests/Scrinium.Desktop.Tests/Views/OverlayDialogPresenterTests.cs
+@@ -0,0 +1,91 @@
++using Avalonia.Controls;
++using Avalonia.Headless;
++using Avalonia.Headless.XUnit;
++using Avalonia.Input;
++using Avalonia.Threading;
++using Scrinium.Desktop.Views;
++
++namespace Scrinium.Desktop.Tests.Views;
++
++// WEB-2: a browser has no windows, so dialogs show inside the shell.
++public sealed class OverlayDialogPresenterTests
++{
++  [AvaloniaFact]
++  public void Show_Dialog_CoversTheShellWithoutAWindowAndTakesTheFocus()
++  {
++    (Window window, DialogHost host, TestDialog dialog) = ShowDialog();
++    try
++    {
++      Assert.True(host.IsVisible);
++      Assert.True(dialog.IsFocused);
++      Assert.True(dialog.WasOpened);
++      Assert.Empty(window.OwnedWindows);
++    }
++    finally
++    {
++      window.Close();
++    }
++  }
++
++  [AvaloniaFact]
++  public void Escape_OpenDialog_ClosesIt()
++  {
++    (Window window, DialogHost host, TestDialog dialog) = ShowDialog();
++    try
++    {
++      window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
++      Dispatcher.UIThread.RunJobs();
++
++      Assert.False(host.IsVisible);
++      Assert.Empty(host.Children);
++      Assert.True(dialog.WasClosed);
++    }
++    finally
++    {
++      window.Close();
++    }
++  }
++
++  [AvaloniaFact]
++  public void Show_SecondDialog_ReplacesTheFirst()
++  {
++    (Window window, DialogHost host, TestDialog first) = ShowDialog();
++    try
++    {
++      TestDialog second = new();
++      new OverlayDialogPresenter().Show(second, host);
++
++      Assert.True(first.WasClosed);
++      Assert.False(second.WasClosed);
++      Assert.True(host.IsVisible);
++      Assert.Single(host.Children);
++    }
++    finally
++    {
++      window.Close();
++    }
++  }
++
++  private static (Window Window, DialogHost Host, TestDialog Dialog) ShowDialog()
++  {
++    ShellView shell = new();
++    Window window = new() { Content = shell, Width = 1440, Height = 900 };
++    window.Show();
++    DialogHost host = NamedControlFinder.Find<DialogHost>(shell, "Dialogs");
++    TestDialog dialog = new();
++    new OverlayDialogPresenter().Show(dialog, host);
++    Dispatcher.UIThread.RunJobs();
++    return (window, host, dialog);
++  }
++
++  private sealed class TestDialog : DialogView
++  {
++    public bool WasOpened { get; private set; }
++
++    public bool WasClosed { get; private set; }
++
++    public override void OnDialogOpened() => WasOpened = true;
++
++    public override void OnDialogClosed() => WasClosed = true;
++  }
++}
+\ No newline at end of file

@@ -1,0 +1,1206 @@
+diff --git a/.env.example b/.env.example
+index 8cc22f4..2e2481f 100644
+--- a/.env.example
++++ b/.env.example
+@@ -20,3 +20,7 @@ SCRINIUM_DEV_PASSWORD=password
+ # Secret of the realm's scrinium-membership client (reads users' group ids from Keycloak's admin API).
+ # .\docker\up.ps1 stores it as the API's user-secret Authentication:Providers:0:Keycloak:ClientSecret.
+ SCRINIUM_MEMBERSHIP_CLIENT_SECRET=scrinium-membership-dev-only
++
++# Secret of the realm's scrinium-web client (the web host signs users in with it).
++# .\docker\up.ps1 stores it as Scrinium.Web's user-secret Web:ClientSecret.
++SCRINIUM_WEB_CLIENT_SECRET=scrinium-web-dev-only
+diff --git a/Scrinium.slnx b/Scrinium.slnx
+index 63579b6..5f19b5d 100644
+--- a/Scrinium.slnx
++++ b/Scrinium.slnx
+@@ -11,6 +11,7 @@
+     <Project Path="src/Scrinium.Processing/Scrinium.Processing.csproj" />
+     <Project Path="src/Scrinium.SearchBenchmark/Scrinium.SearchBenchmark.csproj" />
+     <Project Path="src/Scrinium.UI/Scrinium.UI.csproj" />
++    <Project Path="src/Scrinium.Web/Scrinium.Web.csproj" />
+     <Project Path="src/Scrinium.Worker/Scrinium.Worker.csproj" />
+   </Folder>
+   <Folder Name="/tests/">
+@@ -25,6 +26,7 @@
+     <Project Path="tests/Scrinium.Ingestion.Tests/Scrinium.Ingestion.Tests.csproj" />
+     <Project Path="tests/Scrinium.Processing.Tests/Scrinium.Processing.Tests.csproj" />
+     <Project Path="tests/Scrinium.SearchBenchmark.Tests/Scrinium.SearchBenchmark.Tests.csproj" />
++    <Project Path="tests/Scrinium.Web.Tests/Scrinium.Web.Tests.csproj" />
+     <Project Path="tests/Scrinium.Worker.Tests/Scrinium.Worker.Tests.csproj" />
+   </Folder>
+ </Solution>
+diff --git a/docker/keycloak/import/scrinium-realm.json b/docker/keycloak/import/scrinium-realm.json
+index de112f4..0544621 100644
+--- a/docker/keycloak/import/scrinium-realm.json
++++ b/docker/keycloak/import/scrinium-realm.json
+@@ -197,6 +197,37 @@
+         }
+       ]
+     },
++    {
++      "clientId": "scrinium-web",
++      "name": "Scrinium web host",
++      "description": "Confidential client of Scrinium.Web, which signs users in and keeps their tokens. Dev-only secret.",
++      "enabled": true,
++      "protocol": "openid-connect",
++      "publicClient": false,
++      "secret": "scrinium-web-dev-only",
++      "standardFlowEnabled": true,
++      "directAccessGrantsEnabled": false,
++      "redirectUris": [
++        "http://localhost:5280/signin-oidc"
++      ],
++      "webOrigins": [],
++      "attributes": {
++        "pkce.code.challenge.method": "S256",
++        "post.logout.redirect.uris": "http://localhost:5280/signout-callback-oidc"
++      },
++      "protocolMappers": [
++        {
++          "name": "scrinium-api audience",
++          "protocol": "openid-connect",
++          "protocolMapper": "oidc-audience-mapper",
++          "config": {
++            "included.client.audience": "scrinium-api",
++            "access.token.claim": "true",
++            "id.token.claim": "false"
++          }
++        }
++      ]
++    },
+     {
+       "clientId": "scrinium-membership",
+       "name": "Scrinium membership reader",
+diff --git a/docker/up.ps1 b/docker/up.ps1
+index 8c427b7..9471783 100644
+--- a/docker/up.ps1
++++ b/docker/up.ps1
+@@ -107,6 +107,17 @@ if (-not $SkipUserSecrets) {
+     throw 'Setting the membership client secret for Scrinium.API failed.'
+   }
+   Write-Host 'User-secrets: Authentication:Providers:0:Keycloak:ClientSecret set for Scrinium.API.' -ForegroundColor DarkGray
++
++  # The web host signs users in as the realm's scrinium-web client.
++  $webSecret = $config.SCRINIUM_WEB_CLIENT_SECRET
++  if ([string]::IsNullOrWhiteSpace($webSecret)) {
++    throw 'SCRINIUM_WEB_CLIENT_SECRET is missing from .env: copy it from .env.example.'
++  }
++  & dotnet user-secrets set 'Web:ClientSecret' $webSecret --project (Join-Path $script:RepoRoot 'src\Scrinium.Web') | Out-Null
++  if ($LASTEXITCODE -ne 0) {
++    throw 'Setting the web client secret for Scrinium.Web failed.'
++  }
++  Write-Host 'User-secrets: Web:ClientSecret set for Scrinium.Web.' -ForegroundColor DarkGray
+ }
+ 
+ # Give OpenSearch Dashboards an index pattern for the 'scrinium' index and make it the default, so
+diff --git a/src/Scrinium.Web/ApiProxy.cs b/src/Scrinium.Web/ApiProxy.cs
+new file mode 100644
+index 0000000..59d9293
+--- /dev/null
++++ b/src/Scrinium.Web/ApiProxy.cs
+@@ -0,0 +1,56 @@
++using System.Net.Http.Headers;
++using Microsoft.AspNetCore.Authentication;
++using Microsoft.AspNetCore.Http.Features;
++using Microsoft.Extensions.Options;
++using Yarp.ReverseProxy.Forwarder;
++
++namespace Scrinium.Web;
++
++/// <summary>Passes the app's calls on to the API with the session's access token. The API never sees the cookie.</summary>
++public sealed class ApiProxy(IHttpForwarder forwarder, SessionTokens tokens, IOptions<WebHostOptions> options) : IDisposable
++{
++  // As long as the client's longest call, an upload (ClientServiceCollectionExtensions.UploadTimeout).
++  private static readonly ForwarderRequestConfig Timeouts = new() { ActivityTimeout = TimeSpan.FromMinutes(5) };
++
++  private readonly HttpMessageInvoker _client = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false });
++
++  /// <summary>Forwards one request.</summary>
++  /// <param name="context">The request.</param>
++  public async Task ForwardAsync(HttpContext context)
++  {
++    ArgumentNullException.ThrowIfNull(context);
++    if (!RequestGuard.IsOwnCall(context.Request))
++    {
++      context.Response.StatusCode = StatusCodes.Status400BadRequest;
++      return;
++    }
++
++    AuthenticateResult session = await context.AuthenticateAsync();
++    TokenAnswer answer = session.Properties?.GetString(SessionStore.KeyProperty) is { } key
++      ? await tokens.GetAsync(key, false, context.RequestAborted)
++      : new TokenAnswer(TokenStatus.Ready); // Without a session the call goes on without a token; the API decides.
++    if (answer.Status != TokenStatus.Ready)
++    {
++      context.Response.StatusCode = answer.Status == TokenStatus.Ended ? StatusCodes.Status401Unauthorized : StatusCodes.Status503ServiceUnavailable;
++      return;
++    }
++
++    // The API has its own upload limit; the host's default (30 MB) is lower.
++    if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
++    {
++      limit.MaxRequestBodySize = null;
++    }
++
++    await forwarder.SendAsync(context, options.Value.ApiBaseUrl, _client, Timeouts, (incoming, outgoing) =>
++    {
++      outgoing.Headers.Remove("Cookie");
++      outgoing.Headers.Authorization = answer.AccessToken is null ? null : new AuthenticationHeaderValue("Bearer", answer.AccessToken);
++      outgoing.Headers.Remove("X-Forwarded-For");
++      outgoing.Headers.TryAddWithoutValidation("X-Forwarded-For", incoming.Connection.RemoteIpAddress?.ToString());
++      return ValueTask.CompletedTask;
++    });
++  }
++
++  /// <inheritdoc />
++  public void Dispose() => _client.Dispose();
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/HostSession.cs b/src/Scrinium.Web/HostSession.cs
+new file mode 100644
+index 0000000..eb20430
+--- /dev/null
++++ b/src/Scrinium.Web/HostSession.cs
+@@ -0,0 +1,21 @@
++using System.Globalization;
++using Microsoft.AspNetCore.Authentication;
++
++namespace Scrinium.Web;
++
++/// <summary>One signed-in session; <see cref="Gate"/> lets one caller at a time renew its tokens.</summary>
++internal sealed class HostSession(AuthenticationTicket ticket)
++{
++  private volatile AuthenticationTicket _ticket = ticket;
++
++  public AuthenticationTicket Ticket { get => _ticket; set => _ticket = value; }
++
++  public SemaphoreSlim Gate { get; } = new(1, 1);
++
++  public DateTimeOffset? EndsAt => Time(Ticket.Properties.GetString(SessionStore.EndsAtProperty));
++
++  public DateTimeOffset? AccessTokenExpiresAt => Time(Ticket.Properties.GetTokenValue("expires_at"));
++
++  private static DateTimeOffset? Time(string? value) =>
++    DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset time) ? time : null;
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/ImportMapHash.cs b/src/Scrinium.Web/ImportMapHash.cs
+new file mode 100644
+index 0000000..adb32e8
+--- /dev/null
++++ b/src/Scrinium.Web/ImportMapHash.cs
+@@ -0,0 +1,27 @@
++using System.Security.Cryptography;
++using System.Text;
++
++namespace Scrinium.Web;
++
++/// <summary>The CSP source that allows index.html's inline import map, which the build fills with fingerprinted names.</summary>
++public static class ImportMapHash
++{
++  private const string Open = "<script type=\"importmap\">";
++
++  /// <summary>Returns the policy source <c>'sha256-…'</c>, or <c>null</c> when the page has no import map.</summary>
++  /// <param name="html">The page as served.</param>
++  public static string? Compute(string html)
++  {
++    ArgumentNullException.ThrowIfNull(html);
++    int start = html.IndexOf(Open, StringComparison.Ordinal);
++    int end = start < 0 ? -1 : html.IndexOf("</script>", start, StringComparison.Ordinal);
++    if (end < 0)
++    {
++      return null;
++    }
++
++    // Browsers hash the text after the HTML parser has turned CR LF into LF.
++    string map = html[(start + Open.Length)..end].Replace("\r\n", "\n", StringComparison.Ordinal);
++    return "'sha256-" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(map))) + "'";
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/NoticeEndpoints.cs b/src/Scrinium.Web/NoticeEndpoints.cs
+new file mode 100644
+index 0000000..606f264
+--- /dev/null
++++ b/src/Scrinium.Web/NoticeEndpoints.cs
+@@ -0,0 +1,21 @@
++using Scrinium.Client.Help;
++
++namespace Scrinium.Web;
++
++/// <summary>The license and notice texts, for the app's About dialog.</summary>
++public static class NoticeEndpoints
++{
++  /// <summary>Maps <c>/notices</c> (the list) and <c>/notices/text?path=</c> (one listed text).</summary>
++  /// <param name="app">The host.</param>
++  public static void MapNotices(this IEndpointRouteBuilder app)
++  {
++    app.MapGet("/notices", (IThirdPartyNotices notices, CancellationToken ct) => notices.ListAsync(ct));
++    app.MapGet("/notices/text", async (string path, IThirdPartyNotices notices, CancellationToken ct) =>
++    {
++      IReadOnlyList<ThirdPartyNotice> listed = await notices.ListAsync(ct);
++      return listed.FirstOrDefault(n => n.Path == path) is { } notice
++        ? Results.Text(await notices.ReadAsync(notice, ct))
++        : Results.NotFound();
++    });
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/Program.cs b/src/Scrinium.Web/Program.cs
+new file mode 100644
+index 0000000..fa1b893
+--- /dev/null
++++ b/src/Scrinium.Web/Program.cs
+@@ -0,0 +1,111 @@
++using System.Globalization;
++using Microsoft.AspNetCore.Authentication;
++using Microsoft.AspNetCore.Authentication.Cookies;
++using Microsoft.AspNetCore.Authentication.OpenIdConnect;
++using Microsoft.Extensions.Options;
++using Microsoft.IdentityModel.Protocols.OpenIdConnect;
++using Scrinium.Client.Help;
++
++namespace Scrinium.Web;
++
++/// <summary>The web host's entry point: serves the browser app, keeps its sessions and passes its calls to the API.</summary>
++public static class Program
++{
++  /// <summary>Runs the host.</summary>
++  /// <param name="args">The command line.</param>
++  public static void Main(string[] args)
++  {
++    WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
++    builder.Services.AddOptions<WebHostOptions>().BindConfiguration(WebHostOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
++    builder.Services.AddSingleton(TimeProvider.System);
++    builder.Services.AddSingleton<SessionStore>();
++    builder.Services.AddSingleton<SessionTokens>();
++    builder.Services.AddSingleton<ApiProxy>();
++    builder.Services.AddSingleton<IThirdPartyNotices>(_ => new FolderThirdPartyNotices(Path.Combine(AppContext.BaseDirectory, FolderThirdPartyNotices.FolderName)));
++    builder.Services.AddHttpClient(SessionTokens.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
++    builder.Services.AddHttpForwarder();
++    AddSignIn(builder.Services);
++
++    WebApplication app = builder.Build();
++    string policy = SecurityHeaders.Policy(ReadImportMapHash(app.Environment));
++    app.Use((context, next) =>
++    {
++      SecurityHeaders.Apply(context.Response.Headers, context.Request.Path, policy);
++      return next(context);
++    });
++    app.UseViewerFiles();
++    app.UseAuthentication();
++    app.MapSession();
++    app.MapNotices();
++    app.Map("/api/{**rest}", (HttpContext context, ApiProxy proxy) => proxy.ForwardAsync(context));
++    app.MapStaticAssets();
++    app.MapFallbackToFile("index.html");
++    app.Run();
++  }
++
++  private static void AddSignIn(IServiceCollection services)
++  {
++    services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
++      .AddCookie(o =>
++      {
++        o.Cookie.Name = "__Host-scrinium";
++        o.Cookie.HttpOnly = true;
++        o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
++        o.Cookie.SameSite = SameSiteMode.Lax;
++
++        // The identity provider ends sessions, not the cookie. Sliding renewal would also write an old ticket,
++        // with used tokens, over a renewed one.
++        o.SlidingExpiration = false;
++        o.ExpireTimeSpan = TimeSpan.FromDays(1);
++      })
++      .AddOpenIdConnect(o =>
++      {
++        o.ResponseType = OpenIdConnectResponseType.Code;
++        o.ResponseMode = OpenIdConnectResponseMode.Query;
++        o.UsePkce = true;
++        o.SaveTokens = true;
++        o.MapInboundClaims = false;
++        o.TokenValidationParameters.NameClaimType = "preferred_username";
++        o.CorrelationCookie.SameSite = SameSiteMode.Lax;
++        o.NonceCookie.SameSite = SameSiteMode.Lax;
++        o.Events.OnTokenResponseReceived = KeepSessionEnd;
++        o.Events.OnRemoteFailure = ReturnToTheApp;
++      });
++    services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme)
++      .Configure<SessionStore>((o, store) => o.SessionStore = store);
++    services.AddOptions<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme)
++      .Configure<IOptions<WebHostOptions>, IHostEnvironment>((o, web, environment) =>
++      {
++        o.Authority = web.Value.Authority;
++        o.ClientId = web.Value.ClientId;
++        o.ClientSecret = web.Value.ClientSecret;
++        o.RequireHttpsMetadata = !environment.IsDevelopment();
++      });
++  }
++
++  private static Task KeepSessionEnd(TokenResponseReceivedContext context)
++  {
++    if (int.TryParse(context.TokenEndpointResponse.GetParameter("refresh_expires_in"), CultureInfo.InvariantCulture, out int seconds) && seconds > 0)
++    {
++      TimeProvider clock = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>();
++      context.Properties?.SetString(SessionStore.EndsAtProperty, clock.GetUtcNow().AddSeconds(seconds).ToString("o", CultureInfo.InvariantCulture));
++    }
++
++    return Task.CompletedTask;
++  }
++
++  // Back to an old sign-in page, a cancelled sign-in, an expired one: the app offers "Sign in" again.
++  private static Task ReturnToTheApp(RemoteFailureContext context)
++  {
++    context.Response.Redirect("/");
++    context.HandleResponse();
++    return Task.CompletedTask;
++  }
++
++  private static string? ReadImportMapHash(IWebHostEnvironment environment)
++  {
++    using Stream page = environment.WebRootFileProvider.GetFileInfo("index.html").CreateReadStream();
++    using StreamReader reader = new(page);
++    return ImportMapHash.Compute(reader.ReadToEnd());
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/Properties/launchSettings.json b/src/Scrinium.Web/Properties/launchSettings.json
+new file mode 100644
+index 0000000..451b890
+--- /dev/null
++++ b/src/Scrinium.Web/Properties/launchSettings.json
+@@ -0,0 +1,14 @@
++{
++  "$schema": "https://json.schemastore.org/launchsettings.json",
++  "profiles": {
++    "http": {
++      "commandName": "Project",
++      "dotnetRunMessages": true,
++      "launchBrowser": false,
++      "applicationUrl": "http://localhost:5280",
++      "environmentVariables": {
++        "ASPNETCORE_ENVIRONMENT": "Development"
++      }
++    }
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/RequestGuard.cs b/src/Scrinium.Web/RequestGuard.cs
+new file mode 100644
+index 0000000..4712723
+--- /dev/null
++++ b/src/Scrinium.Web/RequestGuard.cs
+@@ -0,0 +1,27 @@
++namespace Scrinium.Web;
++
++/// <summary>Tells the app's own requests from ones another site made the browser send (CSRF).</summary>
++public static class RequestGuard
++{
++  /// <summary>The header the app sends with every call; another site can't send it without a CORS preflight, which the host refuses.</summary>
++  public const string HeaderName = "X-Scrinium-Client";
++
++  /// <summary><see cref="HeaderName"/>'s value.</summary>
++  public const string HeaderValue = "web";
++
++  /// <summary><c>true</c> when the app's own code sent the request.</summary>
++  /// <param name="request">The request.</param>
++  public static bool IsOwnCall(HttpRequest request)
++  {
++    ArgumentNullException.ThrowIfNull(request);
++    return request.Headers[HeaderName] == HeaderValue;
++  }
++
++  /// <summary><c>true</c> when a page navigation (sign-in, sign-out) was not started by another site.</summary>
++  /// <param name="request">The request.</param>
++  public static bool IsOwnNavigation(HttpRequest request)
++  {
++    ArgumentNullException.ThrowIfNull(request);
++    return request.Headers["Sec-Fetch-Site"].ToString() is "" or "same-origin" or "none";
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/Scrinium.Web.csproj b/src/Scrinium.Web/Scrinium.Web.csproj
+new file mode 100644
+index 0000000..b264649
+--- /dev/null
++++ b/src/Scrinium.Web/Scrinium.Web.csproj
+@@ -0,0 +1,27 @@
++<Project Sdk="Microsoft.NET.Sdk.Web">
++
++  <PropertyGroup>
++    <!-- Web:ClientSecret (docker/up.ps1 sets it). -->
++    <UserSecretsId>scrinium-web</UserSecretsId>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
++    <!-- Pinned: OpenIdConnect brings 10.0.2, which has CVE-2026-128145. -->
++    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
++    <PackageReference Include="Yarp.ReverseProxy" Version="2.3.0" />
++  </ItemGroup>
++
++  <!-- FolderThirdPartyNotices. -->
++  <ItemGroup>
++    <ProjectReference Include="..\Scrinium.Client\Scrinium.Client.csproj" />
++    <None Include="..\..\third-party\**" LinkBase="third-party" CopyToOutputDirectory="PreserveNewest" />
++  </ItemGroup>
++
++  <!-- The PDF viewer's files, the same ones the desktop app uses. -->
++  <ItemGroup>
++    <None Include="..\Scrinium.UI\Viewer\viewer.html;..\Scrinium.UI\Viewer\viewer.js" LinkBase="Viewer" CopyToOutputDirectory="PreserveNewest" />
++    <None Include="..\Scrinium.UI\Viewer\pdfjs\**" LinkBase="Viewer\pdfjs" CopyToOutputDirectory="PreserveNewest" />
++  </ItemGroup>
++
++</Project>
+diff --git a/src/Scrinium.Web/SecurityHeaders.cs b/src/Scrinium.Web/SecurityHeaders.cs
+new file mode 100644
+index 0000000..e726797
+--- /dev/null
++++ b/src/Scrinium.Web/SecurityHeaders.cs
+@@ -0,0 +1,33 @@
++namespace Scrinium.Web;
++
++/// <summary>The response headers for every page. The PDF viewer's page has its own, stricter policy in <c>viewer.html</c>.</summary>
++public static class SecurityHeaders
++{
++  /// <summary>Where the PDF viewer's files are served.</summary>
++  public const string ViewerPath = "/viewer";
++
++  /// <summary>Builds the app's Content-Security-Policy.</summary>
++  /// <param name="importMapSource">The inline import map's hash (<see cref="ImportMapHash"/>), or <c>null</c> for none.</param>
++  public static string Policy(string? importMapSource) => string.Join("; ",
++    "default-src 'self'",
++    string.Join(' ', new[] { "script-src 'self' 'wasm-unsafe-eval'", importMapSource }.OfType<string>()),
++    "style-src 'self' 'unsafe-inline'",
++    "img-src 'self' blob: data:",
++    "connect-src 'self'",
++    "frame-src 'self'",
++    "frame-ancestors 'none'",
++    "object-src 'none'",
++    "base-uri 'self'");
++
++  /// <summary>Adds the headers.</summary>
++  /// <param name="headers">The response's headers.</param>
++  /// <param name="path">The request's path.</param>
++  /// <param name="policy">The policy from <see cref="Policy"/>.</param>
++  public static void Apply(IHeaderDictionary headers, PathString path, string policy)
++  {
++    ArgumentNullException.ThrowIfNull(headers);
++    headers.XContentTypeOptions = "nosniff";
++    headers["Referrer-Policy"] = "same-origin";
++    headers.ContentSecurityPolicy = path.StartsWithSegments(ViewerPath, StringComparison.Ordinal) ? "frame-ancestors 'self'" : policy;
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/SessionEndpoints.cs b/src/Scrinium.Web/SessionEndpoints.cs
+new file mode 100644
+index 0000000..cff927c
+--- /dev/null
++++ b/src/Scrinium.Web/SessionEndpoints.cs
+@@ -0,0 +1,44 @@
++using Microsoft.AspNetCore.Authentication;
++using Microsoft.AspNetCore.Authentication.Cookies;
++using Microsoft.AspNetCore.Authentication.OpenIdConnect;
++using Microsoft.Extensions.Options;
++
++namespace Scrinium.Web;
++
++/// <summary>Sign-in, sign-out and the session, for the app in the browser.</summary>
++public static class SessionEndpoints
++{
++  /// <summary>Maps <c>/bff/*</c>.</summary>
++  /// <param name="app">The host.</param>
++  public static void MapSession(this IEndpointRouteBuilder app)
++  {
++    app.MapGet("/bff/login", () => Results.Challenge(new AuthenticationProperties { RedirectUri = "/" }, [OpenIdConnectDefaults.AuthenticationScheme]));
++    app.MapGet("/bff/logout", (HttpContext context) => RequestGuard.IsOwnNavigation(context.Request)
++      ? Results.SignOut(new AuthenticationProperties { RedirectUri = "/" }, [CookieAuthenticationDefaults.AuthenticationScheme, OpenIdConnectDefaults.AuthenticationScheme])
++      : Results.BadRequest());
++    app.MapGet("/bff/session", async (HttpContext context, IOptions<WebHostOptions> options) =>
++    {
++      AuthenticateResult session = await context.AuthenticateAsync();
++      context.Response.Headers.CacheControl = "no-store";
++      return new WebSession(session.Succeeded, session.Principal?.Identity?.Name, session.Properties?.GetString(SessionStore.EndsAtProperty), options.Value.HidePlanned);
++    });
++    app.MapPost("/bff/renew", async (HttpContext context, SessionTokens tokens) =>
++    {
++      if (!RequestGuard.IsOwnCall(context.Request))
++      {
++        return Results.BadRequest();
++      }
++
++      AuthenticateResult session = await context.AuthenticateAsync();
++      TokenAnswer answer = session.Properties?.GetString(SessionStore.KeyProperty) is { } key
++        ? await tokens.GetAsync(key, true, context.RequestAborted)
++        : new TokenAnswer(TokenStatus.Ended);
++      return answer.Status switch
++      {
++        TokenStatus.Ready => Results.NoContent(),
++        TokenStatus.Ended => Results.Unauthorized(),
++        _ => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
++      };
++    });
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/SessionStore.cs b/src/Scrinium.Web/SessionStore.cs
+new file mode 100644
+index 0000000..895c117
+--- /dev/null
++++ b/src/Scrinium.Web/SessionStore.cs
+@@ -0,0 +1,76 @@
++using System.Collections.Concurrent;
++using System.Diagnostics.CodeAnalysis;
++using System.Security.Cryptography;
++using Microsoft.AspNetCore.Authentication;
++using Microsoft.AspNetCore.Authentication.Cookies;
++
++namespace Scrinium.Web;
++
++/// <summary>
++/// The signed-in sessions, kept in this process: the browser's cookie holds only a random key, never a token.
++/// Restarting the host ends them, and only one host instance may run.
++/// </summary>
++public sealed class SessionStore(TimeProvider clock) : ITicketStore
++{
++  /// <summary>The ticket property that holds its key.</summary>
++  public const string KeyProperty = "scrinium.key";
++
++  /// <summary>The ticket property that says when the identity provider ends the session if it isn't renewed.</summary>
++  public const string EndsAtProperty = "scrinium.ends";
++
++  private readonly ConcurrentDictionary<string, HostSession> _sessions = new(StringComparer.Ordinal);
++
++  /// <inheritdoc />
++  public Task<string> StoreAsync(AuthenticationTicket ticket)
++  {
++    ArgumentNullException.ThrowIfNull(ticket);
++    RemoveEnded();
++    string key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
++    ticket.Properties.Items[KeyProperty] = key;
++    _sessions[key] = new HostSession(ticket);
++    return Task.FromResult(key);
++  }
++
++  /// <inheritdoc />
++  public Task RenewAsync(string key, AuthenticationTicket ticket)
++  {
++    if (_sessions.TryGetValue(key, out HostSession? session))
++    {
++      session.Ticket = ticket;
++    }
++
++    return Task.CompletedTask;
++  }
++
++  /// <inheritdoc />
++  public Task<AuthenticationTicket?> RetrieveAsync(string key) =>
++    Task.FromResult(TryGet(key, out HostSession? session) ? session.Ticket : null);
++
++  /// <inheritdoc />
++  public Task RemoveAsync(string key)
++  {
++    _sessions.TryRemove(key, out _);
++    return Task.CompletedTask;
++  }
++
++  internal bool TryGet(string key, [NotNullWhen(true)] out HostSession? session) =>
++    _sessions.TryGetValue(key, out session) && !HasEnded(session);
++
++  private void RemoveEnded()
++  {
++    foreach (KeyValuePair<string, HostSession> entry in _sessions)
++    {
++      if (HasEnded(entry.Value))
++      {
++        _sessions.TryRemove(entry);
++      }
++    }
++  }
++
++  // The cookie's own end counts too: a provider that doesn't say when its session ends would leave the ticket here forever.
++  private bool HasEnded(HostSession session)
++  {
++    DateTimeOffset now = clock.GetUtcNow();
++    return session.EndsAt <= now || session.Ticket.Properties.ExpiresUtc <= now;
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/SessionTokens.cs b/src/Scrinium.Web/SessionTokens.cs
+new file mode 100644
+index 0000000..d36300d
+--- /dev/null
++++ b/src/Scrinium.Web/SessionTokens.cs
+@@ -0,0 +1,131 @@
++using System.Globalization;
++using System.Net;
++using System.Text.Json;
++using Microsoft.AspNetCore.Authentication;
++using Microsoft.AspNetCore.Authentication.OpenIdConnect;
++using Microsoft.Extensions.Options;
++using Microsoft.IdentityModel.Protocols.OpenIdConnect;
++
++namespace Scrinium.Web;
++
++/// <summary>
++/// Gives a session's access token and renews it when needed: once for all requests that wait for it, because
++/// refresh tokens rotate and a used one ends the session. A renewal never stops halfway when its caller goes away,
++/// or the new refresh token would be lost.
++/// </summary>
++public sealed partial class SessionTokens(
++  SessionStore store,
++  IOptionsMonitor<OpenIdConnectOptions> oidc,
++  IHttpClientFactory http,
++  TimeProvider clock,
++  ILogger<SessionTokens> logger)
++{
++  /// <summary>The <see cref="IHttpClientFactory"/> client for the token endpoint.</summary>
++  public const string HttpClientName = "token";
++
++  /// <summary>An access token with less time left is renewed first.</summary>
++  public static readonly TimeSpan RenewBefore = TimeSpan.FromSeconds(30);
++
++  /// <summary>Returns the session's access token, renewed when it is about to expire or <paramref name="force"/> is set.</summary>
++  /// <param name="key">The session's key (<see cref="SessionStore.KeyProperty"/>).</param>
++  /// <param name="force"><c>true</c> to renew however long the token is still valid.</param>
++  /// <param name="ct">Cancels the wait, not a renewal that is running.</param>
++  public async Task<TokenAnswer> GetAsync(string key, bool force, CancellationToken ct)
++  {
++    if (!store.TryGet(key, out HostSession? session))
++    {
++      return new TokenAnswer(TokenStatus.Ended);
++    }
++
++    if (!force && IsFresh(session))
++    {
++      return Ready(session);
++    }
++
++    string? before = RefreshToken(session);
++    return await RenewOnceAsync(key, session, before).WaitAsync(ct);
++  }
++
++  private async Task<TokenAnswer> RenewOnceAsync(string key, HostSession session, string? before)
++  {
++    await session.Gate.WaitAsync(CancellationToken.None);
++    try
++    {
++      if (!store.TryGet(key, out _))
++      {
++        return new TokenAnswer(TokenStatus.Ended);
++      }
++
++      return RefreshToken(session) == before ? await RenewAsync(key, session, before) : Ready(session);
++    }
++    finally
++    {
++      session.Gate.Release();
++    }
++  }
++
++  private async Task<TokenAnswer> RenewAsync(string key, HostSession session, string? refreshToken)
++  {
++    if (refreshToken is null)
++    {
++      await store.RemoveAsync(key);
++      return new TokenAnswer(TokenStatus.Ended);
++    }
++
++    try
++    {
++      OpenIdConnectOptions options = oidc.Get(OpenIdConnectDefaults.AuthenticationScheme);
++      OpenIdConnectConfiguration provider = await (options.ConfigurationManager
++        ?? throw new InvalidOperationException("OpenID Connect has no configuration manager.")).GetConfigurationAsync(CancellationToken.None);
++      using FormUrlEncodedContent form = new(new Dictionary<string, string>
++      {
++        ["grant_type"] = "refresh_token",
++        ["client_id"] = options.ClientId ?? string.Empty,
++        ["client_secret"] = options.ClientSecret ?? string.Empty,
++        ["refresh_token"] = refreshToken,
++      });
++      using HttpResponseMessage answer = await http.CreateClient(HttpClientName).PostAsync(new Uri(provider.TokenEndpoint), form, CancellationToken.None);
++      if (answer.StatusCode == HttpStatusCode.BadRequest)
++      {
++        LogRefused(logger);
++        await store.RemoveAsync(key);
++        return new TokenAnswer(TokenStatus.Ended);
++      }
++
++      answer.EnsureSuccessStatusCode();
++      using JsonDocument body = await JsonDocument.ParseAsync(await answer.Content.ReadAsStreamAsync(CancellationToken.None), cancellationToken: CancellationToken.None);
++      session.Ticket = WithTokens(session.Ticket, body.RootElement, refreshToken);
++      return Ready(session);
++    }
++    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
++    {
++      LogUnavailable(logger, ex);
++      return new TokenAnswer(TokenStatus.Unavailable);
++    }
++  }
++
++  private AuthenticationTicket WithTokens(AuthenticationTicket ticket, JsonElement body, string usedRefreshToken)
++  {
++    DateTimeOffset now = clock.GetUtcNow();
++    AuthenticationProperties next = ticket.Properties.Clone();
++    next.UpdateTokenValue("access_token", body.GetProperty("access_token").GetString() ?? string.Empty);
++    next.UpdateTokenValue("refresh_token", body.TryGetProperty("refresh_token", out JsonElement rotated) ? rotated.GetString() ?? usedRefreshToken : usedRefreshToken);
++    next.UpdateTokenValue("expires_at", now.AddSeconds(body.GetProperty("expires_in").GetInt32()).ToString("o", CultureInfo.InvariantCulture));
++    next.SetString(SessionStore.EndsAtProperty, body.TryGetProperty("refresh_expires_in", out JsonElement left) && left.GetInt32() > 0
++      ? now.AddSeconds(left.GetInt32()).ToString("o", CultureInfo.InvariantCulture)
++      : null);
++    return new AuthenticationTicket(ticket.Principal, next, ticket.AuthenticationScheme);
++  }
++
++  private bool IsFresh(HostSession session) => session.AccessTokenExpiresAt > clock.GetUtcNow() + RenewBefore;
++
++  private static string? RefreshToken(HostSession session) => session.Ticket.Properties.GetTokenValue("refresh_token");
++
++  private static TokenAnswer Ready(HostSession session) => new(TokenStatus.Ready, session.Ticket.Properties.GetTokenValue("access_token"));
++
++  [LoggerMessage(Level = LogLevel.Information, Message = "The identity provider refused to renew a session; it is over.")]
++  private static partial void LogRefused(ILogger logger);
++
++  [LoggerMessage(Level = LogLevel.Warning, Message = "The identity provider could not renew a session now; the session is kept.")]
++  private static partial void LogUnavailable(ILogger logger, Exception exception);
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/TokenAnswer.cs b/src/Scrinium.Web/TokenAnswer.cs
+new file mode 100644
+index 0000000..c5c3536
+--- /dev/null
++++ b/src/Scrinium.Web/TokenAnswer.cs
+@@ -0,0 +1,6 @@
++namespace Scrinium.Web;
++
++/// <summary>What <see cref="SessionTokens"/> found: a token, an ended session, or an identity provider that can't be reached now.</summary>
++/// <param name="Status">What happened.</param>
++/// <param name="AccessToken">The token when <paramref name="Status"/> is <see cref="TokenStatus.Ready"/>.</param>
++public readonly record struct TokenAnswer(TokenStatus Status, string? AccessToken = null);
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/TokenStatus.cs b/src/Scrinium.Web/TokenStatus.cs
+new file mode 100644
+index 0000000..d5ba2ee
+--- /dev/null
++++ b/src/Scrinium.Web/TokenStatus.cs
+@@ -0,0 +1,14 @@
++namespace Scrinium.Web;
++
++/// <summary>The outcome of asking for a session's access token.</summary>
++public enum TokenStatus
++{
++  /// <summary>The access token can be used.</summary>
++  Ready,
++
++  /// <summary>The session is over; the user must sign in again.</summary>
++  Ended,
++
++  /// <summary>The identity provider can't be reached or failed; the session still exists.</summary>
++  Unavailable,
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/ViewerFiles.cs b/src/Scrinium.Web/ViewerFiles.cs
+new file mode 100644
+index 0000000..7699aee
+--- /dev/null
++++ b/src/Scrinium.Web/ViewerFiles.cs
+@@ -0,0 +1,24 @@
++using Microsoft.AspNetCore.StaticFiles;
++using Microsoft.Extensions.FileProviders;
++
++namespace Scrinium.Web;
++
++/// <summary>Serves the PDF viewer (viewer.html, viewer.js and pdf.js) from the <c>Viewer</c> folder next to the host.</summary>
++public static class ViewerFiles
++{
++  /// <summary>Adds the files under <see cref="SecurityHeaders.ViewerPath"/>.</summary>
++  /// <param name="app">The host.</param>
++  public static void UseViewerFiles(this IApplicationBuilder app)
++  {
++    FileExtensionContentTypeProvider types = new();
++    types.Mappings[".mjs"] = "text/javascript";
++    types.Mappings[".bcmap"] = "application/octet-stream";
++    types.Mappings[".pfb"] = "application/octet-stream";
++    app.UseStaticFiles(new StaticFileOptions
++    {
++      FileProvider = new PhysicalFileProvider(Path.Combine(AppContext.BaseDirectory, "Viewer")),
++      RequestPath = SecurityHeaders.ViewerPath,
++      ContentTypeProvider = types,
++    });
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/WebHostOptions.cs b/src/Scrinium.Web/WebHostOptions.cs
+new file mode 100644
+index 0000000..998a54a
+--- /dev/null
++++ b/src/Scrinium.Web/WebHostOptions.cs
+@@ -0,0 +1,29 @@
++using System.ComponentModel.DataAnnotations;
++
++namespace Scrinium.Web;
++
++/// <summary>The web host's settings (section <c>Web</c>). The client secret comes from user-secrets or the environment.</summary>
++public sealed class WebHostOptions
++{
++  /// <summary>The configuration section.</summary>
++  public const string SectionName = "Web";
++
++  /// <summary>Where the Scrinium API is, e.g. <c>http://localhost:5233</c>.</summary>
++  [Required]
++  public string ApiBaseUrl { get; set; } = string.Empty;
++
++  /// <summary>The identity provider's issuer URL.</summary>
++  [Required]
++  public string Authority { get; set; } = string.Empty;
++
++  /// <summary>The confidential client's id.</summary>
++  [Required]
++  public string ClientId { get; set; } = "scrinium-web";
++
++  /// <summary>The confidential client's secret.</summary>
++  [Required]
++  public string ClientSecret { get; set; } = string.Empty;
++
++  /// <summary>Hides the planned parts of the UI, as the desktop's <c>HidePlanned</c> does.</summary>
++  public bool HidePlanned { get; set; }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/WebSession.cs b/src/Scrinium.Web/WebSession.cs
+new file mode 100644
+index 0000000..bd9c5d8
+--- /dev/null
++++ b/src/Scrinium.Web/WebSession.cs
+@@ -0,0 +1,8 @@
++namespace Scrinium.Web;
++
++/// <summary>What the app in the browser may know about its session.</summary>
++/// <param name="SignedIn"><c>true</c> while a session exists.</param>
++/// <param name="User">The user's name.</param>
++/// <param name="EndsAt">When the session ends if it isn't used, in ISO 8601.</param>
++/// <param name="HidePlanned"><see cref="WebHostOptions.HidePlanned"/>.</param>
++public sealed record WebSession(bool SignedIn, string? User, string? EndsAt, bool HidePlanned);
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/appsettings.Development.json b/src/Scrinium.Web/appsettings.Development.json
+new file mode 100644
+index 0000000..e072b07
+--- /dev/null
++++ b/src/Scrinium.Web/appsettings.Development.json
+@@ -0,0 +1,6 @@
++{
++  "Web": {
++    "ApiBaseUrl": "http://localhost:5233",
++    "Authority": "http://localhost:8180/realms/scrinium"
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/appsettings.json b/src/Scrinium.Web/appsettings.json
+new file mode 100644
+index 0000000..d6acc7f
+--- /dev/null
++++ b/src/Scrinium.Web/appsettings.json
+@@ -0,0 +1,16 @@
++{
++  "Logging": {
++    "LogLevel": {
++      "Default": "Information",
++      "Microsoft.AspNetCore": "Warning",
++      "Yarp": "Warning"
++    }
++  },
++  "AllowedHosts": "*",
++  "Web": {
++    "ApiBaseUrl": "",
++    "Authority": "",
++    "ClientId": "scrinium-web",
++    "HidePlanned": false
++  }
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Web/wwwroot/index.html b/src/Scrinium.Web/wwwroot/index.html
+new file mode 100644
+index 0000000..c2d77e2
+--- /dev/null
++++ b/src/Scrinium.Web/wwwroot/index.html
+@@ -0,0 +1,12 @@
++<!DOCTYPE html>
++<html lang="en">
++<head>
++  <meta charset="utf-8" />
++  <title>Scrinium</title>
++</head>
++<body>
++  <!-- A placeholder until WEB-5 serves the browser app; that item deletes this file. -->
++  <h1>Scrinium web host</h1>
++  <p><a href="/bff/login">Sign in</a> · <a href="/bff/session">Session</a> · <a href="/bff/logout">Sign out</a></p>
++</body>
++</html>
+diff --git a/tests/Scrinium.Web.Tests/Scrinium.Web.Tests.csproj b/tests/Scrinium.Web.Tests/Scrinium.Web.Tests.csproj
+new file mode 100644
+index 0000000..5156f9a
+--- /dev/null
++++ b/tests/Scrinium.Web.Tests/Scrinium.Web.Tests.csproj
+@@ -0,0 +1,17 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <OutputType>Exe</OutputType>
++    <IsPackable>false</IsPackable>
++  </PropertyGroup>
++  <ItemGroup>
++    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.*" />
++    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.*" />
++    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
++    <PackageReference Include="xunit.v3" Version="3.2.2" />
++    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
++  </ItemGroup>
++  <ItemGroup>
++    <Using Include="Xunit" />
++    <ProjectReference Include="..\..\src\Scrinium.Web\Scrinium.Web.csproj" />
++  </ItemGroup>
++</Project>
+diff --git a/tests/Scrinium.Web.Tests/SessionStoreTests.cs b/tests/Scrinium.Web.Tests/SessionStoreTests.cs
+new file mode 100644
+index 0000000..44ef22a
+--- /dev/null
++++ b/tests/Scrinium.Web.Tests/SessionStoreTests.cs
+@@ -0,0 +1,51 @@
++using System.Globalization;
++using System.Security.Claims;
++using Microsoft.AspNetCore.Authentication;
++using Microsoft.Extensions.Time.Testing;
++
++namespace Scrinium.Web.Tests;
++
++public sealed class SessionStoreTests
++{
++  private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
++
++  [Fact]
++  public async Task RetrieveAsync_AfterTheProvidersEnd_ReturnsNull()
++  {
++    SessionStore store = new(_clock);
++    AuthenticationProperties properties = new();
++    properties.SetString(SessionStore.EndsAtProperty, _clock.GetUtcNow().AddMinutes(30).ToString("o", CultureInfo.InvariantCulture));
++    string key = await store.StoreAsync(Ticket(properties));
++
++    Assert.NotNull(await store.RetrieveAsync(key));
++    _clock.Advance(TimeSpan.FromMinutes(30));
++
++    Assert.Null(await store.RetrieveAsync(key));
++  }
++
++  [Fact]
++  public async Task RetrieveAsync_ProviderNamesNoEnd_EndsWithTheCookie()
++  {
++    SessionStore store = new(_clock);
++    string key = await store.StoreAsync(Ticket(new AuthenticationProperties { ExpiresUtc = _clock.GetUtcNow().AddDays(1) }));
++
++    Assert.NotNull(await store.RetrieveAsync(key));
++    _clock.Advance(TimeSpan.FromDays(1));
++
++    Assert.Null(await store.RetrieveAsync(key));
++  }
++
++  [Fact]
++  public async Task RetrieveAsync_RemovedOrUnknownKey_ReturnsNull()
++  {
++    SessionStore store = new(_clock);
++    string key = await store.StoreAsync(Ticket(new AuthenticationProperties()));
++    await store.RemoveAsync(key);
++
++    Assert.Null(await store.RetrieveAsync(key));
++    Assert.Null(await store.RetrieveAsync("unknown"));
++  }
++
++  private static AuthenticationTicket Ticket(AuthenticationProperties properties) =>
++    new(new ClaimsPrincipal(new ClaimsIdentity("test")), properties, "Cookies");
++}
+\ No newline at end of file
+diff --git a/tests/Scrinium.Web.Tests/SessionTokensTests.cs b/tests/Scrinium.Web.Tests/SessionTokensTests.cs
+new file mode 100644
+index 0000000..108e9c2
+--- /dev/null
++++ b/tests/Scrinium.Web.Tests/SessionTokensTests.cs
+@@ -0,0 +1,90 @@
++using System.Globalization;
++using System.Net;
++using System.Security.Claims;
++using Microsoft.AspNetCore.Authentication;
++using Microsoft.AspNetCore.Authentication.OpenIdConnect;
++using Microsoft.Extensions.Logging.Abstractions;
++using Microsoft.Extensions.Options;
++using Microsoft.Extensions.Time.Testing;
++using Microsoft.IdentityModel.Protocols;
++using Microsoft.IdentityModel.Protocols.OpenIdConnect;
++
++namespace Scrinium.Web.Tests;
++
++public sealed class SessionTokensTests
++{
++  private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
++
++  [Fact]
++  public async Task GetAsync_ManyCallersAfterExpiry_RenewsOnce()
++  {
++    TokenEndpoint endpoint = new(HttpStatusCode.OK, """{"access_token":"a2","refresh_token":"r2","expires_in":300,"refresh_expires_in":1800}""");
++    (SessionTokens tokens, SessionStore store, string key) = await SignedInAsync(endpoint);
++    _clock.Advance(TimeSpan.FromMinutes(5));
++
++    TokenAnswer[] answers = await Task.WhenAll(Enumerable.Range(0, 24).Select(_ => tokens.GetAsync(key, false, TestContext.Current.CancellationToken)));
++
++    Assert.All(answers, a => Assert.Equal(new TokenAnswer(TokenStatus.Ready, "a2"), a));
++    Assert.Equal(1, endpoint.Calls);
++    Assert.NotNull(await store.RetrieveAsync(key));
++  }
++
++  [Theory]
++  [InlineData(HttpStatusCode.BadRequest, TokenStatus.Ended, false)]
++  [InlineData(HttpStatusCode.InternalServerError, TokenStatus.Unavailable, true)]
++  public async Task GetAsync_ProviderRefusesOrFails_EndsOrKeepsTheSession(HttpStatusCode status, TokenStatus expected, bool kept)
++  {
++    (SessionTokens tokens, SessionStore store, string key) = await SignedInAsync(new TokenEndpoint(status, "{}"));
++    _clock.Advance(TimeSpan.FromMinutes(5));
++
++    TokenAnswer answer = await tokens.GetAsync(key, false, TestContext.Current.CancellationToken);
++
++    Assert.Equal(expected, answer.Status);
++    Assert.Equal(kept, await store.RetrieveAsync(key) is not null);
++  }
++
++  private async Task<(SessionTokens Tokens, SessionStore Store, string Key)> SignedInAsync(TokenEndpoint endpoint)
++  {
++    SessionStore store = new(_clock);
++    AuthenticationProperties properties = new();
++    properties.StoreTokens(
++    [
++      new AuthenticationToken { Name = "access_token", Value = "a1" },
++      new AuthenticationToken { Name = "refresh_token", Value = "r1" },
++      new AuthenticationToken { Name = "expires_at", Value = _clock.GetUtcNow().AddMinutes(5).ToString("o", CultureInfo.InvariantCulture) },
++    ]);
++    string key = await store.StoreAsync(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity("test")), properties, "Cookies"));
++    OpenIdConnectOptions options = new()
++    {
++      ClientId = "scrinium-web",
++      ClientSecret = "test-only",
++      ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(new OpenIdConnectConfiguration { TokenEndpoint = "http://idp.test/token" }),
++    };
++    return (new SessionTokens(store, new Monitor(options), endpoint, _clock, NullLogger<SessionTokens>.Instance), store, key);
++  }
++
++  private sealed class Monitor(OpenIdConnectOptions options) : IOptionsMonitor<OpenIdConnectOptions>
++  {
++    public OpenIdConnectOptions CurrentValue => options;
++
++    public OpenIdConnectOptions Get(string? name) => options;
++
++    public IDisposable? OnChange(Action<OpenIdConnectOptions, string?> listener) => null;
++  }
++
++  private sealed class TokenEndpoint(HttpStatusCode status, string body) : HttpMessageHandler, IHttpClientFactory
++  {
++    private int _calls;
++
++    public int Calls => _calls;
++
++    public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
++
++    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
++    {
++      Interlocked.Increment(ref _calls);
++      await Task.Delay(50, cancellationToken);
++      return new HttpResponseMessage(status) { Content = new StringContent(body) };
++    }
++  }
++}
+\ No newline at end of file
+diff --git a/tests/Scrinium.Web.Tests/WebHostTests.cs b/tests/Scrinium.Web.Tests/WebHostTests.cs
+new file mode 100644
+index 0000000..d847f0a
+--- /dev/null
++++ b/tests/Scrinium.Web.Tests/WebHostTests.cs
+@@ -0,0 +1,57 @@
++using System.Net;
++using Microsoft.AspNetCore.Hosting;
++using Microsoft.AspNetCore.Mvc.Testing;
++
++namespace Scrinium.Web.Tests;
++
++public sealed class WebHostTests : IClassFixture<WebHostTests.Factory>
++{
++  private readonly Factory _factory;
++
++  public WebHostTests(Factory factory) => _factory = factory;
++
++  [Fact]
++  public async Task Get_ThePage_SendsAPolicyWithoutUnsafeScripts()
++  {
++    using HttpClient client = _factory.CreateClient();
++
++    using HttpResponseMessage answer = await client.GetAsync(new Uri("/", UriKind.Relative), TestContext.Current.CancellationToken);
++
++    string policy = Assert.Single(answer.Headers.GetValues("Content-Security-Policy"));
++    Assert.Contains("script-src 'self' 'wasm-unsafe-eval';", policy, StringComparison.Ordinal);
++    Assert.DoesNotContain("'unsafe-eval'", policy, StringComparison.Ordinal);
++  }
++
++  [Fact]
++  public async Task Api_WithoutTheAppsHeader_IsRefused()
++  {
++    using HttpClient client = _factory.CreateClient();
++
++    using HttpResponseMessage answer = await client.GetAsync(new Uri("/api/me", UriKind.Relative), TestContext.Current.CancellationToken);
++
++    Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
++  }
++
++  [Theory]
++  [InlineData("licenses/../../PLAN.md")]
++  [InlineData("missing.txt")]
++  public async Task Notices_AnUnlistedPath_IsNotFound(string path)
++  {
++    using HttpClient client = _factory.CreateClient();
++
++    using HttpResponseMessage answer = await client.GetAsync(new Uri("/notices/text?path=" + Uri.EscapeDataString(path), UriKind.Relative), TestContext.Current.CancellationToken);
++
++    Assert.Equal(HttpStatusCode.NotFound, answer.StatusCode);
++  }
++
++  public sealed class Factory : WebApplicationFactory<WebHostOptions>
++  {
++    protected override void ConfigureWebHost(IWebHostBuilder builder)
++    {
++      builder.UseEnvironment("Development");
++      builder.UseSetting("Web:ApiBaseUrl", "http://api.test");
++      builder.UseSetting("Web:Authority", "http://idp.test");
++      builder.UseSetting("Web:ClientSecret", "test-only");
++    }
++  }
++}
+\ No newline at end of file
+diff --git a/third-party/licenses/yarp.txt b/third-party/licenses/yarp.txt
+new file mode 100644
+index 0000000..2efacf3
+--- /dev/null
++++ b/third-party/licenses/yarp.txt
+@@ -0,0 +1,21 @@
++The MIT License (MIT)
++
++Copyright (c) Microsoft Corporation. All rights reserved.
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.

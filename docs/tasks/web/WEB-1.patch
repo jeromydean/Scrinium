@@ -1,0 +1,1106 @@
+diff --git a/src/Scrinium.Desktop.LiveCheck/Checks/AccessTagsCheck.cs b/src/Scrinium.Desktop.LiveCheck/Checks/AccessTagsCheck.cs
+index e84c513..0bff825 100644
+--- a/src/Scrinium.Desktop.LiveCheck/Checks/AccessTagsCheck.cs
++++ b/src/Scrinium.Desktop.LiveCheck/Checks/AccessTagsCheck.cs
+@@ -48,8 +48,6 @@ public sealed class AccessTagsCheck : ILiveCheck
+ 
+     MainWindowViewModel adminViewModel = witness.ViewModel;
+     MainWindow adminWindow = new() { DataContext = adminViewModel, Width = 1440, Height = 900 };
+-    // WebView2 can't run headless (as in the main window).
+-    adminWindow.PageWebViewFactory = () => null;
+     adminWindow.Show();
+     try
+     {
+diff --git a/src/Scrinium.Desktop.LiveCheck/Checks/AccountCheck.cs b/src/Scrinium.Desktop.LiveCheck/Checks/AccountCheck.cs
+index 3471250..0232d52 100644
+--- a/src/Scrinium.Desktop.LiveCheck/Checks/AccountCheck.cs
++++ b/src/Scrinium.Desktop.LiveCheck/Checks/AccountCheck.cs
+@@ -53,8 +53,6 @@ public sealed class AccountCheck : ILiveCheck
+   {
+     MainWindowViewModel viewModel = witness.ViewModel;
+     MainWindow adminWindow = new() { DataContext = viewModel, Width = 1440, Height = 900 };
+-    // WebView2 can't run headless (as in the main window).
+-    adminWindow.PageWebViewFactory = () => null;
+     adminWindow.Show();
+     try
+     {
+diff --git a/src/Scrinium.Desktop.LiveCheck/Checks/DocumentPropertiesCheck.cs b/src/Scrinium.Desktop.LiveCheck/Checks/DocumentPropertiesCheck.cs
+index 9fe4e62..472f6a2 100644
+--- a/src/Scrinium.Desktop.LiveCheck/Checks/DocumentPropertiesCheck.cs
++++ b/src/Scrinium.Desktop.LiveCheck/Checks/DocumentPropertiesCheck.cs
+@@ -49,8 +49,6 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
+ 
+     MainWindowViewModel adminViewModel = witness.ViewModel;
+     MainWindow adminWindow = new() { DataContext = adminViewModel, Width = 1440, Height = 900 };
+-    // WebView2 can't run headless (as in the main window).
+-    adminWindow.PageWebViewFactory = () => null;
+     adminWindow.Show();
+     try
+     {
+diff --git a/src/Scrinium.Desktop.LiveCheck/Checks/FacetsCheck.cs b/src/Scrinium.Desktop.LiveCheck/Checks/FacetsCheck.cs
+index cdb9a64..3d61032 100644
+--- a/src/Scrinium.Desktop.LiveCheck/Checks/FacetsCheck.cs
++++ b/src/Scrinium.Desktop.LiveCheck/Checks/FacetsCheck.cs
+@@ -42,8 +42,6 @@ public sealed class FacetsCheck : ILiveCheck
+ 
+     MainWindowViewModel adminViewModel = witness.ViewModel;
+     MainWindow adminWindow = new() { DataContext = adminViewModel, Width = 1440, Height = 900 };
+-    // WebView2 can't run headless (as in the main window).
+-    adminWindow.PageWebViewFactory = () => null;
+     adminWindow.Show();
+     try
+     {
+diff --git a/src/Scrinium.Desktop.LiveCheck/Checks/PreferencesCheck.cs b/src/Scrinium.Desktop.LiveCheck/Checks/PreferencesCheck.cs
+index ea85de2..2697d5b 100644
+--- a/src/Scrinium.Desktop.LiveCheck/Checks/PreferencesCheck.cs
++++ b/src/Scrinium.Desktop.LiveCheck/Checks/PreferencesCheck.cs
+@@ -135,7 +135,7 @@ public sealed class PreferencesCheck : ILiveCheck
+     using (ServiceProvider provider = newClient(path))
+     {
+       MainWindowViewModel viewModel = provider.GetRequiredService<MainWindowViewModel>();
+-      MainWindow window = new() { DataContext = viewModel, Width = 1440, Height = 900, PageWebViewFactory = () => null };
++      MainWindow window = new() { DataContext = viewModel, Width = 1440, Height = 900 };
+       window.Show();
+       try
+       {
+diff --git a/src/Scrinium.Desktop.LiveCheck/Checks/ResultViewsCheck.cs b/src/Scrinium.Desktop.LiveCheck/Checks/ResultViewsCheck.cs
+index d301759..edc2254 100644
+--- a/src/Scrinium.Desktop.LiveCheck/Checks/ResultViewsCheck.cs
++++ b/src/Scrinium.Desktop.LiveCheck/Checks/ResultViewsCheck.cs
+@@ -188,7 +188,7 @@ public sealed class ResultViewsCheck : ILiveCheck
+     using (ServiceProvider provider = newClient(path))
+     {
+       MainWindowViewModel viewModel = provider.GetRequiredService<MainWindowViewModel>();
+-      MainWindow window = new() { DataContext = viewModel, Width = 1440, Height = 900, PageWebViewFactory = () => null };
++      MainWindow window = new() { DataContext = viewModel, Width = 1440, Height = 900 };
+       window.Show();
+       try
+       {
+diff --git a/src/Scrinium.Desktop.LiveCheck/Checks/SearchActivityCheck.cs b/src/Scrinium.Desktop.LiveCheck/Checks/SearchActivityCheck.cs
+index 7db688b..4705abe 100644
+--- a/src/Scrinium.Desktop.LiveCheck/Checks/SearchActivityCheck.cs
++++ b/src/Scrinium.Desktop.LiveCheck/Checks/SearchActivityCheck.cs
+@@ -30,8 +30,6 @@ public sealed class SearchActivityCheck : ILiveCheck
+ 
+     MainWindowViewModel adminViewModel = witness.ViewModel;
+     MainWindow adminWindow = new() { DataContext = adminViewModel, Width = 1440, Height = 900 };
+-    // WebView2 can't run headless (as in the main window).
+-    adminWindow.PageWebViewFactory = () => null;
+     adminWindow.Show();
+     try
+     {
+diff --git a/src/Scrinium.Desktop.LiveCheck/Checks/SystemHealthCheck.cs b/src/Scrinium.Desktop.LiveCheck/Checks/SystemHealthCheck.cs
+index 32bcf35..066cef7 100644
+--- a/src/Scrinium.Desktop.LiveCheck/Checks/SystemHealthCheck.cs
++++ b/src/Scrinium.Desktop.LiveCheck/Checks/SystemHealthCheck.cs
+@@ -43,8 +43,6 @@ public sealed class SystemHealthCheck : ILiveCheck
+ 
+     MainWindowViewModel adminViewModel = witness.ViewModel;
+     MainWindow adminWindow = new() { DataContext = adminViewModel, Width = 1440, Height = 900 };
+-    // WebView2 can't run headless (as in the main window).
+-    adminWindow.PageWebViewFactory = () => null;
+     adminWindow.Show();
+     try
+     {
+diff --git a/src/Scrinium.Desktop.LiveCheck/Program.cs b/src/Scrinium.Desktop.LiveCheck/Program.cs
+index d3523f1..59fb0c7 100644
+--- a/src/Scrinium.Desktop.LiveCheck/Program.cs
++++ b/src/Scrinium.Desktop.LiveCheck/Program.cs
+@@ -12,6 +12,7 @@ using Scrinium.Client.Authentication;
+ using Scrinium.Client.Uploads;
+ using Scrinium.Client.ViewModels;
+ using Scrinium.Desktop.LiveCheck.Checks;
++using Scrinium.Desktop.Viewer;
+ using Scrinium.Desktop.Views;
+ 
+ namespace Scrinium.Desktop.LiveCheck;
+@@ -139,12 +140,6 @@ internal static class Program
+       await output.WriteLineAsync($"UI live check against {options.ApiUrl}");
+ 
+       MainWindow window = options.RealWindow ? RealWindow(viewModel) : new() { DataContext = viewModel, Width = 1440, Height = 900 };
+-      if (!options.RealWindow)
+-      {
+-        // WebView2 can't run headless; checks read the page PDFs from the view model instead.
+-        window.PageWebViewFactory = () => null;
+-      }
+-
+       window.Show();
+       try
+       {
+@@ -253,12 +248,18 @@ internal static class Program
+   }
+ 
+   // Smaller than the screen and at its left, so a tab can be dragged out of it to float.
+-  private static MainWindow RealWindow(MainWindowViewModel viewModel) => new()
++  private static MainWindow RealWindow(MainWindowViewModel viewModel)
+   {
+-    DataContext = viewModel,
+-    Width = 1200,
+-    Height = 800,
+-    WindowStartupLocation = WindowStartupLocation.Manual,
+-    Position = new PixelPoint(40, 40),
+-  };
++    MainWindow window = new()
++    {
++      Width = 1200,
++      Height = 800,
++      WindowStartupLocation = WindowStartupLocation.Manual,
++      Position = new PixelPoint(40, 40),
++    };
++    // Before the data context: the views create their pages when they get it.
++    window.PageSurfaces = new NativePageSurfaceFactory();
++    window.DataContext = viewModel;
++    return window;
++  }
+ }
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/App.axaml.cs b/src/Scrinium.Desktop/App.axaml.cs
+index e133bc4..82b0166 100644
+--- a/src/Scrinium.Desktop/App.axaml.cs
++++ b/src/Scrinium.Desktop/App.axaml.cs
+@@ -5,6 +5,7 @@ using Dock.Settings;
+ using Microsoft.Extensions.DependencyInjection;
+ using Scrinium.Client.ViewModels;
+ using Scrinium.Desktop.Docking;
++using Scrinium.Desktop.Viewer;
+ using Scrinium.Desktop.Views;
+ 
+ namespace Scrinium.Desktop;
+@@ -53,7 +54,10 @@ public sealed partial class App : Application
+     if (_services is not null && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+     {
+       MainWindowViewModel viewModel = _services.GetRequiredService<MainWindowViewModel>();
+-      desktop.MainWindow = new MainWindow { DataContext = viewModel };
++      MainWindow window = new();
++      window.PageSurfaces = _services.GetService<IPageSurfaceFactory>();
++      window.DataContext = viewModel;
++      desktop.MainWindow = window;
+       viewModel.CheckApiCommand.Execute(null);
+     }
+ 
+diff --git a/src/Scrinium.Desktop/Program.cs b/src/Scrinium.Desktop/Program.cs
+index 4d4c39d..b21d9d1 100644
+--- a/src/Scrinium.Desktop/Program.cs
++++ b/src/Scrinium.Desktop/Program.cs
+@@ -9,6 +9,7 @@ using Scrinium.Client.Authentication;
+ using Scrinium.Client.Uploads;
+ using Scrinium.Desktop.Authentication;
+ using Scrinium.Desktop.Storage;
++using Scrinium.Desktop.Viewer;
+ 
+ namespace Scrinium.Desktop;
+ 
+@@ -32,6 +33,7 @@ internal static class Program
+       provider.GetRequiredService<IHttpClientFactory>(),
+       provider.GetRequiredService<IOptions<ScriniumClientOptions>>(),
+       FindMainWindow));
++    services.AddSingleton<IPageSurfaceFactory, NativePageSurfaceFactory>();
+     services.AddSingleton<IFilePicker>(_ => new AvaloniaFilePicker(FindMainWindow));
+ 
+     using (ServiceProvider provider = services.BuildServiceProvider())
+diff --git a/src/Scrinium.Desktop/Viewer/IPageSurface.cs b/src/Scrinium.Desktop/Viewer/IPageSurface.cs
+new file mode 100644
+index 0000000..453fbef
+--- /dev/null
++++ b/src/Scrinium.Desktop/Viewer/IPageSurface.cs
+@@ -0,0 +1,51 @@
++using Avalonia.Controls;
++using Scrinium.Client.Viewing;
++
++namespace Scrinium.Desktop.Viewer;
++
++/// <summary>
++/// The web page (<c>viewer.html</c>) that draws a PDF page for <see cref="PdfPageView"/>. It gets pdf.js and the page's
++/// bytes from the app and never makes a request with the user's access.
++/// </summary>
++public interface IPageSurface
++{
++  /// <summary>Raised each time the viewer page has finished loading.</summary>
++  event EventHandler? Loaded;
++
++  /// <summary>Raised with each message <c>viewer.js</c> sends ("ready", "key:…", "info:…", an asset request).</summary>
++  event EventHandler<string>? MessageReceived;
++
++  /// <summary>The control that takes the page's place in the layout.</summary>
++  Control Control { get; }
++
++  /// <summary>Gives the loaded page pdf.js, or shows a message when its files can't be read.</summary>
++  Task LoadPdfJsAsync();
++
++  /// <summary>Draws the first page of a PDF.</summary>
++  /// <param name="pdf">The PDF's bytes.</param>
++  /// <param name="view">How to show it.</param>
++  /// <param name="sequence">The number of this page load; it comes back in the page's info message.</param>
++  Task ShowPageAsync(byte[] pdf, PageViewState view, int sequence);
++
++  /// <summary>Changes how the shown page is drawn without loading it again.</summary>
++  /// <param name="view">How to show it.</param>
++  /// <param name="sequence">The number of the shown page's load.</param>
++  Task SetViewAsync(PageViewState view, int sequence);
++
++  /// <summary>Empties the page area.</summary>
++  Task ClearAsync();
++
++  /// <summary>Answers the page's request for one of pdf.js's optional files.</summary>
++  /// <param name="id">The request's id.</param>
++  /// <param name="request">The checked request, or <c>null</c> when it was refused.</param>
++  Task AnswerAssetAsync(int id, PdfAssetRequest? request);
++
++  /// <summary>Reads the id the page chose when it loaded (checks: it stays the same while the page survives moves).</summary>
++  Task<string?> ReadLoadIdAsync();
++
++  /// <summary>Reads what the page knows about itself as JSON (checks only).</summary>
++  Task<string?> ReadDiagnosticsAsync();
++
++  /// <summary>Frees the page; the surface isn't used again.</summary>
++  Task ReleaseAsync();
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Viewer/IPageSurfaceFactory.cs b/src/Scrinium.Desktop/Viewer/IPageSurfaceFactory.cs
+new file mode 100644
+index 0000000..5e56934
+--- /dev/null
++++ b/src/Scrinium.Desktop/Viewer/IPageSurfaceFactory.cs
+@@ -0,0 +1,9 @@
++namespace Scrinium.Desktop.Viewer;
++
++/// <summary>Creates the web pages that draw PDF pages: native web views on the desktop, iframes in a browser.</summary>
++public interface IPageSurfaceFactory
++{
++  /// <summary>Creates a surface that starts loading the viewer page.</summary>
++  /// <param name="keepAlive"><c>true</c> when the loaded page must survive moves between parents (DOCK-1).</param>
++  IPageSurface Create(bool keepAlive);
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Viewer/NativePageSurface.cs b/src/Scrinium.Desktop/Viewer/NativePageSurface.cs
+new file mode 100644
+index 0000000..b0c68d8
+--- /dev/null
++++ b/src/Scrinium.Desktop/Viewer/NativePageSurface.cs
+@@ -0,0 +1,184 @@
++using Avalonia;
++using Avalonia.Controls;
++using Scrinium.Client.Viewing;
++
++namespace Scrinium.Desktop.Viewer;
++
++/// <summary>Draws pages in a <see cref="NativeWebView"/> with the viewer files next to the app.</summary>
++public sealed class NativePageSurface : IPageSurface
++{
++  private const string StartFailedMessage = "The page viewer could not start.";
++  private static readonly string ViewerDirectory = Path.Combine(AppContext.BaseDirectory, "Viewer");
++  private static readonly string PdfJsDirectory = Path.Combine(ViewerDirectory, "pdfjs");
++
++  /// <summary>The page the viewer loads; only this page may be shown in the web view.</summary>
++  public static readonly Uri ViewerUri = new(Path.Combine(ViewerDirectory, "viewer.html"));
++
++  private readonly NativeWebView _webView;
++  private readonly bool _keepAlive;
++
++  // The open reparenting scope, so a detached web view keeps its native control until it is attached
++  // again or released.
++  private IAsyncDisposable? _reparenting;
++  private bool _released;
++
++  /// <summary>Creates the web view and starts loading the viewer page.</summary>
++  /// <param name="keepAlive"><c>true</c> when the loaded page must survive moves between parents (DOCK-1).</param>
++  public NativePageSurface(bool keepAlive)
++  {
++    _keepAlive = keepAlive;
++    _webView = new NativeWebView();
++    _webView.EnvironmentRequested += OnEnvironmentRequested;
++    _webView.NavigationStarted += OnNavigationStarted;
++    _webView.NavigationCompleted += OnNavigationCompleted;
++    _webView.NewWindowRequested += OnNewWindowRequested;
++    _webView.WebMessageReceived += OnWebMessageReceived;
++    _webView.AttachedToVisualTree += OnAttached;
++    _webView.Navigate(ViewerUri);
++  }
++
++  /// <inheritdoc />
++  public event EventHandler? Loaded;
++
++  /// <inheritdoc />
++  public event EventHandler<string>? MessageReceived;
++
++  /// <inheritdoc />
++  public Control Control => _webView;
++
++  /// <summary><c>true</c> when the web view may navigate to <paramref name="uri"/>: only the viewer page.</summary>
++  public static bool IsAllowedNavigation(Uri? uri) =>
++    uri is not null
++    && (uri.AbsoluteUri == "about:blank"
++      || (uri.IsFile && string.Equals(uri.LocalPath, ViewerUri.LocalPath, StringComparison.OrdinalIgnoreCase)));
++
++  /// <inheritdoc />
++  public async Task LoadPdfJsAsync()
++  {
++    string script;
++    try
++    {
++      string library = await File.ReadAllTextAsync(Path.Combine(PdfJsDirectory, "pdf.mjs"));
++      string worker = await File.ReadAllTextAsync(Path.Combine(PdfJsDirectory, "pdf.worker.mjs"));
++      script = PdfPageScript.LoadPdfJs(library, worker);
++    }
++    catch (IOException)
++    {
++      script = PdfPageScript.ShowMessage(StartFailedMessage);
++    }
++    catch (UnauthorizedAccessException)
++    {
++      script = PdfPageScript.ShowMessage(StartFailedMessage);
++    }
++
++    await _webView.InvokeScript(script);
++  }
++
++  /// <inheritdoc />
++  public Task ShowPageAsync(byte[] pdf, PageViewState view, int sequence) => _webView.InvokeScript(PdfPageScript.ShowPage(pdf, view, sequence));
++
++  /// <inheritdoc />
++  public Task SetViewAsync(PageViewState view, int sequence) => _webView.InvokeScript(PdfPageScript.SetView(view, sequence));
++
++  /// <inheritdoc />
++  public Task ClearAsync() => _webView.InvokeScript(PdfPageScript.Clear());
++
++  /// <inheritdoc />
++  public async Task AnswerAssetAsync(int id, PdfAssetRequest? request)
++  {
++    byte[]? data = request is null ? null : await ReadAssetAsync(PdfJsDirectory, request, CancellationToken.None);
++    await _webView.InvokeScript(data is null ? PdfPageScript.AssetFailed(id) : PdfPageScript.AssetLoaded(id, data));
++  }
++
++  /// <inheritdoc />
++  public Task<string?> ReadLoadIdAsync() => _webView.InvokeScript(PdfPageScript.ReadLoadId());
++
++  /// <inheritdoc />
++  public Task<string?> ReadDiagnosticsAsync() => _webView.InvokeScript(PdfPageScript.ReadDiagnostics());
++
++  /// <inheritdoc />
++  public async Task ReleaseAsync()
++  {
++    _released = true;
++    if (_reparenting is { } scope)
++    {
++      _reparenting = null;
++      await scope.DisposeAsync();
++    }
++  }
++
++  /// <summary>Reads the file a <see cref="PdfAssetRequest"/> names, or <c>null</c> when it is missing, unreadable or too big.</summary>
++  /// <param name="pdfJsDirectory">The <c>Viewer/pdfjs</c> folder.</param>
++  /// <param name="request">The checked request.</param>
++  /// <param name="cancellationToken">Cancels the read.</param>
++  public static async Task<byte[]?> ReadAssetAsync(string pdfJsDirectory, PdfAssetRequest request, CancellationToken cancellationToken)
++  {
++    ArgumentNullException.ThrowIfNull(pdfJsDirectory);
++    ArgumentNullException.ThrowIfNull(request);
++    string path = request.GetPath(pdfJsDirectory);
++    try
++    {
++      FileInfo file = new(path);
++      return !file.Exists || file.Length > PdfAssetRequest.MaxBytes ? null : await File.ReadAllBytesAsync(path, cancellationToken);
++    }
++    catch (IOException)
++    {
++      return null;
++    }
++    catch (UnauthorizedAccessException)
++    {
++      return null;
++    }
++  }
++
++  private static void OnEnvironmentRequested(object? sender, WebViewEnvironmentRequestedEventArgs e)
++  {
++#if DEBUG
++    e.EnableDevTools = true;
++#else
++    e.EnableDevTools = false;
++#endif
++  }
++
++  private static void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
++  {
++    if (!IsAllowedNavigation(e.Request))
++    {
++      e.Cancel = true;
++    }
++  }
++
++  private static void OnNewWindowRequested(object? sender, WebViewNewWindowRequestedEventArgs e) => e.Handled = true;
++
++  private async void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
++  {
++    if (!_keepAlive || _released || _reparenting is not { } previous)
++    {
++      return;
++    }
++
++    _reparenting = null;
++    await previous.DisposeAsync();
++    if (!_released && _reparenting is null)
++    {
++      _reparenting = _webView.BeginReparentingAsync();
++    }
++  }
++
++  private void OnNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs e)
++  {
++    if (!e.IsSuccess || e.Request is not { IsFile: true } request || !IsAllowedNavigation(request))
++    {
++      return;
++    }
++
++    if (_keepAlive && !_released && _reparenting is null)
++    {
++      _reparenting = _webView.BeginReparentingAsync();
++    }
++
++    Loaded?.Invoke(this, EventArgs.Empty);
++  }
++
++  private void OnWebMessageReceived(object? sender, WebMessageReceivedEventArgs e) => MessageReceived?.Invoke(this, e.Body ?? string.Empty);
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Viewer/NativePageSurfaceFactory.cs b/src/Scrinium.Desktop/Viewer/NativePageSurfaceFactory.cs
+new file mode 100644
+index 0000000..3deeff5
+--- /dev/null
++++ b/src/Scrinium.Desktop/Viewer/NativePageSurfaceFactory.cs
+@@ -0,0 +1,9 @@
++
++namespace Scrinium.Desktop.Viewer;
++
++/// <summary>Creates a <see cref="NativePageSurface"/> per page.</summary>
++public sealed class NativePageSurfaceFactory : IPageSurfaceFactory
++{
++  /// <inheritdoc />
++  public IPageSurface Create(bool keepAlive) => new NativePageSurface(keepAlive);
++}
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Viewer/PdfPageScript.cs b/src/Scrinium.Desktop/Viewer/PdfPageScript.cs
+index b174df6..b30f73d 100644
+--- a/src/Scrinium.Desktop/Viewer/PdfPageScript.cs
++++ b/src/Scrinium.Desktop/Viewer/PdfPageScript.cs
+@@ -97,7 +97,10 @@ public static class PdfPageScript
+ 
+   private static readonly JsonSerializerOptions ViewOptions = new(JsonSerializerDefaults.Web);
+ 
+-  private static string SerializeView(PageViewState view, int sequence) =>
++  /// <summary>Writes how a page is shown as the JSON <c>viewer.js</c> takes.</summary>
++  /// <param name="view">How to show it.</param>
++  /// <param name="sequence">The number of the page load.</param>
++  public static string SerializeView(PageViewState view, int sequence) =>
+     JsonSerializer.Serialize(
+       new ViewMessage(
+         view.Fit switch { ZoomFit.Width => "width", ZoomFit.Page => "page", _ => "none" },
+diff --git a/src/Scrinium.Desktop/Viewer/PdfPageView.cs b/src/Scrinium.Desktop/Viewer/PdfPageView.cs
+index 481af01..879c6fd 100644
+--- a/src/Scrinium.Desktop/Viewer/PdfPageView.cs
++++ b/src/Scrinium.Desktop/Viewer/PdfPageView.cs
+@@ -4,140 +4,33 @@ using Scrinium.Client.Viewing;
+ 
+ namespace Scrinium.Desktop.Viewer;
+ 
+-/// <summary>
+-/// Shows one PDF page with the bundled pdf.js in an <see cref="NativeWebView"/>. The web view is
+-/// created when the first page arrives, loads <c>Viewer/viewer.html</c> from the app's folder and
+-/// gets pdf.js's source and the page bytes through scripts (<see cref="PdfPageScript"/>), so the
+-/// web content never makes a request or sees the access token. pdf.js's optional files (decoders,
+-/// fonts, CMaps) are sent the same way when the page asks for them (<see cref="PdfAssetRequest"/>).
+-/// With <see cref="KeepAlive"/> the loaded page survives being moved to another parent or window
+-/// (DOCK-1): the docked tabs move it on every tab switch, split and float. <see cref="View"/> says how
+-/// the page is drawn (zoom, rotation, find's marks, the OCR tint; UI-18); changing it redraws the page
+-/// without loading it again, and the page reports back through <see cref="PageInfoReported"/>.
+-/// </summary>
++/// <summary>Shows one PDF page on an <see cref="IPageSurface"/>.</summary>
+ public sealed class PdfPageView : Decorator
+ {
+-  /// <summary>Defines <see cref="Pdf"/>.</summary>
+-  public static readonly StyledProperty<byte[]?> PdfProperty =
+-    AvaloniaProperty.Register<PdfPageView, byte[]?>(nameof(Pdf));
+-
+-  /// <summary>Defines <see cref="View"/>.</summary>
+-  public static readonly StyledProperty<PageViewState?> ViewProperty =
+-    AvaloniaProperty.Register<PdfPageView, PageViewState?>(nameof(View));
+-
+-  private const string StartFailedMessage = "The page viewer could not start.";
+-
+-  private static readonly string ViewerDirectory = Path.Combine(AppContext.BaseDirectory, "Viewer");
+-
+-  private static readonly string PdfJsDirectory = Path.Combine(ViewerDirectory, "pdfjs");
+-
+-  /// <summary>The page the viewer loads; only this page may be shown in the web view.</summary>
+-  public static readonly Uri ViewerUri = new(Path.Combine(ViewerDirectory, "viewer.html"));
+-
+-  /// <summary>The text shown in place of the page when <see cref="WebViewFactory"/> gives no web view.</summary>
++  public static readonly StyledProperty<byte[]?> PdfProperty = AvaloniaProperty.Register<PdfPageView, byte[]?>(nameof(Pdf));
++  public static readonly StyledProperty<PageViewState?> ViewProperty = AvaloniaProperty.Register<PdfPageView, PageViewState?>(nameof(View));
+   public const string PlaceholderText = "The page is shown here.";
+-
+-  private NativeWebView? _webView;
+-  private bool _placeholderShown;
+-  private bool _pdfJsRequested;
++  private IPageSurface? _surface;
+   private bool _ready;
+-
+-  // The number of the last page load sent; an info message for an older one is dropped.
++  private bool _pdfJsRequested;
+   private int _sequence;
+ 
+-  // KeepAlive: the open reparenting scope, so a detached web view keeps its native control until it
+-  // is attached again (or released); null before the first page load and after ReleaseAsync.
+-  private IAsyncDisposable? _reparenting;
+-  private bool _released;
+-
+-  /// <summary>The PDF whose first page is shown; <c>null</c> empties the area.</summary>
+-  public byte[]? Pdf
+-  {
+-    get => GetValue(PdfProperty);
+-    set => SetValue(PdfProperty, value);
+-  }
+-
+-  /// <summary>How the page is drawn; <c>null</c> for <see cref="PageViewState.Default"/> (the preview).</summary>
+-  public PageViewState? View
+-  {
+-    get => GetValue(ViewProperty);
+-    set => SetValue(ViewProperty, value);
+-  }
+-
+   /// <summary>
+-  /// Creates the web view when the first page arrives. Returning <c>null</c> shows
+-  /// <see cref="PlaceholderText"/> instead; the headless UI tests do that, because WebView2 can't
+-  /// start on their (non-STA) thread.
++  /// Creates the surface when the first page arrives; <c>null</c> shows <see cref="PlaceholderText"/> instead (headless
++  /// tests and live checks). Set it before the first page arrives.
+   /// </summary>
+-  public Func<NativeWebView?> WebViewFactory { get; set; } = () => new NativeWebView();
++  public IPageSurfaceFactory? Surfaces { get; set; }
+ 
+-  /// <summary>
+-  /// <c>true</c> when the loaded page must survive moves between parents (DOCK-1). After the viewer
+-  /// page has loaded, a reparenting scope (<see cref="NativeWebView.BeginReparentingAsync"/>) is
+-  /// always open: each time the web view is attached again the old scope is disposed, which moves
+-  /// the native control to its new parent, and a new one opens. Without it, a web view that is
+-  /// detached and attached again destroys its native control and loads the page again.
+-  /// <see cref="ReleaseAsync"/> ends the scope, which frees the native control. Set it before the
+-  /// first page arrives.
+-  /// </summary>
++  public byte[]? Pdf { get => GetValue(PdfProperty); set => SetValue(PdfProperty, value); }
++  public PageViewState? View { get => GetValue(ViewProperty); set => SetValue(ViewProperty, value); }
+   public bool KeepAlive { get; set; }
+-
+-  /// <summary>How many times the viewer page has finished loading in the web view (diagnostics: 1 while it survives moves).</summary>
+   public int LoadCount { get; private set; }
+-
+-  /// <summary>Raised when a viewer key (see <see cref="ViewerKeys.FromBrowserKey"/>) is pressed while the web page has the keyboard focus.</summary>
+   public event EventHandler<PageKeyEventArgs>? PageKeyPressed;
+-
+-  /// <summary>Raised when the web page has drawn the current page (its zoom level, text layer and OCR font).</summary>
+   public event EventHandler<PageInfoEventArgs>? PageInfoReported;
+ 
+-  /// <summary>
+-  /// Reads what the web page knows about the shown page (<see cref="PdfPageScript.ReadDiagnostics"/>,
+-  /// for checks): a JSON string, or <c>null</c> without a web view or before the page has loaded.
+-  /// </summary>
+-  public async Task<string?> GetDiagnosticsAsync()
+-  {
+-    if (_webView is null || LoadCount == 0)
+-    {
+-      return null;
+-    }
+-
+-    return await _webView.InvokeScript(PdfPageScript.ReadDiagnostics());
+-  }
+-
+-  /// <summary>
+-  /// Reads the id <c>viewer.js</c> chose when the page loaded (<c>window.scriniumLoadId</c>), so a
+-  /// check can tell whether the page was loaded again. <c>null</c> without a web view or before the
+-  /// page has loaded.
+-  /// </summary>
+-  public async Task<string?> GetLoadIdAsync()
+-  {
+-    if (_webView is null || LoadCount == 0)
+-    {
+-      return null;
+-    }
+-
+-    return await _webView.InvokeScript(PdfPageScript.ReadLoadId());
+-  }
+-
+-  /// <summary>
+-  /// Ends <see cref="KeepAlive"/>'s reparenting scope: call it when the page's document is closed,
+-  /// while the view is detached, so the native web view is freed. Nothing happens without a scope.
+-  /// </summary>
+-  public async Task ReleaseAsync()
+-  {
+-    _released = true;
+-    if (_reparenting is { } scope)
+-    {
+-      _reparenting = null;
+-      await scope.DisposeAsync();
+-    }
+-  }
+-  /// <summary><c>true</c> when the web view may navigate to <paramref name="uri"/>: only the viewer page.</summary>
+-  public static bool IsAllowedNavigation(Uri? uri) =>
+-    uri is not null
+-    && (uri.AbsoluteUri == "about:blank"
+-      || (uri.IsFile && string.Equals(uri.LocalPath, ViewerUri.LocalPath, StringComparison.OrdinalIgnoreCase)));
++  public async Task<string?> GetDiagnosticsAsync() => _surface is null || LoadCount == 0 ? null : await _surface.ReadDiagnosticsAsync();
++  public async Task<string?> GetLoadIdAsync() => _surface is null || LoadCount == 0 ? null : await _surface.ReadLoadIdAsync();
++  public Task ReleaseAsync() => _surface?.ReleaseAsync() ?? Task.CompletedTask;
+ 
+   protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+   {
+@@ -146,27 +39,26 @@ public sealed class PdfPageView : Decorator
+     {
+       if (Pdf is not null)
+       {
+-        EnsureWebView();
++        EnsureSurface();
+       }
+ 
+       _ = ApplyPdfAsync();
+     }
+-    else if (change.Property == ViewProperty && _ready && _webView is not null && Pdf is not null)
++    else if (change.Property == ViewProperty && _ready && _surface is not null && Pdf is not null)
+     {
+-      _ = _webView.InvokeScript(PdfPageScript.SetView(View ?? PageViewState.Default, _sequence));
++      _ = _surface.SetViewAsync(View ?? PageViewState.Default, _sequence);
+     }
+   }
+ 
+-  private void EnsureWebView()
++  private void EnsureSurface()
+   {
+-    if (_webView is not null || _placeholderShown)
++    if (Child is not null)
+     {
+       return;
+     }
+ 
+-    if (WebViewFactory() is not { } webView)
++    if (Surfaces?.Create(KeepAlive) is not { } surface)
+     {
+-      _placeholderShown = true;
+       Child = new TextBlock
+       {
+         Name = "PagePlaceholder",
+@@ -178,100 +70,24 @@ public sealed class PdfPageView : Decorator
+       return;
+     }
+ 
+-    webView.EnvironmentRequested += OnEnvironmentRequested;
+-    webView.NavigationStarted += OnNavigationStarted;
+-    webView.NavigationCompleted += OnNavigationCompleted;
+-    webView.NewWindowRequested += OnNewWindowRequested;
+-    webView.WebMessageReceived += OnWebMessageReceived;
+-    webView.AttachedToVisualTree += OnWebViewAttached;
+-    _webView = webView;
+-    Child = webView;
+-    webView.Navigate(ViewerUri);
++    _surface = surface;
++    surface.Loaded += OnLoaded;
++    surface.MessageReceived += OnMessage;
++    Child = surface.Control;
+   }
+ 
+-  private static void OnEnvironmentRequested(object? sender, WebViewEnvironmentRequestedEventArgs e)
++  private async void OnLoaded(object? sender, EventArgs e)
+   {
+-#if DEBUG
+-    e.EnableDevTools = true;
+-#else
+-    e.EnableDevTools = false;
+-#endif
+-  }
+-
+-  // PDFs are untrusted: links and scripts in them must not take the web view anywhere else.
+-  private static void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
+-  {
+-    if (!IsAllowedNavigation(e.Request))
+-    {
+-      e.Cancel = true;
+-    }
+-  }
+-
+-  private static void OnNewWindowRequested(object? sender, WebViewNewWindowRequestedEventArgs e)
+-  {
+-    e.Handled = true;
+-  }
+-
+-  // async void: an event handler. Renews the reparenting scope: disposing the old one moves the
+-  // native control to the web view's new parent.
+-  private async void OnWebViewAttached(object? sender, VisualTreeAttachmentEventArgs e)
+-  {
+-    if (!KeepAlive || _released || _webView is null || _reparenting is not { } previous)
+-    {
+-      return;
+-    }
+-
+-    _reparenting = null;
+-    await previous.DisposeAsync();
+-    if (!_released && _reparenting is null)
+-    {
+-      _reparenting = _webView.BeginReparentingAsync();
+-    }
+-  }
+-
+-  // async void: an event handler.
+-  private async void OnNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs e)
+-  {
+-    if (_webView is null || !e.IsSuccess || e.Request is not { IsFile: true } request || !IsAllowedNavigation(request))
+-    {
+-      return;
+-    }
+-
+-    // Counted before the check below, so a page loaded again (which must not happen) shows up.
+     LoadCount++;
+-    if (KeepAlive && !_released && _reparenting is null)
+-    {
+-      _reparenting = _webView.BeginReparentingAsync();
+-    }
+-
+-    if (_pdfJsRequested)
+-    {
+-      return;
+-    }
+-
+-    _pdfJsRequested = true;
+-    string script;
+-    try
++    if (!_pdfJsRequested && _surface is not null)
+     {
+-      string library = await File.ReadAllTextAsync(Path.Combine(PdfJsDirectory, "pdf.mjs"));
+-      string worker = await File.ReadAllTextAsync(Path.Combine(PdfJsDirectory, "pdf.worker.mjs"));
+-      script = PdfPageScript.LoadPdfJs(library, worker);
++      _pdfJsRequested = true;
++      await _surface.LoadPdfJsAsync();
+     }
+-    catch (IOException)
+-    {
+-      script = PdfPageScript.ShowMessage(StartFailedMessage);
+-    }
+-    catch (UnauthorizedAccessException)
+-    {
+-      script = PdfPageScript.ShowMessage(StartFailedMessage);
+-    }
+-
+-    await _webView.InvokeScript(script);
+   }
+ 
+-  private void OnWebMessageReceived(object? sender, WebMessageReceivedEventArgs e)
++  private void OnMessage(object? sender, string body)
+   {
+-    string body = e.Body ?? string.Empty;
+     if (body == "ready")
+     {
+       _ready = true;
+@@ -288,63 +104,20 @@ public sealed class PdfPageView : Decorator
+         PageInfoReported?.Invoke(this, new PageInfoEventArgs(info));
+       }
+     }
+-    else if (PdfAssetRequest.TryReadId(body, out int id))
+-    {
+-      _ = AnswerAssetAsync(id, PdfAssetRequest.Parse(body));
+-    }
+-  }
+-
+-  /// <summary>
+-  /// Reads the file a <see cref="PdfAssetRequest"/> names under <paramref name="pdfJsDirectory"/>.
+-  /// Returns <c>null</c> when it is missing, unreadable or over <see cref="PdfAssetRequest.MaxBytes"/>.
+-  /// </summary>
+-  /// <param name="pdfJsDirectory">The <c>Viewer/pdfjs</c> folder.</param>
+-  /// <param name="request">The checked request.</param>
+-  /// <param name="cancellationToken">Cancels the read.</param>
+-  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+-  public static async Task<byte[]?> ReadAssetAsync(string pdfJsDirectory, PdfAssetRequest request, CancellationToken cancellationToken)
+-  {
+-    ArgumentNullException.ThrowIfNull(pdfJsDirectory);
+-    ArgumentNullException.ThrowIfNull(request);
+-    string path = request.GetPath(pdfJsDirectory);
+-    try
+-    {
+-      FileInfo file = new(path);
+-      if (!file.Exists || file.Length > PdfAssetRequest.MaxBytes)
+-      {
+-        return null;
+-      }
+-
+-      return await File.ReadAllBytesAsync(path, cancellationToken);
+-    }
+-    catch (IOException)
+-    {
+-      return null;
+-    }
+-    catch (UnauthorizedAccessException)
+-    {
+-      return null;
+-    }
+-  }
+-
+-  private async Task AnswerAssetAsync(int id, PdfAssetRequest? request)
+-  {
+-    byte[]? data = request is null ? null : await ReadAssetAsync(PdfJsDirectory, request, CancellationToken.None);
+-    if (_webView is not null)
++    else if (PdfAssetRequest.TryReadId(body, out int id) && _surface is not null)
+     {
+-      await _webView.InvokeScript(data is null ? PdfPageScript.AssetFailed(id) : PdfPageScript.AssetLoaded(id, data));
++      _ = _surface.AnswerAssetAsync(id, PdfAssetRequest.Parse(body));
+     }
+   }
+ 
+   private async Task ApplyPdfAsync()
+   {
+-    if (!_ready || _webView is null)
++    if (!_ready || _surface is null)
+     {
+       return;
+     }
+ 
+-    byte[]? pdf = Pdf;
+     _sequence++;
+-    await _webView.InvokeScript(pdf is null ? PdfPageScript.Clear() : PdfPageScript.ShowPage(pdf, View ?? PageViewState.Default, _sequence));
++    await (Pdf is { } pdf ? _surface.ShowPageAsync(pdf, View ?? PageViewState.Default, _sequence) : _surface.ClearAsync());
+   }
+ }
+\ No newline at end of file
+diff --git a/src/Scrinium.Desktop/Views/Documents/DocumentTabView.axaml.cs b/src/Scrinium.Desktop/Views/Documents/DocumentTabView.axaml.cs
+index fd7d64a..33c4bb8 100644
+--- a/src/Scrinium.Desktop/Views/Documents/DocumentTabView.axaml.cs
++++ b/src/Scrinium.Desktop/Views/Documents/DocumentTabView.axaml.cs
+@@ -72,17 +72,16 @@ public sealed partial class DocumentTabView : UserControl
+ 
+   /// <param name="document">The open document.</param>
+   /// <param name="workspace">The open documents, for Escape (back to the search tab).</param>
+-  /// <param name="webViewFactory">Creates the page's web view (<see cref="PdfPageView.WebViewFactory"/>).</param>
+-  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+-  public DocumentTabView(DocumentViewModel document, DocumentWorkspaceViewModel workspace, Func<NativeWebView?> webViewFactory)
++  /// <param name="surfaces">Creates the page (<see cref="PdfPageView.Surfaces"/>).</param>
++  /// <exception cref="ArgumentNullException"><paramref name="document"/> or <paramref name="workspace"/> is null.</exception>
++  public DocumentTabView(DocumentViewModel document, DocumentWorkspaceViewModel workspace, IPageSurfaceFactory? surfaces)
+     : this()
+   {
+     ArgumentNullException.ThrowIfNull(document);
+     ArgumentNullException.ThrowIfNull(workspace);
+-    ArgumentNullException.ThrowIfNull(webViewFactory);
+     _document = document;
+     _workspace = workspace;
+-    PageView.WebViewFactory = webViewFactory;
++    PageView.Surfaces = surfaces;
+     DataContext = document;
+     document.PropertyChanged += OnDocumentPropertyChanged;
+     UpdateInspectorColumn();
+diff --git a/src/Scrinium.Desktop/Views/MainWindow.axaml.cs b/src/Scrinium.Desktop/Views/MainWindow.axaml.cs
+index a7c37f6..a6efef2 100644
+--- a/src/Scrinium.Desktop/Views/MainWindow.axaml.cs
++++ b/src/Scrinium.Desktop/Views/MainWindow.axaml.cs
+@@ -16,6 +16,7 @@ using Scrinium.Client.Uploads;
+ using Scrinium.Client.ViewModels;
+ using Scrinium.Desktop.Docking;
+ using Scrinium.Desktop.Storage;
++using Scrinium.Desktop.Viewer;
+ using Scrinium.Desktop.Views.Documents;
+ using Scrinium.Desktop.Views.Search;
+ 
+@@ -39,7 +40,6 @@ public sealed partial class MainWindow : Window
+   // The search screen, created once: the search tab shows it wherever the dock builds the tab.
+   private readonly SearchView _searchView = new() { Name = "SearchArea" };
+ 
+-  private Func<NativeWebView?> _pageWebViewFactory = () => new NativeWebView();
+   private ScriniumDockFactory? _factory;
+   private DockWorkspaceSync? _sync;
+   private DocumentWorkspaceViewModel? _observedWorkspace;
+@@ -66,19 +66,13 @@ public sealed partial class MainWindow : Window
+   }
+ 
+   /// <summary>
+-  /// Creates the web views that draw pages: the preview's and each document's. Returning <c>null</c>
+-  /// shows a placeholder instead; the headless tests and the live check do that, because WebView2
+-  /// can't start on their thread. Set it before the window is shown.
++  /// Creates the pages of the preview and the documents; <c>null</c> shows a placeholder instead (headless tests and
++  /// live checks). Set it before the data context.
+   /// </summary>
+-  public Func<NativeWebView?> PageWebViewFactory
++  public IPageSurfaceFactory? PageSurfaces
+   {
+-    get => _pageWebViewFactory;
+-    set
+-    {
+-      ArgumentNullException.ThrowIfNull(value);
+-      _pageWebViewFactory = value;
+-      _searchView.PreviewWebViewFactory = value;
+-    }
++    get => _searchView.PageSurfaces;
++    set => _searchView.PageSurfaces = value;
+   }
+ 
+   /// <summary>The dock's factory, or <c>null</c> before a view model is set.</summary>
+@@ -200,7 +194,7 @@ public sealed partial class MainWindow : Window
+     DocumentDock.Layout = layout;
+     _factory = factory;
+     factory.WindowOpened += OnFloatingWindowOpened;
+-    _sync = new DockWorkspaceSync(factory, viewModel.Documents, document => new DocumentTabView(document, viewModel.Documents, PageWebViewFactory));
++    _sync = new DockWorkspaceSync(factory, viewModel.Documents, document => new DocumentTabView(document, viewModel.Documents, PageSurfaces));
+     _observedWorkspace = viewModel.Documents;
+     _observedWorkspace.PropertyChanged += OnWorkspacePropertyChanged;
+   }
+diff --git a/src/Scrinium.Desktop/Views/Search/SearchView.axaml.cs b/src/Scrinium.Desktop/Views/Search/SearchView.axaml.cs
+index 307e90c..6b1e99a 100644
+--- a/src/Scrinium.Desktop/Views/Search/SearchView.axaml.cs
++++ b/src/Scrinium.Desktop/Views/Search/SearchView.axaml.cs
+@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
+ using Avalonia.Threading;
+ using Avalonia.VisualTree;
+ using Scrinium.Client.ViewModels;
++using Scrinium.Desktop.Viewer;
+ 
+ namespace Scrinium.Desktop.Views.Search;
+ 
+@@ -38,6 +39,13 @@ public sealed partial class SearchView : UserControl
+     }
+   }
+ 
++  /// <summary>Creates the preview's page (<see cref="PdfPageView.Surfaces"/>).</summary>
++  public IPageSurfaceFactory? PageSurfaces
++  {
++    get => PreviewArea.PreviewPageView.Surfaces;
++    set => PreviewArea.PreviewPageView.Surfaces = value;
++  }
++
+   private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
+ 
+   // The search, watched for the result view changing (UI-30).
+@@ -240,12 +248,6 @@ public sealed partial class SearchView : UserControl
+     }
+   }
+ 
+-  /// <summary>Creates the preview's web view (see <see cref="Viewer.PdfPageView.WebViewFactory"/>).</summary>
+-  public Func<NativeWebView?> PreviewWebViewFactory
+-  {
+-    get => PreviewArea.PreviewPageView.WebViewFactory;
+-    set => PreviewArea.PreviewPageView.WebViewFactory = value;
+-  }
+ 
+   /// <summary>Gives the keyboard focus to the selected result in the visible view (the first when none is selected).</summary>
+   public void FocusResults()
+diff --git a/tests/Scrinium.Desktop.Tests/MainWindowTests.cs b/tests/Scrinium.Desktop.Tests/MainWindowTests.cs
+index e4cc603..bcaad69 100644
+--- a/tests/Scrinium.Desktop.Tests/MainWindowTests.cs
++++ b/tests/Scrinium.Desktop.Tests/MainWindowTests.cs
+@@ -1795,7 +1795,6 @@ public sealed partial class MainWindowTests
+     MainWindow window = new() { DataContext = viewModel };
+ 
+     // WebView2 can't start on the headless platform's thread; the page areas show a placeholder.
+-    window.PageWebViewFactory = () => null;
+     window.Show();
+     Dispatcher.UIThread.RunJobs();
+     return (window, viewModel);
+diff --git a/tests/Scrinium.Desktop.Tests/Viewer/PdfPageViewTests.cs b/tests/Scrinium.Desktop.Tests/Viewer/PdfPageViewTests.cs
+index 02c1271..2a2d798 100644
+--- a/tests/Scrinium.Desktop.Tests/Viewer/PdfPageViewTests.cs
++++ b/tests/Scrinium.Desktop.Tests/Viewer/PdfPageViewTests.cs
+@@ -7,8 +7,8 @@ public class PdfPageViewTests
+   [Fact]
+   public void IsAllowedNavigation_TheViewerPage_IsAllowed()
+   {
+-    Assert.True(PdfPageView.IsAllowedNavigation(PdfPageView.ViewerUri));
+-    Assert.True(PdfPageView.IsAllowedNavigation(new Uri("about:blank")));
++    Assert.True(NativePageSurface.IsAllowedNavigation(NativePageSurface.ViewerUri));
++    Assert.True(NativePageSurface.IsAllowedNavigation(new Uri("about:blank")));
+   }
+ 
+   [Theory]
+@@ -19,21 +19,21 @@ public class PdfPageViewTests
+   [InlineData("data:text/html,hello")]
+   public void IsAllowedNavigation_AnythingElse_IsCancelled(string uri)
+   {
+-    Assert.False(PdfPageView.IsAllowedNavigation(new Uri(uri)));
++    Assert.False(NativePageSurface.IsAllowedNavigation(new Uri(uri)));
+   }
+ 
+   [Fact]
+   public void IsAllowedNavigation_Null_IsCancelled()
+   {
+-    Assert.False(PdfPageView.IsAllowedNavigation(null));
++    Assert.False(NativePageSurface.IsAllowedNavigation(null));
+   }
+ 
+   [Fact]
+   public void ViewerUri_Always_PointsAtTheShippedViewerPage()
+   {
+-    Assert.True(PdfPageView.ViewerUri.IsFile);
+-    Assert.True(File.Exists(PdfPageView.ViewerUri.LocalPath));
+-    string pdfjs = Path.Combine(Path.GetDirectoryName(PdfPageView.ViewerUri.LocalPath)!, "pdfjs"); // GetDirectoryName of a file path is never null.
++    Assert.True(NativePageSurface.ViewerUri.IsFile);
++    Assert.True(File.Exists(NativePageSurface.ViewerUri.LocalPath));
++    string pdfjs = Path.Combine(Path.GetDirectoryName(NativePageSurface.ViewerUri.LocalPath)!, "pdfjs"); // GetDirectoryName of a file path is never null.
+     Assert.True(File.Exists(Path.Combine(pdfjs, "pdf.mjs")));
+     Assert.True(File.Exists(Path.Combine(pdfjs, "pdf.worker.mjs")));
+     Assert.True(File.Exists(Path.Combine(pdfjs, "LICENSE")));
+@@ -46,7 +46,7 @@ public class PdfPageViewTests
+   [Fact]
+   public void ShippedStandardFonts_Always_ExcludeGplLiberationFonts()
+   {
+-    string standardFonts = Path.Combine(Path.GetDirectoryName(PdfPageView.ViewerUri.LocalPath)!, "pdfjs", "standard_fonts"); // GetDirectoryName of a file path is never null.
++    string standardFonts = Path.Combine(Path.GetDirectoryName(NativePageSurface.ViewerUri.LocalPath)!, "pdfjs", "standard_fonts"); // GetDirectoryName of a file path is never null.
+ 
+     Assert.True(File.Exists(Path.Combine(standardFonts, "FoxitSymbol.pfb")));
+     Assert.Empty(Directory.GetFiles(standardFonts, "LiberationSans-*"));
+@@ -56,7 +56,7 @@ public class PdfPageViewTests
+   [Fact]
+   public void ViewerPage_ContentSecurityPolicy_AllowsWebAssemblyButNoNetwork()
+   {
+-    string html = File.ReadAllText(PdfPageView.ViewerUri.LocalPath);
++    string html = File.ReadAllText(NativePageSurface.ViewerUri.LocalPath);
+     int start = html.IndexOf("Content-Security-Policy\" content=\"", StringComparison.Ordinal);
+     Assert.True(start >= 0);
+     start += "Content-Security-Policy\" content=\"".Length;
+@@ -73,10 +73,10 @@ public class PdfPageViewTests
+   [Fact]
+   public async Task ReadAssetAsync_ShippedFile_ReturnsItsBytes()
+   {
+-    string pdfjs = Path.Combine(Path.GetDirectoryName(PdfPageView.ViewerUri.LocalPath)!, "pdfjs"); // GetDirectoryName of a file path is never null.
++    string pdfjs = Path.Combine(Path.GetDirectoryName(NativePageSurface.ViewerUri.LocalPath)!, "pdfjs"); // GetDirectoryName of a file path is never null.
+     PdfAssetRequest request = new(1, "wasmUrl", "openjpeg.wasm");
+ 
+-    byte[]? data = await PdfPageView.ReadAssetAsync(pdfjs, request, TestContext.Current.CancellationToken);
++    byte[]? data = await NativePageSurface.ReadAssetAsync(pdfjs, request, TestContext.Current.CancellationToken);
+ 
+     Assert.Equal(await File.ReadAllBytesAsync(Path.Combine(pdfjs, "wasm", "openjpeg.wasm"), TestContext.Current.CancellationToken), data);
+   }
+@@ -87,7 +87,7 @@ public class PdfPageViewTests
+     using TempDirectory temp = new();
+     PdfAssetRequest request = new(1, "cMapUrl", "Missing-H.bcmap");
+ 
+-    Assert.Null(await PdfPageView.ReadAssetAsync(temp.Path, request, TestContext.Current.CancellationToken));
++    Assert.Null(await NativePageSurface.ReadAssetAsync(temp.Path, request, TestContext.Current.CancellationToken));
+   }
+ 
+   [Fact]
+@@ -96,7 +96,7 @@ public class PdfPageViewTests
+     using TempDirectory temp = new();
+     temp.CreateFile("wasm", "big.wasm", PdfAssetRequest.MaxBytes);
+ 
+-    byte[]? data = await PdfPageView.ReadAssetAsync(temp.Path, new PdfAssetRequest(1, "wasmUrl", "big.wasm"), TestContext.Current.CancellationToken);
++    byte[]? data = await NativePageSurface.ReadAssetAsync(temp.Path, new PdfAssetRequest(1, "wasmUrl", "big.wasm"), TestContext.Current.CancellationToken);
+ 
+     Assert.NotNull(data);
+     Assert.Equal(PdfAssetRequest.MaxBytes, data.LongLength);
+@@ -108,13 +108,13 @@ public class PdfPageViewTests
+     using TempDirectory temp = new();
+     temp.CreateFile("wasm", "huge.wasm", PdfAssetRequest.MaxBytes + 1);
+ 
+-    Assert.Null(await PdfPageView.ReadAssetAsync(temp.Path, new PdfAssetRequest(1, "wasmUrl", "huge.wasm"), TestContext.Current.CancellationToken));
++    Assert.Null(await NativePageSurface.ReadAssetAsync(temp.Path, new PdfAssetRequest(1, "wasmUrl", "huge.wasm"), TestContext.Current.CancellationToken));
+   }
+ 
+   [Fact]
+   public async Task ReadAssetAsync_NullRequest_ThrowsArgumentNullException()
+   {
+-    await Assert.ThrowsAsync<ArgumentNullException>(() => PdfPageView.ReadAssetAsync("pdfjs", null!, TestContext.Current.CancellationToken)); // null! tests the guard.
++    await Assert.ThrowsAsync<ArgumentNullException>(() => NativePageSurface.ReadAssetAsync("pdfjs", null!, TestContext.Current.CancellationToken)); // null! tests the guard.
+   }
+ 
+   private sealed class TempDirectory : IDisposable
