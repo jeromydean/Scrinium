@@ -8,19 +8,20 @@
 
 ## How to build it
 
-Five slices, in order. Each slice writes every test its **Done when** lists. The test runs are tiered, as in POC-5:
+Six slices, in order (slice 4 was added after slice 3). Each slice writes every test its **Done when** lists. The test runs are tiered, as in POC-5:
 
 - **While building a slice:** only the test projects it touches, with `--filter`.
 - **At the end of each slice (the slice check):** `dotnet format`, `dotnet build`, the full `dotnet test`, and `.\docker\container-tests.ps1 -Filter <Class>` for each container test class the slice adds or changes. Pipe test output through a filter that keeps summary lines and failures only (e.g. `| Select-String -Pattern 'Passed!|Failed!|error|\[FAIL\]'`).
-- **After slice 5 (the full Definition of done):** the whole sequence from `AGENTS.md`, including the full `.\docker\container-tests.ps1` and the `facets` live check. Copy the command summary lines into the final reply only.
+- **After slice 6 (the full Definition of done):** the whole sequence from `AGENTS.md`, including the full `.\docker\container-tests.ps1` and the `facets` live check. Copy the command summary lines into the final reply only.
 
-No migration and no mapping change: every faceted field already exists in the index as a `keyword` or `date` (`document_type`, `tags`, `content_type`, `uploaded_by`, `uploaded_at`). The dev stack doesn't need a reset. If one turns out to be needed, say so in the task notes.
+Every faceted field already exists in the index as a `keyword` or `date` (`document_type`, `tags`, `content_type`, `uploaded_by`, `uploaded_at`). Slice 4 adds one migration (`Bundle.AnchorSheetId`) and one mapping field (`bundle_anchor`), so the dev stack needs a reset from slice 4 on.
 
 1. **Facets query and benchmark (SEARCH-8, the measuring half of SEARCH-4).** Build the production facets request as pure code, extend the benchmark to send it, and run it at 1M sheets with mean bundle size 4. **Gate:** see the slice.
 2. **Local days (SEARCH-6).** The `tz` parameter on search, applied to every day filter.
 3. **Facets API (SEARCH-4, UI-11's server half).** `GET /api/search/facets` with uploader names.
-4. **Filter panel counts, Uploaded by and the histogram (SEARCH-4, UI-11).**
-5. **Live check, docs and PLAN.**
+4. **Anchor sheet for bundle-level facets** (added by the user after slice 3, 2026-12-23). One flagged sheet per bundle, so document type, tags and "Routed to me" count with `doc_count`.
+5. **Filter panel counts, Uploaded by and the histogram (SEARCH-4, UI-11).**
+6. **Live check, docs and PLAN.**
 
 ## What exists (read before writing code)
 
@@ -183,7 +184,32 @@ No migration and no mapping change: every faceted field already exists in the in
 - A container test runs the endpoint's service path end to end over `OpenSearchFacetsTests`' data, through `OpenSearchSearchService.GetFacetsAsync`.
 - Slice check passes.
 
-## Slice 4: Filter panel counts, Uploaded by and the histogram
+## Slice 4: Anchor sheet for bundle-level facets (added by the user, 2026-12-23)
+
+**Why:** document type and tags are bundle properties, copied onto every sheet. With a blank `q`, counting one sheet per bundle with a plain `doc_count` gives the same counts as the per-bucket `cardinality`, at a fraction of the cost. Ad hoc at 1M sheets, the facets request drops from 115 to 68 ms p95 (123 to 81 with 5,000 tags and 2,000 uploaders). File type, Uploaded by and the histogram keep `cardinality`. Those values belong to each sheet's own upload, and a bundle can hold several uploads (an upload can append to a bundle; later, page moves mix bundles further). So only the hybrid is exact (decided with the user; the "full" version, with bundle-wide value sets on the anchor, was turned down because every move would have to recompute it).
+
+**The rule: exactly one anchor sheet per bundle.** Which sheet it is doesn't matter, because the counted values are the same on every sheet of the bundle.
+- A new bundle's first attached sheet becomes its anchor. Appending sheets never changes it.
+- (API-1, after the POC; noted in PLAN.md) A sheet that leaves its bundle (moved, made into a new bundle, deleted) hands the anchor to one remaining sheet when it was the anchor. That sheet is re-indexed with the flag. A sheet moved into a bundle arrives without it. A new bundle made from moved sheets gets one.
+
+**Build:**
+1. **Model:** `Bundle.AnchorSheetId` (nullable `Identity`, set once when the bundle gets its first sheet). The EF migration is generated. `AttachStage` sets it under the bundle lock when it is null.
+2. **Index:** a `bundle_anchor` `boolean` field in `OpenSearchMapping`, written `true` on the anchor sheet only (`SheetIndexEntry` gets `IsBundleAnchor`, set by `SheetIndexEntryBuilder` from the bundle). This is a mapping change, so the dev stack needs a reset (`.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`); say so in the notes. The online rebuild (SEARCH-3) writes it as well.
+3. **Facets query:** a facet counts anchor sheets with `doc_count`, adding a `term` on `bundle_anchor` to its `filter` and dropping the `cardinality`, when **`q` is blank and every clause in its filter is bundle-level**: document type, tags, routed tags, document numbers. This applies to Document type (with "No type" as `missing`), Tags (top N and selected) and Routed to me. Otherwise, and always for File type, Uploaded by and the histogram, it counts as built in slice 1. `SearchFilterKey` gains whether a key is bundle-level. `Parse` reads `bundles.value` when present, otherwise `doc_count`.
+4. **Benchmark:** the generator writes `bundle_anchor` on each bundle's first sheet. Regenerate both indexes (`scrinium-bench`, `scrinium-bench-hc`) and rerun both reports (`facets-benchmark.md`, `facets-benchmark-high-cardinality.md`). Record the numbers in **Decided during build**.
+
+**Done when (slice 4):**
+- `OpenSearchFacetsQueryTests`:
+  - blank `q` without filters: type, tags and routed use the anchor `term` and no `cardinality`, while file type, uploaders and the histogram keep it;
+  - a selected type keeps tags on anchors;
+  - a content type, uploader, uploaded range, file name, author, created date or file metadata filter, or a non-blank `q`, sends the facet back to `cardinality`;
+  - `Parse` reads `doc_count` buckets.
+- `SheetIndexEntryBuilder` / `OpenSearchSheetDocument` tests: the flag only on the anchor sheet. Attach tests: the first attach sets the anchor and an append doesn't change it.
+- Migration tests pass. A `MigrationTests` container check that the column exists.
+- Container tests in `OpenSearchFacetsTests`: the counts with and without anchors are equal over the same data, including a two-upload bundle with mixed content types (the type facet with a content type filter falls back and still counts that bundle once). Indexing a real bundle through `SearchIndexConsumer` flags one sheet.
+- Benchmark tests for the generated flag. Slice check passes.
+
+## Slice 5: Filter panel counts, Uploaded by and the histogram
 
 1. **API client:** `IScriniumApiClient.GetSearchFacetsAsync(string query, SearchFilters filters, int tagLimit, int uploaderLimit, CancellationToken ct)` → `SearchFacets` (records mirroring the response), sending `tz` like search.
 2. **`SearchViewModel`:**
@@ -213,7 +239,7 @@ No migration and no mapping change: every faceted field already exists in the in
 
    The click-to-range logic is a pure method (`UploadHistogramBar.Range(start, interval)`) in `Scrinium.Client`.
 
-**Done when (slice 4):**
+**Done when (slice 5):**
 - `FacetOptionsTests`:
   - short lists keep zeros;
   - top 10 and "Show all";
@@ -239,7 +265,7 @@ No migration and no mapping change: every faceted field already exists in the in
 - `PlannedCheck` and the planned-part tests updated for the removed `UploadedBy`.
 - Slice check passes.
 
-## Slice 5: Live check, docs and PLAN
+## Slice 6: Live check, docs and PLAN
 
 1. **Live check `facets`** (`Desktop.LiveCheck/Checks/FacetsCheck.cs`, registered in `Program.Checks`; copy `DocumentPropertiesCheck`'s setup). It creates a fresh type and tag, then uploads two documents, one with that type and tag. The checks, each a `PASS`/`FAIL`:
    - the type shows a count of 1;
@@ -251,13 +277,14 @@ No migration and no mapping change: every faceted field already exists in the in
    Screenshots of the panel, light and dark. Look at them and compare with `design/ui-revamp/02-search-light.png`.
 2. **Docs:**
    - `docs/ARCHITECTURE.md` "Search and metadata model", "Facets" bullet: say it's built, with a separate facets request, precision 3,000 per option, top N ordered by sheets (see Decided during build) plus selected values, and local days with `tz`. Add decision rows for "Landing stays the blank search" (decision 1) and "Uploaded by lists only uploaders" (decision 5).
-   - `docs/benchmarks/facets-benchmark.md` linked from SEARCH-8's history entry.
+   - `docs/benchmarks/facets-benchmark.md` and `facets-benchmark-high-cardinality.md` linked from SEARCH-8's history entry.
+   - `docs/ARCHITECTURE.md`: the anchor sheet (one per bundle, which facets count it, the move rules), as a decision row. `INGESTION.md` §4: the `bundle_anchor` field and `Bundle.AnchorSheetId`.
 3. **PLAN.md:**
    - move SEARCH-8, SEARCH-4, UI-11 and SEARCH-6 to `docs/HISTORY.md` when verified;
    - in SEARCH-23 replace "Counts follow POC-6's facet model" with what was built (the facets endpoint);
    - overwrite **Current focus** (next: POC-7).
 
-**Done when (slice 5):** the full Definition of done (all container tests) and the `facets` live check pass, the screenshots have been looked at, and the docs and PLAN are updated.
+**Done when (slice 6):** the full Definition of done (all container tests) and the `facets` live check pass, the screenshots have been looked at, and the docs and PLAN are updated.
 
 ## Out of scope
 
@@ -265,18 +292,18 @@ No migration and no mapping change: every faceted field already exists in the in
 - Facets on created dates, authors, file metadata pairs (`file_meta`), FIELD-1's typed fields and REC-1's records (POC-7 adds facets for those on this endpoint).
 - Saved searches (SEARCH-18), Home's figures (UI-23), a directory-wide person search, caching facet counts, a 10M-sheet run.
 - New packages: none are needed (LiveCharts is already in `Scrinium.Desktop`).
-- Changes to the index mapping.
+- Changes to the index mapping other than slice 4's `bundle_anchor`.
 
 ## Decided during build
 
-Slices 1 to 3 were built on 2026-12-23 (slice checks passed; container classes `OpenSearchFacetsTests`, `OpenSearchSearchTests`, `SearchBenchmarkOpenSearchTests` passed). Slices 4 and 5 are left.
+Slices 1 to 3 were built on 2026-12-23 (slice checks passed; container classes `OpenSearchFacetsTests`, `OpenSearchSearchTests`, `SearchBenchmarkOpenSearchTests` passed). Slices 4 to 6 are left (slice 4, the anchor sheet, was added after slice 3).
 
 **Slice 1 gate: passed, after one change the user approved in advance.**
 - With choice 3 as written (Tags and Uploaded by ordered by the bundle `cardinality`), "Empty search with facet", everything (100%), distinct users, was **141 / 160 ms** QTime p50/p95 (a clean ad-hoc rerun: 151 / 165). That is above 150 ms. Per facet, alone: Tags 46, Uploaded by 36, Document type 31, File type 16, histogram 13 ms p50.
 - A high-cardinality index (5,000 tags, 2,000 uploaders, also 1M sheets) was measured too (the user asked for it before the build). With bundle ordering: **259 / 286 ms**.
 - Before the build the user allowed switching top-N to sheet-count ordering if measurements showed it was cheaper. **Choice 3 now orders Tags and Uploaded by by matching sheets** (OpenSearch's default `_count`, then key), each bucket still counted in bundles, plus the `include` aggregation for selected values and the caller. OpenSearch then computes bundle counts only for the top values. Only which 10 are listed can differ: a long document weighs more. The counts shown are still distinct documents.
 - Official runs after the change: **109 / 115 ms** (`docs/benchmarks/facets-benchmark.md`) and **118 / 123 ms** at high cardinality (`docs/benchmarks/facets-benchmark-high-cardinality.md`). With a type, a tag and 30 days selected: 27 / 28 ms. The blank search itself: 25 / 26 ms.
-- **Recommendation, not built (needs the user):** every faceted field is a bundle property copied onto each sheet. With a blank `q`, counting only each bundle's first sheet with a plain `doc_count` (no `cardinality`) took **10 / 12 ms** p50/p95 on both indexes (ad hoc, using position 1024 as a stand-in for "first sheet"). That needs a `bundle_head` flag in the mapping, kept true by the indexer when sheets move. Queries with words would keep `cardinality`. It would give the landing page a 10× margin.
+- **First-sheet counting:** measured ad hoc, counting each bundle's first sheet with plain `doc_count` took 10 / 12 ms for every facet. But a bundle can hold several uploads, so that is exact only for bundle-level fields. The user chose the hybrid (2026-12-23), which is now **slice 4**: an anchor sheet for document type, tags and Routed to me, ad hoc 68 / 81 ms p95.
 
 **Other decisions:**
 - Benchmark data: uploads span 3 years ending at the fixed 2026-12-01 (`BenchProperties.UploadsEndAt`), so a seed always gives the same data. The facet query kinds use 2026-11-30 as "today". The Facet kind's count is the sum of the document type counts, which the runner checks against the generator. `--document-types`, `--tags` and `--uploaders` set the counts.
