@@ -138,14 +138,5 @@ public static class HealthText
   };
 
   /// <summary>The IANA id of <paramref name="zone"/> the API takes, or <c>UTC</c> when it has none.</summary>
-  public static string IanaId(TimeZoneInfo zone)
-  {
-    ArgumentNullException.ThrowIfNull(zone);
-    if (zone.HasIanaId)
-    {
-      return zone.Id;
-    }
-
-    return TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, out string? iana) ? iana : "UTC";
-  }
+  public static string IanaId(TimeZoneInfo zone) => IanaTimeZone.IdOf(zone) ?? "UTC";
 }

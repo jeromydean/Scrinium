@@ -1,0 +1,15 @@
+namespace Scrinium.Containers.Tests;
+
+/// <summary>A bundle for <see cref="RawSheets"/>: its properties are copied onto each of its <see cref="Pages"/> sheets.</summary>
+/// <param name="Token">The one access token that may see it.</param>
+/// <param name="DocumentType">Its document type id, or <c>null</c>.</param>
+/// <param name="Tags">Its tag ids.</param>
+/// <param name="Uploader">Its uploader's principal id.</param>
+/// <param name="UploadedAt">When it was uploaded.</param>
+/// <param name="Pages">How many sheets it has.</param>
+/// <param name="ContentType">Its file's content type.</param>
+public sealed record RawBundle(string Token, string? DocumentType, IReadOnlyList<string> Tags, string Uploader, DateTimeOffset UploadedAt, int Pages = 1, string ContentType = "application/pdf")
+{
+  /// <summary>The bundle's id.</summary>
+  public Guid Id { get; init; } = Guid.CreateVersion7();
+}

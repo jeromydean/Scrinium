@@ -328,6 +328,30 @@ public class OpenSearchSearchServiceTests
   }
 
   [Fact]
+  public void BuildSearchBody_TimeZone_SentOnTheUploadedAndCreatedRanges()
+  {
+    SheetSearchFilters filters = new() { CreatedFrom = new DateOnly(2024, 1, 1), UploadedTo = new DateOnly(2026, 12, 2) };
+    SheetSearchRequest request = new(string.Empty, 0, 10, filters) { TimeZoneId = "Europe/Berlin" };
+
+    JsonObject? body = OpenSearchSearchService.BuildSearchBody(request, Tokens);
+
+    JsonArray? clauses = body?["query"]?["bool"]?["filter"]?.AsArray();
+    Assert.Equal("""{"range":{"file_created":{"format":"strict_date","time_zone":"Europe/Berlin","gte":"2024-01-01"}}}""", clauses?[1]?.ToJsonString());
+    Assert.Equal("""{"range":{"uploaded_at":{"format":"strict_date","time_zone":"Europe/Berlin","lte":"2026-12-02||/d"}}}""", clauses?[2]?.ToJsonString());
+  }
+
+  [Theory]
+  [InlineData("UTC")]
+  [InlineData("Etc/UTC")]
+  [InlineData("")]
+  public void BuildFilters_Utc_NoTimeZone(string tz)
+  {
+    JsonObject clause = Assert.Single(OpenSearchSearchService.BuildFilters(new SheetSearchFilters { UploadedFrom = new DateOnly(2026, 12, 2) }, tz));
+
+    Assert.Equal("""{"range":{"uploaded_at":{"format":"strict_date","gte":"2026-12-02"}}}""", clause.ToJsonString());
+  }
+
+  [Fact]
   public void BuildFilters_TypesAndTags_TermsOnTheirIds()
   {
     Guid type = Guid.Parse("0198a3b4-0000-7000-8000-000000000001");

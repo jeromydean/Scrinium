@@ -91,6 +91,27 @@ public sealed class SearchRequestParserTests
     Assert.Equal((expected, 0), (filters.RoutedToMe, filters.RoutedTagIds.Count));
   }
 
+  [Theory]
+  [InlineData(null, "UTC")]
+  [InlineData("  ", "UTC")]
+  [InlineData("Europe/Berlin", "Europe/Berlin")]
+  [InlineData("W. Europe Standard Time", "Europe/Berlin")]
+  public void TryParse_Tz_ReadAsIanaId(string? tz, string expected)
+  {
+    SheetSearchRequest request = Parse(tz is null ? [] : [("tz", tz)]);
+
+    Assert.Equal(expected, request.TimeZoneId);
+  }
+
+  [Theory]
+  [InlineData("Mars/Olympus")]
+  [InlineData("not-a-zone")]
+  public void TryParse_UnknownTz_FailsWithTheSharedMessage(string tz)
+  {
+    Assert.False(SearchRequestParser.TryParse(Query([("tz", tz)]), out SheetSearchRequest? _, out string? errorMessage));
+    Assert.Equal(TimeZoneParameter.BadTimeZoneDetail, errorMessage);
+  }
+
   [Fact]
   public void TryParse_RoutedToMeNotABoolean_Fails()
   {

@@ -39,6 +39,18 @@ public interface ISearchService
   Task<SheetSearchResult> FindSimilarAsync(SimilarSearchRequest request, IEnumerable<string> tokens, CancellationToken ct = default);
 
   /// <summary>
+  /// Counts, for the bundles visible to any of <paramref name="tokens"/> and matching the request's words, how many
+  /// each facet option would match (POC-6, SEARCH-4): each facet with every filter except its own. No tokens returns
+  /// <see cref="SheetFacetResult.Empty"/> without asking the index (fail closed).
+  /// </summary>
+  /// <param name="request">The words, filters, time zone, histogram span and limits.</param>
+  /// <param name="tokens">The caller's access tokens.</param>
+  /// <param name="ct">Cancels the request.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="request"/> or <paramref name="tokens"/> is null.</exception>
+  /// <exception cref="ArgumentOutOfRangeException">A limit is below 1.</exception>
+  Task<SheetFacetResult> GetFacetsAsync(SheetFacetRequest request, IEnumerable<string> tokens, CancellationToken ct = default);
+
+  /// <summary>
   /// Writes one batch to the index: indexes its sheets and bundles and deletes its sheet and bundle
   /// documents. The changes become searchable within about a second, without an explicit commit. Sends
   /// nothing when the batch is empty.

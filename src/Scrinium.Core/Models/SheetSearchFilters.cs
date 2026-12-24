@@ -21,16 +21,16 @@ public sealed record SheetSearchFilters
   /// <summary>Words that must all occur in the file's author, or <c>null</c>.</summary>
   public string? Author { get; init; }
 
-  /// <summary>The first day (UTC) the file may have been created on, or <c>null</c>.</summary>
+  /// <summary>The first day (in the request's time zone, SEARCH-6) the file may have been created on, or <c>null</c>.</summary>
   public DateOnly? CreatedFrom { get; init; }
 
-  /// <summary>The last day (UTC, inclusive) the file may have been created on, or <c>null</c>.</summary>
+  /// <summary>The last day (inclusive, in the request's time zone) the file may have been created on, or <c>null</c>.</summary>
   public DateOnly? CreatedTo { get; init; }
 
-  /// <summary>The first day (UTC) the sheet may have been uploaded on, or <c>null</c>.</summary>
+  /// <summary>The first day (in the request's time zone, SEARCH-6) the sheet may have been uploaded on, or <c>null</c>.</summary>
   public DateOnly? UploadedFrom { get; init; }
 
-  /// <summary>The last day (UTC, inclusive) the sheet may have been uploaded on, or <c>null</c>.</summary>
+  /// <summary>The last day (inclusive, in the request's time zone) the sheet may have been uploaded on, or <c>null</c>.</summary>
   public DateOnly? UploadedTo { get; init; }
 
   /// <summary>Uploader principal ids (GUID strings), any of which matches.</summary>

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Scrinium.Core.Models;
 using Scrinium.Infrastructure.Search.OpenSearch;
+using Scrinium.SearchBenchmark.Data;
 using Scrinium.SearchBenchmark.Engines;
 using Scrinium.SearchBenchmark.Indexing;
 using Scrinium.SearchBenchmark.Queries;
@@ -65,7 +66,7 @@ public sealed class OpenSearchBenchEngineTests
     Assert.Equal(50, body["size"]?.GetValue<int>());
     Assert.Equal("""{"terms":{"access_tokens":["user_a","dept_b"]}}""", body["query"]?["bool"]?["filter"]?[0]?.ToJsonString());
     Assert.Equal(20, body["collapse"]?["inner_hits"]?["size"]?.GetValue<int>());
-    Assert.Null(body["aggs"]?[OpenSearchBenchEngine.FacetAggregation]);
+    Assert.Equal(["bundles"], body["aggs"]?.AsObject().Select(a => a.Key));
   }
 
   [Theory]
@@ -97,14 +98,54 @@ public sealed class OpenSearchBenchEngineTests
   }
 
   [Fact]
-  public void BuildSearchBody_Facet_AddsExtensionsCountedByBundles()
+  public void BuildSearchBody_FacetKind_ThrowsArgumentException()
   {
-    JsonObject body = OpenSearchBenchEngine.BuildSearchBody(QueryKind.Facet, null, Tokens, 50);
+    Assert.Throws<ArgumentException>(() => OpenSearchBenchEngine.BuildSearchBody(QueryKind.Facet, null, Tokens, 50));
+  }
 
-    Assert.Equal(
-      """{"terms":{"field":"file_ext"},"aggs":{"bundles":{"cardinality":{"field":"bundle_id","precision_threshold":40000}}}}""",
-      body["aggs"]?[OpenSearchBenchEngine.FacetAggregation]?.ToJsonString());
-    Assert.Equal("""{"match_all":{}}""", body["query"]?["bool"]?["must"]?.ToJsonString());
+  [Fact]
+  public void BuildFacetsBody_Facet_IsTheProductionBodyWithoutFilters()
+  {
+    BenchProperties properties = new(TestWorlds.SmallShape);
+
+    JsonObject body = OpenSearchBenchEngine.BuildFacetsBody(QueryKind.Facet, Tokens, properties);
+    JsonObject? production = OpenSearchFacetsQuery.Build(
+      new SheetFacetRequest(string.Empty, SheetSearchFilters.None, "UTC", new UploadHistogramSpan(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), HistogramInterval.Day), 10, 10, null),
+      Tokens);
+
+    Assert.Equal(production?.ToJsonString(), body.ToJsonString());
+  }
+
+  [Fact]
+  public void FacetRequest_FacetFiltered_SelectsTheMostCommonTypeAndTagAndTheLast30Days()
+  {
+    BenchProperties properties = new(TestWorlds.SmallShape);
+
+    SheetFacetRequest request = OpenSearchBenchEngine.FacetRequest(QueryKind.FacetFiltered, properties);
+
+    Assert.Equal([Guid.Parse(properties.DocumentTypeId(0))], request.Filters.DocumentTypeIds);
+    Assert.Equal([Guid.Parse(properties.TagId(0))], request.Filters.TagIds);
+    Assert.Equal(new DateOnly(2026, 11, 1), request.Filters.UploadedFrom);
+    Assert.Equal(new DateOnly(2026, 11, 30), request.Filters.UploadedTo);
+    Assert.Equal(new UploadHistogramSpan(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), HistogramInterval.Day), request.Histogram);
+    Assert.Equal(10, request.TagLimit);
+  }
+
+  [Fact]
+  public void FacetRequest_SearchKind_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(() => OpenSearchBenchEngine.FacetRequest(QueryKind.All, new BenchProperties(TestWorlds.SmallShape)));
+  }
+
+  [Fact]
+  public void ParseFacets_Response_CountIsTheSumOfTheDocumentTypes()
+  {
+    const string body = """{"took":9,"aggregations":{"document_types":{"values":{"buckets":[{"key":"a","bundles":{"value":4}},{"key":"b","bundles":{"value":3}}]},"none":{"bundles":{"value":2}}}}}""";
+
+    SelectResult result = OpenSearchBenchEngine.ParseFacets(body, 11.5);
+
+    Assert.Equal(new SelectResult(9, 9, 11.5, result.BundleIds), result);
+    Assert.Empty(result.BundleIds);
   }
 
   [Fact]

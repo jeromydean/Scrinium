@@ -41,7 +41,7 @@ internal static class Program
         BenchWorld world = WorldGenerator.Generate(options.Shape);
         await output.WriteLineAsync($"{world.Bundles.Count:N0} bundles, {world.OverriddenBundleCount:N0} with their own tokens, {world.Containers.Count} containers, {world.Users.Count:N0} users");
 
-        OpenSearchBenchEngine engine = new(openSearch, options.Index, time);
+        OpenSearchBenchEngine engine = new(openSearch, options.Index, time, new BenchProperties(world.Shape));
         BenchDocuments documents = new(world);
         IndexLoader loader = new(engine, documents, time, output);
         bool generating = options.Phase is BenchmarkPhase.Generate or BenchmarkPhase.All;

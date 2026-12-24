@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Scrinium.Core.Models;
 using Scrinium.Infrastructure.Search.OpenSearch;
+using Scrinium.SearchBenchmark.Data;
 using Scrinium.SearchBenchmark.Indexing;
 using Scrinium.SearchBenchmark.Queries;
 
@@ -24,26 +25,30 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
   /// </summary>
   public const double Tolerance = 0.01;
 
-  /// <summary>The facet aggregation's name.</summary>
-  public const string FacetAggregation = "ext";
+  /// <summary>How many tags and uploaders the facets requests count (the panel's top 10).</summary>
+  public const int FacetLimit = 10;
 
   private readonly HttpClient _httpClient;
   private readonly string _indexPath;
   private readonly TimeProvider _time;
+  private readonly BenchProperties _properties;
 
   /// <summary>Creates the engine.</summary>
   /// <param name="httpClient">A client whose base address is the node, ending in <c>/</c>.</param>
   /// <param name="indexName">The benchmark index.</param>
   /// <param name="time">The clock round trips are timed with.</param>
-  public OpenSearchBenchEngine(HttpClient httpClient, string indexName, TimeProvider time)
+  /// <param name="properties">The generated properties, whose ids the filtered facets request selects.</param>
+  public OpenSearchBenchEngine(HttpClient httpClient, string indexName, TimeProvider time, BenchProperties properties)
   {
     ArgumentNullException.ThrowIfNull(httpClient);
     ArgumentException.ThrowIfNullOrWhiteSpace(indexName);
     ArgumentNullException.ThrowIfNull(time);
+    ArgumentNullException.ThrowIfNull(properties);
     _httpClient = httpClient;
     IndexName = indexName;
     _indexPath = Uri.EscapeDataString(indexName);
     _time = time;
+    _properties = properties;
   }
 
   public string Name => "OpenSearch";
@@ -107,10 +112,9 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
   }
 
   /// <summary>
-  /// Builds one request: the production body for <paramref name="tokens"/> without highlighting, in the
+  /// Builds one search request: the production body for <paramref name="tokens"/> without highlighting, in the
   /// given <paramref name="shape"/> (matching pages per hit as the API's default, and the sheet count on
-  /// or off), plus for <see cref="QueryKind.Facet"/> a <c>terms</c> aggregation on <c>file_ext</c> with a
-  /// bundle <c>cardinality</c> per value (SEARCH-4's planned facet, approximate counts).
+  /// or off). The facet kinds use <see cref="BuildFacetsBody"/> instead.
   /// </summary>
   /// <exception cref="ArgumentException">There are no usable tokens.</exception>
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> isn't a known shape.</exception>
@@ -137,26 +141,57 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
         break;
     }
 
-    if (kind == QueryKind.Facet)
+    if (kind.IsFacets())
     {
-      body["aggs"]![FacetAggregation] = new JsonObject // Always set by BuildSearchBody.
-      {
-        ["terms"] = new JsonObject { ["field"] = OpenSearchFields.FileExtField },
-        ["aggs"] = new JsonObject
-        {
-          ["bundles"] = new JsonObject
-          {
-            ["cardinality"] = new JsonObject
-            {
-              ["field"] = OpenSearchFields.BundleIdField,
-              ["precision_threshold"] = OpenSearchSearchService.CardinalityPrecisionThreshold,
-            },
-          },
-        },
-      };
+      throw new ArgumentException("The facet kinds use BuildFacetsBody.", nameof(kind));
     }
 
     return body;
+  }
+
+  /// <summary>The production facets request (POC-6) of a facet kind, built by <see cref="OpenSearchFacetsQuery.Build"/>.</summary>
+  public static SheetFacetRequest FacetRequest(QueryKind kind, BenchProperties properties)
+  {
+    ArgumentNullException.ThrowIfNull(properties);
+    DateOnly today = DateOnly.FromDateTime(BenchProperties.UploadsEndAt.UtcDateTime.AddDays(-1));
+    SheetSearchFilters filters = kind switch
+    {
+      QueryKind.Facet => SheetSearchFilters.None,
+      QueryKind.FacetFiltered => new SheetSearchFilters
+      {
+        DocumentTypeIds = [Guid.Parse(properties.DocumentTypeId(0))],
+        TagIds = [Guid.Parse(properties.TagId(0))],
+        UploadedFrom = today.AddDays(-(UploadHistogramSpan.DefaultDays - 1)),
+        UploadedTo = today,
+      },
+      _ => throw new ArgumentException("Only the facet kinds send a facets request.", nameof(kind)),
+    };
+
+    return new SheetFacetRequest(
+      string.Empty,
+      filters,
+      "UTC",
+      UploadHistogramSpan.For(filters.UploadedFrom, filters.UploadedTo, today),
+      FacetLimit,
+      FacetLimit,
+      CallerPrincipalId: null);
+  }
+
+  /// <summary>The facets body of a facet kind for <paramref name="tokens"/>.</summary>
+  /// <exception cref="ArgumentException">There are no usable tokens, or the kind isn't a facet kind.</exception>
+  public static JsonObject BuildFacetsBody(QueryKind kind, IReadOnlyList<string> tokens, BenchProperties properties) =>
+    OpenSearchFacetsQuery.Build(FacetRequest(kind, properties), tokens)
+      ?? throw new ArgumentException("A generated user has no tokens.", nameof(tokens));
+
+  /// <summary>
+  /// Reads a facets response: <c>took</c>, and as the count the sum of the document type counts ("No type"
+  /// included), which is every bundle the request matches with the type filter left out.
+  /// </summary>
+  public static SelectResult ParseFacets(string body, double roundTripMs)
+  {
+    ArgumentNullException.ThrowIfNull(body);
+    SheetFacetResult result = OpenSearchFacetsQuery.Parse(body, HistogramInterval.Day);
+    return new SelectResult((int)result.TookMs, result.DocumentTypes.Sum(c => c.Count), roundTripMs, []);
   }
 
   /// <summary>Reads a search response: <c>took</c>, the bundle count and, if asked, the hits' bundle ids.</summary>
@@ -225,10 +260,12 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
       throw new InvalidOperationException("OpenSearch runs variant C only.");
     }
 
-    string request = BuildSearchBody(kind, userQuery, tokens, rows, shape).ToJsonString();
+    bool facets = kind.IsFacets();
+    string request = (facets ? BuildFacetsBody(kind, tokens, _properties) : BuildSearchBody(kind, userQuery, tokens, rows, shape)).ToJsonString();
     long started = _time.GetTimestamp();
     string body = await SendAsync(HttpMethod.Post, _indexPath + "/_search", request, "application/json", ct);
-    return ParseSearch(body, _time.GetElapsedTime(started).TotalMilliseconds, readBundleIds);
+    double roundTrip = _time.GetElapsedTime(started).TotalMilliseconds;
+    return facets ? ParseFacets(body, roundTrip) : ParseSearch(body, roundTrip, readBundleIds);
   }
 
   public Task ClearCachesAsync(CancellationToken ct) => SendAsync(HttpMethod.Post, _indexPath + "/_cache/clear", null, null, ct);

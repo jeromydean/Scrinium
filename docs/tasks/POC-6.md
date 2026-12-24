@@ -66,7 +66,7 @@ No migration and no mapping change: every faceted field already exists in the in
    | Uploaded histogram | `UploadedFrom` / `UploadedTo` | `date_histogram` on `uploaded_at` |
    | Routed to me | `RoutedToMe` (its `RoutedTagIds`) | one `filter`: `terms` on `tags` with the caller's routed tag ids |
 
-3. **Top N with selected options:** `terms` for Tags and Uploaded by are ordered by the bundle `cardinality` sub-aggregation, descending (`"order": {"bundles": "desc"}`), then by key, with `size` = the request's limit. The index has one primary shard, so the order is exact. Selected values (and, for Uploaded by, the caller) beyond the top N get their counts from a second `terms` aggregation with `include` = those values, under the same `filter`. The parser merges the two, without duplicates. Document type and file type use `size` 200 and 50 (all values).
+3. **Top N with selected options:** *(changed during build: ordered by matching sheets, not bundles; see Decided during build)* `terms` for Tags and Uploaded by are ordered by the bundle `cardinality` sub-aggregation, descending (`"order": {"bundles": "desc"}`), then by key, with `size` = the request's limit. The index has one primary shard, so the order is exact. Selected values (and, for Uploaded by, the caller) beyond the top N get their counts from a second `terms` aggregation with `include` = those values, under the same `filter`. The parser merges the two, without duplicates. Document type and file type use `size` 200 and 50 (all values).
 4. **Histogram details:** `calendar_interval` `day`, `week` or `month`. `time_zone` is the request's `tz`, `min_doc_count` 0, and `extended_bounds` span the whole histogram, so empty periods are bars of 0. Weeks start on Monday (OpenSearch's default). The aggregation also carries a `range` filter for the histogram span, so uploads outside it aren't bucketed. The span comes from a pure `UploadHistogramSpan.For(DateOnly? from, DateOnly? to, DateOnly today)` in Core:
    - `to` defaults to today; a missing `from` is `to` minus 29 days;
    - the interval is picked from the span length (decision 6);
@@ -250,7 +250,7 @@ No migration and no mapping change: every faceted field already exists in the in
 
    Screenshots of the panel, light and dark. Look at them and compare with `design/ui-revamp/02-search-light.png`.
 2. **Docs:**
-   - `docs/ARCHITECTURE.md` "Search and metadata model", "Facets" bullet: say it's built, with a separate facets request, precision 3,000 per option, top N ordered by bundles plus selected values, and local days with `tz`. Add decision rows for "Landing stays the blank search" (decision 1) and "Uploaded by lists only uploaders" (decision 5).
+   - `docs/ARCHITECTURE.md` "Search and metadata model", "Facets" bullet: say it's built, with a separate facets request, precision 3,000 per option, top N ordered by sheets (see Decided during build) plus selected values, and local days with `tz`. Add decision rows for "Landing stays the blank search" (decision 1) and "Uploaded by lists only uploaders" (decision 5).
    - `docs/benchmarks/facets-benchmark.md` linked from SEARCH-8's history entry.
 3. **PLAN.md:**
    - move SEARCH-8, SEARCH-4, UI-11 and SEARCH-6 to `docs/HISTORY.md` when verified;
@@ -269,4 +269,21 @@ No migration and no mapping change: every faceted field already exists in the in
 
 ## Decided during build
 
-_(Empty. The implementing session records here what it settles, including the slice 1 gate number.)_
+Slices 1 to 3 were built on 2026-12-23 (slice checks passed; container classes `OpenSearchFacetsTests`, `OpenSearchSearchTests`, `SearchBenchmarkOpenSearchTests` passed). Slices 4 and 5 are left.
+
+**Slice 1 gate: passed, after one change the user approved in advance.**
+- With choice 3 as written (Tags and Uploaded by ordered by the bundle `cardinality`), "Empty search with facet", everything (100%), distinct users, was **141 / 160 ms** QTime p50/p95 (a clean ad-hoc rerun: 151 / 165). That is above 150 ms. Per facet, alone: Tags 46, Uploaded by 36, Document type 31, File type 16, histogram 13 ms p50.
+- A high-cardinality index (5,000 tags, 2,000 uploaders, also 1M sheets) was measured too (the user asked for it before the build). With bundle ordering: **259 / 286 ms**.
+- Before the build the user allowed switching top-N to sheet-count ordering if measurements showed it was cheaper. **Choice 3 now orders Tags and Uploaded by by matching sheets** (OpenSearch's default `_count`, then key), each bucket still counted in bundles, plus the `include` aggregation for selected values and the caller. OpenSearch then computes bundle counts only for the top values. Only which 10 are listed can differ: a long document weighs more. The counts shown are still distinct documents.
+- Official runs after the change: **109 / 115 ms** (`docs/benchmarks/facets-benchmark.md`) and **118 / 123 ms** at high cardinality (`docs/benchmarks/facets-benchmark-high-cardinality.md`). With a type, a tag and 30 days selected: 27 / 28 ms. The blank search itself: 25 / 26 ms.
+- **Recommendation, not built (needs the user):** every faceted field is a bundle property copied onto each sheet. With a blank `q`, counting only each bundle's first sheet with a plain `doc_count` (no `cardinality`) took **10 / 12 ms** p50/p95 on both indexes (ad hoc, using position 1024 as a stand-in for "first sheet"). That needs a `bundle_head` flag in the mapping, kept true by the indexer when sheets move. Queries with words would keep `cardinality`. It would give the landing page a 10× margin.
+
+**Other decisions:**
+- Benchmark data: uploads span 3 years ending at the fixed 2026-12-01 (`BenchProperties.UploadsEndAt`), so a seed always gives the same data. The facet query kinds use 2026-11-30 as "today". The Facet kind's count is the sum of the document type counts, which the runner checks against the generator. `--document-types`, `--tags` and `--uploaders` set the counts.
+- `UploadHistogramSpan.For` with only `from`, when `from` is after today, ends on `from` instead of throwing.
+- `TimeZoneParameter` keeps `ZoneOf`'s rule: a Windows id with an IANA equivalent is accepted and sent on as the IANA id. `SheetSearchRequest.TimeZoneId` (default `UTC`). UTC (`UTC`, `Etc/UTC`, blank) sends no `time_zone`, so UTC bodies are unchanged.
+- The desktop leaves `tz` out when its zone is UTC (the server's default) or has no IANA id. `IanaTimeZone.IdOf` / `IsUtc` (`HealthText.IanaId` now uses it).
+- `OpenSearchSearchService.BuildFilters(filters, timeZoneId)` wraps the internal `BuildKeyedFilters`, whose clauses carry a `SearchFilterKey`.
+- Facets endpoint: the caller is always resolved with the uploader ids, so "Me" has its name even with 0. The empty "Routed to me" answer still lists the caller with 0 and a zero-filled histogram. `SearchEndpoints.TodayIn` (pure) gives "today" in `tz`. "No type" is last in `documentTypes`.
+- The slice 3 container test builds the request as the endpoint does (`OpenSearchFacetsTests.GetFacetsAsync_RequestAsTheEndpointBuildsIt_EveryFacetAnswers`), since the container test project doesn't reference the API.
+- For slice 4: Uploaded by's "Show more" uses 200, like "Show all" (decision 4). Slice 4 step 4's 50 was a slip.

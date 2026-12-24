@@ -9,12 +9,12 @@ Read **Current focus** at the start of every task, then only the item your task 
 _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-23
-- **Goal:** the full POC (section 0): milestones POC-6 and POC-7 are left, one spec each.
-- **Last done:** POC-5b finished (SEC-5a, see `docs/HISTORY.md`). Slice 5: shield chips everywhere, the "what changes" notice (inspector, upload strip, bulk), after-change handling (Undo only with `canUndo`, tab closes when handed on, read-only after losing Write), access rows by source, "Routed to me", the `access-tags` live check, and `AccessTagRoutingTests` (the deferred container tests). Full DoD and live check passed.
-- **Next:** implement POC-6 from `docs/tasks/POC-6.md` (ready; slice 1 has a benchmark gate: stop if facets p95 > 150 ms).
-- **Blockers:** none. `Microsoft.Bcl.Cryptography` (API) and `System.Security.Cryptography.Pkcs` (Ingestion) pinned to 10.0.16 (NU1903).
-- **Key files:** `docs/tasks/POC-5b.md` ("Decided during build", slices 1–5), `src/Scrinium.Client/ViewModels/AccessTagNoticeViewModel.cs`, `src/Scrinium.Desktop/Views/AccessTagNoticePanel.axaml`, `src/Scrinium.Desktop.LiveCheck/Checks/AccessTagsCheck.cs`, `tests/Scrinium.Containers.Tests/AccessTagRoutingTests.cs`.
-- **Watch out:** the live check run left Access tags `live-access-*` archived on the dev stack (harmless). The admin status bar showed "1 problem" during the run (likely a stale heartbeat from an API restart; not looked into). The `-Fast` sample-seeder changes in the working tree are someone else's work. Python edits on Windows: `encoding='utf-8', newline=''`. In Git Bash, pass `MSYS_NO_PATHCONV=1` to podman.
+- **Goal:** the full POC (section 0): finish POC-6, then POC-7.
+- **Last done:** POC-6 slices 1–3 (uncommitted): facets query and benchmark (gate passed after switching top-N to sheet ordering: 109/115 ms p50/p95 at 1M sheets, 118/123 at 5,000 tags and 2,000 uploaders), local days (`tz` on search, `TimeZoneParameter`, desktop sends its zone), `GET /api/search/facets` with uploader names. Slice checks and the three container classes passed. Details are in `docs/tasks/POC-6.md` "Decided during build".
+- **Next:** POC-6 slice 4 (filter panel counts, Uploaded by, histogram), then slice 5 (the `facets` live check, docs, full DoD). For slice 4, "Show more" on Uploaded by uses limit 200.
+- **Blockers:** none. Open question for the user: a `bundle_head` flag would make blank-query facets ~10 ms instead of ~115 ms (see "Decided during build").
+- **Key files:** `src/Scrinium.Infrastructure/Search/OpenSearch/OpenSearchFacetsQuery.cs`, `src/Scrinium.Core/Models/UploadHistogramSpan.cs`, `src/Scrinium.API/Endpoints/SearchEndpoints.cs` (`GetFacetsAsync`, `ToFacetsResponse`), `src/Scrinium.API/Endpoints/TimeZoneParameter.cs`, `src/Scrinium.Client/IanaTimeZone.cs`, `src/Scrinium.SearchBenchmark/Data/BenchProperties.cs`, `docs/benchmarks/facets-benchmark*.md`.
+- **Watch out:** the bench indexes `scrinium-bench` and `scrinium-bench-hc` (container `scrinium-bench-opensearch`) hold the POC-6 data. The report writer keeps one run per file, so use `-Report` for a second run. Don't build while a benchmark runs (it skews timings). Python edits on Windows: `encoding='utf-8', newline=''`. In Git Bash, pass `MSYS_NO_PATHCONV=1` to podman.
 
 ## Non-goals (don't build these)
 

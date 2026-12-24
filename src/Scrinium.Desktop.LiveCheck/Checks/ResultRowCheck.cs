@@ -63,7 +63,7 @@ public sealed class ResultRowCheck : ILiveCheck
     session.SaveScreenshot("result-row");
 
     // UI-17: the filter panel is open from the start, and file types and dates apply at once.
-    // PDF and "uploaded from yesterday" (the server compares UTC days, SEARCH-6) keep the row.
+    // PDF and "uploaded from yesterday" (the desktop sends its time zone, so these are local days, SEARCH-6) keep the row.
     LiveSession.Expect(session.Find<Border>("FiltersPanel").IsVisible, "The filter panel is open from the start.");
     session.Click(FileTypeCheckBox(session, "PDF"));
     session.Find<CalendarDatePicker>("FilterUploadedFrom").SelectedDate = now.Date.AddDays(-1);

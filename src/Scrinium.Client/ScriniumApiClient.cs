@@ -136,7 +136,19 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     }
 
     AddFilterParameters(parameters, filters);
+    AddTimeZone(parameters);
     return await SendSearchAsync(parameters, ct);
+  }
+
+  // SEARCH-6: the day filters (and the facets' histogram) use the desktop's own days. UTC, the server's default, and a
+  // zone without an IANA id leave tz out.
+  private void AddTimeZone(List<KeyValuePair<string, string>> parameters)
+  {
+    string? zone = IanaTimeZone.IdOf(_timeProvider.LocalTimeZone);
+    if (zone is not null && !IanaTimeZone.IsUtc(zone))
+    {
+      parameters.Add(new KeyValuePair<string, string>("tz", zone));
+    }
   }
 
   public async Task<SearchPage> FindInDocumentAsync(string query, long documentNumber, CancellationToken ct = default)

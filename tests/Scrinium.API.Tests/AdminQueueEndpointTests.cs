@@ -258,8 +258,8 @@ public sealed class AdminQueueEndpointTests : IDisposable
   }
 
   [Theory]
-  [InlineData("/api/admin/stats/uploads?tz=Mars%2FOlympus", AdminStatsEndpoints.BadTimeZoneDetail)]
-  [InlineData("/api/admin/stats/stage-times?tz=not-a-zone", AdminStatsEndpoints.BadTimeZoneDetail)]
+  [InlineData("/api/admin/stats/uploads?tz=Mars%2FOlympus", TimeZoneParameter.BadTimeZoneDetail)]
+  [InlineData("/api/admin/stats/stage-times?tz=not-a-zone", TimeZoneParameter.BadTimeZoneDetail)]
   [InlineData("/api/admin/stats/uploads?days=0", null)]
   [InlineData("/api/admin/stats/stage-times?days=91", null)]
   public async Task GetStats_BadQuery_Returns400(string path, string? detail)

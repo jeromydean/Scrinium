@@ -117,6 +117,26 @@ public sealed class OpenSearchSearchService : ISearchService
     }
   }
 
+  /// <summary>Counts the facets with <see cref="OpenSearchFacetsQuery"/>; no usable token returns no counts without asking the index.</summary>
+  public async Task<SheetFacetResult> GetFacetsAsync(SheetFacetRequest request, IEnumerable<string> tokens, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(request);
+    ArgumentNullException.ThrowIfNull(tokens);
+
+    JsonObject? body = OpenSearchFacetsQuery.Build(request, tokens);
+    if (body is null)
+    {
+      return SheetFacetResult.Empty(request.Histogram.Interval);
+    }
+
+    using (StringContent content = new(body.ToJsonString(), Encoding.UTF8, "application/json"))
+    using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + "_search", content, ct))
+    {
+      response.EnsureSuccessStatusCode();
+      return OpenSearchFacetsQuery.Parse(await response.Content.ReadAsStringAsync(ct), request.Histogram.Interval);
+    }
+  }
+
   /// <summary>
   /// Builds the <c>_search</c> body, or <c>null</c> when <paramref name="tokens"/> has no usable token
   /// (the search must then return nothing).
@@ -134,7 +154,7 @@ public sealed class OpenSearchSearchService : ISearchService
     }
 
     JsonArray filters = new(accessFilter);
-    foreach (JsonObject filter in BuildFilters(request.Filters))
+    foreach (JsonObject filter in BuildFilters(request.Filters, request.TimeZoneId))
     {
       filters.Add(filter);
     }
@@ -357,30 +377,55 @@ public sealed class OpenSearchSearchService : ISearchService
   /// <summary>
   /// Builds one filter per given API filter, in the order of <see cref="SheetSearchFilters"/>'s
   /// properties: <c>terms</c> for value lists, <c>match</c> with every word required for file name and author,
-  /// and day <c>range</c>s from the start of the first day to the end of the last (UTC).
+  /// and day <c>range</c>s from the start of the first day to the end of the last, in <paramref name="timeZoneId"/>.
+  /// </summary>
+  /// <param name="filters">The filters.</param>
+  /// <param name="timeZoneId">The IANA time zone of the day filters; UTC when blank.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="filters"/> is null.</exception>
+  public static IReadOnlyList<JsonObject> BuildFilters(SheetSearchFilters filters, string? timeZoneId = null) =>
+    BuildKeyedFilters(filters, timeZoneId).Select(f => f.Clause).ToList();
+
+  /// <summary>
+  /// The clauses of <see cref="BuildFilters"/>, in the same order, each with the facet whose own filter it is
+  /// (<see cref="SearchFilterKey"/>), so the facets request can leave one out (POC-6).
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="filters"/> is null.</exception>
-  public static IReadOnlyList<JsonObject> BuildFilters(SheetSearchFilters filters)
+  internal static IReadOnlyList<(SearchFilterKey Key, JsonObject Clause)> BuildKeyedFilters(SheetSearchFilters filters, string? timeZoneId)
   {
     ArgumentNullException.ThrowIfNull(filters);
 
-    JsonObject?[] candidates =
+    (SearchFilterKey Key, JsonObject? Clause)[] candidates =
     [
-      filters.DocumentNumbers.Count == 0 ? null : Terms(OpenSearchFields.DocNumberField, filters.DocumentNumbers.Distinct().Select(n => JsonValue.Create(n))),
-      BuildTermsFilter(OpenSearchFields.ContentTypeField, filters.ContentTypes),
-      AllWords(OpenSearchFields.FileNameField, filters.FileName),
-      AllWords(OpenSearchFields.FileAuthorField, filters.Author),
-      DayRange(OpenSearchFields.FileCreatedField, filters.CreatedFrom, filters.CreatedTo),
-      DayRange(OpenSearchFields.UploadedAtField, filters.UploadedFrom, filters.UploadedTo),
-      BuildTermsFilter(OpenSearchFields.UploadedByField, filters.UploadedBy),
-      BuildTermsFilter(OpenSearchFields.FileMetaField, filters.FileMeta.Select(p => Core.Ingestion.MetadataPairs.Encode(p.Key, p.Value))),
-      DocumentTypeFilter(filters.DocumentTypeIds, filters.IncludeUntyped),
-      BuildTermsFilter(OpenSearchFields.TagsField, filters.TagIds.Select(t => t.ToString())),
-      BuildTermsFilter(OpenSearchFields.TagsField, filters.RoutedTagIds.Select(t => t.ToString())),
+      (SearchFilterKey.Other, filters.DocumentNumbers.Count == 0 ? null : Terms(OpenSearchFields.DocNumberField, filters.DocumentNumbers.Distinct().Select(n => JsonValue.Create(n)))),
+      (SearchFilterKey.FileType, BuildTermsFilter(OpenSearchFields.ContentTypeField, filters.ContentTypes)),
+      (SearchFilterKey.Other, AllWords(OpenSearchFields.FileNameField, filters.FileName)),
+      (SearchFilterKey.Other, AllWords(OpenSearchFields.FileAuthorField, filters.Author)),
+      (SearchFilterKey.Other, DayRange(OpenSearchFields.FileCreatedField, filters.CreatedFrom, filters.CreatedTo, timeZoneId)),
+      (SearchFilterKey.Uploaded, DayRange(OpenSearchFields.UploadedAtField, filters.UploadedFrom, filters.UploadedTo, timeZoneId)),
+      (SearchFilterKey.UploadedBy, BuildTermsFilter(OpenSearchFields.UploadedByField, filters.UploadedBy)),
+      (SearchFilterKey.Other, BuildTermsFilter(OpenSearchFields.FileMetaField, filters.FileMeta.Select(p => Core.Ingestion.MetadataPairs.Encode(p.Key, p.Value)))),
+      (SearchFilterKey.DocumentType, DocumentTypeFilter(filters.DocumentTypeIds, filters.IncludeUntyped)),
+      (SearchFilterKey.Tags, BuildTermsFilter(OpenSearchFields.TagsField, filters.TagIds.Select(t => t.ToString()))),
+      (SearchFilterKey.RoutedToMe, BuildTermsFilter(OpenSearchFields.TagsField, filters.RoutedTagIds.Select(t => t.ToString()))),
     ];
 
-    return candidates.OfType<JsonObject>().ToList();
+    List<(SearchFilterKey Key, JsonObject Clause)> clauses = [];
+    foreach ((SearchFilterKey key, JsonObject? clause) in candidates)
+    {
+      if (clause is not null)
+      {
+        clauses.Add((key, clause));
+      }
+    }
+
+    return clauses;
   }
+
+  /// <summary>Whether <paramref name="timeZoneId"/> means UTC: blank, <c>UTC</c> or <c>Etc/UTC</c>.</summary>
+  internal static bool IsUtc(string? timeZoneId) =>
+    string.IsNullOrWhiteSpace(timeZoneId)
+    || string.Equals(timeZoneId, "UTC", StringComparison.OrdinalIgnoreCase)
+    || string.Equals(timeZoneId, "Etc/UTC", StringComparison.OrdinalIgnoreCase);
 
   /// <summary>
   /// Builds <c>{"terms":{"field":[...]}}</c> with blank values dropped and duplicates removed, or
@@ -704,8 +749,9 @@ public sealed class OpenSearchSearchService : ISearchService
       ? null
       : new JsonObject { ["match"] = new JsonObject { [field] = new JsonObject { ["query"] = words, ["operator"] = "and" } } };
 
-  // From the start of the first day to the end of the last, both whole UTC days; a missing side is open.
-  private static JsonObject? DayRange(string field, DateOnly? from, DateOnly? to)
+  // From the start of the first day to the end of the last, both whole days in the time zone (SEARCH-6); a missing
+  // side is open. UTC sends no time_zone, so its body is the same as before SEARCH-6.
+  internal static JsonObject? DayRange(string field, DateOnly? from, DateOnly? to, string? timeZoneId)
   {
     if (from is null && to is null)
     {
@@ -713,6 +759,11 @@ public sealed class OpenSearchSearchService : ISearchService
     }
 
     JsonObject range = new() { ["format"] = "strict_date" };
+    if (!IsUtc(timeZoneId))
+    {
+      range["time_zone"] = timeZoneId;
+    }
+
     if (from is DateOnly fromDay)
     {
       range["gte"] = fromDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

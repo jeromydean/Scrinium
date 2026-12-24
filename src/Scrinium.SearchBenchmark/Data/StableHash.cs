@@ -29,6 +29,18 @@ public static class StableHash
 
     /// <summary>A user made up for one request.</summary>
     RequestUser = 6,
+
+    /// <summary>A document type id.</summary>
+    DocumentType = 7,
+
+    /// <summary>A tag id.</summary>
+    Tag = 8,
+
+    /// <summary>An uploader's principal id.</summary>
+    Uploader = 9,
+
+    /// <summary>A bundle's production properties (<see cref="BenchProperties"/>).</summary>
+    Property = 10,
   }
 
   /// <summary>One SplitMix64 step.</summary>

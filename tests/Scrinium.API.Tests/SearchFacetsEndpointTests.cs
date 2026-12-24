@@ -1,0 +1,298 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using Moq;
+using Scrinium.API.Endpoints;
+using Scrinium.Core.Models;
+using Scrinium.Core.Security;
+using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Persistence;
+
+namespace Scrinium.API.Tests;
+
+public sealed class SearchFacetsEndpointTests : IClassFixture<ScriniumApiFactory>
+{
+  private const string FacetsPath = "/api/search/facets";
+
+  private static readonly SheetFacetResult NoCounts = SheetFacetResult.Empty(HistogramInterval.Day);
+
+  private readonly ScriniumApiFactory _factory;
+
+  public SearchFacetsEndpointTests(ScriniumApiFactory factory)
+  {
+    _factory = factory;
+    _factory.Search.Reset();
+  }
+
+  [Fact]
+  public async Task Facets_NoToken_Returns401()
+  {
+    using (HttpResponseMessage response = await GetAsync(FacetsPath, token: null))
+    {
+      Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+  }
+
+  [Fact]
+  public async Task Facets_ServiceToken_Returns403AndDoesNotCount()
+  {
+    string token = TestTokens.Create(_factory.SigningKey, TestTokens.ServiceClaims(ScriniumApiFactory.ServiceClientId));
+
+    using (HttpResponseMessage response = await GetAsync(FacetsPath, token))
+    {
+      Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    VerifyNotCounted();
+  }
+
+  [Fact]
+  public async Task Facets_Parameters_ReachTheFacetsRequest()
+  {
+    Guid type = Guid.NewGuid();
+    Guid tag = Guid.NewGuid();
+    List<SheetFacetRequest> calls = SetupFacets(NoCounts);
+
+    string query = "?q=invoice&documentType=" + type + "&documentType=none&tag=" + tag + "&contentType=application%2Fpdf"
+      + "&uploadedFrom=2026-01-01&uploadedTo=2026-03-31&tz=Europe%2FBerlin&tagLimit=5&uploaderLimit=7&offset=40&sort=doc_number&pages=0";
+    using (HttpResponseMessage response = await GetAsync(FacetsPath + query, DevUserToken()))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    SheetFacetRequest request = Assert.Single(calls);
+    Assert.Equal("invoice", request.Query);
+    Assert.Equal([type], request.Filters.DocumentTypeIds);
+    Assert.True(request.Filters.IncludeUntyped);
+    Assert.Equal([tag], request.Filters.TagIds);
+    Assert.Equal(["application/pdf"], request.Filters.ContentTypes);
+    Assert.Equal("Europe/Berlin", request.TimeZoneId);
+    Assert.Equal(new UploadHistogramSpan(new DateOnly(2025, 12, 29), new DateOnly(2026, 4, 5), HistogramInterval.Week), request.Histogram);
+    Assert.Equal((5, 7), (request.TagLimit, request.UploaderLimit));
+    Assert.Equal(_factory.DevUserId.Value.ToString("D"), request.CallerPrincipalId);
+  }
+
+  [Fact]
+  public async Task Facets_NoLimits_TenEach()
+  {
+    List<SheetFacetRequest> calls = SetupFacets(NoCounts);
+
+    using (HttpResponseMessage response = await GetAsync(FacetsPath, DevUserToken()))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    SheetFacetRequest request = Assert.Single(calls);
+    Assert.Equal((10, 10), (request.TagLimit, request.UploaderLimit));
+    Assert.Equal("UTC", request.TimeZoneId);
+    Assert.Equal(HistogramInterval.Day, request.Histogram.Interval);
+    Assert.Equal(29, request.Histogram.To.DayNumber - request.Histogram.From.DayNumber);
+  }
+
+  [Theory]
+  [InlineData("?tagLimit=0", "tagLimit")]
+  [InlineData("?tagLimit=201", "tagLimit")]
+  [InlineData("?uploaderLimit=abc", "uploaderLimit")]
+  [InlineData("?tz=Mars%2FOlympus", "tz must be")]
+  [InlineData("?uploadedFrom=2026-02-01&uploadedTo=2026-01-01", "uploadedFrom")]
+  public async Task Facets_BadParameter_Returns400(string query, string expected)
+  {
+    using (HttpResponseMessage response = await GetAsync(FacetsPath + query, DevUserToken()))
+    {
+      Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+      Assert.Contains(expected, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    VerifyNotCounted();
+  }
+
+  [Fact]
+  public async Task Facets_RoutedTags_CountedButNoFilterWhenOff()
+  {
+    Identity routed = await AddAccessTagRemovableByAsync(_factory.StaffToken);
+    List<SheetFacetRequest> calls = SetupFacets(NoCounts);
+
+    using (HttpResponseMessage response = await GetAsync(FacetsPath, DevUserToken()))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    SheetFacetRequest request = Assert.Single(calls);
+    Assert.Contains(routed.Value, request.RoutedCountTagIds);
+    Assert.Empty(request.Filters.RoutedTagIds);
+  }
+
+  [Fact]
+  public async Task Facets_RoutedToMeOn_AlsoTheFilter()
+  {
+    Identity routed = await AddAccessTagRemovableByAsync(_factory.StaffToken);
+    List<SheetFacetRequest> calls = SetupFacets(NoCounts);
+
+    using (HttpResponseMessage response = await GetAsync(FacetsPath + "?routedToMe=true", DevUserToken()))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    SheetFacetRequest request = Assert.Single(calls);
+    Assert.Contains(routed.Value, request.RoutedCountTagIds);
+    Assert.Contains(routed.Value, request.Filters.RoutedTagIds);
+  }
+
+  [Fact]
+  public async Task Facets_RoutedToMeWithoutRoutedTags_EmptyAnswerWithoutCounting()
+  {
+    string lonely = TestTokens.Create(_factory.SigningKey, TestTokens.UserClaims(TestTokens.OtherUserSubject, "other", []));
+
+    using (HttpResponseMessage response = await GetAsync(FacetsPath + "?routedToMe=true", lonely))
+    using (JsonDocument body = await ReadAsync(response))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+      JsonElement root = body.RootElement;
+      Assert.Equal(0, root.GetProperty("documentTypes").GetArrayLength());
+      Assert.Equal(0, root.GetProperty("tags").GetArrayLength());
+      Assert.Equal(JsonValueKind.Null, root.GetProperty("routedToMe").ValueKind);
+      JsonElement me = Assert.Single(root.GetProperty("uploadedBy").EnumerateArray());
+      Assert.True(me.GetProperty("isMe").GetBoolean());
+      Assert.Equal("other", me.GetProperty("displayName").GetString());
+      Assert.Equal(0, me.GetProperty("count").GetInt64());
+      JsonElement buckets = root.GetProperty("uploaded").GetProperty("buckets");
+      Assert.Equal(30, buckets.GetArrayLength());
+      Assert.All(buckets.EnumerateArray(), b => Assert.Equal(0, b.GetProperty("count").GetInt64()));
+    }
+
+    VerifyNotCounted();
+  }
+
+  [Fact]
+  public async Task Facets_Uploaders_NamesResolvedTheCallerMarkedAndUnknownIdsNamedUnknown()
+  {
+    string unknown = Guid.NewGuid().ToString("D");
+    SetupFacets(NoCounts with
+    {
+      Uploaders = [new FacetCount(_factory.OtherUserId.Value.ToString("D"), 9), new FacetCount(_factory.DevUserId.Value.ToString("D"), 4), new FacetCount(unknown, 2)],
+    });
+
+    using (HttpResponseMessage response = await GetAsync(FacetsPath, DevUserToken()))
+    using (JsonDocument body = await ReadAsync(response))
+    {
+      List<(string Name, bool IsMe, long Count)> uploaders = body.RootElement.GetProperty("uploadedBy").EnumerateArray()
+        .Select(u => (u.GetProperty("displayName").GetString() ?? string.Empty, u.GetProperty("isMe").GetBoolean(), u.GetProperty("count").GetInt64()))
+        .ToList();
+      Assert.Equal([("other", false, 9L), ("user", true, 4L), (SearchEndpoints.UnknownUploader, false, 2L)], uploaders);
+    }
+  }
+
+  [Fact]
+  public async Task Facets_CallerNotAmongTheUploaders_AddedWithZero()
+  {
+    SetupFacets(NoCounts with { Uploaders = [new FacetCount(_factory.OtherUserId.Value.ToString("D"), 9)] });
+
+    using (HttpResponseMessage response = await GetAsync(FacetsPath, DevUserToken()))
+    using (JsonDocument body = await ReadAsync(response))
+    {
+      JsonElement[] uploaders = body.RootElement.GetProperty("uploadedBy").EnumerateArray().ToArray();
+      Assert.Equal(2, uploaders.Length);
+      Assert.Equal(_factory.DevUserId.Value.ToString("D"), uploaders[1].GetProperty("principalId").GetString());
+      Assert.Equal("user", uploaders[1].GetProperty("displayName").GetString());
+      Assert.True(uploaders[1].GetProperty("isMe").GetBoolean());
+      Assert.Equal(0, uploaders[1].GetProperty("count").GetInt64());
+    }
+  }
+
+  [Fact]
+  public async Task Facets_Answer_HasTheDocumentedShape()
+  {
+    Guid type = Guid.NewGuid();
+    Guid tag = Guid.NewGuid();
+    SheetFacetResult result = new(
+      [new FacetCount(null, 2), new FacetCount(type.ToString(), 5)],
+      [new FacetCount("application/pdf", 7)],
+      [new FacetCount(tag.ToString(), 3)],
+      [],
+      4,
+      new UploadHistogram(HistogramInterval.Week, [new HistogramBucket(new DateOnly(2026, 12, 14), 6)]))
+    {
+      TookMs = 12,
+    };
+    SetupFacets(result);
+
+    using (HttpResponseMessage response = await GetAsync(FacetsPath + "?tz=Europe%2FBerlin", DevUserToken()))
+    using (JsonDocument body = await ReadAsync(response))
+    {
+      JsonElement root = body.RootElement;
+      Assert.Equal(
+        ["documentTypes", "fileTypes", "tags", "uploadedBy", "routedToMe", "uploaded", "tookMs"],
+        root.EnumerateObject().Select(p => p.Name));
+      Assert.Equal(
+        "[{\"id\":\"" + type + "\",\"count\":5},{\"id\":null,\"count\":2}]",
+        root.GetProperty("documentTypes").GetRawText());
+      Assert.Equal("""[{"contentType":"application/pdf","count":7}]""", root.GetProperty("fileTypes").GetRawText());
+      Assert.Equal("[{\"id\":\"" + tag + "\",\"count\":3}]", root.GetProperty("tags").GetRawText());
+      Assert.Equal(4, root.GetProperty("routedToMe").GetInt64());
+      Assert.Equal("""{"interval":"week","timeZone":"Europe/Berlin","buckets":[{"start":"2026-12-14","count":6}]}""", root.GetProperty("uploaded").GetRawText());
+      Assert.Equal(12, root.GetProperty("tookMs").GetInt64());
+    }
+  }
+
+  [Fact]
+  public void TodayIn_BerlinJustAfterMidnight_IsTheNextDay()
+  {
+    TimeZoneInfo berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+
+    Assert.Equal(new DateOnly(2026, 12, 2), SearchEndpoints.TodayIn(new DateTimeOffset(2026, 12, 1, 23, 30, 0, TimeSpan.Zero), berlin));
+    Assert.Equal(new DateOnly(2026, 12, 1), SearchEndpoints.TodayIn(new DateTimeOffset(2026, 12, 1, 22, 30, 0, TimeSpan.Zero), berlin));
+  }
+
+  [Fact]
+  public void FacetsDescription_Always_StatesTheModelAndLimits()
+  {
+    Assert.Contains("except its", SearchEndpoints.FacetsDescription, StringComparison.Ordinal);
+    Assert.Contains("1 to 200", SearchEndpoints.FacetsDescription, StringComparison.Ordinal);
+    Assert.Contains("3,000", SearchEndpoints.FacetsDescription, StringComparison.Ordinal);
+  }
+
+  private List<SheetFacetRequest> SetupFacets(SheetFacetResult result)
+  {
+    List<SheetFacetRequest> calls = [];
+    _factory.Search
+      .Setup(s => s.GetFacetsAsync(It.IsAny<SheetFacetRequest>(), It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+      .Callback<SheetFacetRequest, IEnumerable<string>, CancellationToken>((request, _, _) => calls.Add(request))
+      .ReturnsAsync(result);
+    return calls;
+  }
+
+  private void VerifyNotCounted() =>
+    _factory.Search.Verify(s => s.GetFacetsAsync(It.IsAny<SheetFacetRequest>(), It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+
+  private async Task<Identity> AddAccessTagRemovableByAsync(string groupToken)
+  {
+    Identity id = Identity.FromGuid(Guid.NewGuid());
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      db.Tags.Add(Tag.Create(id, "Routed " + Guid.NewGuid().ToString("N")[..8], TagColor.Teal, null, DateTimeOffset.UnixEpoch, _factory.DevUserId, TagKind.Access));
+      db.AccessTagDelegations.Add(AccessTagDelegationEntry.Create(id, groupToken, AccessTagRight.Remove));
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    return id;
+  }
+
+  private string DevUserToken() => TestTokens.Create(_factory.SigningKey, TestTokens.DevUserClaims());
+
+  private static async Task<JsonDocument> ReadAsync(HttpResponseMessage response) =>
+    JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+  private async Task<HttpResponseMessage> GetAsync(string pathAndQuery, string? token)
+  {
+    HttpClient client = _factory.CreateClient();
+    using (HttpRequestMessage request = new(HttpMethod.Get, pathAndQuery))
+    {
+      if (token is not null)
+      {
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+      }
+
+      return await client.SendAsync(request);
+    }
+  }
+}

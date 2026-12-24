@@ -97,6 +97,18 @@ public class ScriniumApiClientTests
   }
 
   [Fact]
+  public async Task SearchAsync_LocalTimeZone_SentAsIanaTz()
+  {
+    RecordingHttpMessageHandler handler = new(EmptyPage);
+    FakeTimeProvider time = new(Start);
+    time.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("W. Europe Standard Time"));
+
+    await CreateClient(handler, time).SearchAsync(string.Empty, new SearchFilters { UploadedFrom = new DateOnly(2026, 12, 2) }, SearchSort.Relevance, 0, 50, TestContext.Current.CancellationToken);
+
+    Assert.Equal("http://api.test/api/search?q=&offset=0&limit=50&uploadedFrom=2026-12-02&tz=Europe%2FBerlin", Assert.Single(handler.Requests).Uri.AbsoluteUri);
+  }
+
+  [Fact]
   public async Task SearchAsync_EmptyQuery_SendsAnEmptyQ()
   {
     RecordingHttpMessageHandler handler = new(EmptyPage);

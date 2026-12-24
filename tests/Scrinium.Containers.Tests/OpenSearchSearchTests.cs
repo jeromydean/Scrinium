@@ -963,6 +963,25 @@ public sealed class OpenSearchSearchTests
     return result;
   }
 
+  [ContainerFact]
+  public async Task SearchSheetsAsync_UploadedDayInBerlin_FindsAnUploadAt2330UtcTheDayBefore()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      OpenSearchSearchService service = new(client, _index);
+      RawBundle bundle = new(_token, null, [], "p-1", new DateTimeOffset(2026, 12, 1, 23, 30, 0, TimeSpan.Zero));
+      await RawSheets.WriteAsync(client, _index, [bundle], ct);
+      SheetSearchFilters secondOfDecember = new() { UploadedFrom = new DateOnly(2026, 12, 2), UploadedTo = new DateOnly(2026, 12, 2) };
+
+      SheetSearchResult berlin = await service.SearchSheetsAsync(new SheetSearchRequest(string.Empty, 0, 10, secondOfDecember) { TimeZoneId = "Europe/Berlin" }, [_token], ct);
+      SheetSearchResult utc = await service.SearchSheetsAsync(new SheetSearchRequest(string.Empty, 0, 10, secondOfDecember), [_token], ct);
+
+      Assert.Equal(bundle.Id, Assert.Single(berlin.Hits).BundleId.Value);
+      Assert.Empty(utc.Hits);
+    }
+  }
+
   // The class's alias with the application's mapping behind it (EnsureSchemaAsync changes nothing after the first call).
   private async Task<HttpClient> ClientAsync(CancellationToken ct)
   {

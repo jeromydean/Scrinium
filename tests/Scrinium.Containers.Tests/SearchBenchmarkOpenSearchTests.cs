@@ -54,8 +54,10 @@ public sealed class SearchBenchmarkOpenSearchTests
     SelectResult facet = await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.Facet, string.Empty, tokens, 50, false, RequestShape.Production, ct);
     SelectResult common = await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.CommonWord, words.QueryFor(QueryKind.CommonWord, 0), tokens, 50, false, RequestShape.Production, ct);
     SelectResult both = await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.TwoWords, words.QueryFor(QueryKind.TwoWords, 0), tokens, 50, false, RequestShape.Production, ct);
+    SelectResult filtered = await engine.SearchAsync(AclVariant.SheetTokens, QueryKind.FacetFiltered, string.Empty, tokens, 50, false, RequestShape.Production, ct);
 
     Assert.Equal(world.VisibleBundleCount(tokens), facet.NumFound);
+    Assert.InRange(filtered.NumFound, 0, facet.NumFound);
     Assert.InRange(common.NumFound, 1, facet.NumFound);
     Assert.InRange(both.NumFound, 0, common.NumFound);
   }
@@ -99,7 +101,7 @@ public sealed class SearchBenchmarkOpenSearchTests
       if (_loaded is null)
       {
         OpenSearchTestIndex index = await _openSearch.IndexForAsync(GetType(), ct);
-        OpenSearchBenchEngine engine = new(index.CreateClient(), index.Name, TimeProvider.System);
+        OpenSearchBenchEngine engine = new(index.CreateClient(), index.Name, TimeProvider.System, new BenchProperties(Shape));
         BenchWorld world = WorldGenerator.Generate(Shape);
         await engine.PrepareAsync(ct);
         await new IndexLoader(engine, new BenchDocuments(world), TimeProvider.System, TextWriter.Null).LoadAsync(world, 4, 1000, ct);

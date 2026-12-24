@@ -63,7 +63,7 @@ public sealed class QueryWords
     int slot = ((request % CommonRanks.Count) + CommonRanks.Count) % CommonRanks.Count;
     return kind switch
     {
-      QueryKind.All or QueryKind.Facet => string.Empty,
+      QueryKind.All or QueryKind.Facet or QueryKind.FacetFiltered => string.Empty,
       QueryKind.CommonWord => _vocabulary.Words[CommonRanks[slot]],
       QueryKind.RareWord => _vocabulary.Words[RareRanks[slot]],
       QueryKind.TwoWords => _vocabulary.Words[CommonRanks[slot]] + " " + _vocabulary.Words[SecondRanks[slot]],

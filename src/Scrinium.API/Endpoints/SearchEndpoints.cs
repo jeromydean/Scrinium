@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Primitives;
 using Scrinium.API.Metadata;
 using Scrinium.Core.Interfaces;
@@ -10,7 +11,8 @@ namespace Scrinium.API.Endpoints;
 
 /// <summary>
 /// Maps <c>GET /api/search</c>: a page of the bundles the caller may see that match the words and
-/// filters, one hit per bundle. The parameters are read by <see cref="SearchRequestParser"/>.
+/// filters, one hit per bundle; and <c>GET /api/search/facets</c> (POC-6): how many documents each filter option
+/// would match. The parameters are read by <see cref="SearchRequestParser"/>.
 /// </summary>
 public static class SearchEndpoints
 {
@@ -61,13 +63,38 @@ public static class SearchEndpoints
 
     `routedToMe=true` keeps only documents carrying an Access tag (active or archived) that one of the
     caller's groups may remove; with no such tag the result is empty.
+
+    `tz` is the caller's IANA time zone (e.g. `Europe/Berlin`; UTC when left out). The day filters
+    (`uploadedFrom`, `uploadedTo`, `createdFrom`, `createdTo`) and the facets' uploads histogram use
+    its days. A Windows time zone id with an IANA equivalent is accepted too.
     """;
 
-  /// <summary>Maps the search endpoint.</summary>
+  /// <summary>The facets endpoint's OpenAPI description.</summary>
+  public const string FacetsDescription = """
+    Counts, for the same `q`, filters, `routedToMe` and `tz` as `GET /api/search`, how many documents each
+    filter option would match: document types (with "No type", `id` null), file types, tags, uploaders,
+    "Routed to me" and uploads per day, week or month. Each facet is counted with every filter except its
+    own, so picking an option keeps the other options' counts in that facet.
+
+    `tagLimit` and `uploaderLimit` (1 to 200, default 10) are how many of the most used tags and most
+    frequent uploaders are listed; selected values beyond them, and the caller under `uploadedBy`, are
+    listed too. Every count is a number of documents, exact up to 3,000 per option and within about 1%
+    above. The histogram spans `uploadedFrom` to `uploadedTo`, or the last 30 days: a bar per day up to
+    62 days, per week (Monday to Sunday) up to 366, otherwise per month, in `tz`'s days. `offset`, `limit`,
+    `sort` and `pages` are accepted and ignored.
+    """;
+
+  /// <summary>The name shown for an uploader id with no principal.</summary>
+  public const string UnknownUploader = "Unknown user";
+
+  /// <summary>Maps the search and facets endpoints.</summary>
   public static void MapSearchEndpoints(this IEndpointRouteBuilder app)
   {
     app.MapGet("/api/search", SearchAsync)
       .WithDescription(Description)
+      .RequireAuthorization();
+    app.MapGet("/api/search/facets", GetFacetsAsync)
+      .WithDescription(FacetsDescription)
       .RequireAuthorization();
   }
 
@@ -117,6 +144,148 @@ public static class SearchEndpoints
       result.MatchingSheetTotalIsLowerBound,
       result.TookMs));
   }
+
+  private static async Task<IResult> GetFacetsAsync(HttpContext context, ICurrentPrincipal caller, ISearchService searchService, IAccessTagRepository accessTags, IPrincipalRepository principals, TimeProvider timeProvider)
+  {
+    IReadOnlyList<string> tokens = caller.Tokens;
+    if (tokens.Count == 0)
+    {
+      return Results.Problem(DocumentEndpoints.NoAccessTokensDetail, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    Dictionary<string, StringValues> query = context.Request.Query.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
+    if (!SearchRequestParser.TryParse(query, out SheetSearchRequest? request, out string? errorMessage)
+      || !SearchRequestParser.TryParseFacetLimits(query, out int tagLimit, out int uploaderLimit, out errorMessage))
+    {
+      return Results.BadRequest(errorMessage);
+    }
+
+    // The parser accepted the zone, so it is known here.
+    TimeZoneInfo zone = TimeZoneParameter.ZoneOf(request.TimeZoneId) ?? TimeZoneInfo.Utc;
+    DateOnly today = TodayIn(timeProvider.GetUtcNow(), zone);
+    UploadHistogramSpan span = UploadHistogramSpan.For(request.Filters.UploadedFrom, request.Filters.UploadedTo, today);
+    string callerId = caller.PrincipalId.Value.ToString("D");
+
+    // "Routed to me" (POC-5b): always counted when the caller has routed tags; a filter only when it is on.
+    IReadOnlyList<Identity> routed = await accessTags.ListRemovableByAsync(tokens, context.RequestAborted);
+    List<Guid> routedIds = routed.Select(id => id.Value).ToList();
+    SheetSearchFilters filters = request.Filters;
+    if (filters.RoutedToMe)
+    {
+      if (routedIds.Count == 0)
+      {
+        // As search answers empty: nothing can match, so every count is 0.
+        SheetFacetResult empty = SheetFacetResult.Empty(span.Interval) with
+        {
+          Uploaded = new UploadHistogram(span.Interval, EmptyBuckets(span)),
+        };
+        IReadOnlyList<Principal> self = await principals.GetByIdsAsync([caller.PrincipalId], context.RequestAborted);
+        return Results.Ok(ToFacetsResponse(empty, self.ToDictionary(p => p.Id.Value), callerId, request.TimeZoneId));
+      }
+
+      filters = filters with { RoutedTagIds = routedIds };
+    }
+
+    SheetFacetRequest facetRequest = new(request.Query, filters, request.TimeZoneId, span, tagLimit, uploaderLimit, callerId)
+    {
+      RoutedCountTagIds = routedIds,
+    };
+    SheetFacetResult result = await searchService.GetFacetsAsync(facetRequest, tokens, context.RequestAborted);
+
+    // Only ids in the buckets (and the caller, always listed) are resolved, so no other name leaves the server.
+    List<Identity> uploaderIds = result.Uploaders
+      .Select(u => Guid.TryParse(u.Value, out Guid id) ? id : Guid.Empty)
+      .Append(caller.PrincipalId.Value)
+      .Where(id => id != Guid.Empty)
+      .Distinct()
+      .Select(id => new Identity(id))
+      .ToList();
+    IReadOnlyList<Principal> found = await principals.GetByIdsAsync(uploaderIds, context.RequestAborted);
+    return Results.Ok(ToFacetsResponse(result, found.ToDictionary(p => p.Id.Value), callerId, request.TimeZoneId));
+  }
+
+  // Every period of the span with a count of 0, for the empty "Routed to me" answer.
+  private static List<HistogramBucket> EmptyBuckets(UploadHistogramSpan span)
+  {
+    List<HistogramBucket> buckets = [];
+    for (DateOnly start = span.From; start <= span.To;)
+    {
+      buckets.Add(new HistogramBucket(start, 0));
+      start = span.Interval switch
+      {
+        HistogramInterval.Day => start.AddDays(1),
+        HistogramInterval.Week => start.AddDays(7),
+        _ => start.AddMonths(1),
+      };
+    }
+
+    return buckets;
+  }
+
+  /// <summary>
+  /// The facets answer as the API returns it: uploader names from <paramref name="principals"/> ("Unknown user" when
+  /// missing), the caller marked <c>isMe</c> and added with 0 when absent, "No type" last.
+  /// </summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  public static SearchFacetsResponse ToFacetsResponse(SheetFacetResult result, IReadOnlyDictionary<Guid, Principal> principals, string callerId, string timeZoneId)
+  {
+    ArgumentNullException.ThrowIfNull(result);
+    ArgumentNullException.ThrowIfNull(principals);
+    ArgumentException.ThrowIfNullOrWhiteSpace(callerId);
+    ArgumentException.ThrowIfNullOrWhiteSpace(timeZoneId);
+
+    List<FacetDocumentTypeResponse> types = result.DocumentTypes
+      .Where(c => c.Value is not null)
+      .Select(c => Guid.TryParse(c.Value, out Guid id) ? new FacetDocumentTypeResponse(id, c.Count) : null)
+      .OfType<FacetDocumentTypeResponse>()
+      .Concat(result.DocumentTypes.Where(c => c.Value is null).Select(c => new FacetDocumentTypeResponse(null, c.Count)))
+      .ToList();
+    List<FacetTagResponse> tags = result.Tags
+      .Select(c => Guid.TryParse(c.Value, out Guid id) ? new FacetTagResponse(id, c.Count) : null)
+      .OfType<FacetTagResponse>()
+      .ToList();
+    List<FacetUploaderResponse> uploaders = [];
+    foreach (FacetCount count in result.Uploaders)
+    {
+      if (count.Value is string id)
+      {
+        uploaders.Add(new FacetUploaderResponse(id, NameOf(principals, id), string.Equals(id, callerId, StringComparison.OrdinalIgnoreCase), count.Count));
+      }
+    }
+
+    if (!uploaders.Any(u => u.IsMe))
+    {
+      uploaders.Add(new FacetUploaderResponse(callerId, NameOf(principals, callerId), true, 0));
+    }
+
+    return new SearchFacetsResponse(
+      types,
+      result.FileTypes.Where(c => c.Value is not null).Select(c => new FacetFileTypeResponse(c.Value ?? string.Empty, c.Count)).ToList(),
+      tags,
+      uploaders,
+      result.RoutedToMe,
+      new UploadHistogramResponse(
+        result.Uploaded.Interval switch
+        {
+          HistogramInterval.Day => "day",
+          HistogramInterval.Week => "week",
+          _ => "month",
+        },
+        timeZoneId,
+        result.Uploaded.Buckets.Select(b => new HistogramBucketResponse(b.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), b.Count)).ToList()),
+      result.TookMs);
+  }
+
+  /// <summary>The day it is in <paramref name="zone"/> at <paramref name="now"/>: the caller's "today" for the histogram.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="zone"/> is null.</exception>
+  public static DateOnly TodayIn(DateTimeOffset now, TimeZoneInfo zone)
+  {
+    ArgumentNullException.ThrowIfNull(zone);
+    return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+  }
+
+  private static string NameOf(IReadOnlyDictionary<Guid, Principal> principals, string principalId) =>
+    Guid.TryParse(principalId, out Guid id) && principals.TryGetValue(id, out Principal? principal) ? principal.DisplayName : UnknownUploader;
 
   /// <summary>
   /// The matching pages of a hit in page order, without the sheets <paramref name="pageNumbers"/> lacks;

@@ -15,6 +15,12 @@ public enum QueryKind
   /// <summary>Two words joined with AND.</summary>
   TwoWords,
 
-  /// <summary>The empty search with the planned facet: <c>file_ext</c> counted by <c>unique(bundle_id)</c>, collapse excluded.</summary>
+  /// <summary>
+  /// The production facets request (POC-6, <see cref="Infrastructure.Search.OpenSearch.OpenSearchFacetsQuery"/>) for the
+  /// empty search: no filters, the last 30 days' histogram, top 10 tags and uploaders.
+  /// </summary>
   Facet,
+
+  /// <summary>The facets request with one selected document type, one selected tag and the last 30 days uploaded.</summary>
+  FacetFiltered,
 }

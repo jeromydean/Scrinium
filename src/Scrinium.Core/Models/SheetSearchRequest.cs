@@ -10,4 +10,8 @@ namespace Scrinium.Core.Models;
 /// How many matching sheets to return per bundle (<see cref="SheetSearchHit.MatchingSheets"/>), lowest
 /// position first; 0 returns neither the sheets nor their count.
 /// </param>
-public sealed record SheetSearchRequest(string Query, int Offset, int Limit, SheetSearchFilters Filters, SearchSort Sort = SearchSort.Relevance, int MatchingPages = 0);
+public sealed record SheetSearchRequest(string Query, int Offset, int Limit, SheetSearchFilters Filters, SearchSort Sort = SearchSort.Relevance, int MatchingPages = 0)
+{
+  /// <summary>The IANA time zone the day filters use (SEARCH-6), e.g. <c>Europe/Berlin</c>; <c>UTC</c> by default.</summary>
+  public string TimeZoneId { get; init; } = "UTC";
+}

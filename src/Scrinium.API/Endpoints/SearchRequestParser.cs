@@ -8,8 +8,8 @@ namespace Scrinium.API.Endpoints;
 
 /// <summary>
 /// Reads and checks the query parameters of <c>GET /api/search</c>: <c>q</c>, <c>offset</c>,
-/// <c>limit</c>, <c>sort</c>, <c>pages</c> and the structured filters (including POC-5's repeatable
-/// <c>documentType</c>, which also takes <c>none</c>, and <c>tag</c>). Pure: no HTTP, so it's tested directly. Unknown
+/// <c>limit</c>, <c>sort</c>, <c>pages</c>, <c>tz</c> (SEARCH-6, see <see cref="TimeZoneParameter"/>) and the structured
+/// filters (including POC-5's repeatable <c>documentType</c>, which also takes <c>none</c>, and <c>tag</c>). Pure: no HTTP, so it's tested directly. Unknown
 /// parameters are ignored; a blank value counts as not given. Pass the parameters with case-insensitive
 /// keys, as ASP.NET Core reads them.
 /// </summary>
@@ -132,6 +132,18 @@ public static class SearchRequestParser
 
     reader.CheckOrder("createdFrom", filters.CreatedFrom, "createdTo", filters.CreatedTo);
     reader.CheckOrder("uploadedFrom", filters.UploadedFrom, "uploadedTo", filters.UploadedTo);
+    string timeZoneId = TimeZoneParameter.UtcId;
+    if (reader.Single("tz") is string tz)
+    {
+      if (TimeZoneParameter.TryParse(tz, out _, out string? ianaId))
+      {
+        timeZoneId = ianaId;
+      }
+      else
+      {
+        reader.Fail(TimeZoneParameter.BadTimeZoneDetail);
+      }
+    }
 
     if (reader.Error is not null)
     {
@@ -139,8 +151,38 @@ public static class SearchRequestParser
       return false;
     }
 
-    request = new SheetSearchRequest(q, offset, limit, filters, sort, matchingPages);
+    request = new SheetSearchRequest(q, offset, limit, filters, sort, matchingPages) { TimeZoneId = timeZoneId };
     return true;
+  }
+
+  /// <summary>How many tags and uploaders <c>GET /api/search/facets</c> counts when <c>tagLimit</c> or <c>uploaderLimit</c> isn't given.</summary>
+  public const int DefaultFacetLimit = 10;
+
+  /// <summary>The largest allowed <c>tagLimit</c> and <c>uploaderLimit</c>.</summary>
+  public const int MaxFacetLimit = 200;
+
+  /// <summary>
+  /// Reads <c>GET /api/search/facets</c>' own parameters, <c>tagLimit</c> and <c>uploaderLimit</c> (1 to
+  /// <see cref="MaxFacetLimit"/>, default <see cref="DefaultFacetLimit"/>); the rest is <see cref="TryParse"/>'s.
+  /// </summary>
+  /// <param name="query">The request's query parameters.</param>
+  /// <param name="tagLimit">How many tags to count.</param>
+  /// <param name="uploaderLimit">How many uploaders to count.</param>
+  /// <param name="errorMessage">A message for a 400 response, when invalid.</param>
+  /// <returns><c>true</c> when the parameters are valid.</returns>
+  /// <exception cref="ArgumentNullException"><paramref name="query"/> is null.</exception>
+  public static bool TryParseFacetLimits(
+    IReadOnlyDictionary<string, StringValues> query,
+    out int tagLimit,
+    out int uploaderLimit,
+    [NotNullWhen(false)] out string? errorMessage)
+  {
+    ArgumentNullException.ThrowIfNull(query);
+    Reader reader = new(query);
+    tagLimit = reader.Int("tagLimit", DefaultFacetLimit, 1, MaxFacetLimit);
+    uploaderLimit = reader.Int("uploaderLimit", DefaultFacetLimit, 1, MaxFacetLimit);
+    errorMessage = reader.Error;
+    return errorMessage is null;
   }
 
   // routedToMe=true|false (case ignored); anything else fails the request.

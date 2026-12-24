@@ -51,7 +51,20 @@ public sealed class BenchmarkOptionsTests
     Assert.Equal(5, options.Settings.Requests);
   }
 
+  [Fact]
+  public void Parse_PropertyCounts_SetTheShape()
+  {
+    BenchmarkOptions options = BenchmarkOptions.Parse(["--phase", "generate", "--document-types", "12", "--tags", "5000", "--uploaders", "2000"], "r.md");
+
+    Assert.Equal(12, options.Shape.DocumentTypes);
+    Assert.Equal(5000, options.Shape.Tags);
+    Assert.Equal(2000, options.Shape.Uploaders);
+  }
+
   [Theory]
+  [InlineData("--phase", "run", "--tags", "0")]
+  [InlineData("--phase", "run", "--uploaders", "0")]
+  [InlineData("--phase", "run", "--document-types", "0")]
   [InlineData("--phase", "bogus")]
   [InlineData("--sheets", "10")]
   [InlineData("--phase", "run", "--sheets", "lots")]

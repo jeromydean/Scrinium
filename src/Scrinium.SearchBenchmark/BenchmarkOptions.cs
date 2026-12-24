@@ -39,6 +39,7 @@ public sealed record BenchmarkOptions(
     + "         [--index <index name>] [--report <path>] [--title <text>]\n"
     + "  data:  [--sheets N] [--seed N] [--mean-bundle-size X] [--max-bundle-size N] [--containers N] [--users N]\n"
     + "         [--departments N] [--roles N] [--wide-roles N] [--override-share X] [--words-per-page N] [--vocabulary N]\n"
+    + "         [--document-types N] [--tags N] [--uploaders N]\n"
     + "  run:   [--requests N] [--repeats N] [--warmup N] [--load-seconds N] [--load-clients N] [--variants C]\n"
     + "  load:  [--parallelism N] [--batch-sheets N]\n"
     + "Only variant C (tokens on every sheet, what production does) runs. docker/search-benchmark.ps1 starts the container and passes these.";
@@ -135,6 +136,15 @@ public sealed record BenchmarkOptions(
           break;
         case "--vocabulary":
           shape = shape with { VocabularySize = Int(name, value) };
+          break;
+        case "--document-types":
+          shape = shape with { DocumentTypes = Int(name, value) };
+          break;
+        case "--tags":
+          shape = shape with { Tags = Int(name, value) };
+          break;
+        case "--uploaders":
+          shape = shape with { Uploaders = Int(name, value) };
           break;
         case "--requests":
           settings = settings with { Requests = Positive(name, value) };

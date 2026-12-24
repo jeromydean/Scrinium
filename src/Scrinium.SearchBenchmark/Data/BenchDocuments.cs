@@ -24,12 +24,14 @@ public sealed class BenchDocuments
   private const int PositionGap = 1024;
 
   private readonly BenchWorld _world;
+  private readonly BenchProperties _properties;
 
   /// <summary>Creates the builder for <paramref name="world"/>.</summary>
   public BenchDocuments(BenchWorld world)
   {
     ArgumentNullException.ThrowIfNull(world);
     _world = world;
+    _properties = new BenchProperties(world.Shape);
   }
 
   /// <summary>The file extension of a bundle's original file.</summary>
@@ -48,8 +50,10 @@ public sealed class BenchDocuments
     int seed = _world.Shape.Seed;
     (string extension, string contentType, _) = FileType(bundle);
     long createdMs = (WorldGenerator.FirstBundleAt + (WorldGenerator.BundleSpacing * bundle.Index)).ToUnixTimeMilliseconds();
-    string uploadedAt = OpenSearchSheetDocument.FormatDate(DateTimeOffset.FromUnixTimeMilliseconds(createdMs));
-    string uploadedBy = _world.Users[(int)(StableHash.Of(seed, StableHash.Purpose.User, bundle.Index, 7) % (ulong)_world.Users.Count)].UserToken[5..];
+    string uploadedAt = OpenSearchSheetDocument.FormatDate(_properties.UploadedAtOf(bundle));
+    string uploadedBy = _properties.UploaderOf(bundle);
+    string? documentType = _properties.DocumentTypeOf(bundle);
+    string[] tags = _properties.TagsOf(bundle);
     string sourceFileId = StableHash.Uuid7(seed, StableHash.Purpose.SourceFile, bundle.Index, 0, createdMs).ToString("D");
     string fileName = "Synthetic_Document_" + bundle.DocumentNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) + "." + extension;
     long fileSize = 20_000 + (long)(StableHash.Of(seed, StableHash.Purpose.SourceFile, bundle.Index, 3) % 2_000_000UL);
@@ -81,6 +85,16 @@ public sealed class BenchDocuments
         { BenchFields.ContainerId, container.Id },
         { BenchFields.SheetTokens, effective },
       };
+
+      if (documentType is not null)
+      {
+        document.Add(OpenSearchFields.DocumentTypeField, documentType);
+      }
+
+      if (tags.Length > 0)
+      {
+        document.Add(OpenSearchFields.TagsField, tags);
+      }
 
       if (bundle.OverrideTokens is not null)
       {

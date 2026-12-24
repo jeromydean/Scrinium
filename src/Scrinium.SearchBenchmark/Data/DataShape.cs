@@ -54,6 +54,15 @@ public sealed record DataShape
   /// <summary>The Zipf exponent of the word distribution.</summary>
   public double ZipfExponent { get; init; } = 1.0;
 
+  /// <summary>How many document types there are (POC-6; Zipf, 10% of bundles have none).</summary>
+  public int DocumentTypes { get; init; } = 30;
+
+  /// <summary>How many tags there are (POC-6; 0 to 3 per bundle, Zipf).</summary>
+  public int Tags { get; init; } = 300;
+
+  /// <summary>How many uploaders there are (POC-6; one per bundle, Zipf).</summary>
+  public int Uploaders { get; init; } = 500;
+
   /// <summary>Checks that the values make sense together.</summary>
   /// <exception cref="ArgumentException">A value is out of range; the message names it.</exception>
   public void Validate()
@@ -72,6 +81,9 @@ public sealed record DataShape
     Require(WordsPerPage >= 2, "WordsPerPage must be at least 2.");
     Require(VocabularySize is >= 100 and <= MaxVocabularySize, $"VocabularySize must be from 100 to {MaxVocabularySize}.");
     Require(ZipfExponent > 0, "ZipfExponent must be positive.");
+    Require(DocumentTypes >= 1, "DocumentTypes must be at least 1.");
+    Require(Tags >= 1, "Tags must be at least 1.");
+    Require(Uploaders >= 1, "Uploaders must be at least 1.");
   }
 
   private static void Require(bool condition, string message)
