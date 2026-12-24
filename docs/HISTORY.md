@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-24: UI-33 account menu and "My account"
+
+Spec `docs/tasks/UI-33.md`. Passed the Definition of done; no container tests, because no repository, outbox, index or storage code changed. The new `account` live check passed and the agent looked at its screenshots. The full UI live check passed 28 of 29: `document-properties` failed waiting on the search index, then passed two of three reruns (TEST-11).
+
+- [x] **UI-33** ([spec](tasks/UI-33.md)) Account menu and "My account" window. **API:** `GET /api/me` adds `email`, `provider`, `groups`, `roles` (with `through`, only the caller's own groups) and `accessCheckedAt`; `MeResponse.From` is the pure mapper, `ICurrentPrincipal.ResolvedAt` the time the token was resolved. **Client:** `IAuthenticationService.RenewAsync`, `AccountViewModel`, `PermissionText`, `AccountText`; a load also updates `MainWindowViewModel.Profile`, a failed one keeps it. **Desktop:** `AccountButton` with its menu replaces the name and the sign-out icon; `AccountWindow` with Refresh my access and Copy details, closed by a sign-out or the end of the session.
+
 ## 2026-12-24: faster sample data loading (TEST-5 follow-up)
 
 Asked for by the user, to test on 100,000 documents loaded through the real upload path. No plan item and no spec.

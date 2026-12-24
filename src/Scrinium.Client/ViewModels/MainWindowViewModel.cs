@@ -38,7 +38,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     SettingsViewModel settings,
     HelpViewModel help,
     LocalPreferencesService preferences,
-    PreferencesViewModel preferencesScreen)
+    PreferencesViewModel preferencesScreen,
+    AccountViewModel account)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(authentication);
@@ -52,6 +53,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     ArgumentNullException.ThrowIfNull(help);
     ArgumentNullException.ThrowIfNull(preferences);
     ArgumentNullException.ThrowIfNull(preferencesScreen);
+    ArgumentNullException.ThrowIfNull(account);
     if (!ReferenceEquals(processing.Upload, upload))
     {
       throw new ArgumentException("The Processing screen must show the same uploads as the window.", nameof(processing));
@@ -68,6 +70,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Help = help;
     _preferences = preferences;
     Preferences = preferencesScreen;
+    Account = account;
     ApiBaseUrl = options.Value.ApiBaseUrl.ToString();
     ApiHost = options.Value.ApiBaseUrl.Authority;
     HidePlanned = options.Value.HidePlanned;
@@ -85,6 +88,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Search.Filters.IsOpen = preferences.Current.FilterPanelOpen;
     Search.Filters.PropertyChanged += OnFiltersPropertyChanged;
     preferences.Changed += OnPreferencesChanged;
+    Account.ProfileLoaded += (_, profile) => Profile = profile;
     RefreshSignedIn();
   }
 
@@ -163,6 +167,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary>The Preferences screen (PREF-1, the rail's Preferences).</summary>
   public PreferencesViewModel Preferences { get; }
 
+  /// <summary>The account menu and the "My account" window (UI-33).</summary>
+  public AccountViewModel Account { get; }
+
   /// <summary>The person's preferences (PREF-1); the desktop app applies their theme.</summary>
   public LocalPreferencesService PreferencesService => _preferences;
 
@@ -187,17 +194,23 @@ public sealed partial class MainWindowViewModel : ObservableObject
   [NotifyPropertyChangedFor(nameof(CanUseAdmin), nameof(CanViewSystemHealth), nameof(CanManageMetadata), nameof(CanManageAccessTags), nameof(CanMaintainSystem))]
   public partial UserProfile? Profile { get; private set; }
 
-  partial void OnProfileChanged(UserProfile? value)
+  partial void OnProfileChanged(UserProfile? oldValue, UserProfile? newValue)
   {
+    Account.SetProfile(newValue);
     Settings.CanMaintain = CanMaintainSystem;
     Settings.CanViewSystem = CanViewSystemHealth;
     Settings.CanManageMetadata = CanManageMetadata;
     Settings.CanManageAccessTags = CanManageAccessTags;
-    SystemStatus.SetHealthBadge(CanViewSystemHealth);
-    if (value is not null)
+    if (oldValue?.Has(UserProfile.SystemHealth) != newValue?.Has(UserProfile.SystemHealth))
+    {
+      // Only on a change: turning it on again clears the counts until the next answer, and "My account" reloads the profile (UI-33).
+      SystemStatus.SetHealthBadge(CanViewSystemHealth);
+    }
+
+    if (newValue is not null)
     {
       // Uploaded by's "Me" (POC-6, UI-11) shows before the first counts arrive.
-      Search.Filters.SetCaller(value.PrincipalId, value.DisplayName);
+      Search.Filters.SetCaller(newValue.PrincipalId, newValue.DisplayName);
     }
 
     if (!CanUseAdmin && IsSettingsShown)
@@ -295,7 +308,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
   public static string HandedOnNote(string title) =>
     string.Concat("You handed \u2018", title, "\u2019 on; you can no longer see it");
 
-  /// <summary>"Signed in as &lt;name&gt;", or <c>null</c> while nobody is signed in.</summary>
+  /// <summary>The signed-in user's name on the account button ("Signed in" when it is unknown), or <c>null</c> while nobody is signed in.</summary>
   [ObservableProperty]
   public partial string? SignedInAs { get; private set; }
 
@@ -328,10 +341,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown API status."),
   };
 
-  /// <summary>Returns the text shown for a signed-in user.</summary>
+  /// <summary>Returns the text shown for a signed-in user: their name, or "Signed in" (UI-33).</summary>
   /// <param name="userName">The user's name, or <c>null</c> when unknown.</param>
   public static string DescribeSignedIn(string? userName) =>
-    string.IsNullOrWhiteSpace(userName) ? "Signed in" : $"Signed in as {userName}";
+    string.IsNullOrWhiteSpace(userName) ? "Signed in" : userName;
 
   /// <summary>
   /// Returns the avatar's capital letters for a user name: the first letters of its first two words
@@ -569,6 +582,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
       SystemStatus.Start();
       UpdateAreaShown();
+      Account.OnSignedIn();
 
       // Not awaited: the Admin rail turns on when the answer comes. Never faults.
       _ = LoadProfileAsync();
@@ -583,6 +597,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
       Settings.Clear();
       Search.Lists.Clear();
       Profile = null;
+      Account.Clear();
 
       // Preferences needs no sign-in, so it stays.
       if (!IsPreferencesShown)

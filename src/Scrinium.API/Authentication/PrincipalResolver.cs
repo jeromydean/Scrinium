@@ -98,7 +98,7 @@ public sealed class PrincipalResolver
     RoleSet roles = await _roles.ResolveAsync(service.Id, PrincipalKind.Service, [], ct);
 
     // A service never appears on an ACL, so it holds no tokens: what it may do comes from permissions only.
-    return new ResolvedPrincipal(service.Id, PrincipalKind.Service, [], roles.RoleIds, roles.Permissions);
+    return new ResolvedPrincipal(service.Id, PrincipalKind.Service, [], roles.RoleIds, roles.Permissions, _timeProvider.GetUtcNow());
   }
 
   private async Task<ResolvedPrincipal> ResolveUserAsync(IReadOnlyCollection<Claim> claims, IdentityProviderOptions provider, CancellationToken ct)
@@ -122,7 +122,7 @@ public sealed class PrincipalResolver
     List<string> tokens = [PrincipalTokens.ForUser(user.Id)];
     tokens.AddRange(groupIds.Select(PrincipalTokens.ForGroup));
     tokens.AddRange(roles.RoleIds.Select(PrincipalTokens.ForRole));
-    return new ResolvedPrincipal(user.Id, PrincipalKind.User, PrincipalTokens.Normalize(tokens), roles.RoleIds, roles.Permissions);
+    return new ResolvedPrincipal(user.Id, PrincipalKind.User, PrincipalTokens.Normalize(tokens), roles.RoleIds, roles.Permissions, _timeProvider.GetUtcNow());
   }
 
   private async Task<IReadOnlyList<ExternalGroup>> ReadGroupsAsync(IReadOnlyCollection<Claim> claims, IdentityProviderOptions provider, string subject, CancellationToken ct)

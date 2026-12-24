@@ -153,18 +153,20 @@ public class MainWindowViewModelTests
     HelpViewModel help = Help();
     LocalPreferencesService prefs = TestPreferences.Service();
     PreferencesViewModel screen = new(prefs, Options);
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents, status, processing, settings, help, prefs, screen)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents, status, processing, settings, help, prefs, screen)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents, status, processing, settings, help, prefs, screen)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents, status, processing, settings, help, prefs, screen)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents, status, processing, settings, help, prefs, screen)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!, status, processing, settings, help, prefs, screen)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, null!, processing, settings, help, prefs, screen)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, null!, settings, help, prefs, screen)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, null!, help, prefs, screen)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, null!, prefs, screen)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, help, null!, screen)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, help, prefs, null!)); // null! tests the guard.
+    AccountViewModel account = new(api, auth, TimeProvider.System);
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, null!, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, null!, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, null!, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, null!, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, help, null!, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, help, prefs, null!, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, help, prefs, screen, null!)); // null! tests the guard.
   }
 
   [Fact]
@@ -178,7 +180,7 @@ public class MainWindowViewModelTests
     Assert.Throws<ArgumentException>(() => new MainWindowViewModel(
       api, auth, Options, new SearchViewModel(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System), TestPreferences.Service()), upload, new DocumentWorkspaceViewModel(api, TestPreferences.Service()), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
       new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new DocumentTypeListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new AccessTagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System)), Help(),
-      TestPreferences.Service(), new PreferencesViewModel(TestPreferences.Service(), Options)));
+      TestPreferences.Service(), new PreferencesViewModel(TestPreferences.Service(), Options), new AccountViewModel(api, auth, TimeProvider.System)));
   }
 
   [Fact]
@@ -564,9 +566,70 @@ public class MainWindowViewModelTests
 
     Assert.True(viewModel.IsSignedIn);
     Assert.False(viewModel.IsSignedOut);
-    Assert.Equal("Signed in as user", viewModel.SignedInAs);
+    Assert.Equal("user", viewModel.SignedInAs);
     Assert.Equal(ApiStatus.Reachable, viewModel.Status);
     apiClient.Verify(c => c.ProbeAsync(It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
+  public async Task AccountLoad_NewPermissions_UpdatesTheProfileAndTheAdminRail()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi();
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    Assert.False(viewModel.CanUseAdmin);
+    UserProfile manager = TestProfiles.With("Admin", UserProfile.MetadataManage);
+    apiClient.Setup(c => c.GetMeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(manager);
+
+    await viewModel.Account.LoadCommand.ExecuteAsync(null);
+
+    Assert.Same(manager, viewModel.Profile);
+    Assert.True(viewModel.CanUseAdmin);
+  }
+
+  [Fact]
+  public async Task AccountLoad_Fails_KeepsTheProfileAndTheAdminRail()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.MetadataManage);
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    apiClient.Setup(c => c.GetMeAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new ScriniumApiException("not now"));
+
+    await viewModel.Account.LoadCommand.ExecuteAsync(null);
+
+    Assert.NotNull(viewModel.Profile);
+    Assert.True(viewModel.CanUseAdmin);
+    Assert.True(viewModel.Account.HasError);
+  }
+
+  [Fact]
+  public async Task AccountLoad_SamePermissions_KeepsTheProblemsBadge()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(AdminApi(UserProfile.SystemHealth), SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    await WaitUntilAsync(() => viewModel.SystemStatus.WarningProblems == 1);
+    List<int> counts = [];
+    viewModel.SystemStatus.PropertyChanged += (_, _) => counts.Add(viewModel.SystemStatus.WarningProblems);
+
+    await viewModel.Account.LoadCommand.ExecuteAsync(null);
+
+    Assert.DoesNotContain(0, counts);
+    Assert.Equal(1, viewModel.SystemStatus.WarningProblems);
+  }
+
+  [Fact]
+  public async Task SignOutCommand_ProfileKnown_ClearsTheAccount()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(AdminApi(), SignedInFlow());
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    Assert.True(viewModel.Account.HasProfile);
+    int cleared = 0;
+    viewModel.Account.Cleared += (_, _) => cleared++;
+
+    await viewModel.SignOutCommand.ExecuteAsync(null);
+
+    Assert.False(viewModel.Account.HasProfile);
+    Assert.Equal(1, cleared);
   }
 
   [Fact]
@@ -1266,7 +1329,7 @@ public class MainWindowViewModelTests
   private static Mock<IScriniumApiClient> AdminApi(params string[] permissions)
   {
     Mock<IScriniumApiClient> apiClient = new();
-    apiClient.Setup(c => c.GetMeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserProfile(Guid.NewGuid(), "Admin", permissions));
+    apiClient.Setup(c => c.GetMeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(TestProfiles.With("Admin", permissions));
     apiClient.Setup(c => c.GetHealthSummaryAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new Client.Api.Health.HealthSummary(DateTime.UtcNow, 0, 1));
     apiClient.Setup(c => c.GetHealthAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new ScriniumApiException("not in this test"));
     return apiClient;
@@ -1301,7 +1364,8 @@ public class MainWindowViewModelTests
       new SettingsViewModel(new SystemHealthViewModel(apiClient.Object, new FakeTimeProvider()), new SearchIndexViewModel(apiClient.Object, new FakeTimeProvider()), new TagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new DocumentTypeListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new AccessTagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider())),
       Help(),
       prefs,
-      new PreferencesViewModel(prefs, options ?? Options));
+      new PreferencesViewModel(prefs, options ?? Options),
+      new AccountViewModel(apiClient.Object, authentication, new FakeTimeProvider()));
   }
 
   private static HelpViewModel Help() => new(ScriniumClientOptions.DefaultUserGuideUrl, new Mock<IThirdPartyNotices>().Object, "1.0.0");

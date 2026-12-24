@@ -152,8 +152,8 @@ public sealed partial class MainWindowTests
     try
     {
       Assert.True(Find<Button>(window, "SignInButton").IsVisible);
-      Assert.False(Find<Button>(window, "SignOutButton").IsVisible);
-      Assert.False(Find<TextBlock>(window, "SignedInText").IsVisible);
+      Assert.False(Find<Button>(window, "AccountButton").IsVisible);
+      Assert.False(IsOnScreen(Find<TextBlock>(window, "SignedInText")));
       Assert.False(Find<TextBlock>(window, "SigningInText").IsVisible);
       Assert.False(Find<TextBlock>(window, "SignInErrorText").IsVisible);
     }
@@ -186,9 +186,9 @@ public sealed partial class MainWindowTests
       pending.SetResult(new SignInResult("access-123", null, IdToken("user")));
       await WaitForAsync(() => viewModel.IsSignedIn && viewModel.Status == ApiStatus.Reachable);
 
-      Assert.Equal("Signed in as user", Find<TextBlock>(window, "SignedInText").Text);
-      Assert.True(Find<TextBlock>(window, "SignedInText").IsVisible);
-      Assert.True(Find<Button>(window, "SignOutButton").IsVisible);
+      Assert.Equal("user", Find<TextBlock>(window, "SignedInText").Text);
+      Assert.True(IsOnScreen(Find<TextBlock>(window, "SignedInText")));
+      Assert.True(Find<Button>(window, "AccountButton").IsVisible);
       Assert.False(signIn.IsVisible);
       Assert.False(Find<TextBlock>(window, "SigningInText").IsVisible);
       Assert.Equal("API reachable at http://api.test/.", Find<TextBlock>(window, "StatusText").Text);
@@ -222,7 +222,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task SignOutButton_Clicked_ShowsSignInAgain()
+  public async Task AccountMenuSignOut_Clicked_ShowsSignInAgain()
   {
     Mock<ISignInFlow> flow = new();
     flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new SignInResult("access-123", null, IdToken("user")));
@@ -236,12 +236,12 @@ public sealed partial class MainWindowTests
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
 
-      Click(window, Find<Button>(window, "SignOutButton"));
+      ClickAccountItem(window, "AccountSignOutItem");
       await WaitForAsync(() => viewModel.Status == ApiStatus.SignInRequired);
 
       Assert.True(Find<Button>(window, "SignInButton").IsVisible);
-      Assert.False(Find<Button>(window, "SignOutButton").IsVisible);
-      Assert.False(Find<TextBlock>(window, "SignedInText").IsVisible);
+      Assert.False(Find<Button>(window, "AccountButton").IsVisible);
+      Assert.False(IsOnScreen(Find<TextBlock>(window, "SignedInText")));
       Assert.Equal("API reachable at http://api.test/ (sign-in required).", Find<TextBlock>(window, "StatusText").Text);
     }
     finally
@@ -1183,13 +1183,13 @@ public sealed partial class MainWindowTests
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      Assert.False(Find<Border>(window, "UserAvatar").IsVisible);
+      Assert.False(IsOnScreen(Find<Border>(window, "UserAvatar")));
 
       await viewModel.SignInCommand.ExecuteAsync(null);
       Dispatcher.UIThread.RunJobs();
 
       Border avatar = Find<Border>(window, "UserAvatar");
-      Assert.True(avatar.IsVisible);
+      Assert.True(IsOnScreen(avatar));
       Assert.Equal(["U"], TextsIn(avatar));
     }
     finally
@@ -1232,8 +1232,8 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaTheory]
-  [InlineData("SignOutButton", "Sign out")]
   [InlineData("SearchButton", "Search")]
+  [InlineData("HelpButton", "Help")]
   public void IconButtons_Always_HaveAnAccessibleNameAndTooltip(string name, string accessibleName)
   {
     (MainWindow window, _) = Show(new Mock<IScriniumApiClient>().Object);
@@ -1759,13 +1759,15 @@ public sealed partial class MainWindowTests
     TimeProvider? settingsClock = null,
     IThirdPartyNotices? notices = null,
     ResultView resultView = ResultView.List,
-    LocalPreferencesService? preferences = null)
+    LocalPreferencesService? preferences = null,
+    ITokenClient? tokenClient = null,
+    TimeProvider? accountClock = null)
   {
     LocalPreferencesService prefs = preferences ?? TestPreferences.Service(resultView);
     AuthenticationService authentication = new(
       signInFlow ?? new Mock<ISignInFlow>().Object,
       new InMemoryTokenStore(TimeProvider.System),
-      new Mock<ITokenClient>().Object,
+      tokenClient ?? new Mock<ITokenClient>().Object,
       TimeProvider.System,
       NullLogger<AuthenticationService>.Instance);
     // One copy of the lists, as the app registers them (a singleton).
@@ -1788,7 +1790,8 @@ public sealed partial class MainWindowTests
         new AccessTagListViewModel(apiClient, lists, settingsClock ?? new FakeTimeProvider())),
       new HelpViewModel((options ?? ClientOptions).Value.UserGuideUrl, notices ?? new Mock<IThirdPartyNotices>().Object, "1.0.0 (abc1234)"),
       prefs,
-      new PreferencesViewModel(prefs, options ?? ClientOptions));
+      new PreferencesViewModel(prefs, options ?? ClientOptions),
+      new AccountViewModel(apiClient, authentication, accountClock ?? new FakeTimeProvider()));
     MainWindow window = new() { DataContext = viewModel };
 
     // WebView2 can't start on the headless platform's thread; the page areas show a placeholder.
@@ -1802,6 +1805,9 @@ public sealed partial class MainWindowTests
   private static T Find<T>(Window window, string name)
     where T : Control =>
     NamedControlFinder.Find<T>(window, name);
+
+  // The content of a button that was never shown isn't in the visual tree, where IsEffectivelyVisible alone says true.
+  private static bool IsOnScreen(Control control) => control.IsAttachedToVisualTree() && control.IsEffectivelyVisible;
 
   // "Page 2 of 5", read from the toolbar's page box and "/ 5" (UI-18).
   private static string ShownPage(Window window) =>

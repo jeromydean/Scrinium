@@ -26,6 +26,12 @@ public sealed class ScriniumApiClientAdminTests
      "requestedByName":"Admin","requestedAt":"2026-12-23T14:00:00Z","startedAt":null,"finishedAt":null,"done":0,"total":0,"ratePerSecond":0,"lastError":null,"cancelRequested":false}
     """;
 
+  private const string MeJson = """
+    {"principalId":"22222222-2222-2222-2222-222222222222","displayName":"Admin","permissions":["system.health"],
+     "email":"admin@example.com","provider":"keycloak","groups":[{"id":"33333333-3333-3333-3333-333333333333","name":"admins"}],
+     "roles":[{"key":"system-admin","name":"System administrator","through":["admins"]}],"accessCheckedAt":"2026-12-24T14:32:05+00:00"}
+    """;
+
   private static readonly Uri Api = new("http://api.test/");
 
   private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -33,13 +39,25 @@ public sealed class ScriniumApiClientAdminTests
   [Fact]
   public async Task GetMeAsync_Answer_ReadsThePermissions()
   {
-    RecordingHttpMessageHandler handler = new("""{"principalId":"22222222-2222-2222-2222-222222222222","displayName":"Admin","permissions":["system.health"]}""");
+    RecordingHttpMessageHandler handler = new(MeJson);
 
     UserProfile me = await CreateClient(handler).GetMeAsync(Ct);
 
     Assert.Equal("http://api.test/api/me", Assert.Single(handler.Requests).Uri.AbsoluteUri);
     Assert.True(me.Has(UserProfile.SystemHealth));
     Assert.False(me.Has(UserProfile.SystemMaintain));
+    Assert.Equal(("admin@example.com", "keycloak", "admins"), (me.Email, me.Provider, Assert.Single(me.Groups).Name));
+    Assert.Equal(["admins"], Assert.Single(me.Roles).Through);
+    Assert.Equal(new DateTimeOffset(2026, 12, 24, 14, 32, 5, TimeSpan.Zero), me.AccessCheckedAt);
+  }
+
+  [Theory]
+  [InlineData("""{"displayName":"Admin","permissions":[],"roles":[]}""")]
+  [InlineData("""{"displayName":"Admin","permissions":[],"groups":[]}""")]
+  [InlineData("""{"displayName":"Admin","permissions":[],"groups":[],"roles":[{"key":"user","name":"User"}]}""")]
+  public async Task GetMeAsync_WithoutGroupsOrRoles_Unreadable(string json)
+  {
+    await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(new RecordingHttpMessageHandler(json)).GetMeAsync(Ct));
   }
 
   [Fact]

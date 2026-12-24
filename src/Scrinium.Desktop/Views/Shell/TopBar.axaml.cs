@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Material.Icons;
 using Scrinium.Client.ViewModels;
+using Scrinium.Desktop.Views.Account;
 using Scrinium.Desktop.Views.Help;
 
 namespace Scrinium.Desktop.Views.Shell;
@@ -14,7 +15,7 @@ namespace Scrinium.Desktop.Views.Shell;
 /// The top bar (UI-16). Its data context is the main window's view model. The code-behind moves the
 /// focus to the search box (Ctrl+K), opens the syntax help on F1 in the search box (UI-15), and runs the
 /// Help menu (HELP-1): its dialogs open as windows owned by the main window, and the user guide in the
-/// browser. The theme switch (PREF-1) shows the moon in light and the sun in dark, and a click asks for the other.
+/// browser. The account menu (UI-33) opens "My account" the same way. The theme switch (PREF-1) shows the moon in light and the sun in dark, and a click asks for the other.
 /// </summary>
 public sealed partial class TopBar : UserControl
 {
@@ -82,14 +83,21 @@ public sealed partial class TopBar : UserControl
   /// <summary>Opens About Scrinium, owned by the main window; returns the window, or <c>null</c> when it can't open.</summary>
   public Window? ShowAbout() => ShowHelpWindow(new AboutWindow());
 
-  private Window? ShowHelpWindow(Window dialog)
+  /// <summary>Opens "My account" (UI-33), owned by the main window; returns the window, or <c>null</c> when nobody is signed in or it can't open.</summary>
+  public Window? ShowAccount() =>
+    DataContext is MainWindowViewModel { IsSignedIn: true } viewModel ? ShowDialog(new AccountWindow(), viewModel.Account) : null;
+
+  private Window? ShowHelpWindow(Window dialog) =>
+    DataContext is MainWindowViewModel viewModel ? ShowDialog(dialog, viewModel.Help) : null;
+
+  private Window? ShowDialog(Window dialog, object dataContext)
   {
-    if (DataContext is not MainWindowViewModel { Help: { } help } || TopLevel.GetTopLevel(this) is not Window owner)
+    if (TopLevel.GetTopLevel(this) is not Window owner)
     {
       return null;
     }
 
-    dialog.DataContext = help;
+    dialog.DataContext = dataContext;
     dialog.RequestedThemeVariant = owner.ActualThemeVariant;
 
     // Not awaited: the dialog closes on its own (Esc or Close) and returns nothing.
@@ -100,6 +108,12 @@ public sealed partial class TopBar : UserControl
   private void OnShortcutsClick(object? sender, RoutedEventArgs e) => ShowKeyboardShortcuts();
 
   private void OnAboutClick(object? sender, RoutedEventArgs e) => ShowAbout();
+
+  private void OnAccountClick(object? sender, RoutedEventArgs e) => ShowAccount();
+
+  private void OnPreferencesClick(object? sender, RoutedEventArgs e) => (DataContext as MainWindowViewModel)?.ShowPreferencesCommand.Execute(null);
+
+  private void OnSignOutClick(object? sender, RoutedEventArgs e) => (DataContext as MainWindowViewModel)?.SignOutCommand.Execute(null);
 
   private void OnSearchSyntaxClick(object? sender, RoutedEventArgs e) => ShowSearchHelp();
 

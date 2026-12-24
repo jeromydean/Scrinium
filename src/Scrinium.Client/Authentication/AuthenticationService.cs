@@ -20,7 +20,7 @@ public sealed partial class AuthenticationService : IAuthenticationService, IAcc
 
   // Concurrent API calls (e.g. 4 thumbnail downloads) share one renewal.
   private readonly Lock _renewalGate = new();
-  private Task<string?>? _renewal;
+  private Task<RenewalResult>? _renewal;
 
   public AuthenticationService(
     ISignInFlow signInFlow,
@@ -92,22 +92,37 @@ public sealed partial class AuthenticationService : IAuthenticationService, IAcc
       return UsableToken(session);
     }
 
-    Task<string?> renewal;
+    RenewalResult result = await StartOrJoinRenewal(session, session.RefreshToken).WaitAsync(ct);
+    return result.UsableToken;
+  }
+
+  public async Task<bool> RenewAsync(CancellationToken ct = default)
+  {
+    TokenSession? session = _tokenStore.Current;
+    if (session?.RefreshToken is null)
+    {
+      return false;
+    }
+
+    RenewalResult result = await StartOrJoinRenewal(session, session.RefreshToken).WaitAsync(ct);
+    return result.IsRenewed;
+  }
+
+  private Task<RenewalResult> StartOrJoinRenewal(TokenSession session, string refreshToken)
+  {
     lock (_renewalGate)
     {
       if (_renewal is null || _renewal.IsCompleted)
       {
-        // Not cancelled by this caller's token: other calls may be waiting for the same renewal.
-        _renewal = RenewAsync(session, session.RefreshToken);
+        // Not cancelled by a caller's token: other calls may be waiting for the same renewal.
+        _renewal = RenewSessionAsync(session, refreshToken);
       }
 
-      renewal = _renewal;
+      return _renewal;
     }
-
-    return await renewal.WaitAsync(ct);
   }
 
-  private async Task<string?> RenewAsync(TokenSession session, string refreshToken)
+  private async Task<RenewalResult> RenewSessionAsync(TokenSession session, string refreshToken)
   {
     TokenRefreshResult result = await _tokenClient.RefreshAsync(refreshToken, CancellationToken.None);
 
@@ -123,7 +138,9 @@ public sealed partial class AuthenticationService : IAuthenticationService, IAcc
           tokens.RefreshToken is null ? session.RefreshExpiresAt : JwtExpiry.Read(tokens.RefreshToken));
 
         // A sign-out or a new sign-in during the renewal wins over its result.
-        return _tokenStore.Replace(session, renewed) ? renewed.AccessToken : UsableToken(_tokenStore.Current);
+        return _tokenStore.Replace(session, renewed)
+          ? new RenewalResult(renewed.AccessToken, true)
+          : new RenewalResult(UsableToken(_tokenStore.Current), false);
 
       case TokenRefreshOutcome.SessionEnded:
         if (_tokenStore.Replace(session, null))
@@ -131,14 +148,14 @@ public sealed partial class AuthenticationService : IAuthenticationService, IAcc
           LogSessionEnded(_logger);
           SignedInChanged?.Invoke(this, EventArgs.Empty);
           SessionEnded?.Invoke(this, EventArgs.Empty);
-          return null;
+          return new RenewalResult(null, false);
         }
 
-        return UsableToken(_tokenStore.Current);
+        return new RenewalResult(UsableToken(_tokenStore.Current), false);
 
       default:
         // Transient: keep the session and try again on the next call.
-        return UsableToken(_tokenStore.Current);
+        return new RenewalResult(UsableToken(_tokenStore.Current), false);
     }
   }
 
@@ -152,4 +169,7 @@ public sealed partial class AuthenticationService : IAuthenticationService, IAcc
 
   [LoggerMessage(Level = LogLevel.Information, Message = "The session has ended; the user must sign in again")]
   private static partial void LogSessionEnded(ILogger logger);
+
+  // The token to send now (null for none), and whether this renewal stored a new one.
+  private sealed record RenewalResult(string? UsableToken, bool IsRenewed);
 }

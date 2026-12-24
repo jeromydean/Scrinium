@@ -424,7 +424,7 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    apiClient.Setup(c => c.GetMeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserProfile(Guid.NewGuid(), "admin", permissions));
+    apiClient.Setup(c => c.GetMeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserProfile(Guid.NewGuid(), "admin", permissions, null, null, [], [], new DateTimeOffset(HealthCheckedAt)));
     apiClient.Setup(c => c.GetHealthSummaryAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new HealthSummary(HealthCheckedAt, 0, 0));
     return apiClient;
   }

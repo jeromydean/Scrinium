@@ -1,12 +1,16 @@
+using Microsoft.Extensions.Options;
+using Scrinium.API.Authentication;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Security;
+using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.API.Endpoints;
 
 /// <summary>
-/// Maps <c>GET /api/me</c> (POC-4): the caller's principal, name and permissions, so the client shows only what
-/// the caller may use (e.g. the Admin area for <c>system.health</c>). Any signed-in caller.
+/// Maps <c>GET /api/me</c> (POC-4, UI-33): who the caller is, their groups, their roles with the groups that give
+/// them, and their permissions, so the client shows only what the caller may use and can explain why. Any signed-in
+/// caller; the answer is about the caller only.
 /// </summary>
 public static class MeEndpoints
 {
@@ -16,15 +20,24 @@ public static class MeEndpoints
     app.MapGet("/api/me", GetAsync).RequireAuthorization();
   }
 
-  private static async Task<IResult> GetAsync(HttpContext context, ICurrentPrincipal caller, IPrincipalRepository principals)
+  private static async Task<IResult> GetAsync(
+    HttpContext context,
+    ICurrentPrincipal caller,
+    IPrincipalRepository principals,
+    IRoleMappingRepository mappings,
+    AccessDirectory access,
+    IOptions<ScriniumAuthenticationOptions> authentication)
   {
     if (!caller.IsResolved)
     {
       return Results.Unauthorized();
     }
 
-    Principal? principal = (await principals.GetByIdsAsync([caller.PrincipalId], context.RequestAborted)).SingleOrDefault();
-    List<string> permissions = caller.Permissions.Order(StringComparer.Ordinal).ToList();
-    return Results.Ok(new MeResponse(caller.PrincipalId.Value, principal?.DisplayName ?? string.Empty, permissions));
+    CancellationToken ct = context.RequestAborted;
+    IReadOnlyList<Principal> known = await principals.GetByIdsAsync([caller.PrincipalId, .. MeResponse.GroupIdsOf(caller.Tokens)], ct);
+    IReadOnlyList<RoleMapping> current = await mappings.ListAsync(ct);
+    string? issuer = known.FirstOrDefault(p => p.Id == caller.PrincipalId)?.Issuer;
+    string? provider = ProviderSchemes.FindByIssuer(issuer, authentication.Value.Providers)?.Name;
+    return Results.Ok(MeResponse.From(caller, known, current, access.RoleKeyOf, provider));
   }
 }

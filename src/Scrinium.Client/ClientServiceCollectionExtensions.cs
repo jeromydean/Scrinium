@@ -75,6 +75,7 @@ public static class ClientServiceCollectionExtensions
     services.AddTransient<AccessTagListViewModel>();
     services.AddTransient<SettingsViewModel>();
     services.AddTransient<PreferencesViewModel>();
+    services.AddTransient<AccountViewModel>();
     services.TryAddSingleton<IThirdPartyNotices>(_ => new FolderThirdPartyNotices(Path.Combine(AppContext.BaseDirectory, FolderThirdPartyNotices.FolderName)));
     services.AddTransient(provider => new HelpViewModel(
       provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.UserGuideUrl,
@@ -98,7 +99,8 @@ public static class ClientServiceCollectionExtensions
         provider.GetRequiredService<SettingsViewModel>(),
         provider.GetRequiredService<HelpViewModel>(),
         provider.GetRequiredService<LocalPreferencesService>(),
-        provider.GetRequiredService<PreferencesViewModel>());
+        provider.GetRequiredService<PreferencesViewModel>(),
+        provider.GetRequiredService<AccountViewModel>());
     });
     return services;
   }

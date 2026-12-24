@@ -96,6 +96,18 @@ public sealed class PrincipalResolverTests : IDisposable
   }
 
   [Fact]
+  public async Task ResolveAsync_SeenTokenThenNewToken_KeepsThenMovesTheResolvedTime()
+  {
+    ResolvedPrincipal first = await _resolver.ResolveAsync(UserClaims("t1", "a"), Provider(), TestContext.Current.CancellationToken);
+    _time.Advance(TimeSpan.FromMinutes(1));
+
+    ResolvedPrincipal again = await _resolver.ResolveAsync(UserClaims("t1", "a"), Provider(), TestContext.Current.CancellationToken);
+    ResolvedPrincipal renewed = await _resolver.ResolveAsync(UserClaims("t2", "a"), Provider(), TestContext.Current.CancellationToken);
+
+    Assert.Equal((Now, Now, Now.AddMinutes(1)), (first.ResolvedAt, again.ResolvedAt, renewed.ResolvedAt));
+  }
+
+  [Fact]
   public async Task ResolveAsync_TokenWithoutJti_IsCachedBySubjectAndIssuedAt()
   {
     List<Claim> claims = UserClaims(jti: null, "a");

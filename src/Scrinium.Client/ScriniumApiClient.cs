@@ -843,7 +843,12 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   }
 
   public Task<UserProfile> GetMeAsync(CancellationToken ct = default) =>
-    GetJsonAsync<UserProfile>(MePath, m => m.Permissions is not null, ct);
+    GetJsonAsync<UserProfile>(
+      MePath,
+      m => m is { Permissions: not null, Groups: not null, Roles: not null }
+        && m.Groups.All(g => g is { Name: not null })
+        && m.Roles.All(r => r is { Key: not null, Name: not null, Through: not null }),
+      ct);
 
   public Task<HealthReport> GetHealthAsync(CancellationToken ct = default) =>
     GetJsonAsync<HealthReport>(HealthPath, IsComplete, ct);

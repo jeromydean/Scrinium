@@ -28,6 +28,13 @@ public interface ICurrentPrincipal
   /// <summary>The permissions of the caller's roles (see <c>Permissions</c>).</summary>
   IReadOnlySet<string> Permissions { get; }
 
+  /// <summary>
+  /// When the caller's token was resolved into groups and roles (UTC). Every request with the same token has the
+  /// same time; a renewed token gets a new one (UI-33).
+  /// </summary>
+  /// <exception cref="InvalidOperationException">No principal was resolved.</exception>
+  DateTimeOffset ResolvedAt { get; }
+
   /// <summary>The OAuth client the token was issued to (<c>azp</c>), or <c>null</c> when the token has none.</summary>
   string? ClientId { get; }
 }

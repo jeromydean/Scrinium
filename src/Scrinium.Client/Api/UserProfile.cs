@@ -4,7 +4,20 @@ namespace Scrinium.Client.Api;
 /// <param name="PrincipalId">The caller's principal id.</param>
 /// <param name="DisplayName">Their name.</param>
 /// <param name="Permissions">Their permissions, e.g. <c>system.health</c>.</param>
-public sealed record UserProfile(Guid PrincipalId, string DisplayName, IReadOnlyList<string> Permissions)
+/// <param name="Email">Their email, or <c>null</c>.</param>
+/// <param name="Provider">The configured name of their identity provider, e.g. <c>keycloak</c>, or <c>null</c>.</param>
+/// <param name="Groups">Their groups, by name.</param>
+/// <param name="Roles">Their roles, the User role included.</param>
+/// <param name="AccessCheckedAt">When the API resolved their token into groups and roles (UTC).</param>
+public sealed record UserProfile(
+  Guid PrincipalId,
+  string DisplayName,
+  IReadOnlyList<string> Permissions,
+  string? Email,
+  string? Provider,
+  IReadOnlyList<UserGroup> Groups,
+  IReadOnlyList<UserRole> Roles,
+  DateTimeOffset AccessCheckedAt)
 {
   /// <summary>Viewing the System status and Search index pages (ADMIN-1).</summary>
   public const string SystemHealth = "system.health";

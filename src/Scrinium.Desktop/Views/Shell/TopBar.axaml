@@ -1,7 +1,7 @@
 <!-- UI-16: the top bar. The app name, the global search box (Ctrl+K reaches it from anywhere) with the
      syntax help (UI-15; the ? button or F1) and the Search button at its right end, Filters, Upload,
      the theme switch (PREF-1), the Help menu (HELP-1: keyboard shortcuts, search syntax, user guide, about) and the
-     signed-in user.
+     account button with its menu (UI-33: who is signed in, My account, Preferences, Sign out).
      UI-28: the scope picker and notifications are planned parts, shown disabled. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -167,22 +167,52 @@
 
         <Border Width="1" Margin="6,14" Background="{DynamicResource ScCardBorderBrush}" IsVisible="{Binding IsSignedIn}" />
 
-        <Border x:Name="UserAvatar" Classes="avatar" IsVisible="{Binding IsSignedIn}" VerticalAlignment="Center">
-          <TextBlock Text="{Binding UserInitials}" />
-        </Border>
-        <TextBlock x:Name="SignedInText"
-                   Classes="small"
-                   FontWeight="SemiBold"
-                   Text="{Binding SignedInAs}"
-                   IsVisible="{Binding IsSignedIn}"
-                   VerticalAlignment="Center" />
-        <Button x:Name="SignOutButton"
+        <Button x:Name="AccountButton"
                 Classes="ghost"
-                Command="{Binding SignOutCommand}"
+                Padding="4"
                 IsVisible="{Binding IsSignedIn}"
-                ToolTip.Tip="Sign out"
-                AutomationProperties.Name="Sign out">
-          <mi:MaterialIcon Kind="Logout" />
+                ToolTip.Tip="Your account"
+                AutomationProperties.Name="{Binding SignedInAs, StringFormat='Account: {0}'}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Border x:Name="UserAvatar" Classes="avatar" VerticalAlignment="Center">
+              <TextBlock Text="{Binding UserInitials}" />
+            </Border>
+            <TextBlock x:Name="SignedInText"
+                       Classes="small"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource ScForegroundBrush}"
+                       MaxWidth="180"
+                       TextTrimming="CharacterEllipsis"
+                       Text="{Binding SignedInAs}"
+                       VerticalAlignment="Center" />
+            <mi:MaterialIcon Kind="ChevronDown" Width="14" Height="14" VerticalAlignment="Center" />
+          </StackPanel>
+          <Button.Flyout>
+            <MenuFlyout Placement="BottomEdgeAlignedRight">
+              <!-- Who is signed in; disabled, so the mouse and the keyboard skip it. Its texts keep their own colors. -->
+              <MenuItem x:Name="AccountHeaderItem" IsEnabled="False">
+                <MenuItem.Header>
+                  <StackPanel Margin="0,4" MaxWidth="280">
+                    <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource ScForegroundBrush}"
+                               Text="{Binding Account.Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="small" Foreground="{DynamicResource ScMutedForegroundBrush}"
+                               Text="{Binding Account.Email}" IsVisible="{Binding Account.HasEmail}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </MenuItem.Header>
+              </MenuItem>
+              <Separator />
+              <MenuItem x:Name="AccountDetailsItem" Header="My account" Click="OnAccountClick">
+                <MenuItem.Icon><mi:MaterialIcon Kind="AccountOutline" /></MenuItem.Icon>
+              </MenuItem>
+              <MenuItem x:Name="AccountPreferencesItem" Header="Preferences" Click="OnPreferencesClick">
+                <MenuItem.Icon><mi:MaterialIcon Kind="AccountCogOutline" /></MenuItem.Icon>
+              </MenuItem>
+              <Separator />
+              <MenuItem x:Name="AccountSignOutItem" Header="Sign out" Click="OnSignOutClick">
+                <MenuItem.Icon><mi:MaterialIcon Kind="Logout" /></MenuItem.Icon>
+              </MenuItem>
+            </MenuFlyout>
+          </Button.Flyout>
         </Button>
       </StackPanel>
     </Grid>

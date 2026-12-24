@@ -220,7 +220,7 @@ public sealed partial class MainWindowTests
   }
 
   private static readonly string[] TodaysControls =
-    ["SearchBox", "FiltersButton", "UploadButton", "SignOutButton", "SortBox", "PreviewOpenButton", "PreviewCloseButton"];
+    ["SearchBox", "FiltersButton", "UploadButton", "AccountButton", "SortBox", "PreviewOpenButton", "PreviewCloseButton"];
 
   private static IScriniumApiClient NoResults()
   {

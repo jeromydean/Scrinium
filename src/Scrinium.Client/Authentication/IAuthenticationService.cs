@@ -30,6 +30,18 @@ public interface IAuthenticationService
   Task SignInAsync(CancellationToken ct = default);
 
   /// <summary>
+  /// Renews the access token now, however long it is still valid, so the API reads the user's groups and roles again
+  /// (UI-33). Joins a renewal that is already running. A refused refresh token ends the session
+  /// (<see cref="SessionEnded"/>).
+  /// </summary>
+  /// <returns>
+  /// <c>true</c> when a new access token was stored; <c>false</c> when nobody is signed in, the session has no refresh
+  /// token, the session ended, or the identity provider can't be reached now.
+  /// </returns>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled; the renewal itself goes on.</exception>
+  Task<bool> RenewAsync(CancellationToken ct = default);
+
+  /// <summary>
   /// Forgets the tokens and raises <see cref="SignedInChanged"/> before the method first waits, then
   /// revokes the refresh token at the identity provider (best effort; a failure is logged, not thrown).
   /// </summary>

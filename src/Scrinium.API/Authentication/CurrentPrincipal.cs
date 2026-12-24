@@ -26,6 +26,9 @@ public sealed class CurrentPrincipal : ICurrentPrincipal
   public IReadOnlySet<string> Permissions => _resolved?.Permissions ?? NoPermissions;
 
   /// <inheritdoc />
+  public DateTimeOffset ResolvedAt => Resolved.ResolvedAt;
+
+  /// <inheritdoc />
   public string? ClientId { get; private set; }
 
   private ResolvedPrincipal Resolved => _resolved ?? throw new InvalidOperationException("No principal was resolved for this request.");

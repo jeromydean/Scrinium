@@ -23,6 +23,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Scrinium.Client\Scrinium.Client.csproj" />
+    <!-- Only for the permission catalog that PermissionText must cover (UI-33); the client itself doesn't use Core. -->
+    <ProjectReference Include="..\..\src\Scrinium.Core\Scrinium.Core.csproj" />
   </ItemGroup>
 
 </Project>

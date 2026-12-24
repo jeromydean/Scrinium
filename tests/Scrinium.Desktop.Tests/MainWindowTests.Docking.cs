@@ -356,7 +356,7 @@ public sealed partial class MainWindowTests
       await OpenDocumentAsync(window, viewModel, bundles[0]);
       await OpenDocumentAsync(window, viewModel, bundles[1]);
 
-      Click(window, Find<Button>(window, "SignOutButton"));
+      ClickAccountItem(window, "AccountSignOutItem");
       await WaitForAsync(() => !viewModel.IsSignedIn);
 
       Assert.Empty(viewModel.Documents.Documents);
