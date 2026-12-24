@@ -396,7 +396,7 @@ public sealed class OpenSearchSearchService : ISearchService
 
     (SearchFilterKey Key, JsonObject? Clause)[] candidates =
     [
-      (SearchFilterKey.Other, filters.DocumentNumbers.Count == 0 ? null : Terms(OpenSearchFields.DocNumberField, filters.DocumentNumbers.Distinct().Select(n => JsonValue.Create(n)))),
+      (SearchFilterKey.DocumentNumber, filters.DocumentNumbers.Count == 0 ? null : Terms(OpenSearchFields.DocNumberField, filters.DocumentNumbers.Distinct().Select(n => JsonValue.Create(n)))),
       (SearchFilterKey.FileType, BuildTermsFilter(OpenSearchFields.ContentTypeField, filters.ContentTypes)),
       (SearchFilterKey.Other, AllWords(OpenSearchFields.FileNameField, filters.FileName)),
       (SearchFilterKey.Other, AllWords(OpenSearchFields.FileAuthorField, filters.Author)),

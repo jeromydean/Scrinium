@@ -170,6 +170,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Settings.CanManageMetadata = CanManageMetadata;
     Settings.CanManageAccessTags = CanManageAccessTags;
     SystemStatus.SetHealthBadge(CanViewSystemHealth);
+    if (value is not null)
+    {
+      // Uploaded by's "Me" (POC-6, UI-11) shows before the first counts arrive.
+      Search.Filters.SetCaller(value.PrincipalId, value.DisplayName);
+    }
+
     if (!CanUseAdmin && IsSettingsShown)
     {
       ActiveArea = AppArea.Search;

@@ -296,7 +296,7 @@ Every faceted field already exists in the index as a `keyword` or `date` (`docum
 
 ## Decided during build
 
-Slices 1 to 3 were built on 2026-12-23 (slice checks passed; container classes `OpenSearchFacetsTests`, `OpenSearchSearchTests`, `SearchBenchmarkOpenSearchTests` passed). Slices 4 to 6 are left (slice 4, the anchor sheet, was added after slice 3).
+All six slices were built on 2026-12-23 (slice 4, the anchor sheet, was added after slice 3). Slice 4 adds a migration and a mapping field: **reset the dev stack** (`.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`) and regenerate the bench indexes.
 
 **Slice 1 gate: passed, after one change the user approved in advance.**
 - With choice 3 as written (Tags and Uploaded by ordered by the bundle `cardinality`), "Empty search with facet", everything (100%), distinct users, was **141 / 160 ms** QTime p50/p95 (a clean ad-hoc rerun: 151 / 165). That is above 150 ms. Per facet, alone: Tags 46, Uploaded by 36, Document type 31, File type 16, histogram 13 ms p50.
@@ -314,3 +314,19 @@ Slices 1 to 3 were built on 2026-12-23 (slice checks passed; container classes `
 - Facets endpoint: the caller is always resolved with the uploader ids, so "Me" has its name even with 0. The empty "Routed to me" answer still lists the caller with 0 and a zero-filled histogram. `SearchEndpoints.TodayIn` (pure) gives "today" in `tz`. "No type" is last in `documentTypes`.
 - The slice 3 container test builds the request as the endpoint does (`OpenSearchFacetsTests.GetFacetsAsync_RequestAsTheEndpointBuildsIt_EveryFacetAnswers`), since the container test project doesn't reference the API.
 - For slice 4: Uploaded by's "Show more" uses 200, like "Show all" (decision 4). Slice 4 step 4's 50 was a slip.
+
+**Slice 4 (anchor sheet), measured** (official runs, 1M sheets, mean bundle size 4, distinct users, everything):
+- "Empty search with facet": **68 / 76 ms** QTime p50/p95, was 109 / 115 (`docs/benchmarks/facets-benchmark.md`); at high cardinality **76 / 82 ms**, was 118 / 123 (`facets-benchmark-high-cardinality.md`). Round trip about 280 ms in both (the response travels from the bench container; not QTime).
+- "Facets with type, tag and 30 days": 34 / 39 ms (30 / 30 at high cardinality), was 27 / 28. Its request is unchanged (the 30 days make it fall back to `cardinality`), so this is run-to-run variance.
+- The anchor applies when q is blank and every other clause is bundle-level (`SearchFilterKeys.IsBundleLevel`: document type, tags, Routed to me, document number). The document number filter got its own `SearchFilterKey`. A facet on anchors with nothing below it (the routed count) sends no sub-aggregation; `ReadBundles` reads `doc_count` when there is no `bundles` value.
+- Promote and move (`SheetHierarchyService`) don't maintain the anchor yet: API-1 has the rules.
+
+**Slice 5 (desktop):**
+- "No type" is now listed last in the type filter, as in the facets answer (the chip reads "Type: Contract, No type").
+- File types are one column, like Document type: two columns left too little room beside the counts ("DOCX" wrapped), seen in the live check's screenshot.
+- Counts sit right-aligned beside each check box (the check box keeps the label as its content; the count is laid over its right padding), muted at 0. The accessible name includes the count ("Contract, 402 documents, document type filter").
+- The histogram is `Views/Search/UploadHistogram` (LiveCharts `ColumnSeries`, no axes); a click on a column (`DataPointerDown`) runs `SelectUploadBarCommand`, which sets the Uploaded range to the bar's period. Hidden when counts are unavailable.
+- When the facets request fails, the panel shows "Counts unavailable" (tooltip: the error), hides the counts and histogram, and filters keep working.
+- Uploaded by: `PlannedFeatures.UploadedBy` and its planned section were removed. "Me" comes from `GET /api/me` (`SetCaller`); uploaders that drop out of the answer stay listed while selected.
+
+**Slice 6 (live check):** the spec says "one with that type and tag"; the check gives **both** uploads the fresh tag and one the type, then ticks the tag so only the run's two documents count on a shared dev stack (the admin's earlier uploads would otherwise change "Me" and today's bar). Ticking the type then narrows the tag from 2 to 1, which tests the same thing. `HistogramPoints` (pure, tested) finds the bar for a day and the point a real click lands on.

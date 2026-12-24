@@ -89,6 +89,18 @@ public sealed class BenchPropertiesTests
   }
 
   [Fact]
+  public void SheetsOf_Bundle_OnlyTheFirstSheetIsTheAnchor()
+  {
+    BenchWorld world = TestWorlds.SmallGenerated;
+    BenchBundle bundle = world.Bundles.First(b => b.SheetCount > 2);
+
+    List<Dictionary<string, object>> sheets = new BenchDocuments(world).SheetsOf(bundle).ToList();
+
+    Assert.Equal(true, sheets[0][OpenSearchFields.BundleAnchorField]);
+    Assert.All(sheets.Skip(1), sheet => Assert.False(sheet.ContainsKey(OpenSearchFields.BundleAnchorField)));
+  }
+
+  [Fact]
   public void SheetsOf_UntypedBundleWithoutTags_LeavesTheFieldsOut()
   {
     BenchWorld world = TestWorlds.SmallGenerated;

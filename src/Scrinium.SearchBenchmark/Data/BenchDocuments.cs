@@ -96,6 +96,12 @@ public sealed class BenchDocuments
         document.Add(OpenSearchFields.TagsField, tags);
       }
 
+      // The bundle's first sheet is its anchor (POC-6 slice 4), as the attach stage sets it.
+      if (i == 0)
+      {
+        document.Add(OpenSearchFields.BundleAnchorField, true);
+      }
+
       if (bundle.OverrideTokens is not null)
       {
         document.Add(BenchFields.Override, true);

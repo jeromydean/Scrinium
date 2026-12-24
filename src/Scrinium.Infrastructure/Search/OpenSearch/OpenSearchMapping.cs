@@ -69,6 +69,7 @@ public static class OpenSearchMapping
   [
     Keyword(OpenSearchFields.IdField),
     Keyword(OpenSearchFields.BundleIdField),
+    new(OpenSearchFields.BundleAnchorField, "boolean"),
     Keyword(OpenSearchFields.SheetIdField),
     new(OpenSearchFields.PositionField, "long"),
     Keyword(OpenSearchFields.SourceFileIdField),

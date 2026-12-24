@@ -1,0 +1,9 @@
+<!-- POC-6 (SEARCH-4): the uploads histogram under the Uploaded chips: one column per day, week or month of the facets
+     answer. A click on a column sets the Uploaded range to its period (BarCommand). The Range pickers are the keyboard
+     route; the accessible name summarizes the bars. Drawn by LiveCharts like the System status charts (light and dark). -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:lvc="using:LiveChartsCore.SkiaSharpView.Avalonia"
+             x:Class="Scrinium.Desktop.Views.Search.UploadHistogram">
+  <lvc:CartesianChart x:Name="Chart" Height="60" />
+</UserControl>

@@ -22,7 +22,7 @@ public sealed class SearchViewModelMetadataTests
 
     await lists.LoadAsync(TestContext.Current.CancellationToken);
 
-    Assert.Equal(["No type", "Contract"], viewModel.Filters.DocumentTypeOptions.Select(o => o.Name));
+    Assert.Equal(["Contract", "No type"], viewModel.Filters.DocumentTypeOptions.Select(o => o.Name));
     Assert.Equal(["Finance"], viewModel.Filters.TagOptions.Select(o => o.Name));
   }
 

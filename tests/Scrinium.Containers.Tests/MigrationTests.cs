@@ -18,6 +18,11 @@ public sealed class MigrationTests
     SELECT count(*) FROM information_schema.views WHERE table_schema = 'public' AND table_name = @view
     """;
 
+  private const string ColumnSql = """
+    SELECT count(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = @table AND column_name = @column AND data_type = 'uuid' AND is_nullable = 'YES'
+    """;
+
   private readonly PostgresFixture _postgres;
 
   public MigrationTests(PostgresFixture postgres)
@@ -71,6 +76,17 @@ public sealed class MigrationTests
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
 
     object? count = await PostgresScalar.QueryAsync(database, ViewSql, ct, new NpgsqlParameter("view", "outbox_dead_letters"));
+
+    Assert.Equal(1L, count);
+  }
+
+  [ContainerFact]
+  public async Task MigrateAsync_EmptyDatabase_AddsTheNullableAnchorSheetColumnToBundles()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
+
+    object? count = await PostgresScalar.QueryAsync(database, ColumnSql, ct, new NpgsqlParameter("table", "Bundles"), new NpgsqlParameter("column", "AnchorSheetId"));
 
     Assert.Equal(1L, count);
   }

@@ -11,7 +11,9 @@ namespace Scrinium.Client.ViewModels;
 /// The search box, the filter panel and its chips, the sort, the result list (which loads more pages
 /// as the user scrolls) and the preview of the selected result. Thumbnails are fetched only for rows
 /// on screen (<see cref="Thumbnails"/>). File types, the upload preset and the dates apply at once,
-/// after <see cref="FilterDebounce"/> so several clicks send one search.
+/// after <see cref="FilterDebounce"/> so several clicks send one search. After each search's first page answers, the
+/// filter counts are asked for separately (POC-6, <see cref="Facets"/>): results never wait for them, and paging and a
+/// sort change don't ask again.
 /// </summary>
 public sealed partial class SearchViewModel : ObservableObject, IDisposable
 {
@@ -47,6 +49,16 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   // Where a Shift+click range starts (UI-26).
   private SearchResultItem? _selectionAnchor;
 
+  // POC-6: bumped by every facets request, by a new search and by Clear; an older answer is dropped.
+  private int _facetsGeneration;
+  private CancellationTokenSource? _facetsCancel;
+
+  // The query and filters the shown counts were asked for, so a sort change with the same ones doesn't ask again.
+  private string? _facetsKey;
+
+  // Set while a sort change runs the search.
+  private bool _sortChanged;
+
   public SearchViewModel(IScriniumApiClient apiClient, TimeProvider timeProvider, MetadataLists lists)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
@@ -71,6 +83,13 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     SelectedSort = SearchSortOption.All[0];
     Results.CollectionChanged += (_, _) => NotifyResultState();
     Filters.AppliesAtOnceChanged += OnFiltersAppliesAtOnce;
+    Filters.FacetLimitsChanged += (_, _) =>
+    {
+      if (_hasResults)
+      {
+        PendingFacets = LoadFacetsAsync(_currentQuery, _currentFilters);
+      }
+    };
     Filters.PropertyChanged += (_, _) => RefreshFilterChips();
     foreach (SearchFileTypeOption option in Filters.FileTypes)
     {
@@ -208,6 +227,28 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   /// <summary>Fetches the thumbnails of the rows on screen.</summary>
   public ResultThumbnailLoader Thumbnails { get; }
 
+  /// <summary>The counts of the shown search (POC-6), kept until the next answer arrives; <c>null</c> before the first and after a failure.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasFacets))]
+  public partial SearchFacets? Facets { get; private set; }
+
+  /// <summary><c>true</c> while counts are shown.</summary>
+  public bool HasFacets => Facets is not null;
+
+  /// <summary>Why the last facets request failed (the panel then says "Counts unavailable"), or <c>null</c>.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasFacetsError))]
+  public partial string? FacetsError { get; private set; }
+
+  /// <summary><c>true</c> when <see cref="FacetsError"/> is set.</summary>
+  public bool HasFacetsError => FacetsError is not null;
+
+  /// <summary>The panel's line when the counts failed.</summary>
+  public const string CountsUnavailableText = "Counts unavailable";
+
+  /// <summary>The facets request last started, until it has answered; for tests.</summary>
+  public Task PendingFacets { get; private set; } = Task.CompletedTask;
+
   /// <summary>The search a filter change scheduled, until it has run; for tests.</summary>
   public Task PendingFilterApply { get; private set; } = Task.CompletedTask;
 
@@ -315,6 +356,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   public void Dispose()
   {
     _generation++;
+    CancelFacets();
     _filterDebounce?.Cancel();
     _filterDebounce?.Dispose();
     _filterDebounce = null;
@@ -352,6 +394,11 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     SearchError = null;
     IsSearching = false;
     IsLoadingMore = false;
+    CancelFacets();
+    _facetsKey = null;
+    Facets = null;
+    FacetsError = null;
+    Filters.ApplyFacets(null);
     NotifyResultState();
   }
 
@@ -381,6 +428,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   {
     if (_hasResults)
     {
+      _sortChanged = true;
       SearchCommand.Execute(null);
     }
   }
@@ -469,11 +517,21 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   private async Task SearchAsync(CancellationToken ct)
   {
     _filterDebounce?.Cancel();
+    bool sortChanged = _sortChanged;
+    _sortChanged = false;
     if (!Filters.TryBuild(Today, out SearchFilters filters, out string? filterError))
     {
       // Nothing is sent; the list stays as it was.
       SearchError = filterError;
       return;
+    }
+
+    // A sort change with the same query and filters keeps the counts; anything else asks again once the page answers.
+    string query = Query?.Trim() ?? string.Empty;
+    bool askFacets = !sortChanged || FacetsKey(query, filters) != _facetsKey;
+    if (askFacets)
+    {
+      CancelFacets();
     }
 
     int generation = ++_generation;
@@ -508,6 +566,10 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
         ? null
         : DescribeMatchingPages(page.MatchingPageTotal, page.MatchingPageTotalIsLowerBound, page.TookMs);
       IsSearching = false;
+      if (askFacets)
+      {
+        PendingFacets = LoadFacetsAsync(_currentQuery, filters);
+      }
     }
     catch (ScriniumApiException ex) when (generation == _generation)
     {
@@ -529,6 +591,79 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
       }
     }
   }
+
+  /// <summary>
+  /// An uploads histogram bar was clicked: the Uploaded range becomes the bar's period (the preset is cleared and the
+  /// range pickers open), and the search runs again.
+  /// </summary>
+  [RelayCommand]
+  private Task SelectUploadBarAsync(UploadHistogramBar? bar)
+  {
+    if (bar is null)
+    {
+      return Task.CompletedTask;
+    }
+
+    (DateOnly from, DateOnly to) = UploadHistogramBar.Range(bar.Start, bar.Period);
+    return ChangeFiltersAndSearchAsync(() => Filters.SetUploadedRange(from, to));
+  }
+
+  // Asks for the counts of this query and filters (POC-6, choice 7). The shown counts stay until the answer arrives; an
+  // answer for an older request is dropped. On failure the counts are hidden and the panel says why; filters keep working.
+  private async Task LoadFacetsAsync(string query, SearchFilters filters)
+  {
+    CancelFacets();
+    CancellationTokenSource cancel = new();
+    _facetsCancel = cancel;
+    int generation = ++_facetsGeneration;
+    _facetsKey = FacetsKey(query, filters);
+    try
+    {
+      SearchFacets facets = await _apiClient.GetSearchFacetsAsync(query, filters, Filters.TagLimit, Filters.UploaderLimit, cancel.Token);
+      if (generation != _facetsGeneration)
+      {
+        return;
+      }
+
+      Facets = facets;
+      FacetsError = null;
+      Filters.ApplyFacets(facets);
+    }
+    catch (ScriniumApiException ex) when (generation == _facetsGeneration)
+    {
+      Facets = null;
+      FacetsError = ex.Message;
+      Filters.ApplyFacets(null);
+    }
+    catch (ScriniumApiException)
+    {
+      // A newer request has replaced this one; its error doesn't matter.
+    }
+    catch (OperationCanceledException)
+    {
+      // Replaced by a newer search or by Clear.
+    }
+    finally
+    {
+      if (ReferenceEquals(_facetsCancel, cancel))
+      {
+        _facetsCancel = null;
+      }
+
+      cancel.Dispose();
+    }
+  }
+
+  // Cancels the facets request in flight and drops its answer.
+  private void CancelFacets()
+  {
+    _facetsGeneration++;
+    _facetsCancel?.Cancel();
+    _facetsCancel = null;
+  }
+
+  private static string FacetsKey(string query, SearchFilters filters) =>
+    query + "\n" + System.Text.Json.JsonSerializer.Serialize(filters);
 
   /// <summary>Empties the filter panel, and searches again when a search has already answered.</summary>
   [RelayCommand]

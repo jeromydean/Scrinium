@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Scrinium.Client.Api;
 using Scrinium.Client.Metadata;
 
@@ -9,7 +10,9 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// The search's filter panel: file name, author, document numbers, file types, the upload preset or
-/// range, the creation range, and POC-5's document types and tags (<see cref="SetLists"/>). The filters are sent when the search runs, through
+/// range, the creation range, POC-5's document types and tags (<see cref="SetLists"/>) and POC-6's Uploaded by. POC-6 adds
+/// each option's count and the uploads histogram from the facets answer (<see cref="ApplyFacets"/>, merged by
+/// <see cref="FacetOptions"/>). The filters are sent when the search runs, through
 /// <see cref="TryBuild"/>. File types, the upload preset and the dates apply at once
 /// (<see cref="AppliesAtOnceChanged"/>); the text boxes apply on Enter or when they lose focus
 /// (<see cref="HasPendingTextChanges"/>).
@@ -58,6 +61,13 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   // True while the options are rebuilt, so carrying a selection over doesn't schedule a search.
   private bool _rebuildingOptions;
 
+  // The last facets answer (POC-6), or null before the first one or after a failure.
+  private SearchFacets? _facets;
+
+  // Every Uploaded by option made so far, by principal id: the caller, the selected people (kept with their names when
+  // they drop out of the top uploaders) and earlier uploaders.
+  private readonly Dictionary<string, UploaderFilterOption> _uploaders = new(StringComparer.Ordinal);
+
   public SearchFiltersViewModel()
   {
     FileTypes = SearchFileTypes.All.Select(t => new SearchFileTypeOption(t)).ToList();
@@ -73,6 +83,9 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// Raised when a filter that applies at once changed: a file type, the upload preset or a date.
   /// </summary>
   public event EventHandler? AppliesAtOnceChanged;
+
+  /// <summary>Raised when "Show all" (tags) or "Show more" (uploaders) was switched: the counts must be asked again with the new limits.</summary>
+  public event EventHandler? FacetLimitsChanged;
 
   /// <summary><c>true</c> while the filter panel is shown (the default). Hiding it keeps the filters.</summary>
   [ObservableProperty]
@@ -161,13 +174,77 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   public IReadOnlyList<SearchFileTypeOption> FileTypes { get; }
 
   /// <summary>
-  /// The document type check boxes shown: "No type", then the active types, plus archived ones that are selected
-  /// or, with <see cref="ShowArchived"/>, all of them.
+  /// The document type check boxes shown: the active types, plus archived ones that are selected or, with
+  /// <see cref="ShowArchived"/>, all of them, then "No type" last.
   /// </summary>
   public ObservableCollection<MetadataFilterOption> DocumentTypeOptions { get; } = [];
 
   /// <summary>The tag toggle chips shown ("Any of these tags"), by the same rule as <see cref="DocumentTypeOptions"/>.</summary>
   public ObservableCollection<MetadataFilterOption> TagOptions { get; } = [];
+
+  /// <summary>The Uploaded by check boxes shown (POC-6, UI-11): "Me" first, then the selected people and the top uploaders.</summary>
+  public ObservableCollection<UploaderFilterOption> UploaderOptions { get; } = [];
+
+  /// <summary>The selected uploaders, "Me" first.</summary>
+  public IReadOnlyList<UploaderFilterOption> SelectedUploaders =>
+    _uploaders.Values.Where(o => o.IsSelected).OrderBy(o => o.IsMe ? 0 : 1).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
+
+  /// <summary>"Show all" under Tags: up to <see cref="FacetOptions.ShowAllLimit"/> tags instead of the top 10.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(TagsMoreText), nameof(IsTagsMoreVisible), nameof(TagLimit))]
+  public partial bool ShowAllTags { get; set; }
+
+  /// <summary>"Show more" under Uploaded by: up to <see cref="FacetOptions.ShowAllLimit"/> uploaders instead of the top 10.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(UploadersMoreText), nameof(IsUploadersMoreVisible), nameof(UploaderLimit))]
+  public partial bool ShowAllUploaders { get; set; }
+
+  /// <summary>How many tags the facets request asks for.</summary>
+  public int TagLimit => FacetOptions.Limit(ShowAllTags);
+
+  /// <summary>How many uploaders the facets request asks for.</summary>
+  public int UploaderLimit => FacetOptions.Limit(ShowAllUploaders);
+
+  /// <summary><c>true</c> when the facets answer has more tags than the panel shows.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsTagsMoreVisible))]
+  public partial bool HasMoreTags { get; private set; }
+
+  /// <summary><c>true</c> when the facets answer has more uploaders than the panel shows.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsUploadersMoreVisible))]
+  public partial bool HasMoreUploaders { get; private set; }
+
+  /// <summary>The Tags link: "Show all", or "Show less" while all are shown.</summary>
+  public string TagsMoreText => ShowAllTags ? "Show less" : "Show all";
+
+  /// <summary>The Uploaded by link: "Show more", or "Show less" while more are shown.</summary>
+  public string UploadersMoreText => ShowAllUploaders ? "Show less" : "Show more";
+
+  /// <summary>Whether the Tags link shows: there are more, or all are shown (to go back).</summary>
+  public bool IsTagsMoreVisible => ShowAllTags || HasMoreTags;
+
+  /// <summary>Whether the Uploaded by link shows: there are more, or more are shown (to go back).</summary>
+  public bool IsUploadersMoreVisible => ShowAllUploaders || HasMoreUploaders;
+
+  /// <summary>The "Routed to me" count from the facets answer, or <c>null</c> while unknown.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(RoutedToMeLabel))]
+  public partial long? RoutedToMeCount { get; private set; }
+
+  /// <summary>The toggle's text: "Routed to me", or "Routed to me (7)" with a count.</summary>
+  public string RoutedToMeLabel => RoutedToMeCount is long count ? "Routed to me (" + FacetCountText.Of(count) + ")" : "Routed to me";
+
+  /// <summary>The uploads histogram's bars from the facets answer; empty while there is none.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasUploadBars), nameof(UploadHistogramSummary))]
+  public partial IReadOnlyList<UploadHistogramBar> UploadBars { get; private set; } = [];
+
+  /// <summary><c>true</c> while the histogram has bars to show.</summary>
+  public bool HasUploadBars => UploadBars.Count > 0;
+
+  /// <summary>The histogram's accessible name (<see cref="UploadHistogramBar.Describe"/>).</summary>
+  public string UploadHistogramSummary => UploadHistogramBar.Describe(UploadBars);
 
   /// <summary>The selected document type options, "No type" included, in the panel's order.</summary>
   public IReadOnlyList<MetadataFilterOption> SelectedDocumentTypes => _allTypeOptions.Where(o => o.IsSelected).ToList();
@@ -219,7 +296,8 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     + Count(CreatedFrom is not null || CreatedTo is not null)
     + Count(_allTypeOptions.Any(o => o.IsSelected))
     + Count(_allTagOptions.Any(o => o.IsSelected))
-    + Count(RoutedToMe);
+    + Count(RoutedToMe)
+    + Count(_uploaders.Values.Any(o => o.IsSelected));
 
   /// <summary><c>true</c> when at least one filter is set.</summary>
   public bool HasActiveFilters => ActiveCount > 0;
@@ -278,6 +356,13 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       case SearchFilterKind.RoutedToMe:
         RoutedToMe = false;
         break;
+      case SearchFilterKind.UploadedBy:
+        foreach (UploaderFilterOption option in _uploaders.Values)
+        {
+          option.IsSelected = false;
+        }
+
+        break;
       default:
         throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown filter.");
     }
@@ -296,8 +381,8 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     ArgumentNullException.ThrowIfNull(documentTypes);
     ArgumentNullException.ThrowIfNull(tags);
 
-    List<MetadataFilterOption> typeOptions = [new MetadataFilterOption(null, NoTypeName, isArchived: false)];
-    typeOptions.AddRange(documentTypes.Select(t => new MetadataFilterOption(t.Id, t.Name, t.Archived)));
+    List<MetadataFilterOption> typeOptions = documentTypes.Select(t => new MetadataFilterOption(t.Id, t.Name, t.Archived)).ToList();
+    typeOptions.Add(new MetadataFilterOption(null, NoTypeName, isArchived: false));
     List<MetadataFilterOption> tagOptions = tags
       .Select(t => new MetadataFilterOption(t.Id, t.Name, t.Archived, TagPalette.Find(t.Color), t.IsAccess, t.IsAccess ? accessTip?.Invoke(t.Id) : null))
       .ToList();
@@ -332,6 +417,68 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     }
 
     option.IsSelected = true;
+  }
+
+  /// <summary>
+  /// Shows a facets answer's counts beside the options, the "Routed to me" count and the uploads histogram (POC-6); with
+  /// <c>null</c> (no answer, or it failed) the counts and the histogram are hidden and every option is listed as before.
+  /// </summary>
+  /// <param name="facets">The answer, or <c>null</c>.</param>
+  public void ApplyFacets(SearchFacets? facets)
+  {
+    _facets = facets;
+    FacetOptions.FileTypes(FileTypes, facets);
+    RoutedToMeCount = facets?.RoutedToMe;
+    UploadBars = facets is null ? [] : UploadHistogramBar.From(facets.Uploaded);
+    RefreshVisibleOptions();
+  }
+
+  /// <summary>
+  /// Makes the caller's "Me" option (from <c>GET /api/me</c>), so it shows before the first counts arrive and its id is
+  /// what the filter sends.
+  /// </summary>
+  /// <param name="principalId">The caller's principal id.</param>
+  /// <param name="displayName">The caller's name.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="displayName"/> is null.</exception>
+  public void SetCaller(Guid principalId, string displayName)
+  {
+    ArgumentNullException.ThrowIfNull(displayName);
+    string id = principalId.ToString();
+    if (!_uploaders.ContainsKey(id))
+    {
+      AddUploader(new UploaderFilterOption(id, displayName, isMe: true));
+      RefreshVisibleOptions();
+    }
+  }
+
+  /// <summary>
+  /// Sets the Uploaded range to whole days (an uploads histogram bar was clicked): clears the preset and opens the
+  /// range pickers. Raises <see cref="AppliesAtOnceChanged"/>.
+  /// </summary>
+  /// <param name="from">The first day.</param>
+  /// <param name="to">The last day.</param>
+  /// <exception cref="ArgumentException"><paramref name="from"/> is after <paramref name="to"/>.</exception>
+  public void SetUploadedRange(DateOnly from, DateOnly to)
+  {
+    if (from > to)
+    {
+      throw new ArgumentException("The first day is after the last.", nameof(from));
+    }
+
+    _settingPreset = true;
+    try
+    {
+      UploadedPreset = UploadedPreset.None;
+      UploadedFrom = from.ToDateTime(TimeOnly.MinValue);
+      UploadedTo = to.ToDateTime(TimeOnly.MinValue);
+      IsUploadedRangeOpen = true;
+    }
+    finally
+    {
+      _settingPreset = false;
+    }
+
+    AppliesAtOnceChanged?.Invoke(this, EventArgs.Empty);
   }
 
   /// <summary>Selects an upload preset, or clears it; either way the hand-entered upload dates are emptied.</summary>
@@ -429,6 +576,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       IncludeUntyped = _allTypeOptions.Any(o => o.IsSelected && o.Id is null),
       TagIds = _allTagOptions.Where(o => o.IsSelected).Select(o => o.Id).OfType<Guid>().ToList(),
       RoutedToMe = RoutedToMe,
+      UploadedBy = SelectedUploaders.Select(o => o.PrincipalId).ToList(),
     };
     return true;
   }
@@ -480,22 +628,76 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   private void RefreshVisibleOptions()
   {
-    Replace(DocumentTypeOptions, _allTypeOptions.Where(IsShown));
-    Replace(TagOptions, _allTagOptions.Where(IsShown));
+    Replace(DocumentTypeOptions, FacetOptions.DocumentTypes(_allTypeOptions, ShowArchived, _facets));
+    FacetRows<MetadataFilterOption> tags = FacetOptions.Tags(_allTagOptions, ShowArchived, _facets, ShowAllTags);
+    Replace(TagOptions, tags.Rows);
+    HasMoreTags = tags.HasMore;
+    FacetRows<UploaderFilterOption> uploaders = FacetOptions.Uploaders(_uploaders.Values.ToList(), _facets, ShowAllUploaders, CreateUploader);
+    Replace(UploaderOptions, uploaders.Rows);
+    HasMoreUploaders = uploaders.HasMore;
   }
 
-  private bool IsShown(MetadataFilterOption option) => !option.IsArchived || option.IsSelected || ShowArchived;
-
-  private static void Replace(ObservableCollection<MetadataFilterOption> target, IEnumerable<MetadataFilterOption> items)
+  // An uploader the facets answer named: a check box that remembers its name while selected.
+  private UploaderFilterOption CreateUploader(FacetUploader uploader)
   {
-    List<MetadataFilterOption> wanted = items.ToList();
+    UploaderFilterOption option = new(uploader.PrincipalId, uploader.DisplayName, uploader.IsMe);
+    AddUploader(option);
+    return option;
+  }
+
+  private void AddUploader(UploaderFilterOption option)
+  {
+    _uploaders[option.PrincipalId] = option;
+    option.PropertyChanged += OnUploaderOptionChanged;
+  }
+
+  private void OnUploaderOptionChanged(object? sender, PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName != nameof(UploaderFilterOption.IsSelected))
+    {
+      return;
+    }
+
+    OnPropertyChanged(nameof(ActiveCount));
+    OnPropertyChanged(nameof(Label));
+    OnPropertyChanged(nameof(HasActiveFilters));
+    OnPropertyChanged(nameof(SelectedUploaders));
+    if (!_rebuildingOptions)
+    {
+      AppliesAtOnceChanged?.Invoke(this, EventArgs.Empty);
+    }
+  }
+
+  /// <summary>"Show all" / "Show less" under Tags.</summary>
+  [RelayCommand]
+  private void ToggleShowAllTags() => ShowAllTags = !ShowAllTags;
+
+  /// <summary>"Show more" / "Show less" under Uploaded by.</summary>
+  [RelayCommand]
+  private void ToggleShowAllUploaders() => ShowAllUploaders = !ShowAllUploaders;
+
+  partial void OnShowAllTagsChanged(bool value)
+  {
+    RefreshVisibleOptions();
+    FacetLimitsChanged?.Invoke(this, EventArgs.Empty);
+  }
+
+  partial void OnShowAllUploadersChanged(bool value)
+  {
+    RefreshVisibleOptions();
+    FacetLimitsChanged?.Invoke(this, EventArgs.Empty);
+  }
+
+  private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> items)
+  {
+    List<T> wanted = items.ToList();
     if (wanted.SequenceEqual(target))
     {
       return;
     }
 
     target.Clear();
-    foreach (MetadataFilterOption item in wanted)
+    foreach (T item in wanted)
     {
       target.Add(item);
     }

@@ -167,6 +167,57 @@ public class ScriniumApiClientTests
   }
 
   [Fact]
+  public async Task GetSearchFacetsAsync_FiltersAndLimits_SentWithRepeatsAndTheLocalTz()
+  {
+    RecordingHttpMessageHandler handler = new(FacetsBody);
+    FakeTimeProvider time = new(Start);
+    time.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("W. Europe Standard Time"));
+    SearchFilters filters = new() { UploadedBy = ["p-1", "p-2"], TagIds = [Guid.Parse("11111111-1111-1111-1111-111111111111")], RoutedToMe = true };
+
+    await CreateClient(handler, time).GetSearchFacetsAsync("lease", filters, 200, 10, TestContext.Current.CancellationToken);
+
+    (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
+    Assert.Equal(HttpMethod.Get, method);
+    Assert.Equal(
+      "http://api.test/api/search/facets?q=lease&tagLimit=200&uploaderLimit=10&uploadedBy=p-1&uploadedBy=p-2"
+      + "&tag=11111111-1111-1111-1111-111111111111&routedToMe=true&tz=Europe%2FBerlin",
+      uri.AbsoluteUri);
+  }
+
+  [Fact]
+  public async Task GetSearchFacetsAsync_Answer_ReadsEveryFacet()
+  {
+    SearchFacets facets = await CreateClient(new RecordingHttpMessageHandler(FacetsBody)).GetSearchFacetsAsync(string.Empty, SearchFilters.None, 10, 10, TestContext.Current.CancellationToken);
+
+    Assert.Equal([new FacetDocumentType(Guid.Parse("22222222-2222-2222-2222-222222222222"), 402), new FacetDocumentType(null, 3)], facets.DocumentTypes);
+    Assert.Equal([new FacetFileType("application/pdf", 400)], facets.FileTypes);
+    Assert.Equal([new FacetTag(Guid.Parse("11111111-1111-1111-1111-111111111111"), 12)], facets.Tags);
+    Assert.Equal([new FacetUploader("p-me", "Robin Diaz", true, 5)], facets.UploadedBy);
+    Assert.Equal(7, facets.RoutedToMe);
+    Assert.Equal(("day", "Europe/Berlin"), (facets.Uploaded.Interval, facets.Uploaded.TimeZone));
+    Assert.Equal([new FacetHistogramBucket(new DateOnly(2026, 12, 18), 34)], facets.Uploaded.Buckets);
+    Assert.Equal(9, facets.TookMs);
+  }
+
+  [Fact]
+  public async Task GetSearchFacetsAsync_IncompleteAnswer_ThrowsScriniumApiException()
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler("""{"documentTypes":[]}"""));
+
+    await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetSearchFacetsAsync("x", SearchFilters.None, 10, 10, TestContext.Current.CancellationToken));
+  }
+
+  private const string FacetsBody = """
+    {"documentTypes":[{"id":"22222222-2222-2222-2222-222222222222","count":402},{"id":null,"count":3}],
+     "fileTypes":[{"contentType":"application/pdf","count":400}],
+     "tags":[{"id":"11111111-1111-1111-1111-111111111111","count":12}],
+     "uploadedBy":[{"principalId":"p-me","displayName":"Robin Diaz","isMe":true,"count":5}],
+     "routedToMe":7,
+     "uploaded":{"interval":"day","timeZone":"Europe/Berlin","buckets":[{"start":"2026-12-18","count":34}]},
+     "tookMs":9}
+    """;
+
+  [Fact]
   public async Task FindInDocumentAsync_Always_AsksForOneHitWithAThousandPagesFilteredToTheDocument()
   {
     RecordingHttpMessageHandler handler = new(EmptyPage);

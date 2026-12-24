@@ -361,6 +361,113 @@ public sealed class SearchFiltersViewModelTests
   }
 
   [Fact]
+  public void TryBuild_UploadersTicked_SendsTheirPrincipalIdsMeFirst()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.ApplyFacets(UploaderFacets());
+    foreach (UploaderFilterOption option in filters.UploaderOptions)
+    {
+      option.IsSelected = true;
+    }
+
+    Assert.True(filters.TryBuild(new DateOnly(2026, 12, 23), out SearchFilters built, out _));
+
+    Assert.Equal(["p-me", "p-2", "p-3"], built.UploadedBy);
+    Assert.Equal(1, filters.ActiveCount);
+  }
+
+  [Fact]
+  public void Remove_UploadedBy_UntickesEveryUploader()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.ApplyFacets(UploaderFacets());
+    filters.UploaderOptions[0].IsSelected = true;
+    filters.UploaderOptions[1].IsSelected = true;
+
+    filters.Remove(SearchFilterKind.UploadedBy);
+
+    Assert.All(filters.UploaderOptions, o => Assert.False(o.IsSelected));
+    Assert.Equal(0, filters.ActiveCount);
+  }
+
+  [Fact]
+  public void Clear_UploaderTicked_UntickesIt()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.ApplyFacets(UploaderFacets());
+    filters.UploaderOptions[0].IsSelected = true;
+
+    filters.Clear();
+
+    Assert.False(filters.HasActiveFilters);
+  }
+
+  [Fact]
+  public void UploaderTicked_AppliesAtOnce()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.ApplyFacets(UploaderFacets());
+    int raised = 0;
+    filters.AppliesAtOnceChanged += (_, _) => raised++;
+
+    filters.UploaderOptions[1].IsSelected = true;
+
+    Assert.Equal(1, raised);
+  }
+
+  [Fact]
+  public void UploaderSelected_DropsOutOfTheNextAnswer_StaysListedWithItsNameAndZero()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.ApplyFacets(UploaderFacets());
+    filters.UploaderOptions.Single(o => o.Name == "Sam Patel").IsSelected = true;
+
+    filters.ApplyFacets(UploaderFacets() with { UploadedBy = [new FacetUploader("p-me", "Robin Diaz", true, 1)] });
+
+    Assert.Equal([("Me", (long?)1), ("Sam Patel", 0)], filters.UploaderOptions.Select(o => (o.Label, o.Count)));
+  }
+
+  [Fact]
+  public void SetCaller_BeforeAnyCounts_ListsMe()
+  {
+    SearchFiltersViewModel filters = new();
+    Guid me = Guid.Parse("00000000-0000-0000-0000-0000000000aa");
+
+    filters.SetCaller(me, "Robin Diaz");
+
+    UploaderFilterOption option = Assert.Single(filters.UploaderOptions);
+    Assert.Equal(("Me", me.ToString(), (long?)null), (option.Label, option.PrincipalId, option.Count));
+  }
+
+  [Fact]
+  public void SetUploadedRange_FromAfterTo_ThrowsArgumentException()
+  {
+    Assert.Throws<ArgumentException>(() => new SearchFiltersViewModel().SetUploadedRange(new DateOnly(2026, 12, 2), new DateOnly(2026, 12, 1)));
+  }
+
+  [Fact]
+  public void ApplyFacets_RoutedCount_ShowsItOnTheToggle()
+  {
+    SearchFiltersViewModel filters = new();
+
+    filters.ApplyFacets(UploaderFacets() with { RoutedToMe = 7 });
+
+    Assert.Equal("Routed to me (7)", filters.RoutedToMeLabel);
+    filters.ApplyFacets(null);
+    Assert.Equal("Routed to me", filters.RoutedToMeLabel);
+  }
+
+  // POC-6: an answer naming the caller and two uploaders, so the Uploaded by options exist.
+  private static SearchFacets UploaderFacets() => new(
+    [],
+    [],
+    [],
+    [new FacetUploader("p-me", "Robin Diaz", true, 3), new FacetUploader("p-2", "Jordan Lee", false, 8), new FacetUploader("p-3", "Sam Patel", false, 2)],
+    null,
+    new FacetHistogram("day", "UTC", []),
+    1);
+
+  [Fact]
   public void IsOpen_New_IsTrue()
   {
     Assert.True(new SearchFiltersViewModel().IsOpen);

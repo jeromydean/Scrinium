@@ -100,6 +100,9 @@ public sealed class LiveSession
   /// <summary>The current time from the session's clock.</summary>
   public DateTimeOffset UtcNow => _timeProvider.GetUtcNow();
 
+  /// <summary>The clock the run waits with; its local time zone is the PC's.</summary>
+  public TimeProvider Clock => _timeProvider;
+
   /// <summary>Fails the check with <paramref name="message"/> unless <paramref name="condition"/> holds.</summary>
   /// <exception cref="LiveCheckFailedException"><paramref name="condition"/> is <c>false</c>.</exception>
   public static void Expect(bool condition, string message)

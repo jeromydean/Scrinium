@@ -1,19 +1,36 @@
 <!-- UI-17: the filter panel on the left of the search area. File types, the Uploaded presets and the
      dates apply at once; the text boxes apply on Enter or when they lose focus. Its data context is
-     the main window's view model. No counts until SEARCH-4. UI-28: Saved searches and Uploaded by are
-     planned sections (heading, PLAN tag, one line), never sample values. POC-5: Document type and
-     "Any of these tags" from the lists, archived entries only with "Show archived" or when selected. -->
+     the main window's view model. UI-28: Saved searches is a planned section (heading, PLAN tag, one
+     line), never sample values. POC-5: Document type and "Any of these tags" from the lists, archived
+     entries only with "Show archived" or when selected. POC-6: each option's count (muted, right-aligned;
+     0 fainter, still clickable) from the facets request, "Routed to me (7)", the uploads histogram under
+     Uploaded, Uploaded by ("Me" first, then the top uploaders), "Show all"/"Show more" under Tags and
+     Uploaded by, and "Counts unavailable" when the counts failed. Each CheckBox's Content stays its label;
+     the count is a separate TextBlock laid over its right end. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Scrinium.Client.ViewModels"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              xmlns:views="using:Scrinium.Desktop.Views"
              xmlns:planned="using:Scrinium.Client.Planned"
+             xmlns:search="using:Scrinium.Desktop.Views.Search"
              x:Class="Scrinium.Desktop.Views.Search.FilterPanel"
              x:DataType="vm:MainWindowViewModel">
   <UserControl.Styles>
     <Style Selector="TextBlock.label">
       <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+    <Style Selector="TextBlock.facetCount">
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <Style Selector="TextBlock.facetCount.zero">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="CheckBox.counted">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="8,0,44,0" />
     </Style>
   </UserControl.Styles>
   <Border x:Name="FiltersPanel"
@@ -35,16 +52,28 @@
                   AutomationProperties.Name="Clear all filters" />
         </Grid>
 
+        <TextBlock x:Name="FacetsUnavailable"
+                   Classes="muted small"
+                   Text="{x:Static vm:SearchViewModel.CountsUnavailableText}"
+                   IsVisible="{Binding Search.HasFacetsError}"
+                   ToolTip.Tip="{Binding Search.FacetsError}"
+                   AutomationProperties.Name="Counts unavailable"
+                   AutomationProperties.HelpText="{Binding Search.FacetsError}" />
+
         <views:PlannedSection x:Name="PlannedSavedSearches" Feature="{x:Static planned:PlannedFeatures.SavedSearches}" />
         <StackPanel>
           <TextBlock Classes="label" Text="DOCUMENT TYPE" />
           <ItemsControl x:Name="FilterDocumentTypes" ItemsSource="{Binding Search.Filters.DocumentTypeOptions}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:MetadataFilterOption">
-                <CheckBox Content="{Binding Label}"
-                          MinHeight="28"
-                          IsChecked="{Binding IsSelected}"
-                          AutomationProperties.Name="{Binding Label, StringFormat='{}{0} document type filter'}" />
+                <Grid>
+                  <CheckBox Classes="counted"
+                            Content="{Binding Label}"
+                            MinHeight="28"
+                            IsChecked="{Binding IsSelected}"
+                            AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} document type filter'}" />
+                  <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
+                </Grid>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -58,8 +87,8 @@
         <StackPanel>
           <ToggleSwitch x:Name="RoutedToMeToggle"
                         Margin="0,0,0,6"
-                        OnContent="Routed to me"
-                        OffContent="Routed to me"
+                        OnContent="{Binding Search.Filters.RoutedToMeLabel}"
+                        OffContent="{Binding Search.Filters.RoutedToMeLabel}"
                         IsChecked="{Binding Search.Filters.RoutedToMe}"
                         IsEnabled="{Binding Search.Filters.IsRoutedToMeEnabled}"
                         ToolTip.Tip="{Binding Search.Filters.RoutedToMeTooltip}"
@@ -78,18 +107,26 @@
                 <ToggleButton Classes="tagToggle"
                               IsChecked="{Binding IsSelected}"
                               ToolTip.Tip="{Binding TipText}"
-                              AutomationProperties.Name="{Binding Label, StringFormat='{}{0} tag filter'}">
+                              AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} tag filter'}">
                   <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
                     <StackPanel Orientation="Horizontal" Spacing="4">
                       <mi:MaterialIcon Kind="Check" Width="11" Height="11" IsVisible="{Binding IsSelected}" />
                       <mi:MaterialIcon x:Name="FilterTagShield" Kind="ShieldLockOutline" Width="11" Height="11" IsVisible="{Binding IsAccess}" AutomationProperties.Name="Access tag" />
                       <TextBlock Text="{Binding Label}" />
+                      <TextBlock x:Name="FilterTagCount" Text="{Binding CountText}" Opacity="0.7" Classes.zero="{Binding IsZeroCount}" IsVisible="{Binding HasCount}" />
                     </StackPanel>
                   </views:TagChipBorder>
                 </ToggleButton>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <Button x:Name="TagsShowAllButton"
+                  Classes="link"
+                  Margin="0,6,0,0"
+                  Content="{Binding Search.Filters.TagsMoreText}"
+                  Command="{Binding Search.Filters.ToggleShowAllTagsCommand}"
+                  IsVisible="{Binding Search.Filters.IsTagsMoreVisible}"
+                  AutomationProperties.Name="{Binding Search.Filters.TagsMoreText, StringFormat='{}{0} tags'}" />
           <TextBlock x:Name="FilterNoTags"
                      Classes="muted small"
                      TextWrapping="Wrap"
@@ -104,18 +141,18 @@
 
         <StackPanel>
           <TextBlock Classes="label" Text="FILE TYPE" />
+          <!-- One column, like Document type: half a column left too little room beside the counts (POC-6). -->
           <ItemsControl x:Name="FilterFileTypes" ItemsSource="{Binding Search.Filters.FileTypes}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <UniformGrid Columns="2" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:SearchFileTypeOption">
-                <CheckBox Content="{Binding Label}"
-                          MinHeight="28"
-                          IsChecked="{Binding IsSelected}"
-                          AutomationProperties.Name="{Binding Label, StringFormat='{}{0} file type filter'}" />
+                <Grid>
+                  <CheckBox Classes="counted"
+                            Content="{Binding Label}"
+                            MinHeight="28"
+                            IsChecked="{Binding IsSelected}"
+                            AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} file type filter'}" />
+                  <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
+                </Grid>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -158,9 +195,39 @@
                                 PlaceholderText="To"
                                 AutomationProperties.Name="Uploaded to filter" />
           </Grid>
+          <search:UploadHistogram x:Name="UploadHistogram"
+                                  Margin="0,8,0,0"
+                                  Bars="{Binding Search.Filters.UploadBars}"
+                                  BarCommand="{Binding Search.SelectUploadBarCommand}"
+                                  IsVisible="{Binding Search.Filters.HasUploadBars}"
+                                  AutomationProperties.Name="{Binding Search.Filters.UploadHistogramSummary}" />
         </StackPanel>
 
-        <views:PlannedSection x:Name="PlannedUploadedBy" Feature="{x:Static planned:PlannedFeatures.UploadedBy}" />
+        <StackPanel>
+          <TextBlock Classes="label" Text="UPLOADED BY" />
+          <ItemsControl x:Name="FilterUploaders" ItemsSource="{Binding Search.Filters.UploaderOptions}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:UploaderFilterOption">
+                <Grid>
+                  <CheckBox Classes="counted"
+                            Content="{Binding Label}"
+                            MinHeight="28"
+                            IsChecked="{Binding IsSelected}"
+                            AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} uploaded by filter'}" />
+                  <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button x:Name="UploadersShowMoreButton"
+                  Classes="link"
+                  Margin="0,6,0,0"
+                  Content="{Binding Search.Filters.UploadersMoreText}"
+                  Command="{Binding Search.Filters.ToggleShowAllUploadersCommand}"
+                  IsVisible="{Binding Search.Filters.IsUploadersMoreVisible}"
+                  AutomationProperties.Name="{Binding Search.Filters.UploadersMoreText, StringFormat='{}{0} uploaders'}" />
+        </StackPanel>
+
 
         <StackPanel>
           <TextBlock Classes="label" Text="CREATED" />

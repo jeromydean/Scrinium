@@ -12,7 +12,7 @@ public static class SearchFilterChips
   /// <summary>
   /// Returns one chip per set filter: "File: PDF, DOCX", "Uploaded: last 30 days",
   /// "Uploaded: 1 Dec 2026 – 18 Dec 2026", "Created: from 1 Jan 2020", "Created: until 1 Jan 2020",
-  /// "Document: 10423, 10424", "Author: Morgan", "File name: lease".
+  /// "Document: 10423, 10424", "Author: Morgan", "File name: lease", "Uploaded by: Me, Jordan Lee".
   /// </summary>
   /// <param name="filters">The filter panel.</param>
   /// <exception cref="ArgumentNullException"><paramref name="filters"/> is null.</exception>
@@ -71,6 +71,12 @@ public static class SearchFilterChips
     if (filters.RoutedToMe)
     {
       chips.Add(new SearchFilterChip(SearchFilterKind.RoutedToMe, "Routed to me"));
+    }
+
+    List<string> uploaders = filters.SelectedUploaders.Select(o => o.Label).ToList();
+    if (uploaders.Count > 0)
+    {
+      chips.Add(new SearchFilterChip(SearchFilterKind.UploadedBy, "Uploaded by: " + string.Join(", ", uploaders)));
     }
 
     return chips;

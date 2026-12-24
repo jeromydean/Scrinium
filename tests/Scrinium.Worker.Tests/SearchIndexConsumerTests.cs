@@ -558,6 +558,22 @@ public class SearchIndexConsumerTests
   }
 
   [Fact]
+  public async Task HandleBatchAsync_AnchoredBundle_FlagsOnlyTheAnchorSheet()
+  {
+    Bundle bundle = AddBundle();
+    SourceFile file = AddOriginal("a.pdf");
+    Sheet first = AddSheet(bundle, file, 1024);
+    Sheet second = AddSheet(bundle, file, 2048);
+    bundle.AnchorOn(first.Id);
+
+    await HandleAsync(BundleEvent(bundle.Id));
+
+    SearchIndexBatch batch = Assert.Single(_updates);
+    Assert.True(batch.Sheets.Single(e => e.Sheet.Id == first.Id).IsBundleAnchor);
+    Assert.False(batch.Sheets.Single(e => e.Sheet.Id == second.Id).IsBundleAnchor);
+  }
+
+  [Fact]
   public async Task HandleBatchAsync_NoRebuild_WritesOnlyTheLiveIndex()
   {
     Sheet sheet = AddSheet(AddBundle(), AddOriginal("a.pdf"));

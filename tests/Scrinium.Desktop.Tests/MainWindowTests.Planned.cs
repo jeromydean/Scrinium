@@ -23,7 +23,6 @@ public sealed partial class MainWindowTests
   [InlineData("SearchScopeButton", nameof(PlannedFeatures.SearchScope))]
   [InlineData("NotificationsButton", nameof(PlannedFeatures.Notifications))]
   [InlineData("PlannedSavedSearches", nameof(PlannedFeatures.SavedSearches))]
-  [InlineData("PlannedUploadedBy", nameof(PlannedFeatures.UploadedBy))]
   [InlineData("TableViewButton", nameof(PlannedFeatures.TableView))]
   [InlineData("GridViewButton", nameof(PlannedFeatures.GridView))]
   [InlineData("SaveSearchButton", nameof(PlannedFeatures.SaveSearch))]
@@ -84,7 +83,6 @@ public sealed partial class MainWindowTests
 
   [AvaloniaTheory]
   [InlineData("PlannedSavedSearches", nameof(PlannedFeatures.SavedSearches))]
-  [InlineData("PlannedUploadedBy", nameof(PlannedFeatures.UploadedBy))]
   public async Task PlannedSection_SignedIn_ShowsHeadingPlanTagAndDescriptionOnly(string name, string feature)
   {
     PlannedFeature expected = Feature(feature);

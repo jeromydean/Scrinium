@@ -23,6 +23,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   // The API has no anonymous endpoint; an unauthenticated search answers 401 when the API is up.
   private const string ProbePath = "api/search?limit=1";
   private const string SearchPath = "api/search";
+  private const string SearchFacetsPath = "api/search/facets";
   private const string UploadPath = "api/documents/upload";
   private const string UploadStatusPath = "api/documents/uploads/";
   private const string BundlesPath = "api/bundles/";
@@ -164,6 +165,46 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     ];
     AddFilterParameters(parameters, new SearchFilters { DocumentNumbers = [documentNumber] });
     return await SendSearchAsync(parameters, ct);
+  }
+
+  public async Task<SearchFacets> GetSearchFacetsAsync(string query, SearchFilters filters, int tagLimit, int uploaderLimit, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(query);
+    ArgumentNullException.ThrowIfNull(filters);
+
+    List<KeyValuePair<string, string>> parameters =
+    [
+      new("q", query),
+      new("tagLimit", tagLimit.ToString(CultureInfo.InvariantCulture)),
+      new("uploaderLimit", uploaderLimit.ToString(CultureInfo.InvariantCulture)),
+    ];
+    AddFilterParameters(parameters, filters);
+    AddTimeZone(parameters);
+    string path = SearchFacetsPath + BuildQueryString(parameters);
+
+    try
+    {
+      using (CancellationTokenSource timeout = CreateApiTimeout(ct))
+      using (HttpResponseMessage response = await _httpClient.GetAsync(path, timeout.Token))
+      {
+        await ThrowIfFailedAsync(response, timeout.Token);
+        SearchFacets? facets = await ReadJsonAsync<SearchFacets>(response, timeout.Token);
+        if (facets is not { DocumentTypes: not null, FileTypes: not null, Tags: not null, UploadedBy: not null, Uploaded.Buckets: not null })
+        {
+          throw new ScriniumApiException(UnreadableMessage, response.StatusCode);
+        }
+
+        return facets;
+      }
+    }
+    catch (HttpRequestException ex)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
+    catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+    {
+      throw new ScriniumApiException(UnreachableMessage, null, ex);
+    }
   }
 
   private async Task<SearchPage> SendSearchAsync(List<KeyValuePair<string, string>> parameters, CancellationToken ct)

@@ -59,9 +59,6 @@ public static class PlannedFeatures
   /// <summary>The filter panel's saved searches.</summary>
   public static PlannedFeature SavedSearches { get; } = new("Saved searches", "Run a saved query with its filters again", ["SEARCH-18"]);
 
-  /// <summary>The uploaded-by filter.</summary>
-  public static PlannedFeature UploadedBy { get; } = new("Uploaded by", "Filter by who uploaded, you included", ["UI-11"]);
-
   // Results
   /// <summary>The table view of the results.</summary>
   public static PlannedFeature TableView { get; } = new("Table view", "Results as a table with sortable columns", ["UI-30"]);
@@ -128,7 +125,7 @@ public static class PlannedFeatures
     SettingsFields, SettingsAccessRules, SettingsRetention, SettingsImportSources, SettingsWorkflows,
     SettingsAuditLog,
     SearchScope, Notifications,
-    SavedSearches, UploadedBy,
+    SavedSearches,
     TableView, GridView, SaveSearch, ExportResults, BulkAccess, BulkMerge,
     Download,
     LinkToRecord, VersionsTab, NotesTab, HistoryTab, Correspondent, Fields, Retention,

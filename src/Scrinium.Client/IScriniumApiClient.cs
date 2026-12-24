@@ -33,6 +33,20 @@ public interface IScriniumApiClient
   /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
   Task<SearchPage> FindInDocumentAsync(string query, long documentNumber, CancellationToken ct = default);
 
+  /// <summary>
+  /// Returns how many documents each filter option would match for this query and these filters (POC-6,
+  /// <c>GET /api/search/facets</c>), each facet counted without its own filter, with the uploads histogram in the
+  /// desktop's time zone.
+  /// </summary>
+  /// <param name="query">The search text, as for <see cref="SearchAsync"/>.</param>
+  /// <param name="filters">The filters, as for <see cref="SearchAsync"/>.</param>
+  /// <param name="tagLimit">How many of the most used tags to count (1 to 200).</param>
+  /// <param name="uploaderLimit">How many of the most frequent uploaders to count (1 to 200).</param>
+  /// <param name="ct">Cancels the call.</param>
+  /// <exception cref="ScriniumApiException">The call failed; the message can be shown to the user.</exception>
+  /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+  Task<SearchFacets> GetSearchFacetsAsync(string query, SearchFilters filters, int tagLimit, int uploaderLimit, CancellationToken ct = default);
+
   /// <summary>How many matching pages <see cref="FindInDocumentAsync"/> asks for: the API's largest <c>pages</c>.</summary>
   public const int FindMatchingPagesLimit = 1000;
 

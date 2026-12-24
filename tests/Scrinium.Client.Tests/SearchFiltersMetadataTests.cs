@@ -18,7 +18,8 @@ public sealed class SearchFiltersMetadataTests
   {
     SearchFiltersViewModel filters = Filters();
 
-    Assert.Equal(["No type", "Contract"], filters.DocumentTypeOptions.Select(o => o.Label));
+    // POC-6: "No type" is last, as the facets answer lists it.
+    Assert.Equal(["Contract", "No type"], filters.DocumentTypeOptions.Select(o => o.Label));
     Assert.Equal(["Finance", "Legal"], filters.TagOptions.Select(o => o.Label));
     Assert.Equal("teal", filters.TagOptions[0].Swatch?.Name);
     Assert.True(filters.HasTags);
@@ -32,7 +33,7 @@ public sealed class SearchFiltersMetadataTests
 
     filters.ShowArchived = true;
 
-    Assert.Equal(["No type", "Contract", "Memo (archived)"], filters.DocumentTypeOptions.Select(o => o.Label));
+    Assert.Equal(["Contract", "Memo (archived)", "No type"], filters.DocumentTypeOptions.Select(o => o.Label));
     Assert.Equal(["Finance", "Legal", "Old (archived)"], filters.TagOptions.Select(o => o.Label));
 
     filters.ShowArchived = false;
@@ -183,7 +184,7 @@ public sealed class SearchFiltersMetadataTests
     Assert.Equal(
       [
         (SearchFilterKind.FileName, "File name: lease"),
-        (SearchFilterKind.DocumentType, "Type: No type, Contract"),
+        (SearchFilterKind.DocumentType, "Type: Contract, No type"),
         (SearchFilterKind.Tag, "Tag: Finance, Legal"),
       ],
       chips.Select(c => (c.Kind, c.Text)));

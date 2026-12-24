@@ -1,10 +1,16 @@
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
-/// <summary>Which facet a search filter clause belongs to (POC-6): the facets request leaves a facet's own clause out of its counts.</summary>
+/// <summary>
+/// Which facet a search filter clause belongs to (POC-6): the facets request leaves a facet's own clause out of its counts.
+/// <see cref="SearchFilterKeys.IsBundleLevel"/> says whether the clause's field is the same on every sheet of a bundle.
+/// </summary>
 internal enum SearchFilterKey
 {
-  /// <summary>A filter that isn't a facet (document number, file name, author, created dates, file metadata); it applies to every facet.</summary>
+  /// <summary>A filter that isn't a facet and differs between a bundle's sheets (file name, author, created dates, file metadata); it applies to every facet.</summary>
   Other,
+
+  /// <summary>Document numbers: not a facet, applies to every facet, and the same on every sheet of a bundle.</summary>
+  DocumentNumber,
 
   /// <summary>Document type and "No type".</summary>
   DocumentType,

@@ -128,6 +128,9 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Title).HasMaxLength(TitleRules.MaxLength);
       entity.Property(e => e.PropertiesChangedBy).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
 
+      // No foreign key to Sheets: sheets already point at their bundle, and the cycle would force two-step inserts.
+      entity.Property(e => e.AnchorSheetId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+
       // A second safety net behind the service's version check and row lock: a stale save fails instead of overwriting.
       entity.Property(e => e.PropertiesVersion).IsConcurrencyToken().HasDefaultValue(1L);
 

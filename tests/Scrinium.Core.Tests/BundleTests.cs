@@ -24,6 +24,37 @@ public class BundleTests
     Assert.Empty(bundle.AllowedAccessTokens);
   }
 
+  [Fact]
+  public void AnchorOn_NewBundle_SetsTheAnchor()
+  {
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, CreatedAt, Creator);
+    Identity sheetId = Identity.FromGuid(Guid.NewGuid());
+
+    Assert.Null(bundle.AnchorSheetId);
+    Assert.True(bundle.AnchorOn(sheetId));
+    Assert.Equal(sheetId, bundle.AnchorSheetId);
+  }
+
+  [Fact]
+  public void AnchorOn_AnchoredBundle_KeepsTheFirstAnchor()
+  {
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, CreatedAt, Creator);
+    Identity first = Identity.FromGuid(Guid.NewGuid());
+    bundle.AnchorOn(first);
+
+    Assert.False(bundle.AnchorOn(Identity.FromGuid(Guid.NewGuid())));
+    Assert.Equal(first, bundle.AnchorSheetId);
+  }
+
+  [Fact]
+  public void AnchorOn_Null_ThrowsArgumentNullException()
+  {
+    Bundle bundle = Bundle.Create(Identity.FromGuid(Guid.NewGuid()), 1, CreatedAt, Creator);
+
+    // null! deliberately violates the contract to test the guard clause.
+    Assert.Throws<ArgumentNullException>(() => bundle.AnchorOn(null!));
+  }
+
   [Theory]
   [InlineData(0)]
   [InlineData(-1)]

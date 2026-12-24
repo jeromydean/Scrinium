@@ -633,6 +633,21 @@ public sealed class IngestionPipelineTests : IDisposable
   }
 
   [Fact]
+  public async Task ProcessNextAsync_FirstAttach_MakesTheFirstSheetTheAnchorAndAnAppendKeepsIt()
+  {
+    Identity bundleId = await _harness.IngestAsync("first.pdf");
+    Sheet first = await Db.Sheets.OrderBy(s => s.Position).FirstAsync(TestContext.Current.CancellationToken);
+    Db.ChangeTracker.Clear();
+    Assert.Equal(first.Id, (await Db.Bundles.SingleAsync(TestContext.Current.CancellationToken)).AnchorSheetId);
+
+    _harness.Time.Advance(TimeSpan.FromHours(1));
+    await _harness.IngestAsync("second.pdf", bundleId, ["role_other", "user_alice"], uploadedBy: TestPrincipals.Bob);
+
+    Db.ChangeTracker.Clear();
+    Assert.Equal(first.Id, (await Db.Bundles.SingleAsync(TestContext.Current.CancellationToken)).AnchorSheetId);
+  }
+
+  [Fact]
   public async Task SplitStage_Run_RecordsThePageCountButWritesNoPageTexts()
   {
     await _harness.UploadAsync("split.pdf");

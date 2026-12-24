@@ -103,6 +103,69 @@ public sealed class DocumentIngestionTests
     }
   }
 
+  // POC-6 slice 4: a bundle made by an upload and an append has exactly one anchor sheet in the index, its first.
+  [ContainerFact]
+  public async Task IngestDocumentAsync_UploadAndAppend_IndexesExactlyOneAnchorSheetTheFirst()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
+    Identity bundleId = await IngestAsync(database, null, "Synthetic Anchor 1.pdf", ct);
+    _time.Advance(TimeSpan.FromMinutes(5));
+    await IngestAsync(database, bundleId, "Synthetic Anchor 2.pdf", ct);
+
+    OpenSearchTestIndex index = await _openSearch.IndexForAsync(GetType(), ct);
+    using (HttpClient client = index.CreateClient())
+    {
+      await new OpenSearchIndexInitializer(client, index.Name, TimeProvider.System).EnsureSchemaAsync(ct);
+      Identity firstSheet;
+      await using (ScriniumDbContext context = database.CreateContext())
+      {
+        // What SearchIndexConsumer does for the bundle's sheets.
+        List<Identity> sheetIds = await context.Sheets.AsNoTracking().Where(s => s.BundleId == bundleId).OrderBy(s => s.Position).Select(s => s.Id).ToListAsync(ct);
+        Assert.Equal(2 * TwoPageSplitter.PageCount, sheetIds.Count);
+        firstSheet = sheetIds[0];
+        IReadOnlyList<Sheet> sheets = await new SheetRepository(context).GetByIdsAsync(sheetIds, ct);
+        Dictionary<Identity, Bundle> bundles = (await new BundleRepository(context).GetByIdsAsync([bundleId], ct)).ToDictionary(b => b.Id);
+        Assert.Equal(firstSheet, bundles[bundleId].AnchorSheetId);
+        SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context)).BuildAsync([.. sheets], bundles, ct);
+        await new OpenSearchSearchService(client, index.Name).UpdateAsync(new SearchIndexBatch([.. built.Entries.Values], [], []), ct);
+      }
+
+      using (HttpResponseMessage refresh = await client.PostAsync(Uri.EscapeDataString(index.Name) + "/_refresh", null, ct))
+      {
+        refresh.EnsureSuccessStatusCode();
+      }
+
+      Dictionary<string, object> query = new()
+      {
+        ["size"] = 10,
+        ["_source"] = new[] { OpenSearchFields.SheetIdField },
+        ["query"] = new Dictionary<string, object>
+        {
+          ["bool"] = new Dictionary<string, object>
+          {
+            ["filter"] = new object[]
+            {
+              new Dictionary<string, object> { ["term"] = new Dictionary<string, object> { [OpenSearchFields.BundleIdField] = bundleId.Value.ToString() } },
+              new Dictionary<string, object> { ["term"] = new Dictionary<string, object> { [OpenSearchFields.BundleAnchorField] = true } },
+            },
+          },
+        },
+      };
+      using (StringContent body = new(System.Text.Json.JsonSerializer.Serialize(query), Encoding.UTF8, "application/json"))
+      using (HttpResponseMessage response = await client.PostAsync(Uri.EscapeDataString(index.Name) + "/_search", body, ct))
+      {
+        response.EnsureSuccessStatusCode();
+        using (System.Text.Json.JsonDocument json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)))
+        {
+          System.Text.Json.JsonElement hits = json.RootElement.GetProperty("hits").GetProperty("hits");
+          System.Text.Json.JsonElement hit = Assert.Single(hits.EnumerateArray());
+          Assert.Equal(firstSheet.Value.ToString(), hit.GetProperty("_source").GetProperty(OpenSearchFields.SheetIdField).GetString());
+        }
+      }
+    }
+  }
+
   [ContainerFact]
   public async Task IngestDocumentAsync_NewBundle_StoresBundleSheetsSourceFileAclAndOutboxWithTheSequencesNumber()
   {

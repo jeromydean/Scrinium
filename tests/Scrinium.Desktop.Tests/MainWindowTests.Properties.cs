@@ -71,7 +71,7 @@ public sealed partial class MainWindowTests
       apiClient.Verify(
         c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.IncludeUntyped && f.DocumentTypeIds.SequenceEqual(new[] { ContractType.Id })), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()),
         Times.Once);
-      Assert.Contains("Type: No type, Contract", TextsIn(Find<ItemsControl>(window, "FilterChips")));
+      Assert.Contains("Type: Contract, No type", TextsIn(Find<ItemsControl>(window, "FilterChips")));
     }
     finally
     {

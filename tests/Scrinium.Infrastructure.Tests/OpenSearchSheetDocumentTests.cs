@@ -137,6 +137,20 @@ public class OpenSearchSheetDocumentTests
     Assert.Equal(["tax", "2024"], Assert.IsType<string[]>(doc["file_keywords"]));
   }
 
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public void From_AnchorFlag_WrittenOnlyOnTheAnchorSheet(bool isAnchor)
+  {
+    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(CreateSheet(), []) with { IsBundleAnchor = isAnchor });
+
+    Assert.Equal(isAnchor, doc.ContainsKey("bundle_anchor"));
+    if (isAnchor)
+    {
+      Assert.Equal(true, doc["bundle_anchor"]);
+    }
+  }
+
   [Fact]
   public void From_PageTextWithHighlightMarkers_StripsThem()
   {

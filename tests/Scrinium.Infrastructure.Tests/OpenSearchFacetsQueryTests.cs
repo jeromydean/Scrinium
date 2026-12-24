@@ -10,6 +10,11 @@ public class OpenSearchFacetsQueryTests
   private static readonly Guid TypeA = Guid.Parse("0193f000-0000-7000-8000-00000000000a");
   private static readonly Guid TagA = Guid.Parse("0193f000-0000-7000-8000-0000000000a1");
   private static readonly Guid Routed = Guid.Parse("0193f000-0000-7000-8000-0000000000b1");
+  // Words in q: every facet counts bundles with cardinality (a blank q with bundle-level filters counts anchor sheets instead).
+  private const string Words = "invoice";
+  private const string AnchorTerm = """{"term":{"bundle_anchor":true}}""";
+  private static readonly string[] AnchorFacets = [OpenSearchFacetsQuery.DocumentTypesAggregation, OpenSearchFacetsQuery.TagsAggregation, OpenSearchFacetsQuery.RoutedToMeAggregation];
+  private static readonly string[] BundleFacets = [OpenSearchFacetsQuery.FileTypesAggregation, OpenSearchFacetsQuery.UploadersAggregation, OpenSearchFacetsQuery.UploadedAggregation];
   private static readonly UploadHistogramSpan Span = new(new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 30), HistogramInterval.Day);
 
   // Every facet's filter: one clause per facet, plus the file name (not a facet).
@@ -113,18 +118,18 @@ public class OpenSearchFacetsQueryTests
   }
 
   [Fact]
-  public void Build_NoFilters_EveryFacetMatchesAll()
+  public void Build_NoFiltersWithWords_EveryFacetMatchesAll()
   {
-    JsonObject body = Build(Request());
+    JsonObject body = Build(Request(query: Words));
 
     Assert.Equal("""{"match_all":{}}""", body["aggs"]?[OpenSearchFacetsQuery.DocumentTypesAggregation]?["filter"]?.ToJsonString());
     Assert.Equal("""{"match_all":{}}""", body["aggs"]?[OpenSearchFacetsQuery.TagsAggregation]?["filter"]?.ToJsonString());
   }
 
   [Fact]
-  public void Build_DocumentTypes_AllTypesAndNoTypeAsMissing()
+  public void Build_DocumentTypesWithWords_AllTypesAndNoTypeAsMissing()
   {
-    JsonNode? aggs = Build(Request())["aggs"]?[OpenSearchFacetsQuery.DocumentTypesAggregation]?["aggs"];
+    JsonNode? aggs = Build(Request(query: Words))["aggs"]?[OpenSearchFacetsQuery.DocumentTypesAggregation]?["aggs"];
 
     Assert.Equal("""{"field":"document_type","size":200}""", aggs?["values"]?["terms"]?.ToJsonString());
     Assert.Equal("""{"field":"document_type"}""", aggs?["none"]?["missing"]?.ToJsonString());
@@ -134,7 +139,7 @@ public class OpenSearchFacetsQueryTests
   [Fact]
   public void Build_IncludeUntyped_LeftOutOnlyOfTheTypeFacet()
   {
-    JsonObject body = Build(Request(new SheetSearchFilters { IncludeUntyped = true }));
+    JsonObject body = Build(Request(new SheetSearchFilters { IncludeUntyped = true }, query: Words));
 
     Assert.Empty(FilterClauses(body, OpenSearchFacetsQuery.DocumentTypesAggregation));
     Assert.True(HasField(FilterClauses(body, OpenSearchFacetsQuery.FileTypesAggregation), "\"exists\":{\"field\":\"document_type\"}"));
@@ -153,7 +158,7 @@ public class OpenSearchFacetsQueryTests
   {
     Assert.Null(Build(Request())["aggs"]?[OpenSearchFacetsQuery.RoutedToMeAggregation]);
 
-    JsonObject body = Build(Request(new SheetSearchFilters { TagIds = [TagA] }, routedCount: [Routed]));
+    JsonObject body = Build(Request(new SheetSearchFilters { TagIds = [TagA] }, query: Words, routedCount: [Routed]));
     List<string> clauses = FilterClauses(body, OpenSearchFacetsQuery.RoutedToMeAggregation);
 
     Assert.Equal(["{\"terms\":{\"tags\":[\"" + TagA + "\"]}}", "{\"terms\":{\"tags\":[\"" + Routed + "\"]}}"], clauses);
@@ -163,7 +168,7 @@ public class OpenSearchFacetsQueryTests
   [Fact]
   public void Build_RoutedToMeOn_ItsFilterLeftOutOfItsOwnCount()
   {
-    JsonObject body = Build(Request(new SheetSearchFilters { RoutedToMe = true, RoutedTagIds = [Routed] }, routedCount: [Routed]));
+    JsonObject body = Build(Request(new SheetSearchFilters { RoutedToMe = true, RoutedTagIds = [Routed] }, query: Words, routedCount: [Routed]));
 
     List<string> clauses = FilterClauses(body, OpenSearchFacetsQuery.RoutedToMeAggregation);
 
@@ -171,9 +176,9 @@ public class OpenSearchFacetsQueryTests
   }
 
   [Fact]
-  public void Build_Tags_TopNBySheetsWithTheLimitCountedInBundles()
+  public void Build_TagsWithWords_TopNBySheetsWithTheLimitCountedInBundles()
   {
-    JsonNode? top = Build(Request(tagLimit: 7))["aggs"]?[OpenSearchFacetsQuery.TagsAggregation]?["aggs"]?["top"];
+    JsonNode? top = Build(Request(query: Words, tagLimit: 7))["aggs"]?[OpenSearchFacetsQuery.TagsAggregation]?["aggs"]?["top"];
 
     Assert.Equal("""{"field":"tags","size":7}""", top?["terms"]?.ToJsonString());
     Assert.NotNull(top?["aggs"]?["bundles"]?["cardinality"]);
@@ -239,6 +244,77 @@ public class OpenSearchFacetsQueryTests
     Assert.DoesNotContain("40000", json, StringComparison.Ordinal);
   }
 
+  [Fact]
+  public void Build_BlankQueryNoFilters_TypeTagsAndRoutedCountAnchorsTheOthersBundles()
+  {
+    JsonObject body = Build(Request(routedCount: [Routed]));
+    JsonNode? aggs = body["aggs"];
+
+    // Document type, tags and routed: the anchor term in the filter, no cardinality under them.
+    Assert.Equal([AnchorTerm], FilterClauses(body, OpenSearchFacetsQuery.DocumentTypesAggregation));
+    Assert.Equal([AnchorTerm], FilterClauses(body, OpenSearchFacetsQuery.TagsAggregation));
+    Assert.Equal(AnchorTerm, FilterClauses(body, OpenSearchFacetsQuery.RoutedToMeAggregation)[^1]);
+    Assert.All(AnchorFacets, facet => Assert.DoesNotContain("cardinality", aggs?[facet]?.ToJsonString(), StringComparison.Ordinal));
+    Assert.Null(aggs?[OpenSearchFacetsQuery.RoutedToMeAggregation]?["aggs"]);
+    Assert.Equal("""{"terms":{"field":"tags","size":10}}""", aggs?[OpenSearchFacetsQuery.TagsAggregation]?["aggs"]?["top"]?.ToJsonString());
+
+    // File type, uploaders and the histogram keep counting bundles, without the anchor term.
+    Assert.All(BundleFacets, facet =>
+    {
+      Assert.Contains("cardinality", aggs?[facet]?.ToJsonString(), StringComparison.Ordinal);
+      Assert.DoesNotContain("bundle_anchor", aggs?[facet]?.ToJsonString(), StringComparison.Ordinal);
+    });
+  }
+
+  [Fact]
+  public void Build_BlankQueryNoFilters_NoTypeAndSelectedTagsCountAnchors()
+  {
+    JsonNode? aggs = Build(Request(new SheetSearchFilters { TagIds = [TagA] }))["aggs"];
+
+    Assert.Equal("""{"missing":{"field":"document_type"}}""", aggs?[OpenSearchFacetsQuery.DocumentTypesAggregation]?["aggs"]?["none"]?.ToJsonString());
+    Assert.Null(aggs?[OpenSearchFacetsQuery.TagsAggregation]?["aggs"]?["selected"]?["aggs"]);
+    Assert.NotNull(aggs?[OpenSearchFacetsQuery.TagsAggregation]?["aggs"]?["selected"]?["terms"]?["include"]);
+  }
+
+  [Fact]
+  public void Build_SelectedTypeAndDocumentNumber_TagsStillOnAnchors()
+  {
+    JsonObject body = Build(Request(new SheetSearchFilters { DocumentTypeIds = [TypeA], IncludeUntyped = true, DocumentNumbers = [42] }));
+
+    List<string> clauses = FilterClauses(body, OpenSearchFacetsQuery.TagsAggregation);
+
+    Assert.Equal(AnchorTerm, clauses[^1]);
+    Assert.True(HasField(clauses, "document_type"));
+    Assert.True(HasField(clauses, "doc_number"));
+    Assert.DoesNotContain("cardinality", body["aggs"]?[OpenSearchFacetsQuery.TagsAggregation]?.ToJsonString(), StringComparison.Ordinal);
+  }
+
+  public static TheoryData<string, SheetSearchFilters, string> FallbackCases => new()
+  {
+    { "content type", new SheetSearchFilters { ContentTypes = ["application/pdf"] }, string.Empty },
+    { "uploader", new SheetSearchFilters { UploadedBy = ["p-1"] }, string.Empty },
+    { "uploaded range", new SheetSearchFilters { UploadedFrom = new DateOnly(2026, 12, 1) }, string.Empty },
+    { "file name", new SheetSearchFilters { FileName = "invoice" }, string.Empty },
+    { "author", new SheetSearchFilters { Author = "Lee" }, string.Empty },
+    { "created date", new SheetSearchFilters { CreatedTo = new DateOnly(2026, 12, 1) }, string.Empty },
+    { "file metadata", new SheetSearchFilters { FileMeta = [new MetadataEntry("title", "x")] }, string.Empty },
+    { "words in q", SheetSearchFilters.None, Words },
+  };
+
+  [Theory]
+  [MemberData(nameof(FallbackCases))]
+  public void Build_SheetLevelFilterOrWords_TypeTagsAndRoutedCountBundles(string scenario, SheetSearchFilters filters, string query)
+  {
+    JsonObject body = Build(Request(filters, query: query, routedCount: [Routed]));
+
+    foreach (string facet in AnchorFacets)
+    {
+      string json = body["aggs"]?[facet]?.ToJsonString() ?? string.Empty;
+      Assert.True(json.Contains("cardinality", StringComparison.Ordinal), $"{scenario}: {facet} has no cardinality");
+      Assert.False(json.Contains("bundle_anchor", StringComparison.Ordinal), $"{scenario}: {facet} counts anchors");
+    }
+  }
+
   [Theory]
   [InlineData(0, 10)]
   [InlineData(10, 0)]
@@ -272,6 +348,24 @@ public class OpenSearchFacetsQueryTests
     Assert.Equal(HistogramInterval.Day, result.Uploaded.Interval);
     Assert.Equal([new HistogramBucket(new DateOnly(2026, 12, 1), 0), new HistogramBucket(new DateOnly(2026, 12, 2), 5)], result.Uploaded.Buckets);
     Assert.Equal(17, result.TookMs);
+  }
+
+  [Fact]
+  public void Parse_AnchorCounts_ReadsDocCountWhenThereIsNoBundleCount()
+  {
+    const string json = """
+      {"took":2,"aggregations":{
+        "document_types":{"doc_count":9,"values":{"buckets":[{"key":"t1","doc_count":5}]},"none":{"doc_count":2}},
+        "tags":{"doc_count":9,"top":{"buckets":[{"key":"g1","doc_count":4}]},"selected":{"buckets":[{"key":"g9","doc_count":1}]}},
+        "routed_to_me":{"doc_count":3}
+      }}
+      """;
+
+    SheetFacetResult result = OpenSearchFacetsQuery.Parse(json, HistogramInterval.Day);
+
+    Assert.Equal([new FacetCount("t1", 5), new FacetCount(null, 2)], result.DocumentTypes);
+    Assert.Equal([new FacetCount("g1", 4), new FacetCount("g9", 1)], result.Tags);
+    Assert.Equal(3, result.RoutedToMe);
   }
 
   [Fact]

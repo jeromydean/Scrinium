@@ -45,6 +45,13 @@ public sealed class Bundle
   /// <summary>Who last changed the title or type, or <c>null</c> before the first change.</summary>
   public Identity? PropertiesChangedBy { get; private set; }
 
+  /// <summary>
+  /// The bundle's anchor sheet (POC-6): exactly one sheet per bundle, indexed with <c>bundle_anchor</c>, so facets of
+  /// bundle-level fields (document type, tags) can count each bundle once with a plain document count. Set when the
+  /// bundle gets its first sheet and not changed by appends; <c>null</c> while the bundle has no sheets. Moves hand it on (API-1).
+  /// </summary>
+  public Identity? AnchorSheetId { get; private set; }
+
   /// <summary>The ids of the bundle's tags. Not stored on the row; loaded by the repository from <c>BundleTags</c>.</summary>
   public IReadOnlyList<Identity> TagIds { get; private set; } = [];
 
@@ -77,6 +84,21 @@ public sealed class Bundle
   public void Touch(DateTimeOffset at)
   {
     UpdatedAt = at;
+  }
+
+  /// <summary>Makes <paramref name="sheetId"/> the anchor sheet when the bundle has none yet; an existing anchor is kept.</summary>
+  /// <returns><c>true</c> when <paramref name="sheetId"/> became the anchor.</returns>
+  /// <exception cref="ArgumentNullException"><paramref name="sheetId"/> is null.</exception>
+  public bool AnchorOn(Identity sheetId)
+  {
+    ArgumentNullException.ThrowIfNull(sheetId);
+    if (AnchorSheetId is not null)
+    {
+      return false;
+    }
+
+    AnchorSheetId = sheetId;
+    return true;
   }
 
   /// <summary>

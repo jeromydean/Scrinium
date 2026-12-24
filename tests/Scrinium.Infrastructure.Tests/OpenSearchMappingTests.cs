@@ -26,7 +26,7 @@ public class OpenSearchMappingTests
       new(FileMetadataKeys.CreatorApp, "app"),
     ];
 
-    Dictionary<string, object> document = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 1, file, metadata, ["user:alice"], "Signed lease", Identity.FromGuid(Guid.NewGuid()), [Identity.FromGuid(Guid.NewGuid())]));
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 1, file, metadata, ["user:alice"], "Signed lease", Identity.FromGuid(Guid.NewGuid()), [Identity.FromGuid(Guid.NewGuid())], IsBundleAnchor: true));
 
     List<string> mapped = OpenSearchMapping.Fields.Select(f => f.Name).ToList();
     Assert.Equal(mapped.Count, mapped.Distinct().Count());
@@ -37,6 +37,7 @@ public class OpenSearchMappingTests
   [Theory]
   [InlineData(OpenSearchFields.BundleIdField, "keyword", null, null)]
   [InlineData(OpenSearchFields.PositionField, "long", null, null)]
+  [InlineData(OpenSearchFields.BundleAnchorField, "boolean", null, null)]
   [InlineData(OpenSearchFields.SourceIndexField, "integer", null, null)]
   [InlineData(OpenSearchFields.UploadedAtField, "date", null, null)]
   [InlineData(OpenSearchFields.PageTextField, "text", OpenSearchMapping.PageTextAnalyzer, null)]

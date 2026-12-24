@@ -9,7 +9,7 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// (<see cref="OpenSearchDocumentIds.ForSheet(Core.ValueObjects.Identity, Core.ValueObjects.Identity)"/>): the
 /// sheet's own fields, its page text and where it came from, its bundle's id, document number and read
 /// tokens (<see cref="OpenSearchFields.AccessTokensField"/>, which the access filter matches), its upload
-/// facts, its bundle's title, type and tags, and its original file's name, type, size and metadata. Fields
+/// facts, its bundle's title, type and tags, whether it is the bundle's anchor sheet, and its original file's name, type, size and metadata. Fields
 /// without a value are left out.
 /// </summary>
 public static class OpenSearchSheetDocument
@@ -81,6 +81,12 @@ public static class OpenSearchSheetDocument
     if (entry.TagIds is { Count: > 0 } tagIds)
     {
       document.Add(OpenSearchFields.TagsField, tagIds.Select(t => t.Value.ToString()).ToArray());
+    }
+
+    // One sheet per bundle carries the flag (POC-6); the others leave it out.
+    if (entry.IsBundleAnchor)
+    {
+      document.Add(OpenSearchFields.BundleAnchorField, true);
     }
 
     AddMetadata(document, entry.Metadata);

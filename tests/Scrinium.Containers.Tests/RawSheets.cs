@@ -7,7 +7,7 @@ namespace Scrinium.Containers.Tests;
 
 /// <summary>
 /// Writes sheet documents straight to a test index with <c>refresh=true</c>, so facet and day-filter tests (POC-6)
-/// control each bundle's type, tags, uploader and upload time exactly. Only the fields search and facets read.
+/// control each bundle's type, tags, uploader and upload time exactly. Each bundle's first sheet is its anchor, as the indexer writes it. Only the fields search and facets read.
 /// </summary>
 public static class RawSheets
 {
@@ -36,6 +36,11 @@ public static class RawSheets
           [OpenSearchFields.UploadedAtField] = OpenSearchSheetDocument.FormatDate(bundle.UploadedAt),
           [OpenSearchFields.PageTextField] = "page " + (page + 1),
         };
+        if (page == 0 && bundle.Anchored)
+        {
+          source[OpenSearchFields.BundleAnchorField] = true;
+        }
+
         if (bundle.DocumentType is string type)
         {
           source[OpenSearchFields.DocumentTypeField] = type;

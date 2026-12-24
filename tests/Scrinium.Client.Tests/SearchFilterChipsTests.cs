@@ -1,3 +1,4 @@
+using Scrinium.Client.Api;
 using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Client.Tests;
@@ -39,12 +40,48 @@ public sealed class SearchFilterChipsTests
   }
 
   [Fact]
+  public void For_UploadedByMe_SaysMe()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.ApplyFacets(UploaderFacets());
+
+    filters.UploaderOptions.Single(o => o.IsMe).IsSelected = true;
+
+    SearchFilterChip chip = Assert.Single(SearchFilterChips.For(filters));
+    Assert.Equal((SearchFilterKind.UploadedBy, "Uploaded by: Me"), (chip.Kind, chip.Text));
+  }
+
+  [Fact]
+  public void For_UploadedByTwoPeople_NamesThem()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.ApplyFacets(UploaderFacets());
+
+    foreach (UploaderFilterOption option in filters.UploaderOptions.Where(o => !o.IsMe))
+    {
+      option.IsSelected = true;
+    }
+
+    Assert.Equal("Uploaded by: Jordan Lee, Sam Patel", Assert.Single(SearchFilterChips.For(filters)).Text);
+  }
+
+  [Fact]
   public void For_UploadedRange_DescribesTheDays()
   {
     SearchFiltersViewModel filters = new() { UploadedFrom = new DateTime(2026, 12, 1), UploadedTo = new DateTime(2026, 12, 18) };
 
     Assert.Equal("Uploaded: 1 Dec 2026 – 18 Dec 2026", Assert.Single(SearchFilterChips.For(filters)).Text);
   }
+
+  // POC-6: an answer naming the caller and two uploaders, so the Uploaded by options exist.
+  private static SearchFacets UploaderFacets() => new(
+    [],
+    [],
+    [],
+    [new FacetUploader("p-me", "Robin Diaz", true, 3), new FacetUploader("p-2", "Jordan Lee", false, 8), new FacetUploader("p-3", "Sam Patel", false, 2)],
+    null,
+    new FacetHistogram("day", "UTC", []),
+    1);
 
   [Theory]
   [InlineData(UploadedPreset.None, null)]

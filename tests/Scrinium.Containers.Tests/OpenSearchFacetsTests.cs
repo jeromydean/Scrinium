@@ -226,6 +226,69 @@ public sealed class OpenSearchFacetsTests
     }
   }
 
+  // Slice 4: a blank q counts type, tags and routed on anchor sheets; words matching every page ("page") count bundles
+  // with cardinality. Over the same data both must give the same counts.
+  [ContainerFact]
+  public async Task GetFacetsAsync_AnchorAndCardinalityCounts_AreEqual()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      RawBundle mixed = new(_token, _typeA, [_tagX], "p-1", Noon, Pages: 2);
+      await RawSheets.WriteAsync(client, _index,
+        [
+          mixed,
+          mixed with { Uploader = "p-2", ContentType = "image/png", Pages = 3, Anchored = false },
+          new RawBundle(_token, _typeA, [_tagX, _tagY], "p-2", Noon, Pages: 4),
+          new RawBundle(_token, _typeB, [_tagY], "p-1", Noon),
+          new RawBundle(_token, null, [], "p-3", Noon, Pages: 2, ContentType: "image/tiff"),
+        ], ct);
+      OpenSearchSearchService service = new(client, _index);
+      Guid routed = Guid.Parse(_tagY);
+
+      foreach (SheetSearchFilters filters in new[] { SheetSearchFilters.None, new SheetSearchFilters { DocumentTypeIds = [Guid.Parse(_typeA)] }, new SheetSearchFilters { TagIds = [Guid.Parse(_tagY)] } })
+      {
+        SheetFacetResult anchors = await service.GetFacetsAsync(Request(filters) with { RoutedCountTagIds = [routed] }, [_token], ct);
+        SheetFacetResult bundles = await service.GetFacetsAsync(Request(filters) with { Query = "page", RoutedCountTagIds = [routed] }, [_token], ct);
+
+        Assert.Equal(Sorted(bundles.DocumentTypes), Sorted(anchors.DocumentTypes));
+        Assert.Equal(Sorted(bundles.Tags), Sorted(anchors.Tags));
+        Assert.Equal(bundles.RoutedToMe, anchors.RoutedToMe);
+        Assert.Equal(Sorted(bundles.FileTypes), Sorted(anchors.FileTypes));
+      }
+
+      SheetFacetResult all = await service.GetFacetsAsync(Request(), [_token], ct);
+      Assert.Equal([new FacetCount(_typeA, 2), new FacetCount(_typeB, 1), new FacetCount(null, 1)], all.DocumentTypes.OrderBy(t => t.Value == _typeA ? 0 : t.Value == _typeB ? 1 : 2));
+      Assert.Equal([new FacetCount(_tagX, 2), new FacetCount(_tagY, 2)], Sorted(all.Tags).OrderBy(t => t.Value == _tagX ? 0 : 1));
+    }
+  }
+
+  // Slice 4: a content type filter splits a two-upload bundle (its anchor is the PDF), so the type facet falls back to
+  // cardinality and still counts that bundle once, through its PNG sheets.
+  [ContainerFact]
+  public async Task GetFacetsAsync_ContentTypeFilterOnATwoUploadBundle_TypeFacetFallsBackAndCountsItOnce()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      RawBundle mixed = new(_token, _typeA, [_tagX], "p-1", Noon);
+      await RawSheets.WriteAsync(client, _index,
+        [
+          mixed,
+          mixed with { ContentType = "image/png", Pages = 2, Anchored = false },
+          new RawBundle(_token, _typeA, [_tagX], "p-1", Noon, ContentType: "image/png"),
+        ], ct);
+
+      SheetFacetResult result = await new OpenSearchSearchService(client, _index).GetFacetsAsync(Request(new SheetSearchFilters { ContentTypes = ["image/png"] }), [_token], ct);
+
+      Assert.Contains(new FacetCount(_typeA, 2), result.DocumentTypes);
+      Assert.Equal([new FacetCount(_tagX, 2)], result.Tags);
+      Assert.Equal([new FacetCount("application/pdf", 1), new FacetCount("image/png", 2)], Sorted(result.FileTypes));
+    }
+  }
+
+  private static List<FacetCount> Sorted(IEnumerable<FacetCount> counts) => counts.OrderBy(c => c.Value ?? string.Empty, StringComparer.Ordinal).ToList();
+
   private static SheetFacetRequest Request(SheetSearchFilters? filters = null) =>
     new(string.Empty, filters ?? SheetSearchFilters.None, "UTC", December, 10, 10, null);
 

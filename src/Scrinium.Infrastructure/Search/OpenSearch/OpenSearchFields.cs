@@ -22,6 +22,12 @@ public static class OpenSearchFields
   /// <summary>The bundle's document type id (POC-5); names are resolved by the API, so a rename re-indexes nothing.</summary>
   public const string DocumentTypeField = "document_type";
 
+  /// <summary>
+  /// <c>true</c> on the bundle's anchor sheet only (POC-6, <see cref="Core.Models.Bundle.AnchorSheetId"/>), left out on
+  /// every other sheet. Facets of bundle-level fields count anchor sheets with a plain document count.
+  /// </summary>
+  public const string BundleAnchorField = "bundle_anchor";
+
   /// <summary>The bundle's tag ids (POC-5, several values).</summary>
   public const string TagsField = "tags";
 

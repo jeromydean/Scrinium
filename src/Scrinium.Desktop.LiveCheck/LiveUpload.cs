@@ -159,9 +159,30 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
   /// Processing failed or took longer than <see cref="ProcessingTimeout"/>, the upload has no sheets, or it was not indexed within
   /// <see cref="IndexTimeout"/>.
   /// </exception>
-  public static async Task<LiveUpload> CreateAsync(IScriniumApiClient apiClient, string runId, string fileName, byte[] content, string mimeType, TimeProvider timeProvider, CancellationToken ct)
+  public static Task<LiveUpload> CreateAsync(IScriniumApiClient apiClient, string runId, string fileName, byte[] content, string mimeType, TimeProvider timeProvider, CancellationToken ct) =>
+    CreateAsync(apiClient, runId, fileName, content, mimeType, UploadChoice.None, timeProvider, ct);
+
+  /// <summary>
+  /// As <see cref="CreateAsync(IScriniumApiClient, string, string, byte[], string, TimeProvider, CancellationToken)"/>, with a
+  /// document type and tags chosen for the upload (POC-5, used by the <c>facets</c> check).
+  /// </summary>
+  /// <param name="apiClient">The signed-in API client.</param>
+  /// <param name="runId">A unique word for this run, letters and digits only.</param>
+  /// <param name="fileName">The uploaded file's name.</param>
+  /// <param name="content">The file's bytes.</param>
+  /// <param name="mimeType">The file's declared content type.</param>
+  /// <param name="choice">The document type and tags the upload gets.</param>
+  /// <param name="timeProvider">The clock used for waiting.</param>
+  /// <param name="ct">Cancels the upload and the waiting.</param>
+  /// <exception cref="ScriniumApiException">An API call failed.</exception>
+  /// <exception cref="LiveCheckFailedException">
+  /// Processing failed or took longer than <see cref="ProcessingTimeout"/>, the upload has no sheets, or it was not indexed within
+  /// <see cref="IndexTimeout"/>.
+  /// </exception>
+  public static async Task<LiveUpload> CreateAsync(IScriniumApiClient apiClient, string runId, string fileName, byte[] content, string mimeType, UploadChoice choice, TimeProvider timeProvider, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
+    ArgumentNullException.ThrowIfNull(choice);
     ArgumentException.ThrowIfNullOrWhiteSpace(runId);
     ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
     ArgumentNullException.ThrowIfNull(timeProvider);
@@ -169,7 +190,7 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
     UploadAccepted accepted;
     using (MemoryStream ms = new(content))
     {
-      accepted = await apiClient.UploadAsync(ms, fileName, mimeType, UploadChoice.None, ct);
+      accepted = await apiClient.UploadAsync(ms, fileName, mimeType, choice, ct);
     }
 
     Guid bundleId = accepted.BundleId;

@@ -61,8 +61,11 @@ public sealed partial class MainWindowTests
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
       DateOnly today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+      // The chips sit below the panel's fold since file types became one column (POC-6).
+      ToggleButton chip = Find<ToggleButton>(window, "UploadedLast30DaysChip");
+      chip.BringIntoView();
 
-      Click(window, Find<ToggleButton>(window, "UploadedLast30DaysChip"));
+      Click(window, chip);
       clock.Advance(SearchViewModel.FilterDebounce);
       await viewModel.Search.PendingFilterApply;
       await WaitForAsync(() => !viewModel.Search.IsSearching);
