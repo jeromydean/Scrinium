@@ -21,6 +21,9 @@ public static class SyntheticScan
   /// <summary>The resolution the PNG records (<c>pHYs</c>), as a scanner does, so the page PDF Split makes of it is A4.</summary>
   public const int Dpi = 200;
 
+  /// <summary>How far <see cref="TiltedPng"/> is turned, in degrees.</summary>
+  public const float TiltDegrees = 20;
+
   // PNG signature (8 bytes) then IHDR: length (4), type (4), 13 bytes of data, CRC (4).
   private const int AfterHeader = 8 + 4 + 4 + 13 + 4;
 
@@ -93,6 +96,34 @@ public static class SyntheticScan
           canvas.DrawText(line, 160, y, font, paint);
           y += LineHeight;
         }
+      }
+
+      using (SKImage image = SKImage.FromBitmap(bitmap))
+      using (SKData data = image.Encode(SKEncodedImageFormat.Png, 100))
+      {
+        return WithResolution(data.ToArray(), Dpi);
+      }
+    }
+  }
+
+  /// <summary>
+  /// The same scan laid crooked on a dark lid (ING-10): the sheet is a little smaller and turned counter-clockwise by
+  /// <see cref="TiltDegrees"/>, far more than Tesseract can read without straightening.
+  /// </summary>
+  public static byte[] TiltedPng(string runId)
+  {
+    using (SKBitmap sheet = SKBitmap.Decode(Png(runId)))
+    using (SKImage picture = SKImage.FromBitmap(sheet))
+    using (SKBitmap bitmap = new(Width, Height))
+    {
+      using (SKCanvas canvas = new(bitmap))
+      {
+        canvas.Clear(new SKColor(1, 38, 82));
+        canvas.Translate(Width / 2f, Height / 2f);
+        canvas.RotateDegrees(-TiltDegrees);
+        canvas.Scale(0.8f);
+        canvas.Translate(-Width / 2f, -Height / 2f);
+        canvas.DrawImage(picture, 0, 0, new SKSamplingOptions(SKCubicResampler.Mitchell));
       }
 
       using (SKImage image = SKImage.FromBitmap(bitmap))

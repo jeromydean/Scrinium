@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -1047,6 +1048,115 @@ public sealed class IngestionPipelineTests : IDisposable
     Assert.Null(await ReadWordsAsync(fileId, 1));
     Assert.Empty(_harness.LayerWriter.Calls);
     Assert.Equal(IngestionStage.Done, (await Db.IngestionJobs.SingleAsync(TestContext.Current.CancellationToken)).Stage);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_TiltedScan_KeepsTheStraightenedReadPlacedOnThePage()
+  {
+    // ING-10: OCR reads nothing on the page and everything on its straightened copy, which is only a copy for OCR.
+    _harness.Straightener.Copy = StraightCopy;
+    Mock<IPageOcr> ocr = OcrReading(OcrPage.Empty, OcrPages.Of("Words on the tilted page"));
+    await _harness.UploadAsync("tilted.jpg", contentType: ContentTypes.Jpeg);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(ocr: ocr.Object));
+
+    Assert.Equal([[2, 0], [2, 1]], _harness.Straightener.Calls);
+    List<PageText> texts = await Db.PageTexts.ToListAsync(TestContext.Current.CancellationToken);
+    Assert.All(texts, t => Assert.Equal(("Words on the tilted page", PageTextSource.Ocr), (t.Text, t.Source)));
+    Identity fileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    OcrPage? words = await ReadWordsAsync(fileId, 0);
+    Assert.NotNull(words);
+    Assert.Equal((800, 900, 20.5), (words.Width, words.Height, words.SkewDegrees));
+    Assert.Equal(new OcrBox(-80, -30, -30, 0), words.Lines[0].Words[0].Box);
+    Assert.Equal([[2, 0], [2, 1]], _harness.LayerWriter.Calls.Select(c => c.PagePdf));
+    Assert.Contains(await Db.IngestionJobEvents.ToListAsync(TestContext.Current.CancellationToken), e => e.Detail == "Read 2 pages by OCR, 2 straightened");
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_ScanReadWell_IsNotStraightened()
+  {
+    Mock<IPageOcr> ocr = new();
+    ocr.Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>())).ReturnsAsync(OcrPages.Of(WellRead));
+    await _harness.UploadAsync("good.jpg", contentType: ContentTypes.Jpeg);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(ocr: ocr.Object));
+
+    Assert.Empty(_harness.Straightener.Calls);
+    Assert.Equal(2, ocr.Invocations.Count);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_StraightenedReadIsWorse_KeepsTheFirstRead()
+  {
+    _harness.Straightener.Copy = StraightCopy;
+    Mock<IPageOcr> ocr = OcrReading(OcrPages.Of("A short but good page"), OcrPages.Of("A sh"));
+    await _harness.UploadAsync("short.jpg", contentType: ContentTypes.Jpeg);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(ocr: ocr.Object));
+
+    Assert.Equal(2, _harness.Straightener.Calls.Count);
+    List<PageText> texts = await Db.PageTexts.ToListAsync(TestContext.Current.CancellationToken);
+    Assert.All(texts, t => Assert.Equal("A short but good page", t.Text));
+    Identity fileId = (await Db.SourceFiles.SingleAsync(TestContext.Current.CancellationToken)).Id;
+    Assert.Equal(0, (await ReadWordsAsync(fileId, 0))?.SkewDegrees);
+  }
+
+  public static TheoryData<Exception> SecondReadErrors => new()
+  {
+    new ExtractionFailedException("Tika answered 415."),
+    new TimeoutRejectedException("Tika took too long."),
+    new HttpRequestException("Tika answered 500.", null, HttpStatusCode.InternalServerError),
+  };
+
+  [Theory]
+  [MemberData(nameof(SecondReadErrors))]
+  public async Task ProcessNextAsync_StraightenedCopyFailsInOcr_KeepsTheFirstReadAndTheUploadSucceeds(Exception error)
+  {
+    _harness.Straightener.Copy = StraightCopy;
+    Mock<IPageOcr> ocr = new();
+    ocr
+      .Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .Returns((Stream page, CancellationToken _) => page.Length == StraightCopy.Pdf.Length ? Task.FromException<OcrPage?>(error) : Task.FromResult<OcrPage?>(OcrPages.Of("Few words")));
+    await _harness.UploadAsync("odd.jpg", contentType: ContentTypes.Jpeg);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(ocr: ocr.Object));
+
+    Assert.Equal((IngestionStage.Done, 0), await Db.IngestionJobs.Select(j => new ValueTuple<IngestionStage, int>(j.Stage, j.Attempts)).SingleAsync(TestContext.Current.CancellationToken));
+    Assert.All(await Db.PageTexts.ToListAsync(TestContext.Current.CancellationToken), t => Assert.Equal("Few words", t.Text));
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_OcrUnreachableForTheStraightenedCopy_RetriesTheStage()
+  {
+    _harness.Straightener.Copy = StraightCopy;
+    Mock<IPageOcr> ocr = new();
+    ocr
+      .SetupSequence(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(OcrPage.Empty)
+      .ThrowsAsync(new HttpRequestException("Connection refused."));
+    await _harness.UploadAsync("scan.jpg", contentType: ContentTypes.Jpeg);
+
+    await _harness.ProcessAllAsync(_harness.CreatePipeline(ocr: ocr.Object));
+
+    IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal((IngestionStage.Ocr, 1), (job.Stage, job.Attempts));
+  }
+
+  // Over 100 letters, so OCR's read needs no second one.
+  private const string WellRead =
+    "The quarterly maintenance report lists seven pumps and one compressor inspected in March\nand every one of them passed without any remark";
+
+  // 3 bytes, unlike the fake splitter's page PDFs (2 bytes); 200 × 100 pixels larger than the page.
+  private static readonly StraightenedPage StraightCopy = new([7, 7, 7], 20.5, 1000, 1000, 800, 900);
+
+  // Reads one thing on the pages and another on the straightened copy.
+  private static Mock<IPageOcr> OcrReading(OcrPage page, OcrPage copy)
+  {
+    Mock<IPageOcr> ocr = new();
+    ocr
+      .Setup(o => o.RecognizeAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((Stream input, CancellationToken _) => input.Length == StraightCopy.Pdf.Length ? copy : page);
+    return ocr;
   }
 
   [Fact]

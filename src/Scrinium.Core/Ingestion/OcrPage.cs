@@ -10,7 +10,12 @@ namespace Scrinium.Core.Ingestion;
 /// <param name="Width">The width of the page image OCR read, in pixels (hOCR <c>ocr_page</c> box); 0 when no page was found.</param>
 /// <param name="Height">The height of the page image OCR read, in pixels; 0 when no page was found.</param>
 /// <param name="Lines">The lines, in reading order.</param>
-public sealed record OcrPage(int Width, int Height, IReadOnlyList<OcrLine> Lines)
+/// <param name="SkewDegrees">
+/// How far the text is tilted on the page image, counter-clockwise (ING-10); 0 unless the page was read from a
+/// straightened copy. The boxes are then those of the upright text: turning them counter-clockwise by this angle around
+/// the center of the page image puts them on the page. Boxes near a corner can lie outside the image before that turn.
+/// </param>
+public sealed record OcrPage(int Width, int Height, IReadOnlyList<OcrLine> Lines, double SkewDegrees = 0)
 {
   /// <summary>A page on which OCR found nothing.</summary>
   public static OcrPage Empty { get; } = new(0, 0, []);

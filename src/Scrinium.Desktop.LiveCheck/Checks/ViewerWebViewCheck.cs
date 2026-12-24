@@ -24,7 +24,7 @@ public sealed class ViewerWebViewCheck : ILiveCheck
 
   public string Name => "viewer-webview";
 
-  public string Description => "text layer and find marks, zoom and rotate without a reload, spans stay on the page; a scan's OCR layer is found, marked and tinted";
+  public string Description => "text layer and find marks, zoom and rotate without a reload, spans stay on the page; a scan's OCR layer is found, marked and tinted, also on a scan that lies 20 degrees off";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -86,6 +86,26 @@ public sealed class ViewerWebViewCheck : ILiveCheck
     LiveSession.Expect(scanRotated.SpansOnPage == scanRotated.Spans, $"Every OCR span sits over the rotated scan ({scanRotated.SpansOnPage} of {scanRotated.Spans}).");
     LiveSession.Expect(scanRotated.Tinted && scanRotated.Marks > 0, "The tint and the mark stay after rotating.");
     await SaveCaptureAsync(session, "viewer-webview-ocr-rotated", ct);
+    await TiltedScanAsync(session, ct);
+  }
+
+  // ING-10: a scan 20 degrees off is read from a straightened copy, but shown as uploaded: its words are found and
+  // marked on the tilted page. The screenshot shows whether the tint covers the tilted words.
+  private static async Task TiltedScanAsync(LiveSession session, CancellationToken ct)
+  {
+    string runId = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
+    string word = SyntheticScan.WordFor(runId);
+    LiveUpload upload = await LiveUpload.CreateAsync(
+      session.ApiClient, runId, SyntheticScan.FileNameFor(runId), SyntheticScan.TiltedPng(runId), ContentTypes.Png, TimeProvider.System, ct);
+    (DocumentViewModel document, PdfPageView page) = await OpenAsync(session, upload.BundleId, word, ct);
+    ViewerDiagnostics shown = await WaitForDiagnosticsAsync(session, page, d => d.Text is not null && d.IsOcr, "the tilted scan's OCR text layer", ct);
+    session.Note(Describe("Tilted scan", shown));
+    LiveSession.Expect(shown.Text?.Contains(word, StringComparison.OrdinalIgnoreCase) == true, $"The tilted scan's OCR text layer holds '{word}'.");
+    LiveSession.Expect(shown.Marks > 0, "Find marks the word on the tilted scan.");
+    LiveSession.Expect(shown.SpansOnPage == shown.Spans, $"Every OCR span sits over the tilted scan ({shown.SpansOnPage} of {shown.Spans}).");
+    document.ShowOcrText = true;
+    await WaitForDiagnosticsAsync(session, page, d => d.Tinted, "the tilted scan's OCR text to be tinted", ct);
+    await SaveCaptureAsync(session, "viewer-webview-ocr-tilted", ct);
   }
 
   // UI-38: the page is a native control, so the app only learns of a click in it from viewer.js.

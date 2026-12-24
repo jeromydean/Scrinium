@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-24: ING-10 crooked and faint scans are read from a straightened copy
+
+Spec `docs/tasks/ING-10.md`, measurements `docs/benchmarks/ING-10.md`. Passed the full Definition of done, container tests included. The live check `ocr-search` and the real-window check `viewer-webview` (extended with a scan lying 20 degrees off) passed, and the agent looked at the screenshot of the tilted scan. The full UI live check was not run. The dev stack needs no reset, but documents uploaded before this are not read again.
+
+- [x] **ING-10** ([spec](tasks/ING-10.md)) When OCR reads a page poorly (little text, low confidence, lines tilted 2 degrees or more, or a page on its side), the `render` child process makes a cleaned, upright black-and-white copy, OCR reads that, and the better read is kept. The viewer shows the page as uploaded; the text layer and the find marks are tilted onto its words. `OcrReadQuality` holds the rules, `PageStraightener` the image work, `OcrPage.SkewDegrees` the angle. The upload's timeline says how many pages were straightened. No new packages or settings. `TikaOcrTests` also checks the confidence, slope and angle the rules depend on, so a Tika upgrade that changes them fails there. Follow-ups: UI-40, ING-11.
+
 ## 2026-12-24: UI-35 only the first 10,000 results can be browsed
 
 Spec `docs/tasks/UI-35.md`. Passed the Definition of done; no container tests, because nothing on the server changed. The new live check `result-limit` passed with 10,150 documents (the list ended at exactly 10,000) and with 9,995 (hint and strip hidden), and the agent looked at its screenshots. `search-screen`, `result-row` and `result-views` passed too; the full UI live check was not run, and the strip's announcement was not tried with a real screen reader.

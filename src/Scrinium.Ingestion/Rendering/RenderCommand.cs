@@ -25,11 +25,11 @@ public static class RenderCommand
     }
 
     RenderJob job;
-    RenderRequest request;
+    RenderRequest? request;
     try
     {
       job = RenderJob.FromJson(File.ReadAllText(requestPath));
-      request = job.ToRequest();
+      request = job.Straighten ? null : job.ToRequest();
     }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
     {
@@ -41,7 +41,9 @@ public static class RenderCommand
     try
     {
       byte[] source = File.ReadAllBytes(job.SourcePath);
-      RenderManifest manifest = DocumentRenderer.Render(source, request, outputDirectory);
+      RenderManifest manifest = request is null
+        ? PageStraightener.Run(source, outputDirectory)
+        : DocumentRenderer.Render(source, request, outputDirectory);
       File.WriteAllText(manifestPath, manifest.ToJson());
       return RenderExitCodes.Rendered;
     }

@@ -99,7 +99,10 @@ public static class Program
     builder.Services.Configure<RenderProcessOptions>(builder.Configuration.GetSection(RenderProcessOptions.SectionName));
     builder.Services.AddSingleton(RenderCommandLine.ForCurrentProcess());
     builder.Services.AddSingleton<IRenderProcessRunner, ProcessRenderRunner>();
-    builder.Services.AddScoped<IDocumentSplitter, OutOfProcessDocumentSplitter>();
+    builder.Services.AddScoped<OutOfProcessDocumentSplitter>();
+    builder.Services.AddScoped<IDocumentSplitter>(sp => sp.GetRequiredService<OutOfProcessDocumentSplitter>());
+    // Straightened copies of pages OCR reads poorly (ING-10): PDFium on an uploaded page, so in the child process too.
+    builder.Services.AddScoped<IPageStraightener>(sp => sp.GetRequiredService<OutOfProcessDocumentSplitter>());
     // The invisible OCR text layer in page PDFs (VIEW-2): PDFsharp on the worker's own page PDFs, not untrusted files.
     builder.Services.AddSingleton<IOcrTextLayerWriter, OcrTextLayerWriter>();
     builder.Services.AddSingleton(TimeProvider.System);

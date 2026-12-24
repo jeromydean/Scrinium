@@ -86,6 +86,32 @@ public class RenderLimitsTests
   }
 
   [Theory]
+  [InlineData(612, 792, 2550, 3300)]
+  [InlineData(0.1, 72, 1, 300)]
+  public void OcrSize_OrdinaryPage_IsAt300Dpi(double width, double height, int expectedWidth, int expectedHeight)
+  {
+    Assert.Equal((expectedWidth, expectedHeight), RenderLimits.OcrSize(width, height));
+  }
+
+  [Fact]
+  public void OcrSize_HugePage_StaysWithinThePixelLimitAndKeepsTheShape()
+  {
+    // A 12-megapixel photo without a resolution is a page of 3000 × 2250 pt: 117 million pixels at 300 DPI.
+    (int width, int height) = RenderLimits.OcrSize(3000, 2250);
+
+    Assert.InRange((long)width * height, RenderLimits.MaxOcrPixels - 20_000, RenderLimits.MaxOcrPixels);
+    Assert.Equal(3000.0 / 2250, (double)width / height, 0.001);
+  }
+
+  [Theory]
+  [InlineData(0, 10)]
+  [InlineData(10, -1)]
+  public void OcrSize_NonPositiveSide_ThrowsArgumentOutOfRange(double width, double height)
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => RenderLimits.OcrSize(width, height));
+  }
+
+  [Theory]
   [InlineData(300, 300.0, 72.0)]
   [InlineData(96, null, 72.0)]
   [InlineData(96, 0.0, 72.0)]

@@ -34,6 +34,15 @@ public static class RenderLimits
   /// <summary>The resolution assumed for an image that records none.</summary>
   public const double DefaultDpi = 96;
 
+  /// <summary>The resolution a page is rendered at for OCR (ING-10), the same as Tika's <c>ocr</c> preset.</summary>
+  public const double OcrDpi = 300;
+
+  /// <summary>
+  /// The most pixels a page is rendered at for OCR; a larger page gets a lower resolution. Letter has 8 million at
+  /// <see cref="OcrDpi"/>, A3 has 17 million; a phone photo without a recorded resolution would have over 100 million.
+  /// </summary>
+  public const long MaxOcrPixels = 25_000_000;
+
   /// <summary>The extension of thumbnails and previews (both JPEG).</summary>
   public const string ImageExtension = ".jpg";
 
@@ -121,6 +130,17 @@ public static class RenderLimits
     return width >= height
       ? (longerSide, Math.Max(1, (int)Math.Round(longerSide * height / width)))
       : (Math.Max(1, (int)Math.Round(longerSide * width / height)), longerSide);
+  }
+
+  /// <summary>The pixels to render a page of this many points at for OCR: <see cref="OcrDpi"/>, or fewer to stay within <see cref="MaxOcrPixels"/>.</summary>
+  /// <exception cref="ArgumentOutOfRangeException">A side is not positive.</exception>
+  public static (int Width, int Height) OcrSize(double widthPoints, double heightPoints)
+  {
+    ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(widthPoints, 0);
+    ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(heightPoints, 0);
+
+    double scale = Math.Min(OcrDpi / 72, Math.Sqrt(MaxOcrPixels / (widthPoints * heightPoints)));
+    return (Math.Max(1, (int)(widthPoints * scale)), Math.Max(1, (int)(heightPoints * scale)));
   }
 
   /// <summary>The size of a page in points for <paramref name="pixels"/> at <paramref name="dpi"/> (or <see cref="DefaultDpi"/> when unknown).</summary>

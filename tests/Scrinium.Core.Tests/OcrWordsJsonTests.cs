@@ -28,6 +28,17 @@ public sealed class OcrWordsJsonTests
     }
   }
 
+  [Theory]
+  [InlineData(20.6)]
+  [InlineData(-3.2)]
+  [InlineData(0)]
+  public void Deserialize_PageWithSkew_KeepsTheSkew(double degrees)
+  {
+    OcrPage read = OcrWordsJson.Deserialize(OcrWordsJson.Serialize(Page with { SkewDegrees = degrees }));
+
+    Assert.Equal(degrees, read.SkewDegrees);
+  }
+
   [Fact]
   public void Serialize_Page_IsGzippedCompactJson()
   {

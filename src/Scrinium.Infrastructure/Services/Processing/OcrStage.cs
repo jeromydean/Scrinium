@@ -17,7 +17,9 @@ namespace Scrinium.Infrastructure.Services.Processing;
 /// one-page PDF (<see cref="RenditionKind.Page"/>) to <see cref="IPageOcr"/>, and keeps the better of OCR and
 /// the text layer (<see cref="OcrPagePlanner.Choose"/>). For a page whose OCR text wins, it keeps the word boxes and
 /// writes them into the page PDF as an invisible text layer (VIEW-2, <see cref="OcrLayeredPages"/>), before the sheets
-/// are attached, so no sheet is ever visible without its layer. Then it marks the file ready, together with its PDF
+/// are attached, so no sheet is ever visible without its layer. A page OCR read poorly
+/// (<see cref="OcrReadQuality.NeedsStraightening"/>: tilted, faint or shadowed) is read a second time from a
+/// straightened copy (<see cref="IPageStraightener"/>, ING-10), and the better read is kept. Then it marks the file ready, together with its PDF
 /// conversion if it has one, so a job reusing the file attaches its sheets only once their text exists.
 /// </summary>
 /// <remarks>
@@ -30,7 +32,7 @@ namespace Scrinium.Infrastructure.Services.Processing;
 /// A page OCR can't read (<c>null</c>, or an <see cref="ExtractionFailedException"/>) is stored as <c>""</c> from
 /// OCR, so the upload succeeds and the page is not tried again. When OCR is down or times out
 /// (<see cref="HttpRequestException"/>, <see cref="TimeoutRejectedException"/>), the stage fails and the pipeline
-/// retries it. The pages of a PDF conversion of an Office or text file are not read by OCR (out of scope for ING-3).
+/// retries it. A second read that OCR answers with an error, or that times out, only loses the second read. The pages of a PDF conversion of an Office or text file are not read by OCR (out of scope for ING-3).
 /// </para>
 /// </remarks>
 public sealed partial class OcrStage
@@ -40,6 +42,7 @@ public sealed partial class OcrStage
   private readonly ISourceFileRepository _sourceFiles;
   private readonly IIngestionJobRepository _jobs;
   private readonly IPageOcr _ocr;
+  private readonly IPageStraightener _straightener;
   private readonly IDocumentSplitter _splitter;
   private readonly IOcrTextLayerWriter _layerWriter;
   private readonly TimeProvider _timeProvider;
@@ -54,6 +57,7 @@ public sealed partial class OcrStage
     ISourceFileRepository sourceFiles,
     IIngestionJobRepository jobs,
     IPageOcr ocr,
+    IPageStraightener straightener,
     IDocumentSplitter splitter,
     IOcrTextLayerWriter layerWriter,
     TimeProvider timeProvider,
@@ -65,6 +69,7 @@ public sealed partial class OcrStage
     ArgumentNullException.ThrowIfNull(sourceFiles);
     ArgumentNullException.ThrowIfNull(jobs);
     ArgumentNullException.ThrowIfNull(ocr);
+    ArgumentNullException.ThrowIfNull(straightener);
     ArgumentNullException.ThrowIfNull(splitter);
     ArgumentNullException.ThrowIfNull(layerWriter);
     ArgumentNullException.ThrowIfNull(timeProvider);
@@ -75,6 +80,7 @@ public sealed partial class OcrStage
     _sourceFiles = sourceFiles;
     _jobs = jobs;
     _ocr = ocr;
+    _straightener = straightener;
     _splitter = splitter;
     _layerWriter = layerWriter;
     _timeProvider = timeProvider;
@@ -100,6 +106,7 @@ public sealed partial class OcrStage
 
     List<PageText> batch = [];
     int recognized = 0;
+    int straightened = 0;
     if (ReferenceEquals(pagesFile, file))
     {
       IReadOnlyList<PageText> stored = await _sourceFiles.GetPageTextsAsync(pagesFile.Id, ct);
@@ -117,6 +124,7 @@ public sealed partial class OcrStage
         {
           // Before the batch's commit, so a page stored as read always has its words and layer; a retry writes them again.
           await OcrLayeredPages.PutOcrAsync(_storage, _layerWriter, pagesFile.Id, sourceIndex, pagePdf, ocrPage, _logger, ct);
+          straightened += ocrPage.SkewDegrees != 0 ? 1 : 0;
         }
 
         batch.Add(chosen);
@@ -161,7 +169,7 @@ public sealed partial class OcrStage
 
       string detail = recognized == 0
         ? "No pages needed OCR"
-        : string.Create(CultureInfo.InvariantCulture, $"Read {recognized} {(recognized == 1 ? "page" : "pages")} by OCR");
+        : string.Create(CultureInfo.InvariantCulture, $"Read {recognized} {(recognized == 1 ? "page" : "pages")} by OCR{(straightened == 0 ? string.Empty : ", " + straightened.ToString(CultureInfo.InvariantCulture) + " straightened")}");
       if (!await _jobs.AdvanceAsync(job.Id, worker, IngestionStage.Ocr, detail, _options.LeaseDuration, ct))
       {
         await transaction.RollbackAsync(CancellationToken.None);
@@ -204,8 +212,16 @@ public sealed partial class OcrStage
       catch (ExtractionFailedException ex)
       {
         LogPageOcrFailed(_logger, ex, sourceIndex + 1, pagesFile.Id.Value);
-        return (pagePdf, null);
+        page = null;
       }
+    }
+
+    if (OcrReadQuality.NeedsStraightening(page)
+      && await RecognizeStraightenedAsync(pagePdf, pagesFile, sourceIndex, ct) is OcrPage straightened
+      && OcrReadQuality.PrefersStraightened(page, straightened))
+    {
+      LogPageStraightened(_logger, sourceIndex + 1, pagesFile.Id.Value, straightened.SkewDegrees);
+      return (pagePdf, straightened);
     }
 
     if (page is null)
@@ -214,6 +230,36 @@ public sealed partial class OcrStage
     }
 
     return (pagePdf, page);
+  }
+
+  // The page read from its straightened copy; null when there is no copy or OCR can't read it. The first read already
+  // succeeded, so an error OCR answers with, or a timeout, must not fail the upload; an unreachable OCR still retries the stage.
+  private async Task<OcrPage?> RecognizeStraightenedAsync(byte[] pagePdf, SourceFile pagesFile, int sourceIndex, CancellationToken ct)
+  {
+    StraightenedPage? copy;
+    using (MemoryStream input = new(pagePdf, writable: false))
+    {
+      copy = await _straightener.StraightenAsync(input, ct);
+    }
+
+    if (copy is null)
+    {
+      return null;
+    }
+
+    using (MemoryStream input = new(copy.Pdf, writable: false))
+    {
+      try
+      {
+        OcrPage? read = await _ocr.RecognizeAsync(input, ct);
+        return read is null ? null : copy.PlaceOnPage(read);
+      }
+      catch (Exception ex) when (ex is ExtractionFailedException or TimeoutRejectedException or HttpRequestException { StatusCode: not null })
+      {
+        LogStraightenedOcrFailed(_logger, ex, sourceIndex + 1, pagesFile.Id.Value);
+        return null;
+      }
+    }
   }
 
   // Renditions are a cache: a missing page PDF is rendered again (and stored again, with its OCR layer if the page has
@@ -254,10 +300,16 @@ public sealed partial class OcrStage
   [LoggerMessage(Level = LogLevel.Information, Message = "Stored the OCR text of {PageCount} page(s) of source file {SourceFileId}; {Remaining} page(s) remain")]
   private static partial void LogBatchCommitted(ILogger logger, int pageCount, Guid sourceFileId, int remaining);
 
+  [LoggerMessage(Level = LogLevel.Information, Message = "Page {PageNumber} of source file {SourceFileId} was read from a straightened copy; its text is tilted {SkewDegrees} degrees")]
+  private static partial void LogPageStraightened(ILogger logger, int pageNumber, Guid sourceFileId, double skewDegrees);
+
+  [LoggerMessage(Level = LogLevel.Warning, Message = "OCR of the straightened copy of page {PageNumber} of source file {SourceFileId} failed; the page keeps its first read")]
+  private static partial void LogStraightenedOcrFailed(ILogger logger, Exception exception, int pageNumber, Guid sourceFileId);
+
   [LoggerMessage(Level = LogLevel.Warning, Message = "OCR could not read page {PageNumber} of source file {SourceFileId}; it is stored without text")]
   private static partial void LogPageUnreadable(ILogger logger, int pageNumber, Guid sourceFileId);
 
-  [LoggerMessage(Level = LogLevel.Warning, Message = "OCR of page {PageNumber} of source file {SourceFileId} failed; it is stored without text")]
+  [LoggerMessage(Level = LogLevel.Warning, Message = "OCR of page {PageNumber} of source file {SourceFileId} failed")]
   private static partial void LogPageOcrFailed(ILogger logger, Exception exception, int pageNumber, Guid sourceFileId);
 
   [LoggerMessage(Level = LogLevel.Information, Message = "The page PDF of page {PageNumber} of source file {SourceFileId} was missing; rendering it again")]

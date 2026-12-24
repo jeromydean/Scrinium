@@ -15,9 +15,15 @@ internal static class SyntheticScans
   private const int Height = 2339;
   private const float FontSize = 44;
   private const float LineHeight = 70;
+  private const float TextLeft = 160;
+  private const float TiltedTextTop = 700;
+  private const float TiltedScale = 0.8f;
 
-  /// <summary>A page with <paramref name="lines"/> drawn in black on white, turned clockwise by <paramref name="rotation"/> degrees (0, 90, 180 or 270).</summary>
-  public static byte[] Page(IReadOnlyList<string> lines, int rotation = 0)
+  /// <summary>
+  /// A page with <paramref name="lines"/> drawn in black on white, turned clockwise by <paramref name="rotation"/> degrees
+  /// (0, 90, 180 or 270) and then counter-clockwise by <paramref name="tilt"/> degrees.
+  /// </summary>
+  public static byte[] Page(IReadOnlyList<string> lines, int rotation = 0, float tilt = 0)
   {
     ArgumentNullException.ThrowIfNull(lines);
     if (rotation is not (0 or 90 or 180 or 270))
@@ -34,18 +40,61 @@ internal static class SyntheticScans
       {
         canvas.Clear(SKColors.White);
         canvas.Translate(bitmap.Width / 2f, bitmap.Height / 2f);
-        canvas.RotateDegrees(rotation);
+        canvas.RotateDegrees(rotation - tilt);
         canvas.Translate(-Width / 2f, -Height / 2f);
         float y = 200;
         foreach (string line in lines)
         {
-          canvas.DrawText(line, 160, y, font, paint);
+          canvas.DrawText(line, TextLeft, y, font, paint);
           y += LineHeight;
         }
       }
 
       return Wrap(bitmap);
     }
+  }
+
+  /// <summary>
+  /// A sheet with <paramref name="lines"/>, a little smaller than the page and turned counter-clockwise by
+  /// <paramref name="degrees"/>, on a dark background as a scanner lid or a rotated picture leaves it (ING-10).
+  /// </summary>
+  public static byte[] Tilted(IReadOnlyList<string> lines, float degrees)
+  {
+    ArgumentNullException.ThrowIfNull(lines);
+    using (SKBitmap bitmap = new(Width, Height))
+    {
+      using (SKCanvas canvas = new(bitmap))
+      using (SKFont font = new(SKTypeface.Default, FontSize))
+      using (SKPaint ink = new() { Color = SKColors.Black, IsAntialias = true })
+      using (SKPaint paper = new() { Color = SKColors.White, IsAntialias = true })
+      {
+        canvas.Clear(new SKColor(1, 38, 82));
+        canvas.Translate(Width / 2f, Height / 2f);
+        canvas.RotateDegrees(-degrees);
+        canvas.Scale(TiltedScale);
+        canvas.Translate(-Width / 2f, -Height / 2f);
+        canvas.DrawRect(0, 0, Width, Height, paper);
+        float y = TiltedTextTop;
+        foreach (string line in lines)
+        {
+          canvas.DrawText(line, TextLeft, y, font, ink);
+          y += LineHeight;
+        }
+      }
+
+      return Wrap(bitmap);
+    }
+  }
+
+  /// <summary>
+  /// Where the first line of a <see cref="Tilted"/> sheet starts (left end of its baseline) before the sheet is turned,
+  /// on an image of the page with the given size.
+  /// </summary>
+  public static SKPoint TiltedTextStart(double imageWidth, double imageHeight)
+  {
+    double x = 0.5 + (((TextLeft / Width) - 0.5) * TiltedScale);
+    double y = 0.5 + (((TiltedTextTop / Height) - 0.5) * TiltedScale);
+    return new SKPoint((float)(x * imageWidth), (float)(y * imageHeight));
   }
 
   /// <summary>A white page with a few specks of dust and no text.</summary>

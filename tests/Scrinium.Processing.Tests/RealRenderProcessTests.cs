@@ -42,6 +42,18 @@ public sealed class RealRenderProcessTests : IDisposable
   }
 
   [Fact]
+  public async Task StraightenAsync_SyntheticPdf_MakesTheCopyInTheChildProcess()
+  {
+    byte[] pdf = SyntheticPdf.CreateDocument([["Synthetic page one", "with a second line of text", "and a third line of text"]]);
+
+    StraightenedPage? copy = await CreateSplitter().StraightenAsync(new MemoryStream(pdf), TestContext.Current.CancellationToken);
+
+    Assert.NotNull(copy);
+    Assert.Equal(0, copy.SkewDegrees, 0.3);
+    Assert.Equal("%PDF"u8.ToArray(), copy.Pdf[..4]);
+  }
+
+  [Fact]
   public async Task RunAsync_MissingOutputDirectory_ExitsWithBadArgumentsAndAnError()
   {
     string request = Path.Combine(_work.FullName, "request.json");

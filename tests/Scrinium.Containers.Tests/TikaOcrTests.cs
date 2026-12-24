@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Scrinium.Core.Ingestion;
 using Scrinium.Infrastructure.Extraction.Tika;
 using Scrinium.Ingestion.Rendering;
+using SkiaSharp;
 
 namespace Scrinium.Containers.Tests;
 
@@ -130,6 +131,102 @@ public sealed class TikaOcrTests
     string text = await ExtractTextLayerAsync(layered, ct);
     AssertHasWords(EnglishWords, text);
     Assert.Contains("quarterly maintenance report", text, StringComparison.OrdinalIgnoreCase);
+  }
+
+  [ContainerFact]
+  public Task PageStraightener_ScanTiltedLeft_IsReadThroughItsCopy() => AssertReadThroughItsCopyAsync(20);
+
+  [ContainerFact]
+  public Task PageStraightener_ScanTiltedRight_IsReadThroughItsCopy() => AssertReadThroughItsCopyAsync(-12);
+
+  [ContainerFact]
+  public Task PageStraightener_ScanOnItsSideAndTilted_IsReadThroughItsCopy() => AssertReadThroughItsCopyAsync(110);
+
+  // The next four check what OcrReadQuality and StraightenedPage take from Tesseract's answer, so that a new Tika image
+  // that reports it differently fails here instead of silently never (or always) reading pages twice.
+  [ContainerFact]
+  public async Task NeedsStraightening_UprightScan_IsFalse()
+  {
+    OcrPage? page = await RecognizePageAsync(SyntheticScans.Page(EnglishLines), TestContext.Current.CancellationToken);
+
+    Assert.False(OcrReadQuality.NeedsStraightening(page));
+  }
+
+  [ContainerFact]
+  public async Task RecognizeAsync_ScanTiltedSlightly_ReportsTheSlopeOfItsLines()
+  {
+    OcrPage? page = await RecognizePageAsync(SyntheticScans.Page(EnglishLines, tilt: 4), TestContext.Current.CancellationToken);
+
+    Assert.NotNull(page);
+    Assert.NotEmpty(page.Lines);
+    Assert.All(page.Lines, l => Assert.InRange(Math.Atan(Math.Abs(l.BaselineSlope)) * 180 / Math.PI, 3, 5));
+    Assert.True(OcrReadQuality.NeedsStraightening(page));
+  }
+
+  [ContainerFact]
+  public async Task RecognizeAsync_ScanTurnedSideways_ReportsSidewaysLines()
+  {
+    OcrPage? page = await RecognizePageAsync(SyntheticScans.Page(EnglishLines, 90), TestContext.Current.CancellationToken);
+
+    Assert.NotNull(page);
+    Assert.NotEmpty(page.Lines);
+    Assert.All(page.Lines, l => Assert.True(l.TextAngle is 90 or 270, $"The text angle is {l.TextAngle}."));
+    Assert.True(OcrReadQuality.NeedsStraightening(page));
+  }
+
+  [ContainerFact]
+  public async Task PlaceOnPage_ScanTiltedLeft_PutsTheFirstWordWhereItWasDrawn()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    StraightenedPage copy = Straighten(SyntheticScans.Tilted(EnglishLines, 20));
+    OcrPage? read = await RecognizePageAsync(copy.Pdf, ct);
+    Assert.NotNull(read);
+
+    OcrPage page = copy.PlaceOnPage(read);
+
+    Assert.InRange(page.SkewDegrees, 19.5, 20.5);
+    OcrWord word = page.Lines.SelectMany(l => l.Words).First(w => w.Text.Equals("Scrinium", StringComparison.OrdinalIgnoreCase));
+    SKPoint start = SyntheticScans.TiltedTextStart(page.Width, page.Height);
+    Assert.InRange(word.Box.Left, start.X - 15, start.X + 15); // 15 pixels at 300 DPI are 1.3 mm.
+    Assert.InRange(word.Box.Bottom, start.Y - 15, start.Y + 15);
+  }
+
+  // ING-10: on the straightened copy Tesseract finds every word, and they go back onto the scan. What it reads on the
+  // tilted scan itself isn't asserted: a newer Tesseract may read more there, and the copy must still win.
+  private async Task AssertReadThroughItsCopyAsync(float degrees)
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    byte[] scan = SyntheticScans.Tilted(EnglishLines, degrees);
+    OcrPage? asUploaded = await RecognizePageAsync(scan, ct);
+    Assert.True(OcrReadQuality.NeedsStraightening(asUploaded));
+
+    StraightenedPage copy = Straighten(scan);
+    OcrPage? read = await RecognizePageAsync(copy.Pdf, ct);
+
+    Assert.NotNull(read);
+    Assert.InRange(read.Width, copy.ImageWidth - 2, copy.ImageWidth + 2); // The copy's PDF renders pixel for pixel.
+    OcrPage page = copy.PlaceOnPage(read);
+    AssertHasWords(EnglishWords, page.Text);
+    Assert.True(OcrReadQuality.PrefersStraightened(asUploaded, page));
+    byte[] layered = OcrTextLayer.Apply(scan, page);
+    // PDFBox starts new lines inside tilted text ("Scri\nnium"), so only the letters and their order are compared.
+    string layer = await ExtractTextLayerAsync(layered, ct);
+    AssertHasWords(EnglishWords, string.Concat(layer.Where(c => !char.IsWhiteSpace(c))));
+  }
+
+  private static StraightenedPage Straighten(byte[] pagePdf)
+  {
+    DirectoryInfo output = Directory.CreateTempSubdirectory("scrinium-straighten-");
+    try
+    {
+      StraightenedPageFile? file = PageStraightener.Run(pagePdf, output.FullName).Straightened;
+      Assert.NotNull(file);
+      return new StraightenedPage(File.ReadAllBytes(Path.Combine(output.FullName, file.File)), file.SkewDegrees, file.ImageWidth, file.ImageHeight, file.PageWidth, file.PageHeight);
+    }
+    finally
+    {
+      output.Delete(recursive: true);
+    }
   }
 
   private static void AssertHasWords(IEnumerable<string> words, string? text)

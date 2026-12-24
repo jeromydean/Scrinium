@@ -18,7 +18,9 @@ namespace Scrinium.Ingestion.Rendering;
 /// <b>Mapping.</b> hOCR pixels are on the page as Tika rendered it: rotated by <c>/Rotate</c> and cropped to the crop
 /// box. A pixel maps to the displayed page by the displayed width (points) over the hOCR page width (pixels), then into
 /// user space by a rotation of <c>/Rotate</c> degrees counter-clockwise around the crop box corner that is displayed
-/// bottom-left. Each word's text matrix turns by <c>/Rotate</c> plus its line's <c>textangle</c>.
+/// bottom-left. Each word's text matrix turns by <c>/Rotate</c> plus its line's <c>textangle</c>. On a tilted page
+/// (<see cref="OcrPage.SkewDegrees"/>, ING-10) the pixel is first turned by the skew around the image's center, and the
+/// matrix by the skew too, so the text runs along the tilted words.
 /// </para>
 /// <para>
 /// <b>Font.</b> Tesseract's glyphless font, as Tesseract's own PDF renderer uses it: Type0 with Identity-H, every glyph
@@ -199,7 +201,7 @@ public static class OcrTextLayer
     double scaling = 100 * length / (codes.Length / 2 * GlyphWidth * fontSize);
 
     (double x, double y) = geometry.ToUser(startX, startY);
-    double angle = (line.TextAngle + geometry.Rotation) * Math.PI / 180;
+    double angle = (line.TextAngle + geometry.Rotation + geometry.Skew) * Math.PI / 180;
     double cos = Math.Round(Math.Cos(angle), 6);
     double sin = Math.Round(Math.Sin(angle), 6);
     content
@@ -302,7 +304,7 @@ public static class OcrTextLayer
   }
 
   // Where hOCR pixels land in user space: the displayed page, then /Rotate around the displayed bottom-left corner.
-  private sealed record PageGeometry(double ScaleX, double ScaleY, double DisplayedHeight, double OriginX, double OriginY, int Rotation)
+  private sealed record PageGeometry(double ScaleX, double ScaleY, double DisplayedHeight, double OriginX, double OriginY, int Rotation, double Skew, double CenterX, double CenterY)
   {
     public static PageGeometry Of(PdfPage page, OcrPage ocr)
     {
@@ -326,13 +328,16 @@ public static class OcrTextLayer
         270 => (crop.X1, crop.Y2),
         _ => (crop.X1, crop.Y1),
       };
-      return new PageGeometry(displayedWidth / ocr.Width, displayedHeight / ocr.Height, displayedHeight, originX, originY, rotation);
+      return new PageGeometry(displayedWidth / ocr.Width, displayedHeight / ocr.Height, displayedHeight, originX, originY, rotation, ocr.SkewDegrees, ocr.Width / 2.0, ocr.Height / 2.0);
     }
 
     public (double X, double Y) ToUser(double pixelX, double pixelY)
     {
-      double x = pixelX * ScaleX;
-      double y = DisplayedHeight - (pixelY * ScaleY);
+      (double skewSin, double skewCos) = Math.SinCos(Skew * Math.PI / 180);
+      double fromCenterX = pixelX - CenterX;
+      double fromCenterY = pixelY - CenterY;
+      double x = (CenterX + (fromCenterX * skewCos) + (fromCenterY * skewSin)) * ScaleX;
+      double y = DisplayedHeight - ((CenterY - (fromCenterX * skewSin) + (fromCenterY * skewCos)) * ScaleY);
       double angle = Rotation * Math.PI / 180;
       double cos = Math.Round(Math.Cos(angle));
       double sin = Math.Round(Math.Sin(angle));

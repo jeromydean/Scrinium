@@ -11,7 +11,11 @@ namespace Scrinium.Ingestion.Rendering;
 /// <param name="FileName">The uploaded file's name, for messages.</param>
 /// <param name="SourceIndexes">The 0-based pages to render, or <c>null</c> for every page.</param>
 /// <param name="Kinds">The kinds to render, as <see cref="RenditionKeys.KindNames"/>.</param>
-public sealed record RenderJob(string SourcePath, string FileName, IReadOnlyList<int>? SourceIndexes, IReadOnlyList<string> Kinds)
+/// <param name="Straighten">
+/// <c>true</c> to make a straightened copy of a one-page PDF for OCR (ING-10) instead of renditions. It is not a
+/// <see cref="RenditionKind"/>, because those can be asked for through the API and are stored.
+/// </param>
+public sealed record RenderJob(string SourcePath, string FileName, IReadOnlyList<int>? SourceIndexes, IReadOnlyList<string> Kinds, bool Straighten = false)
 {
   private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -23,6 +27,14 @@ public sealed record RenderJob(string SourcePath, string FileName, IReadOnlyList
     ArgumentNullException.ThrowIfNull(fileName);
     ArgumentNullException.ThrowIfNull(request);
     return new RenderJob(sourcePath, fileName, request.SourceIndexes, request.Kinds.Select(KindName).ToList());
+  }
+
+  /// <summary>Makes the job that straightens a one-page PDF.</summary>
+  /// <exception cref="ArgumentException"><paramref name="sourcePath"/> is blank.</exception>
+  public static RenderJob ForStraightening(string sourcePath)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+    return new RenderJob(sourcePath, string.Empty, null, [], Straighten: true);
   }
 
   /// <summary>The request this job describes.</summary>

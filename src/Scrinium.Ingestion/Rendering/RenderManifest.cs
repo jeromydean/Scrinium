@@ -10,7 +10,8 @@ namespace Scrinium.Ingestion.Rendering;
 /// <param name="Reason">For a rejection, the message for the uploader; otherwise <c>null</c>.</param>
 /// <param name="PageCount">The number of pages or frames; 0 for a rejection.</param>
 /// <param name="Pages">The rendered pages in ascending order; empty for a rejection.</param>
-public sealed record RenderManifest(string Status, string? Reason, int PageCount, IReadOnlyList<RenderedPageFiles> Pages)
+/// <param name="Straightened">For a <see cref="RenderJob.Straighten"/> job, the copy made; <c>null</c> when the page has no text lines.</param>
+public sealed record RenderManifest(string Status, string? Reason, int PageCount, IReadOnlyList<RenderedPageFiles> Pages, StraightenedPageFile? Straightened = null)
 {
   /// <summary>The status of a file that was rendered.</summary>
   public const string Rendered = "rendered";

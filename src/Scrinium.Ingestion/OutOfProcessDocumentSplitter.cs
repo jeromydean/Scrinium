@@ -16,7 +16,11 @@ namespace Scrinium.Ingestion;
 /// <see cref="RenderFailedException"/>, so the stage is retried. The directory is deleted when the
 /// returned <see cref="RenderedPages"/> is disposed.
 /// </summary>
-public sealed partial class OutOfProcessDocumentSplitter : IDocumentSplitter
+/// <remarks>
+/// It also makes the straightened copies OCR reads (ING-10), because that renders an untrusted page with PDFium too.
+/// Such a copy is an extra: when it can't be made, that is logged and the page keeps what OCR read without it.
+/// </remarks>
+public sealed partial class OutOfProcessDocumentSplitter : IDocumentSplitter, IPageStraightener
 {
   /// <summary>The source file's name in the work directory.</summary>
   public const string SourceFileName = "source";
@@ -60,36 +64,44 @@ public sealed partial class OutOfProcessDocumentSplitter : IDocumentSplitter
     TemporaryDirectory work = TemporaryDirectory.Create(_logger);
     try
     {
-      string sourcePath = Path.Combine(work.Path, SourceFileName);
-      using (FileStream source = new(sourcePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
-      {
-        await fileStream.CopyToAsync(source, ct);
-      }
-
-      string requestPath = Path.Combine(work.Path, RequestFileName);
-      await File.WriteAllTextAsync(requestPath, RenderJob.For(sourcePath, fileName, request).ToJson(), ct);
-      string outputDirectory = Directory.CreateDirectory(Path.Combine(work.Path, OutputDirectoryName)).FullName;
-
-      RenderProcessResult result = await RunAsync(requestPath, outputDirectory, ct);
-      switch (result.ExitCode)
-      {
-        case RenderExitCodes.Rendered:
-          return Rendered(ReadManifest(outputDirectory), outputDirectory, work);
-        case RenderExitCodes.Rejected:
-          throw new IngestionRejectedException(ReadManifest(outputDirectory).Reason ?? RenderLimits.DamagedPdfMessage);
-        default:
-          LogRenderFailed(_logger, fileName, result.ExitCode, result.StandardError);
-          throw new RenderFailedException(string.Format(
-            CultureInfo.InvariantCulture,
-            "The renderer exited with code {0}: {1}",
-            result.ExitCode,
-            Tail(result.StandardError)));
-      }
+      (RenderManifest manifest, string outputDirectory) = await RunJobAsync(work, fileStream, fileName, path => RenderJob.For(path, fileName, request), ct);
+      return Rendered(manifest, outputDirectory, work);
     }
     catch
     {
       work.Dispose();
       throw;
+    }
+  }
+
+  /// <inheritdoc />
+  public async Task<StraightenedPage?> StraightenAsync(Stream page, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(page);
+
+    using (TemporaryDirectory work = TemporaryDirectory.Create(_logger))
+    {
+      try
+      {
+        (RenderManifest manifest, string outputDirectory) = await RunJobAsync(work, page, "page.pdf", RenderJob.ForStraightening, ct);
+        if (manifest.Straightened is not StraightenedPageFile copy)
+        {
+          return null;
+        }
+
+        if (!double.IsFinite(copy.SkewDegrees) || copy.ImageWidth < 1 || copy.ImageHeight < 1 || copy.PageWidth < 1 || copy.PageHeight < 1)
+        {
+          throw new RenderFailedException("The renderer's manifest has a straightened page without a size.");
+        }
+
+        byte[] pdf = await File.ReadAllBytesAsync(OutputPath(outputDirectory, copy.File), ct);
+        return new StraightenedPage(pdf, copy.SkewDegrees, copy.ImageWidth, copy.ImageHeight, copy.PageWidth, copy.PageHeight);
+      }
+      catch (Exception ex) when (ex is RenderFailedException or IngestionRejectedException)
+      {
+        LogStraightenFailed(_logger, ex);
+        return null;
+      }
     }
   }
 
@@ -99,6 +111,41 @@ public sealed partial class OutOfProcessDocumentSplitter : IDocumentSplitter
     && name == Path.GetFileName(name)
     && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
     && name is not ("." or "..");
+
+  // Writes the source and the job into the work directory, runs the child, and returns the manifest of a job that succeeded.
+  private async Task<(RenderManifest Manifest, string OutputDirectory)> RunJobAsync(
+    TemporaryDirectory work,
+    Stream content,
+    string fileName,
+    Func<string, RenderJob> createJob,
+    CancellationToken ct)
+  {
+    string sourcePath = Path.Combine(work.Path, SourceFileName);
+    using (FileStream source = new(sourcePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
+    {
+      await content.CopyToAsync(source, ct);
+    }
+
+    string requestPath = Path.Combine(work.Path, RequestFileName);
+    await File.WriteAllTextAsync(requestPath, createJob(sourcePath).ToJson(), ct);
+    string outputDirectory = Directory.CreateDirectory(Path.Combine(work.Path, OutputDirectoryName)).FullName;
+
+    RenderProcessResult result = await RunAsync(requestPath, outputDirectory, ct);
+    switch (result.ExitCode)
+    {
+      case RenderExitCodes.Rendered:
+        return (ReadManifest(outputDirectory), outputDirectory);
+      case RenderExitCodes.Rejected:
+        throw new IngestionRejectedException(ReadManifest(outputDirectory).Reason ?? RenderLimits.DamagedPdfMessage);
+      default:
+        LogRenderFailed(_logger, fileName, result.ExitCode, result.StandardError);
+        throw new RenderFailedException(string.Format(
+          CultureInfo.InvariantCulture,
+          "The renderer exited with code {0}: {1}",
+          result.ExitCode,
+          Tail(result.StandardError)));
+    }
+  }
 
   private async Task<RenderProcessResult> RunAsync(string requestPath, string outputDirectory, CancellationToken ct)
   {
@@ -165,13 +212,18 @@ public sealed partial class OutOfProcessDocumentSplitter : IDocumentSplitter
       return null;
     }
 
-    string path = Path.Combine(outputDirectory, name);
-    if (!IsPlainFileName(name) || !File.Exists(path))
+    string path = OutputPath(outputDirectory, name);
+    return _ => Task.FromResult<Stream>(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous));
+  }
+
+  private static string OutputPath(string outputDirectory, string? name)
+  {
+    if (!IsPlainFileName(name) || name is null || !File.Exists(Path.Combine(outputDirectory, name)))
     {
       throw new RenderFailedException("The renderer's manifest names a file it did not write: " + name);
     }
 
-    return _ => Task.FromResult<Stream>(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous));
+    return Path.Combine(outputDirectory, name);
   }
 
   private static string Tail(string text)
@@ -183,6 +235,9 @@ public sealed partial class OutOfProcessDocumentSplitter : IDocumentSplitter
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "Rendering {FileName} failed with exit code {ExitCode}: {Error}")]
   private static partial void LogRenderFailed(ILogger logger, string fileName, int exitCode, string error);
+
+  [LoggerMessage(Level = LogLevel.Warning, Message = "A page could not be straightened for OCR; it keeps what OCR read without that")]
+  private static partial void LogStraightenFailed(ILogger logger, Exception exception);
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "The renderer took longer than {Timeout}; it was killed")]
   private static partial void LogRenderTimedOut(ILogger logger, TimeSpan timeout);

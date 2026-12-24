@@ -89,6 +89,9 @@ public sealed class IngestionHarness : IDisposable
   /// <summary>The fake OCR the pipeline uses unless another is given.</summary>
   public FakePageOcr Ocr { get; } = new();
 
+  /// <summary>The fake straightener the pipeline uses (ING-10); it makes no copy unless a test gives it one.</summary>
+  public FakePageStraightener Straightener { get; } = new();
+
   /// <summary>The fake OCR text layer writer the pipeline uses (VIEW-2).</summary>
   public FakeOcrTextLayerWriter LayerWriter { get; } = new();
 
@@ -122,7 +125,7 @@ public sealed class IngestionHarness : IDisposable
       new ConvertStage(Db, blobs, sourceFiles, jobs, preparer ?? new PassThroughConversionInputPreparer(), converter ?? Converter, Ids, options, NullLogger<ConvertStage>.Instance),
       new SplitStage(Db, blobs, sourceFiles, jobs, pageSplitter, options),
       new ExtractStage(Db, blobs, sourceFiles, jobs, extractor ?? new MockFileMetadataExtractor(), pageTextExtractor ?? PageTexts, options, NullLogger<ExtractStage>.Instance),
-      new OcrStage(Db, blobs, sourceFiles, jobs, ocr ?? Ocr, pageSplitter, LayerWriter, Time, options, NullLogger<OcrStage>.Instance),
+      new OcrStage(Db, blobs, sourceFiles, jobs, ocr ?? Ocr, Straightener, pageSplitter, LayerWriter, Time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(Db, sourceFiles, bundles, sheets, outbox, jobs, Ids, new FixedRequestOrigin(TestActors.System), Time, options),
       Time,
       options,

@@ -1,8 +1,6 @@
 # Skewed scans get no OCR text
 
-Investigation of 2026-12-22. **Status:** findings and a proposed design; nothing is implemented. **PLAN item:** **ING-10** "Deskew pages before OCR" under "3. Ingestion" (added 2026-12-23). The decisions the user has to make before the work starts are listed under "Decisions for the user".
-
-A future session implementing this should read this whole file, then write `docs/tasks/ING-10.md` from `docs/TASK_TEMPLATE.md` and stop for review, as AGENTS.md "Plan tracking" says.
+Investigation of 2026-12-22. **Status:** built 2026-12-24 as **ING-10** ([spec](tasks/ING-10.md), [measurements](benchmarks/ING-10.md)). Kept as the record of the investigation. The spec changed parts of the design below (OCR first, a local threshold, any angle, a PDF instead of a PNG); where they differ, the spec holds.
 
 ## Summary
 
@@ -214,7 +212,7 @@ Follow AGENTS.md "Copy these files". In outline:
 
 ## Decisions for the user
 
-Decide these before the spec is written:
+Decided 2026-12-24; the answers are in the [spec](tasks/ING-10.md). The questions were:
 
 1. **What the viewer shows: option B or C?** B (recommended) keeps the page as uploaded and tilts the text layer. C stores and shows a straightened, cleaned page image instead. B can come first, with C added later as an option.
 2. **The PLAN item.** Add "ING-10 Deskew pages before OCR" under "3. Ingestion", and decide its priority against the POC slices.

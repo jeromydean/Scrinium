@@ -26,6 +26,15 @@ public class RenderJobTests
   }
 
   [Fact]
+  public void ToJsonFromJson_StraighteningJob_KeepsTheFlag()
+  {
+    RenderJob job = RenderJob.FromJson(RenderJob.ForStraightening("source").ToJson());
+
+    Assert.Equal(("source", true), (job.SourcePath, job.Straighten));
+    Assert.False(RenderJob.FromJson(RenderJob.For("source", "a.pdf", RenderRequest.AtUpload).ToJson()).Straighten);
+  }
+
+  [Fact]
   public void ToJson_Kinds_AreWrittenByName()
   {
     string json = RenderJob.For("source", "a.pdf", new RenderRequest(null, [RenditionKind.Page])).ToJson();

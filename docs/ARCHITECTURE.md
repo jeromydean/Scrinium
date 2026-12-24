@@ -15,7 +15,7 @@ Scrinium is a document management system for desktop (Avalonia) and web (WASM) c
 - **Search:** OpenSearch (read-only projection of PostgreSQL; replaced Apache Solr in SEARCH-14)
 - **Identity:** Keycloak (OIDC; local dev realm in `docker/keycloak/import`)
 - **Extraction:** Apache Tika (`tika-server` container, `apache/tika:4.3.0-full`; 4.x since OPS-6) for file metadata and each PDF page's existing text, in the processing worker's Extract stage (ING-5)
-- **OCR:** Tesseract 5.5 through Tika's `ocr` preset (same `tika` container), in the processing worker's Ocr stage (ING-3), for pages without a usable text layer
+- **OCR:** Tesseract 5.5 through Tika's `ocr` preset (same `tika` container), in the processing worker's Ocr stage (ING-3), for pages without a usable text layer; pages it reads poorly are read again from a straightened copy (ING-10)
 
 ## Glossary
 
@@ -173,6 +173,7 @@ Decided with the user; not built yet. Findings, alternatives and the full decisi
 | **Web client technology deferred** (D16) | Avalonia in the browser draws to a canvas, which weakens accessibility and browser integration. Decide before LATER-3; keep view models free of Avalonia. | LATER-3 |
 | **Rendering libraries: PDFium (`PDFtoImage`), `PDFsharp`, `SkiaSharp` + `BitMiracle.LibTiff.NET`** (decided 2026-12-20) | Permissive licenses only (MuPDF, Ghostscript, iText are AGPL; QuestPDF and ImageSharp need paid licenses for many commercial uses). PDFium is Chrome's engine; PDFsharp cuts pages, wraps images losslessly and joins bundles; Skia can't read TIFF, so LibTiff.NET adds it. Used in the processing worker only (in `Scrinium.Ingestion`, run in the `render` child process), never the API. Built in ING-1. | ING-1, ASM-2 |
 | **OCR: Tesseract through Tika** (decided 2026-12-20) | One service for metadata, existing text and OCR, no extra package; text per page. Speed and quality checked in the ING-3 spike (`docs/benchmarks/ING-3.md`). Built 2026-12-21: the Ocr stage between Extract and Attach. | ING-3 (done) |
+| **Crooked or faint scans: a second OCR read from a straightened copy** (decided with the user 2026-12-24) | Tesseract reads almost nothing from about 8° of tilt, or from gray text on a dark background. Only pages it read poorly are straightened, so good scans cost nothing extra. The viewer keeps showing the page as uploaded, and the invisible text layer is tilted to match (extends VIEW-2: the stored words carry the page's skew). Our own code on SkiaSharp, in the `render` child process; Tika's `applyRotation` doesn't report its angle, so its words can't be placed on the page. Measured in `docs/benchmarks/ING-10.md`. | ING-10 (done) |
 | **Observability through OpenTelemetry** (decided 2026-12-20) | Vendor-neutral OTLP export, so each customer chooses its own backend. | OPS-3 |
 | **Group tokens use stable ids** (D20) | Names break on renames. Where membership comes from (JWT claims or a cached server-side lookup) sits behind one interface, so switching changes no stored data. Settled 2026-12-22 by the access design: groups are internal principals keyed on (issuer, group id); membership comes from claims now, SCIM before the first real deployment (SEC-7), an adapter only where needed (from ARCH-4's identity review; SEC-10 closed 2026-12-23). | SEC-3 |
 

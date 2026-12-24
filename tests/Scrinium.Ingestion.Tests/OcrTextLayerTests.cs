@@ -52,6 +52,23 @@ public sealed class OcrTextLayerTests
     AssertMatrix(Words(layered)[0], a, b, c, d, x, y);
   }
 
+  [Theory]
+  [InlineData(0, 20, 0.93969, 0.34202, -13.785, 590.433)]
+  [InlineData(0, -20, 0.93969, -0.34202, 186.009, 750.498)]
+  [InlineData(90, -20, 0.34202, 0.93969, 5.293, 160.655)]
+  public void Apply_TiltedPage_TurnsTheWordByTheSkewAroundThePagesCenter(int rotate, double skew, double cos, double sin, double x, double y)
+  {
+    // The word starts at (300, 433) px of the upright text. Turned by the skew around the image's center, that point
+    // is where the word starts on the page as displayed; /Rotate then applies as on any page.
+    byte[] pdf = PagePdf(612, 792, rotate: rotate);
+    bool landscape = rotate is 90 or 270;
+    OcrPage page = new(landscape ? Height : Width, landscape ? Width : Height, [InvoiceLine], skew);
+
+    byte[] layered = OcrTextLayer.Apply(pdf, page);
+
+    AssertMatrix(Words(layered)[0], cos, sin, -sin, cos, x, y);
+  }
+
   [Fact]
   public void Apply_OffsetCropBox_MapsOntoTheCropBox()
   {

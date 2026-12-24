@@ -304,7 +304,7 @@ public sealed class DocumentIngestionTests
       new SplitStage(context, _storage, sourceFiles, jobs, new TwoPageSplitter(), options),
       new ExtractStage(context, _storage, sourceFiles, jobs, new MockFileMetadataExtractor(), new TwoPageTextExtractor(), options, NullLogger<ExtractStage>.Instance),
       // OCR is TikaOcrTests' job; here it reads nothing, so a sparse text layer is kept.
-      new OcrStage(context, _storage, sourceFiles, jobs, NoOcrText(), new TwoPageSplitter(), new OcrTextLayerWriter(), _time, options, NullLogger<OcrStage>.Instance),
+      new OcrStage(context, _storage, sourceFiles, jobs, NoOcrText(), new Mock<IPageStraightener>().Object, new TwoPageSplitter(), new OcrTextLayerWriter(), _time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, new FixedRequestOrigin(TestActors.System), _time, options),
       _time,
       options,

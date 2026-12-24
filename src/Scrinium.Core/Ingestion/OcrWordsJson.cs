@@ -6,7 +6,8 @@ namespace Scrinium.Core.Ingestion;
 /// <summary>
 /// Writes and reads the stored form of an <see cref="OcrPage"/> (VIEW-2): compact, gzipped JSON, about 3–6 KB for a
 /// dense page (<c>docs/benchmarks/VIEW-2.md</c>). Shape:
-/// <c>{"w":2550,"h":3300,"l":[{"b":[l,t,r,b],"s":0,"o":-7,"x":40,"a":0,"w":[["word",l,t,r,b,96],…]},…]}</c>.
+/// <c>{"w":2550,"h":3300,"l":[{"b":[l,t,r,b],"s":0,"o":-7,"x":40,"a":0,"w":[["word",l,t,r,b,96],…]},…]}</c>,
+/// with the skew after the height (<c>"k":20.6</c>) when the page is tilted (ING-10).
 /// </summary>
 public static class OcrWordsJson
 {
@@ -27,6 +28,11 @@ public static class OcrWordsJson
         json.WriteStartObject();
         json.WriteNumber("w", page.Width);
         json.WriteNumber("h", page.Height);
+        if (page.SkewDegrees != 0)
+        {
+          json.WriteNumber("k", page.SkewDegrees);
+        }
+
         json.WriteStartArray("l");
         foreach (OcrLine line in page.Lines)
         {
@@ -92,7 +98,8 @@ public static class OcrWordsJson
             words));
         }
 
-        return new OcrPage(root.GetProperty("w").GetInt32(), root.GetProperty("h").GetInt32(), lines);
+        double skew = root.TryGetProperty("k", out JsonElement k) ? k.GetDouble() : 0;
+        return new OcrPage(root.GetProperty("w").GetInt32(), root.GetProperty("h").GetInt32(), lines, skew);
       }
     }
     catch (Exception ex) when (ex is JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)

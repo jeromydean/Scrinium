@@ -75,6 +75,20 @@ public sealed class SyntheticScanTests
   }
 
   [Fact]
+  public void TiltedPng_RunId_IsAnA4PictureWithDarkCorners()
+  {
+    byte[] png = SyntheticScan.TiltedPng(RunId);
+
+    Assert.Equal(SyntheticScan.Dpi, ImageHeader.ReadPng(png).DpiX ?? 0, 0.1);
+    using (SKBitmap bitmap = SKBitmap.Decode(png))
+    {
+      Assert.Equal((SyntheticScan.Width, SyntheticScan.Height), (bitmap.Width, bitmap.Height));
+      Assert.Equal(new SKColor(1, 38, 82), bitmap.GetPixel(5, 5));
+      Assert.Equal(SKColors.White, bitmap.GetPixel(SyntheticScan.Width / 2, SyntheticScan.Height / 2));
+    }
+  }
+
+  [Fact]
   public void WithResolution_NotAPng_ThrowsArgumentException()
   {
     Assert.Throws<ArgumentException>(() => SyntheticScan.WithResolution(new byte[40], 200));

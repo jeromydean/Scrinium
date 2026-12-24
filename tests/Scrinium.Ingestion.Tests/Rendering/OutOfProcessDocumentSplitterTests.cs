@@ -165,6 +165,68 @@ public class OutOfProcessDocumentSplitterTests
     }
   }
 
+  [Fact]
+  public async Task StraightenAsync_TiltedPage_ReturnsTheCopyAndDeletesTheWorkDirectory()
+  {
+    ScriptedRenderRunner runner = new();
+
+    StraightenedPage? copy = await StraightenAsync(runner, TextImages.Pdf(TextImages.Page(15)));
+
+    Assert.NotNull(copy);
+    Assert.Equal(15, copy.SkewDegrees, 0.3);
+    Assert.Equal("%PDF"u8.ToArray(), copy.Pdf[..4]);
+    Assert.True(copy.ImageWidth > copy.PageWidth);
+    Assert.False(Directory.Exists(Path.GetDirectoryName(runner.OutputDirectories.Single())));
+  }
+
+  [Fact]
+  public async Task StraightenAsync_BlankPage_ReturnsNull()
+  {
+    Assert.Null(await StraightenAsync(new ScriptedRenderRunner(), TextImages.Pdf(TextImages.Flat(800, 1000, 255))));
+  }
+
+  [Fact]
+  public async Task StraightenAsync_Rejected_ReturnsNull()
+  {
+    Assert.Null(await StraightenAsync(new ScriptedRenderRunner(), "not a document"u8.ToArray()));
+  }
+
+  [Fact]
+  public async Task StraightenAsync_RendererCrashes_ReturnsNullAndDeletesTheWorkDirectory()
+  {
+    ScriptedRenderRunner runner = new((_, _, _) => Task.FromResult(new RenderProcessResult(-1073741819, "PDFium crashed")));
+
+    Assert.Null(await StraightenAsync(runner, TestFiles.Pdf(1)));
+    Assert.False(Directory.Exists(Path.GetDirectoryName(runner.OutputDirectories.Single())));
+  }
+
+  [Theory]
+  [InlineData("../outside.pdf", 10)]
+  [InlineData("missing.pdf", 10)]
+  [InlineData("copy.pdf", 0)]
+  public async Task StraightenAsync_ManifestCannotBeTrusted_ReturnsNull(string file, int imageWidth)
+  {
+    RenderManifest manifest = new(RenderManifest.Rendered, null, 1, [], new StraightenedPageFile(file, 5, imageWidth, 10, 10, 10));
+
+    Assert.Null(await StraightenAsync(ScriptedRenderRunner.Writing(manifest, RenderExitCodes.Rendered, "copy.pdf"), TestFiles.Pdf(1)));
+  }
+
+  [Fact]
+  public async Task StraightenAsync_CallerCancels_ThrowsOperationCanceled()
+  {
+    using (CancellationTokenSource cancel = new())
+    {
+      ScriptedRenderRunner runner = new(async (_, _, ct) =>
+      {
+        await cancel.CancelAsync();
+        ct.ThrowIfCancellationRequested();
+        return new RenderProcessResult(RenderExitCodes.Rendered, string.Empty);
+      });
+
+      await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateSplitter(runner).StraightenAsync(new MemoryStream(TestFiles.Pdf(1)), cancel.Token));
+    }
+  }
+
   [Theory]
   [InlineData("0-thumbnail.jpg", true)]
   [InlineData("manifest.json", true)]
@@ -182,6 +244,9 @@ public class OutOfProcessDocumentSplitterTests
 
   private Task<RenderedPages> RenderAsync(ScriptedRenderRunner runner, byte[] file, RenderRequest request) =>
     CreateSplitter(runner).RenderAsync(new MemoryStream(file), "Synthetic.pdf", request, TestContext.Current.CancellationToken);
+
+  private Task<StraightenedPage?> StraightenAsync(ScriptedRenderRunner runner, byte[] page) =>
+    CreateSplitter(runner).StraightenAsync(new MemoryStream(page), TestContext.Current.CancellationToken);
 
   private OutOfProcessDocumentSplitter CreateSplitter(IRenderProcessRunner runner) =>
     new(runner, Options.Create(new RenderProcessOptions { Timeout = Timeout }), _time, NullLogger<OutOfProcessDocumentSplitter>.Instance);
