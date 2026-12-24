@@ -398,7 +398,7 @@ public class OpenSearchFacetsQueryTests
     RecordingHttpMessageHandler handler = new("{}");
     using (HttpClient client = new(handler) { BaseAddress = new Uri("http://opensearch.test/") })
     {
-      OpenSearchSearchService service = new(client, "scrinium");
+      OpenSearchSearchService service = TestSearchService.Create(client, "scrinium");
 
       SheetFacetResult result = await service.GetFacetsAsync(Request(), [], TestContext.Current.CancellationToken);
 
@@ -414,7 +414,7 @@ public class OpenSearchFacetsQueryTests
     RecordingHttpMessageHandler handler = new("""{"took":4,"aggregations":{"file_types":{"values":{"buckets":[{"key":"image/png","bundles":{"value":2}}]}}}}""");
     using (HttpClient client = new(handler) { BaseAddress = new Uri("http://opensearch.test/") })
     {
-      OpenSearchSearchService service = new(client, "scrinium");
+      OpenSearchSearchService service = TestSearchService.Create(client, "scrinium");
 
       SheetFacetResult result = await service.GetFacetsAsync(Request(), Tokens, TestContext.Current.CancellationToken);
 

@@ -1,6 +1,9 @@
+using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Search;
 using Scrinium.Infrastructure.Http;
 
 namespace Scrinium.Infrastructure.Search.OpenSearch;
@@ -12,7 +15,8 @@ public static class OpenSearchServiceCollectionExtensions
   /// Registers <see cref="ISearchService"/>, <see cref="ISearchIndexAdmin"/>, <see cref="ISearchClusterReader"/> (and, with <paramref name="withIndexInitializer"/>,
   /// <see cref="ISearchSchemaInitializer"/>) as typed clients of the node in <see cref="OpenSearchOptions"/>,
   /// read from <paramref name="configuration"/>'s <see cref="OpenSearchOptions.SectionName"/> section,
-  /// with the standard resilience of <see cref="HttpResilience.SearchSection"/>.
+  /// with the standard resilience of <see cref="HttpResilience.SearchSection"/>. Also registers the one
+  /// <see cref="SearchActivity"/> the searches are recorded in (ADMIN-4).
   /// </summary>
   /// <param name="services">The service collection.</param>
   /// <param name="configuration">The app's configuration.</param>
@@ -28,10 +32,12 @@ public static class OpenSearchServiceCollectionExtensions
     OpenSearchOptions options = Read(configuration);
     Uri baseAddress = BaseAddress.Create(options.BaseUrl ?? string.Empty);
 
-    services.AddHttpClient<ISearchService, OpenSearchSearchService>(client =>
+    services.AddMetrics();
+    services.TryAddSingleton(sp => new SearchActivity(ClockOf(sp), sp.GetRequiredService<IMeterFactory>()));
+    services.AddHttpClient<ISearchService, OpenSearchSearchService>((client, sp) =>
     {
       client.BaseAddress = baseAddress;
-      return new OpenSearchSearchService(client, options.Index);
+      return new OpenSearchSearchService(client, options.Index, sp.GetRequiredService<SearchActivity>(), ClockOf(sp));
     }).AddScriniumResilience(configuration, HttpResilience.SearchSection);
 
     services.AddHttpClient<ISearchIndexAdmin, OpenSearchIndexAdmin>(client =>
@@ -51,7 +57,7 @@ public static class OpenSearchServiceCollectionExtensions
       services.AddHttpClient<ISearchSchemaInitializer, OpenSearchIndexInitializer>((client, sp) =>
       {
         client.BaseAddress = baseAddress;
-        return new OpenSearchIndexInitializer(client, options.Index, sp.GetService<TimeProvider>() ?? TimeProvider.System, options.Shards, options.Replicas);
+        return new OpenSearchIndexInitializer(client, options.Index, ClockOf(sp), options.Shards, options.Replicas);
       }).AddScriniumResilience(configuration, HttpResilience.SearchSection);
     }
 
@@ -86,6 +92,8 @@ public static class OpenSearchServiceCollectionExtensions
 
     return options;
   }
+
+  private static TimeProvider ClockOf(IServiceProvider provider) => provider.GetService<TimeProvider>() ?? TimeProvider.System;
 
   private static int ReadInt(IConfigurationSection section, string key, int fallback)
   {

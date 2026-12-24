@@ -19,6 +19,12 @@ public static class HealthCharts
 {
   private const float TextSize = 11;
 
+  // Above the numbers LiveCharts gives the other series by itself.
+  private const int SearchesOnTop = 10_000;
+
+  // The API counts searches in buckets this long.
+  private static readonly TimeSpan SearchBucket = TimeSpan.FromSeconds(10);
+
   /// <summary>The live chart: the search index backlog and the jobs waiting and running, over time.</summary>
   public static void ShowLive(CartesianChart chart, IReadOnlyList<LivePoint> points, ChartColors colors)
   {
@@ -32,18 +38,59 @@ public static class HealthCharts
       Line("Jobs waiting", points.Select(p => new DateTimePoint(p.LocalAt, p.JobsWaiting)), colors.Warning),
       Line("Jobs running", points.Select(p => new DateTimePoint(p.LocalAt, p.JobsRunning)), colors.Success),
     ];
-    chart.XAxes =
-    [
-      new Axis
-      {
-        Labeler = value => new DateTime((long)Math.Max(0, value)).ToString("HH:mm", CultureInfo.InvariantCulture),
-        UnitWidth = TimeSpan.FromSeconds(5).Ticks,
-        MinStep = TimeSpan.FromMinutes(1).Ticks,
-        LabelsPaint = Paint(colors.Text),
-        TextSize = TextSize,
-      },
-    ];
+    chart.XAxes = [TimeAxis(colors, TimeSpan.FromSeconds(5))];
     chart.YAxes = [CountAxis(colors, points.Select(p => Math.Max(p.IndexBacklog, Math.Max(p.JobsWaiting, p.JobsRunning))))];
+  }
+
+  /// <summary>The searches, filter counts and failures per minute (ADMIN-4), over time.</summary>
+  public static void ShowSearchCounts(CartesianChart chart, IReadOnlyList<SearchActivityPoint> points, ChartColors colors)
+  {
+    ArgumentNullException.ThrowIfNull(chart);
+    ArgumentNullException.ThrowIfNull(points);
+    ArgumentNullException.ThrowIfNull(colors);
+    Prepare(chart, colors);
+    LineSeries<DateTimePoint> searches = SearchLine("Searches", points, p => p.SearchesPerMinute, colors.Accent);
+    // The desktop asks for filter counts after every search, so the two lines often coincide: the searches are drawn
+    // on top of a wider line, and both show.
+    searches.ZIndex = SearchesOnTop;
+    chart.Series =
+    [
+      searches,
+      SearchLine("Filter counts", points, p => p.FilterCountsPerMinute, colors.Success, thickness: 5),
+      SearchLine("Failed", points, p => p.FailedPerMinute, colors.Error),
+    ];
+    chart.XAxes = [TimeAxis(colors, SearchBucket)];
+    chart.YAxes =
+    [
+      ValueAxis(
+        colors,
+        value => value.ToString("#,0.#", CultureInfo.InvariantCulture),
+        AxisTop(points.Select(p => Math.Max(p.SearchesPerMinute, Math.Max(p.FilterCountsPerMinute, p.FailedPerMinute))), SmallestCountTop)),
+    ];
+  }
+
+  /// <summary>A search's average time per layer, and a filter count's (ADMIN-4), over time; a gap where there was nothing to average.</summary>
+  public static void ShowSearchTimes(CartesianChart chart, IReadOnlyList<SearchActivityPoint> points, ChartColors colors)
+  {
+    ArgumentNullException.ThrowIfNull(chart);
+    ArgumentNullException.ThrowIfNull(points);
+    ArgumentNullException.ThrowIfNull(colors);
+    Prepare(chart, colors);
+    chart.Series =
+    [
+      SearchLine("API request", points, p => p.RequestMs, colors.Accent),
+      SearchLine("OpenSearch round trip", points, p => p.OpenSearchMs, colors.Warning),
+      SearchLine("Inside OpenSearch", points, p => p.TookMs, colors.Text, thickness: 1),
+      SearchLine("Filter counts", points, p => p.FilterCountsMs, colors.Success),
+    ];
+    chart.XAxes = [TimeAxis(colors, SearchBucket)];
+    chart.YAxes =
+    [
+      ValueAxis(
+        colors,
+        value => value.ToString("#,0.#", CultureInfo.InvariantCulture) + " ms",
+        AxisTop(points.SelectMany(p => (double?[])[p.RequestMs, p.OpenSearchMs, p.TookMs, p.FilterCountsMs]).OfType<double>(), SmallestTimeTop)),
+    ];
   }
 
   /// <summary>Uploads per day: done and failed, stacked.</summary>
@@ -126,7 +173,45 @@ public static class HealthCharts
   public static double? CountTop(IEnumerable<int> values)
   {
     ArgumentNullException.ThrowIfNull(values);
-    return values.DefaultIfEmpty(0).Max() < SmallestCountTop ? SmallestCountTop : null;
+    return AxisTop(values.Select(v => (double)v), SmallestCountTop);
+  }
+
+  /// <summary>The smallest top of an axis of milliseconds.</summary>
+  public const int SmallestTimeTop = 10;
+
+  /// <summary>Returns an axis's fixed top: <paramref name="smallest"/> when every value is below it, else <c>null</c> (the chart fits them).</summary>
+  public static double? AxisTop(IEnumerable<double> values, double smallest)
+  {
+    ArgumentNullException.ThrowIfNull(values);
+    return values.DefaultIfEmpty(0).Max() < smallest ? smallest : null;
+  }
+
+  private static Axis TimeAxis(ChartColors colors, TimeSpan pointEvery) => new()
+  {
+    Labeler = value => new DateTime((long)Math.Max(0, value)).ToString("HH:mm", CultureInfo.InvariantCulture),
+    UnitWidth = pointEvery.Ticks,
+    MinStep = TimeSpan.FromMinutes(1).Ticks,
+    LabelsPaint = Paint(colors.Text),
+    TextSize = TextSize,
+  };
+
+  private static Axis ValueAxis(ChartColors colors, Func<double, string> labeler, double? top) => new()
+  {
+    MinLimit = 0,
+    MaxLimit = top,
+    Labeler = labeler,
+    LabelsPaint = Paint(colors.Text),
+    SeparatorsPaint = Paint(colors.Grid),
+    TextSize = TextSize,
+  };
+
+  private static LineSeries<DateTimePoint> SearchLine(string name, IReadOnlyList<SearchActivityPoint> points, Func<SearchActivityPoint, double?> value, SKColor color, float thickness = 2)
+  {
+    LineSeries<DateTimePoint> line = Line(name, points.Select(p => new DateTimePoint(p.LocalAt, value(p))), color);
+    line.Stroke = new SolidColorPaint(color) { StrokeThickness = thickness };
+    // Smaller dots than the live chart's: up to 180 of them in half its width.
+    line.GeometrySize = 3;
+    return line;
   }
 
   private static Axis CountAxis(ChartColors colors, IEnumerable<int> values) => new()

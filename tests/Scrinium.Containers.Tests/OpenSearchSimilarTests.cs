@@ -30,7 +30,7 @@ public sealed class OpenSearchSimilarTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       Indexed source = Create([_token], Words("harbor", "lease", "tenant", "premises"), "Second page " + Words("landlord", "rent"));
       Indexed like = Create([_token], Words("harbor", "lease", "tenant", "landlord"), "Page " + Words("premises", "rent"));
       Indexed unrelated = Create([_token], Words("glacier", "turbine", "voltage", "meadow"), Words("orchard", "pigment"));
@@ -50,7 +50,7 @@ public sealed class OpenSearchSimilarTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       string otherToken = _token + "-other";
       Indexed source = Create([_token, otherToken], Words("invoice", "freight", "pallet", "customs"), Words("tariff", "carrier"));
       Indexed theirs = Create([otherToken], Words("invoice", "freight", "pallet", "customs"), Words("tariff", "carrier"));
@@ -69,7 +69,7 @@ public sealed class OpenSearchSimilarTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       Indexed source = Create([_token], Words("quarterly", "audit", "ledger", "reconcile"), Words("auditor", "ledger"));
       Indexed[] likes = Enumerable.Range(0, 4)
         .Select(_ => Create([_token], Words("quarterly", "audit", "ledger", "reconcile"), Words("auditor", "ledger")))
@@ -90,7 +90,7 @@ public sealed class OpenSearchSimilarTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       Indexed other = Create([_token], Words("compass", "sextant"), Words("chart"));
       await IndexAsync(client, service, ct, other);
 

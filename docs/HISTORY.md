@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-24: ADMIN-4 search activity on System status
+
+Spec `docs/tasks/ADMIN-4.md`. Passed the full Definition of done, all 222 container tests, a 2-minute `docker/search-load.ps1` run (793 requests, 0 failed) and the full UI live check (28 checks, the new `search-activity` among them); the agent looked at every screenshot. An earlier full run, made while the unit tests ran beside it, failed two checks: `search-activity` (it relied on Settings opening on System status, but Settings reopens on the page shown last; fixed in the check) and `facets` (timed out after the click on today's histogram bar; cause not found, passed twice since without other load).
+
+- [x] **ADMIN-4** ([spec](tasks/ADMIN-4.md)) Live search count and time on System status. **Server:** `SearchActivity` (Core) keeps 10 s buckets for 30 minutes in the API's memory: nothing is stored, no search text or users, a restart clears it. `SearchActivityFilter` times the search, facets and similar endpoints (4xx and aborted requests are not counted); `OpenSearchSearchService` times the round trip and reads `took`. Returned as `searches` on `GET /api/admin/health`; the same measurements go to the `Scrinium.Search` meter, not exported until OPS-3. **Client and desktop:** `SearchActivitySummary` and `SystemHealthViewModel`; a card with a count chart and a time chart, and a warning when several API instances run. **Load tool:** `search-load` in `Scrinium.DocumentGenerator` and `docker/search-load.ps1`. Choices during the build: the failed count in the text covers searches and filter counts, like the chart's Failed line; Searches is drawn over a wider Filter counts line, because the desktop asks for counts after every search and the lines often coincide. Rejected: OpenSearch's `_nodes/stats` counters (per shard, query phase only).
+
 ## 2026-12-24: STOR-1 blob storage through S3
 
 Spec `docs/tasks/STOR-1.md`. Passed the full Definition of done, all 222 container tests, `docker/e2e-smoke.ps1` and the full UI live check (27 checks; the agent looked at the screenshots that show thumbnails, the result grid, a converted DOCX and System status). The dev stack was reset (`.\docker\down.ps1 -Volumes`, `.\docker\up.ps1`) because the blob keys changed.

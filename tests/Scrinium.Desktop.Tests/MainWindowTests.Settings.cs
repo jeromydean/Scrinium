@@ -330,6 +330,85 @@ public sealed partial class MainWindowTests
     }
   }
 
+  [AvaloniaFact]
+  public async Task SystemStatus_Searches_ShowsTheCardWithBothChartsAndSavesScreenshots()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.SystemHealth);
+    AnswerHealth(apiClient, HealthReportOf([]));
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), settingsClock: SettingsClock());
+    window.Width = 1440;
+    window.Height = 1000;
+    try
+    {
+      await OpenSettingsAsync(window, viewModel);
+      await WaitForAsync(() => viewModel.Settings.SystemHealth.SearchPoints.Count > 0);
+      Control card = Find<Control>(window, "SearchesCard");
+      card.BringIntoView();
+      Dispatcher.UIThread.RunJobs();
+
+      Assert.True(card.IsEffectivelyVisible);
+      Assert.Equal(["Searches", "Filter counts", "Failed"], SeriesNames(window, "SearchCountChart"));
+      Assert.Equal(["API request", "OpenSearch round trip", "Inside OpenSearch", "Filter counts"], SeriesNames(window, "SearchTimeChart"));
+      Assert.All(
+        Find<CartesianChart>(window, "SearchCountChart").Series.Concat(Find<CartesianChart>(window, "SearchTimeChart").Series),
+        s => Assert.Equal(180, s.Values?.Cast<object>().Count()));
+      Assert.StartsWith("Last 30 minutes: ", Find<TextBlock>(window, "SearchWindowText").Text, StringComparison.Ordinal);
+      Assert.EndsWith(" · 1 failed", Find<TextBlock>(window, "SearchWindowText").Text, StringComparison.Ordinal);
+      Assert.StartsWith("Last minute: ", Find<TextBlock>(window, "SearchLastMinuteText").Text, StringComparison.Ordinal);
+      Assert.StartsWith("Of ", Find<TextBlock>(window, "SearchBreakdownText").Text, StringComparison.Ordinal);
+      Assert.Equal("Counted by the API on app-1 since 11:00.", Find<TextBlock>(window, "SearchInstanceText").Text);
+      Assert.False(Find<Control>(window, "SearchReplicaWarning").IsVisible);
+      Assert.Equal("Searches per minute, last 30 minutes", AutomationProperties.GetName(Find<CartesianChart>(window, "SearchCountChart")));
+      Assert.Equal("Average search time, last 30 minutes", AutomationProperties.GetName(Find<CartesianChart>(window, "SearchTimeChart")));
+
+      string light = ViewCapture.SavePng(window, "settings-searches-light");
+      window.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+      Dispatcher.UIThread.RunJobs();
+      string dark = ViewCapture.SavePng(window, "settings-searches-dark");
+      Assert.All([light, dark], path => Assert.True(new FileInfo(path).Length > 0));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task SystemStatus_TwoLiveApiInstances_WarnsThatOnlyOneIsShown()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.SystemHealth);
+    HealthReport report = HealthReportOf([]);
+    AnswerHealth(apiClient, report with { Instances = [.. report.Instances, report.Instances[0] with { InstanceId = "api-app-2", Host = "app-2" }] });
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), settingsClock: SettingsClock());
+    try
+    {
+      await OpenSettingsAsync(window, viewModel);
+      await WaitForAsync(() => Find<Control>(window, "SearchReplicaWarning").IsVisible);
+
+      Assert.Equal("2 API instances are running; this shows only the one that answered (app-1).", Find<TextBlock>(window, "SearchReplicaWarningText").Text);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  private static IEnumerable<string?> SeriesNames(MainWindow window, string chart) => Find<CartesianChart>(window, chart).Series.Select(s => s.Name);
+
+  // A wave of searches over 30 minutes with a quiet spell and one failure.
+  private static SearchActivityReport SearchesOf()
+  {
+    static SearchGroupTotals Totals(long count, long failed, double ms) => new(count, failed, count * ms, count, failed, count * ms * 0.7, count * ms * 0.5);
+    return new SearchActivityReport("api-app-1", "app-1", HealthCheckedAt.AddHours(-3), 10, Enumerable.Range(0, 180)
+      .Select(i =>
+      {
+        long count = i is > 80 and < 100 ? 0 : (long)Math.Round(8 + (6 * Math.Sin(i / 9.0)));
+        double ms = 45 + (15 * Math.Cos(i / 7.0));
+        return new SearchActivityBucket(HealthCheckedAt.AddSeconds(-10 * (180 - i)), Totals(count, i == 120 ? 1 : 0, ms), Totals(count, 0, ms * 1.4));
+      })
+      .ToList());
+  }
+
   private static FakeTimeProvider SettingsClock() => new(new DateTimeOffset(HealthCheckedAt));
 
   private static async Task OpenSettingsAsync(MainWindow window, MainWindowViewModel viewModel)
@@ -402,6 +481,7 @@ public sealed partial class MainWindowTests
         [new FailureGroup("convert", "ConversionException: The file is password protected", 3, HealthCheckedAt.AddDays(-2), HealthCheckedAt.AddHours(-5))],
         42,
         3),
-      new CapacityReport([new NodeDisk("node-1", 40L * 1024 * 1024 * 1024, 60L * 1024 * 1024 * 1024, 40, "fine")], "85%", "90%", "95%", 512L * 1024 * 1024, [new TableSize("PageTexts", 300L * 1024 * 1024), new TableSize("Sheets", 80L * 1024 * 1024)]));
+      new CapacityReport([new NodeDisk("node-1", 40L * 1024 * 1024 * 1024, 60L * 1024 * 1024 * 1024, 40, "fine")], "85%", "90%", "95%", 512L * 1024 * 1024, [new TableSize("PageTexts", 300L * 1024 * 1024), new TableSize("Sheets", 80L * 1024 * 1024)]),
+      SearchesOf());
   }
 }

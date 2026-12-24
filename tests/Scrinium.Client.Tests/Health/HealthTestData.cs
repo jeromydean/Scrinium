@@ -28,7 +28,8 @@ internal static class HealthTestData
     int backlog = 0,
     int waiting = 0,
     int running = 0,
-    DateTime? checkedAt = null) =>
+    DateTime? checkedAt = null,
+    SearchActivityReport? searches = null) =>
     new(
       checkedAt ?? CheckedAt,
       [Check()],
@@ -37,7 +38,26 @@ internal static class HealthTestData
       "20261223_Health",
       [new OutboxConsumer("search-indexer", backlog, 0, backlog > 0 ? CheckedAt.AddMinutes(-1) : null, 40)],
       Processing(waiting, running),
-      Capacity());
+      Capacity(),
+      searches ?? Searches());
+
+  public static SearchGroupTotals NoSearches { get; } = new(0, 0, 0, 0, 0, 0, 0);
+
+  // 180 buckets of 10 s that end at CheckedAt; the given ones replace those at their index from the end (1 is the last).
+  public static SearchActivityReport Searches(DateTime? startedAt = null, params (int FromEnd, SearchGroupTotals Searches, SearchGroupTotals FilterCounts)[] busy) =>
+    new(
+      "api-host-a",
+      "host-a",
+      startedAt ?? CheckedAt.AddHours(-2),
+      10,
+      Enumerable.Range(0, 180)
+        .Select(i =>
+        {
+          DateTime start = CheckedAt.AddSeconds(-10 * (180 - i));
+          (int _, SearchGroupTotals? searches, SearchGroupTotals? filterCounts) = busy.FirstOrDefault(b => b.FromEnd == 180 - i);
+          return new SearchActivityBucket(start, searches ?? NoSearches, filterCounts ?? NoSearches);
+        })
+        .ToList());
 
   public static OutboxReport Outbox(params DeadLetterGroup[] groups) => new([new OutboxConsumer("search-indexer", 0, groups.Sum(g => g.Count), null, 0)], groups);
 

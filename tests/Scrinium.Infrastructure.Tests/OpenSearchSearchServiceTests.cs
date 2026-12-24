@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Time.Testing;
 using Scrinium.Core.Models;
 using Scrinium.Core.Search;
 using Scrinium.Core.ValueObjects;
@@ -591,7 +592,132 @@ public class OpenSearchSearchServiceTests
   [Fact]
   public void Constructor_BlankIndexName_ThrowsArgumentException()
   {
-    Assert.Throws<ArgumentException>(() => new OpenSearchSearchService(new HttpClient(), " "));
+    using (TestMeterFactory meters = new())
+    using (SearchActivity activity = new(TimeProvider.System, meters))
+    {
+      Assert.Throws<ArgumentException>(() => new OpenSearchSearchService(new HttpClient(), " ", activity, TimeProvider.System));
+    }
+  }
+
+  [Fact]
+  public void Constructor_NullArgument_ThrowsArgumentNullException()
+  {
+    using (HttpClient client = new())
+    using (TestMeterFactory meters = new())
+    using (SearchActivity activity = new(TimeProvider.System, meters))
+    {
+      // null! deliberately violates the contract to test the guard clauses.
+      Assert.Throws<ArgumentNullException>(() => new OpenSearchSearchService(null!, "scrinium", activity, TimeProvider.System));
+      Assert.Throws<ArgumentNullException>(() => new OpenSearchSearchService(client, "scrinium", null!, TimeProvider.System));
+      Assert.Throws<ArgumentNullException>(() => new OpenSearchSearchService(client, "scrinium", activity, null!));
+    }
+  }
+
+  // ADMIN-4: what each call records in SearchActivity.
+  [Theory]
+  [InlineData(SearchCallKind.Search)]
+  [InlineData(SearchCallKind.Similar)]
+  [InlineData(SearchCallKind.Facets)]
+  public async Task SearchCall_Answer_RecordsTheRoundTripAndTook(SearchCallKind kind)
+  {
+    (SearchGroupTotals searches, SearchGroupTotals filterCounts) = await RecordAsync(
+      () => new HttpResponseMessage { Content = new StringContent("""{"took":12,"hits":{"hits":[]}}""") },
+      service => CallAsync(service, kind, Tokens, TestContext.Current.CancellationToken));
+
+    SearchGroupTotals expected = new(SearchLayerTotals.Zero, new SearchLayerTotals(1, 0, 30), 12);
+    Assert.Equal(kind == SearchCallKind.Facets ? (SearchGroupTotals.Zero, expected) : (expected, SearchGroupTotals.Zero), (searches, filterCounts));
+  }
+
+  [Theory]
+  [InlineData(SearchCallKind.Search)]
+  [InlineData(SearchCallKind.Similar)]
+  [InlineData(SearchCallKind.Facets)]
+  public async Task SearchCall_ErrorStatusNetworkFailureOrBadJson_RecordsAFailureAndThrows(SearchCallKind kind)
+  {
+    Task Failing<TException>(OpenSearchSearchService service)
+      where TException : Exception =>
+      Assert.ThrowsAnyAsync<TException>(() => CallAsync(service, kind, Tokens, TestContext.Current.CancellationToken));
+
+    (SearchGroupTotals, SearchGroupTotals)[] recorded =
+    [
+      await RecordAsync(() => new HttpResponseMessage(HttpStatusCode.InternalServerError), Failing<HttpRequestException>),
+      await RecordAsync(() => throw new HttpRequestException("refused"), Failing<HttpRequestException>),
+      await RecordAsync(() => new HttpResponseMessage { Content = new StringContent("not json") }, Failing<JsonException>),
+    ];
+
+    SearchGroupTotals expected = new(SearchLayerTotals.Zero, new SearchLayerTotals(0, 1, 0), 0);
+    Assert.All(recorded, r => Assert.Equal(kind == SearchCallKind.Facets ? (SearchGroupTotals.Zero, expected) : (expected, SearchGroupTotals.Zero), r));
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_Cancelled_RecordsNothing()
+  {
+    using (CancellationTokenSource cancelled = new())
+    {
+      (SearchGroupTotals searches, _) = await RecordAsync(
+        () =>
+        {
+          cancelled.Cancel();
+          throw new TaskCanceledException();
+        },
+        service => Assert.ThrowsAnyAsync<OperationCanceledException>(() => CallAsync(service, SearchCallKind.Search, Tokens, cancelled.Token)));
+
+      Assert.Equal(SearchGroupTotals.Zero, searches);
+    }
+  }
+
+  [Theory]
+  [InlineData(SearchCallKind.Search)]
+  [InlineData(SearchCallKind.Similar)]
+  [InlineData(SearchCallKind.Facets)]
+  public async Task SearchCall_NoUsableToken_SendsAndRecordsNothing(SearchCallKind kind)
+  {
+    (SearchGroupTotals, SearchGroupTotals) recorded = await RecordAsync(
+      () => throw new InvalidOperationException("Nothing may be sent."),
+      service => CallAsync(service, kind, [" "], TestContext.Current.CancellationToken));
+
+    Assert.Equal((SearchGroupTotals.Zero, SearchGroupTotals.Zero), recorded);
+  }
+
+  [Fact]
+  public async Task UpdateAsync_Batch_RecordsNothing()
+  {
+    (SearchGroupTotals, SearchGroupTotals) recorded = await RecordAsync(
+      () => new HttpResponseMessage { Content = new StringContent("""{"errors":false,"items":[]}""") },
+      service => service.UpdateAsync(new SearchIndexBatch([Entry()], [], []), TestContext.Current.CancellationToken));
+
+    Assert.Equal((SearchGroupTotals.Zero, SearchGroupTotals.Zero), recorded);
+  }
+
+  private static Task CallAsync(OpenSearchSearchService service, SearchCallKind kind, string[] tokens, CancellationToken ct) => kind switch
+  {
+    SearchCallKind.Search => service.SearchSheetsAsync(Request("x"), tokens, ct),
+    SearchCallKind.Similar => service.FindSimilarAsync(new SimilarSearchRequest(Identity.FromGuid(Guid.NewGuid()), [Identity.FromGuid(Guid.NewGuid())], 10), tokens, ct),
+    _ => service.GetFacetsAsync(new SheetFacetRequest("x", SheetSearchFilters.None, "UTC", UploadHistogramSpan.For(null, null, new DateOnly(2026, 12, 24)), 10, 10, null), tokens, ct),
+  };
+
+  // Runs one call against a node that takes 30 ms to give this answer; returns what was recorded.
+  private static async Task<(SearchGroupTotals Searches, SearchGroupTotals FilterCounts)> RecordAsync(Func<HttpResponseMessage> answer, Func<OpenSearchSearchService, Task> call)
+  {
+    FakeTimeProvider time = new(UploadedAt);
+    using (TestMeterFactory meters = new())
+    using (SearchActivity activity = new(time, meters))
+    using (HttpClient client = new(new SlowHandler(time, TimeSpan.FromMilliseconds(30), answer)) { BaseAddress = Node })
+    {
+      await call(new OpenSearchSearchService(client, "scrinium", activity, time));
+      time.Advance(SearchActivity.BucketLength);
+      SearchActivityBucket bucket = activity.Read().Buckets[^1];
+      return (bucket.Searches, bucket.FilterCounts);
+    }
+  }
+
+  private sealed class SlowHandler(FakeTimeProvider time, TimeSpan takes, Func<HttpResponseMessage> answer) : HttpMessageHandler
+  {
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+      time.Advance(takes);
+      return Task.FromResult(answer());
+    }
   }
 
   private static SheetIndexEntry Entry()
@@ -602,7 +728,7 @@ public class OpenSearchSearchServiceTests
   }
 
   private static OpenSearchSearchService CreateService(RecordingHttpMessageHandler handler) =>
-    new(new HttpClient(handler) { BaseAddress = Node }, "scrinium");
+    TestSearchService.Create(new HttpClient(handler) { BaseAddress = Node }, "scrinium");
 
   private static SheetSearchRequest Request(string query) => new(query, 0, 20, SheetSearchFilters.None);
 }

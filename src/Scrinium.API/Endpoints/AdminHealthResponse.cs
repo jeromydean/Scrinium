@@ -9,6 +9,7 @@ namespace Scrinium.API.Endpoints;
 /// <param name="Outbox">Each outbox consumer's queue (the live chart's search index backlog).</param>
 /// <param name="Processing">The processing queue (the live chart's jobs waiting and running).</param>
 /// <param name="Capacity">Disk and database size.</param>
+/// <param name="Searches">The searches this API process answered in the last 30 minutes (ADMIN-4).</param>
 public sealed record AdminHealthResponse(
   DateTime CheckedAt,
   IReadOnlyList<DependencyCheckResponse> Checks,
@@ -17,4 +18,5 @@ public sealed record AdminHealthResponse(
   string? LatestAppliedMigration,
   IReadOnlyList<OutboxConsumerResponse> Outbox,
   ProcessingBacklogResponse Processing,
-  CapacityResponse Capacity);
+  CapacityResponse Capacity,
+  SearchActivityResponse Searches);

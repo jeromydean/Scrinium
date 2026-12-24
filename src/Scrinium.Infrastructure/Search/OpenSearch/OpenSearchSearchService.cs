@@ -79,19 +79,27 @@ public sealed class OpenSearchSearchService : ISearchService
   private readonly HttpClient _httpClient;
   private readonly string _indexName;
   private readonly string _indexPath;
+  private readonly SearchActivity _activity;
+  private readonly TimeProvider _timeProvider;
 
   /// <summary>Creates the service for one index.</summary>
   /// <param name="httpClient">A client whose base address is the node.</param>
   /// <param name="indexName">The index name.</param>
-  /// <exception cref="ArgumentNullException"><paramref name="httpClient"/> is null.</exception>
+  /// <param name="activity">Where each search's round trip and <c>took</c> are recorded (ADMIN-4); index writes aren't.</param>
+  /// <param name="timeProvider">The clock the round trips are timed with.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="httpClient"/>, <paramref name="activity"/> or <paramref name="timeProvider"/> is null.</exception>
   /// <exception cref="ArgumentException"><paramref name="indexName"/> is blank.</exception>
-  public OpenSearchSearchService(HttpClient httpClient, string indexName)
+  public OpenSearchSearchService(HttpClient httpClient, string indexName, SearchActivity activity, TimeProvider timeProvider)
   {
     ArgumentNullException.ThrowIfNull(httpClient);
     ArgumentException.ThrowIfNullOrWhiteSpace(indexName);
+    ArgumentNullException.ThrowIfNull(activity);
+    ArgumentNullException.ThrowIfNull(timeProvider);
     _httpClient = httpClient;
     _indexName = indexName;
     _indexPath = Uri.EscapeDataString(indexName) + "/";
+    _activity = activity;
+    _timeProvider = timeProvider;
   }
 
   public async Task<SheetSearchResult> SearchSheetsAsync(SheetSearchRequest request, IEnumerable<string> tokens, CancellationToken ct = default)
@@ -110,12 +118,7 @@ public sealed class OpenSearchSearchService : ISearchService
       return SheetSearchResult.Empty;
     }
 
-    using (StringContent content = new(body.ToJsonString(), Encoding.UTF8, "application/json"))
-    using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + "_search", content, ct))
-    {
-      response.EnsureSuccessStatusCode();
-      return ParseSearchResponse(await response.Content.ReadAsStringAsync(ct));
-    }
+    return await MeasureAsync(SearchCallKind.Search, body, ParseSearchResponse, r => r.TookMs, ct);
   }
 
   /// <summary>Counts the facets with <see cref="OpenSearchFacetsQuery"/>; no usable token returns no counts without asking the index.</summary>
@@ -130,12 +133,7 @@ public sealed class OpenSearchSearchService : ISearchService
       return SheetFacetResult.Empty(request.Histogram.Interval);
     }
 
-    using (StringContent content = new(body.ToJsonString(), Encoding.UTF8, "application/json"))
-    using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + "_search", content, ct))
-    {
-      response.EnsureSuccessStatusCode();
-      return OpenSearchFacetsQuery.Parse(await response.Content.ReadAsStringAsync(ct), request.Histogram.Interval);
-    }
+    return await MeasureAsync(SearchCallKind.Facets, body, json => OpenSearchFacetsQuery.Parse(json, request.Histogram.Interval), r => r.TookMs, ct);
   }
 
   /// <summary>
@@ -232,12 +230,41 @@ public sealed class OpenSearchSearchService : ISearchService
       return SheetSearchResult.Empty;
     }
 
-    using (StringContent content = new(body.ToJsonString(), Encoding.UTF8, "application/json"))
-    using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + "_search", content, ct))
+    SheetSearchResult result = await MeasureAsync(SearchCallKind.Similar, body, ParseSearchResponse, r => r.TookMs, ct);
+    return result with { Total = result.Hits.Count };
+  }
+
+  // Sends a _search, parses the answer and records the call (ADMIN-4). Every failure but the caller's own cancellation
+  // is recorded and rethrown.
+  private async Task<T> MeasureAsync<T>(SearchCallKind kind, JsonObject body, Func<string, T> parse, Func<T, long> tookMs, CancellationToken ct)
+  {
+    long started = _timeProvider.GetTimestamp();
+    try
     {
-      response.EnsureSuccessStatusCode();
-      SheetSearchResult result = ParseSearchResponse(await response.Content.ReadAsStringAsync(ct));
-      return result with { Total = result.Hits.Count };
+      (string json, TimeSpan elapsed) = await SendSearchAsync(body, ct);
+      T result = parse(json);
+      _activity.RecordOpenSearch(kind, SearchOutcome.Succeeded, elapsed, tookMs(result));
+      return result;
+    }
+    catch (Exception) when (!ct.IsCancellationRequested)
+    {
+      _activity.RecordOpenSearch(kind, SearchOutcome.Failed, _timeProvider.GetElapsedTime(started), null);
+      throw;
+    }
+  }
+
+  // The answer's text and the round trip: sending (with the resilience pipeline's retries) and reading, no JSON work.
+  private async Task<(string Json, TimeSpan Elapsed)> SendSearchAsync(JsonObject body, CancellationToken ct)
+  {
+    using (StringContent content = new(body.ToJsonString(), Encoding.UTF8, "application/json"))
+    {
+      long started = _timeProvider.GetTimestamp();
+      using (HttpResponseMessage response = await _httpClient.PostAsync(_indexPath + "_search", content, ct))
+      {
+        response.EnsureSuccessStatusCode();
+        string json = await response.Content.ReadAsStringAsync(ct);
+        return (json, _timeProvider.GetElapsedTime(started));
+      }
     }
   }
 

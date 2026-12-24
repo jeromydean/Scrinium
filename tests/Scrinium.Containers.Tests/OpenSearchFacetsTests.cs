@@ -37,7 +37,7 @@ public sealed class OpenSearchFacetsTests
           new RawBundle(_token, _typeA, [_tagX], "p-1", Noon),
         ], ct);
 
-      SheetFacetResult result = await new OpenSearchSearchService(client, _index).GetFacetsAsync(Request(), [_token], ct);
+      SheetFacetResult result = await TestSearchService.Create(client, _index).GetFacetsAsync(Request(), [_token], ct);
 
       Assert.Contains(new FacetCount(_typeA, 2), result.DocumentTypes);
       Assert.Contains(new FacetCount("application/pdf", 2), result.FileTypes);
@@ -60,7 +60,7 @@ public sealed class OpenSearchFacetsTests
         ], ct);
 
       SheetSearchFilters filters = new() { DocumentTypeIds = [Guid.Parse(_typeA)] };
-      SheetFacetResult result = await new OpenSearchSearchService(client, _index).GetFacetsAsync(Request(filters), [_token], ct);
+      SheetFacetResult result = await TestSearchService.Create(client, _index).GetFacetsAsync(Request(filters), [_token], ct);
 
       Assert.Contains(new FacetCount(_typeA, 2), result.DocumentTypes);
       Assert.Contains(new FacetCount(_typeB, 1), result.DocumentTypes);
@@ -81,7 +81,7 @@ public sealed class OpenSearchFacetsTests
           new RawBundle(_token, null, [], "p-1", Noon, ContentType: "image/png"),
           new RawBundle(_token, _typeA, [], "p-1", Noon),
         ], ct);
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
 
       SheetFacetResult all = await service.GetFacetsAsync(Request(), [_token], ct);
       SheetFacetResult untyped = await service.GetFacetsAsync(Request(new SheetSearchFilters { IncludeUntyped = true }), [_token], ct);
@@ -104,7 +104,7 @@ public sealed class OpenSearchFacetsTests
           new RawBundle(_token, _typeB, [_tagX, _tagY], "p-1", Noon),
           new RawBundle(_token, _typeB, [], "p-1", Noon),
         ], ct);
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       Guid routed = Guid.Parse(_tagX);
 
       SheetFacetResult off = await service.GetFacetsAsync(Request() with { RoutedCountTagIds = [routed] }, [_token], ct);
@@ -136,7 +136,7 @@ public sealed class OpenSearchFacetsTests
         ], ct);
 
       SheetFacetRequest request = Request(new SheetSearchFilters { TagIds = [Guid.Parse(tagZ)] }) with { TagLimit = 1, UploaderLimit = 1, CallerPrincipalId = "p-3" };
-      SheetFacetResult result = await new OpenSearchSearchService(client, _index).GetFacetsAsync(request, [_token], ct);
+      SheetFacetResult result = await TestSearchService.Create(client, _index).GetFacetsAsync(request, [_token], ct);
 
       Assert.Equal([new FacetCount(_tagX, 3), new FacetCount(tagZ, 1)], result.Tags);
       // The tag filter narrows the uploaders to p-3, who is also the caller: listed once.
@@ -154,7 +154,7 @@ public sealed class OpenSearchFacetsTests
         [
           new RawBundle(_token, _typeA, [], "p-1", new DateTimeOffset(2026, 12, 1, 23, 30, 0, TimeSpan.Zero), Pages: 2),
         ], ct);
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       UploadHistogramSpan threeDays = new(new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 3), HistogramInterval.Day);
 
       SheetFacetResult berlin = await service.GetFacetsAsync(Request() with { TimeZoneId = "Europe/Berlin", Histogram = threeDays }, [_token], ct);
@@ -181,7 +181,7 @@ public sealed class OpenSearchFacetsTests
           new RawBundle(_token, _typeA, [], "p-1", new DateTimeOffset(2025, 6, 1, 12, 0, 0, TimeSpan.Zero)),
         ], ct);
 
-      SheetFacetResult result = await new OpenSearchSearchService(client, _index).GetFacetsAsync(Request(), [_token], ct);
+      SheetFacetResult result = await TestSearchService.Create(client, _index).GetFacetsAsync(Request(), [_token], ct);
 
       Assert.Equal(30, result.Uploaded.Buckets.Count);
       Assert.Equal(1, result.Uploaded.Buckets.Sum(b => b.Count));
@@ -210,7 +210,7 @@ public sealed class OpenSearchFacetsTests
       {
         RoutedCountTagIds = [routed],
       };
-      SheetFacetResult result = await new OpenSearchSearchService(client, _index).GetFacetsAsync(request, [_token], ct);
+      SheetFacetResult result = await TestSearchService.Create(client, _index).GetFacetsAsync(request, [_token], ct);
 
       Assert.Equal([new FacetCount(_typeA, 1), new FacetCount(null, 1)], result.DocumentTypes);
       Assert.Equal([new FacetCount("application/pdf", 2)], result.FileTypes);
@@ -243,7 +243,7 @@ public sealed class OpenSearchFacetsTests
           new RawBundle(_token, _typeB, [_tagY], "p-1", Noon),
           new RawBundle(_token, null, [], "p-3", Noon, Pages: 2, ContentType: "image/tiff"),
         ], ct);
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       Guid routed = Guid.Parse(_tagY);
 
       foreach (SheetSearchFilters filters in new[] { SheetSearchFilters.None, new SheetSearchFilters { DocumentTypeIds = [Guid.Parse(_typeA)] }, new SheetSearchFilters { TagIds = [Guid.Parse(_tagY)] } })
@@ -279,7 +279,7 @@ public sealed class OpenSearchFacetsTests
           new RawBundle(_token, _typeA, [_tagX], "p-1", Noon, ContentType: "image/png"),
         ], ct);
 
-      SheetFacetResult result = await new OpenSearchSearchService(client, _index).GetFacetsAsync(Request(new SheetSearchFilters { ContentTypes = ["image/png"] }), [_token], ct);
+      SheetFacetResult result = await TestSearchService.Create(client, _index).GetFacetsAsync(Request(new SheetSearchFilters { ContentTypes = ["image/png"] }), [_token], ct);
 
       Assert.Contains(new FacetCount(_typeA, 2), result.DocumentTypes);
       Assert.Equal([new FacetCount(_tagX, 2)], result.Tags);

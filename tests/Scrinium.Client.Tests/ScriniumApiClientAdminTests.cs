@@ -15,7 +15,10 @@ public sealed class ScriniumApiClientAdminTests
      "latestAppliedMigration":"m","outbox":[{"consumer":"search-indexer","pending":1,"dead":0,"oldestPendingAt":null,"processedLastHour":2}],
      "processing":{"stages":[{"stage":"split","waiting":1,"running":0,"backingOff":0}],"waiting":1,"running":0,"backingOff":0,"oldestWaitingSince":null,
        "runningByInstance":[],"stuck":[],"failures":[],"uploadsLastHour":0,"failedLastHour":0},
-     "capacity":{"nodes":[],"lowWatermark":null,"highWatermark":null,"floodStageWatermark":null,"databaseBytes":null,"largestTables":[]}}
+     "capacity":{"nodes":[],"lowWatermark":null,"highWatermark":null,"floodStageWatermark":null,"databaseBytes":null,"largestTables":[]},
+     "searches":{"instanceId":"api-1","host":"h","startedAt":"2026-12-23T12:00:00Z","bucketSeconds":10,"buckets":[{"start":"2026-12-23T13:59:50Z",
+       "searches":{"count":2,"failed":1,"totalMs":80.5,"openSearchCount":2,"openSearchFailed":0,"openSearchTotalMs":60,"tookTotalMs":40},
+       "filterCounts":{"count":0,"failed":0,"totalMs":0,"openSearchCount":0,"openSearchFailed":0,"openSearchTotalMs":0,"tookTotalMs":0}}]}}
     """;
 
   private const string RebuildJson = """
@@ -48,6 +51,26 @@ public sealed class ScriniumApiClientAdminTests
 
     Assert.Equal("http://api.test/api/admin/health", Assert.Single(handler.Requests).Uri.AbsoluteUri);
     Assert.Equal(("no-instance", "api", "split"), (report.Problems[0].Code, report.Instances[0].Service, report.Processing.Stages[0].Stage));
+  }
+
+  [Fact]
+  public async Task GetHealthAsync_Searches_AreRead()
+  {
+    HealthReport report = await CreateClient(new RecordingHttpMessageHandler(HealthJson)).GetHealthAsync(Ct);
+
+    Assert.Equal(("api-1", "h", 10), (report.Searches.InstanceId, report.Searches.Host, report.Searches.BucketSeconds));
+    Assert.Equal(new SearchGroupTotals(2, 1, 80.5, 2, 0, 60, 40), Assert.Single(report.Searches.Buckets).Searches);
+  }
+
+  [Theory]
+  [InlineData("\"searches\":{\"instanceId\"", "\"other\":{\"instanceId\"")]
+  [InlineData("\"buckets\":", "\"other\":")]
+  [InlineData("\"bucketSeconds\":10", "\"bucketSeconds\":0")]
+  public async Task GetHealthAsync_WithoutUsableSearches_Unreadable(string field, string replacement)
+  {
+    RecordingHttpMessageHandler handler = new(HealthJson.Replace(field, replacement, StringComparison.Ordinal));
+
+    await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(handler).GetHealthAsync(Ct));
   }
 
   [Fact]

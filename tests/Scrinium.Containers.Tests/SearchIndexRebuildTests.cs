@@ -308,7 +308,7 @@ public sealed class SearchIndexRebuildTests
       _context = database.CreateContext();
       Rebuilds = CreateRebuilds(_context);
       Source = new HookedSource(new SearchRebuildSource(_context));
-      Search = new OpenSearchSearchService(client, alias);
+      Search = TestSearchService.Create(client, alias);
       Admin = new OpenSearchIndexAdmin(client, alias);
       Cluster = new OpenSearchClusterReader(client, alias);
       Runner = new SearchIndexRebuildRunner(

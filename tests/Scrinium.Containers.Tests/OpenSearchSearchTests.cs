@@ -42,7 +42,7 @@ public sealed class OpenSearchSearchTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       TestBundle bundle = TestBundle.Create([_token], "First page of Synthetic Document 1", "Second page mentions " + _word);
 
       await service.UpdateAsync(bundle.Batch, ct);
@@ -62,7 +62,7 @@ public sealed class OpenSearchSearchTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       TestBundle bundle = TestBundle.Create([_token], "Scanned letter", "Scanned page reads " + _word, PageTextSource.Ocr);
 
       await service.UpdateAsync(bundle.Batch, ct);
@@ -84,7 +84,7 @@ public sealed class OpenSearchSearchTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       string otherToken = _token + "-other";
       TestBundle mine = TestBundle.Create([_token], "Page about " + _word, "More");
       TestBundle theirs = TestBundle.Create([otherToken], "Page about " + _word, "More");
@@ -106,7 +106,7 @@ public sealed class OpenSearchSearchTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       string newToken = _token + "-new";
       TestBundle bundle = TestBundle.Create([_token], "Page about " + _word, "Second page about " + _word);
       await service.UpdateAsync(bundle.Batch, ct);
@@ -135,7 +135,7 @@ public sealed class OpenSearchSearchTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       TestBundle bundle = TestBundle.Create([_token], "Page about " + _word, "More");
       await service.UpdateAsync(bundle.Batch, ct);
       await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
@@ -155,7 +155,7 @@ public sealed class OpenSearchSearchTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       TestBundle bundle = TestBundle.Create([_token], "Page about " + _word, "Page about " + _word);
       await service.UpdateAsync(bundle.Batch, ct);
 
@@ -171,7 +171,7 @@ public sealed class OpenSearchSearchTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       TestBundle bundle = TestBundle.Create([_token], "First page", "Second page with " + _word);
       await service.UpdateAsync(bundle.Batch, ct);
       await SearchUntilAsync(service, _word, [_token], r => r.Total == 1, ct);
@@ -210,7 +210,7 @@ public sealed class OpenSearchSearchTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       TestBundle bundle = Page("Page about " + _word);
 
       // No wait between the two: the sheets are not searchable yet when the delete starts.
@@ -229,7 +229,7 @@ public sealed class OpenSearchSearchTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       TestBundle source = TestBundle.Create([_token], "First page", "Second page with " + _word);
       TestBundle target = TestBundle.Create([_token], "Other first page", "Other second page");
       await service.UpdateAsync(Merge(source, target), ct);
@@ -254,7 +254,7 @@ public sealed class OpenSearchSearchTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       TestBundle bundle = TestBundle.Create([_token], "The synthetic invoice says " + _word + " near the end.", "Other page");
       await service.UpdateAsync(bundle.Batch, ct);
 
@@ -601,7 +601,7 @@ public sealed class OpenSearchSearchTests
       string otherToken = _token + "-other";
       TestBundle mine = Page("acme invoice");
       TestBundle theirs = TestBundle.Create([otherToken], "acme invoice", "filler");
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       await service.UpdateAsync(Merge(mine, theirs), ct);
       await SearchUntilAsync(service, string.Empty, [_token, otherToken], r => r.Total == 2, ct);
 
@@ -643,7 +643,7 @@ public sealed class OpenSearchSearchTests
       string otherToken = _token + "-other";
       TestBundle mine = Page("acme invoice");
       TestBundle theirs = TestBundle.Create([otherToken], "acme invoice", "filler");
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       await service.UpdateAsync(Merge(mine, theirs), ct);
       await SearchUntilAsync(service, string.Empty, [_token, otherToken], r => r.Total == 2, ct);
 
@@ -911,7 +911,7 @@ public sealed class OpenSearchSearchTests
   // Indexes the bundles and waits until a search for this test's word sees all of them.
   private async Task<OpenSearchSearchService> IndexLongAsync(HttpClient client, LongBundle first, CancellationToken ct, params LongBundle[] more)
   {
-    OpenSearchSearchService service = new(client, _index);
+    OpenSearchSearchService service = TestSearchService.Create(client, _index);
     LongBundle[] bundles = [first, .. more];
     await service.UpdateAsync(new SearchIndexBatch([.. bundles.SelectMany(b => b.Entries)], [], []), ct);
     await RefreshAsync(client, ct);
@@ -1035,7 +1035,7 @@ public sealed class OpenSearchSearchTests
 
   private async Task<OpenSearchSearchService> IndexEntriesAsync(HttpClient client, CancellationToken ct, params SheetIndexEntry[] entries)
   {
-    OpenSearchSearchService service = new(client, _index);
+    OpenSearchSearchService service = TestSearchService.Create(client, _index);
     await service.UpdateAsync(new SearchIndexBatch([.. entries], [], []), ct);
     int bundles = entries.Select(e => e.Sheet.BundleId).Distinct().Count();
     await SearchUntilAsync(service, string.Empty, [_token], r => r.Total == bundles, ct);
@@ -1051,7 +1051,7 @@ public sealed class OpenSearchSearchTests
   // Indexes the bundles (all readable with this test's token) and waits until search sees them.
   private async Task<OpenSearchSearchService> IndexAsync(HttpClient client, CancellationToken ct, params TestBundle[] bundles)
   {
-    OpenSearchSearchService service = new(client, _index);
+    OpenSearchSearchService service = TestSearchService.Create(client, _index);
     await service.UpdateAsync(new SearchIndexBatch([.. bundles.SelectMany(b => b.Batch.Sheets)], [], []), ct);
     await SearchUntilAsync(service, string.Empty, [_token], r => r.Total == bundles.Length, ct);
     return service;
@@ -1088,7 +1088,7 @@ public sealed class OpenSearchSearchTests
     CancellationToken ct = TestContext.Current.CancellationToken;
     using (HttpClient client = await ClientAsync(ct))
     {
-      OpenSearchSearchService service = new(client, _index);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
       RawBundle bundle = new(_token, null, [], "p-1", new DateTimeOffset(2026, 12, 1, 23, 30, 0, TimeSpan.Zero));
       await RawSheets.WriteAsync(client, _index, [bundle], ct);
       SheetSearchFilters secondOfDecember = new() { UploadedFrom = new DateOnly(2026, 12, 2), UploadedTo = new DateOnly(2026, 12, 2) };

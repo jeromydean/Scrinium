@@ -2,6 +2,7 @@ using System.Globalization;
 using Scrinium.API.Metadata;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
+using Scrinium.Core.Search;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 
@@ -38,6 +39,7 @@ public static class SimilarEndpoints
   {
     app.MapGet("/api/bundles/{bundleId:guid}/similar", GetSimilarAsync)
       .WithDescription(Description)
+      .AddEndpointFilter(new SearchActivityFilter(SearchCallKind.Similar))
       .RequireAuthorization();
   }
 

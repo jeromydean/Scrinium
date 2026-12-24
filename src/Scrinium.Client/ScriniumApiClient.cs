@@ -913,7 +913,9 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     && report.Processing.Failures.All(f => f is { Stage: not null, Reason: not null })
     && report.Capacity is { Nodes: not null, LargestTables: not null }
     && report.Capacity.Nodes.All(n => n is { Name: not null, Level: not null })
-    && report.Capacity.LargestTables.All(t => t.Name is not null);
+    && report.Capacity.LargestTables.All(t => t.Name is not null)
+    && report.Searches is { Host: not null, BucketSeconds: > 0, Buckets: not null }
+    && report.Searches.Buckets.All(b => b is { Searches: not null, FilterCounts: not null });
 
   private static bool IsComplete(DependencyCheck check) => check is { Name: not null, Status: not null, Description: not null };
 

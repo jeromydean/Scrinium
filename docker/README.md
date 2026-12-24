@@ -293,6 +293,9 @@ The search index (SEARCH-14; chosen over Solr in SEARCH-12, see `docs/OPENSEARCH
 .\docker\seed-sample-data.ps1 -OutputFolder C:\export  # write the files to a folder instead; nothing needs to run
 ```
 
+To show searches on System status, `search-load.ps1` (ADMIN-4) searches these documents the way desktop users do: `.\docker\search-load.ps1` runs for 10 minutes at 60 searches a minute in a wave, and Ctrl+C ends it.
+It needs the stack, the API and the Worker; `-Duration 2m`, `-Rate 300` and `-Pattern steady` change the load.
+
 - **Fresh data:** `.\docker\down.ps1 -Volumes`, `.\docker\up.ps1`, start the three services, run the script.
 - **Resuming.** Progress is kept in `artifacts\seed\progress-<seed>.json` after every accepted upload. Stopped with Ctrl+C (or killed), the same command continues where it stopped. After `down.ps1 -Volumes` the progress file is stale and the next run starts again from document 1. Sample documents in the stack without a progress file make the run stop unless `-Force`.
 - **Output.** A line every 100 documents and every 30 s (`uploaded 400/1000, ready 200, failed 0, in flight 200, 81 docs/min (242 pages/min), ETA 0:09`), then a summary such as `Uploaded 1000, Ready 1000, Failed 0, Bundles 774, indexed 774, 3254 pages in 0:11:20`. At the end it checks that a search for `scriniumsample` counts every bundle. Exit 0 means all loaded and indexed; 1 means a failed upload or job, an index mismatch, no progress for 10 minutes, or sample documents without progress; 2 means bad arguments.
@@ -369,6 +372,7 @@ Postgres must use a named volume on Windows: `initdb` cannot `chmod` an NTFS bin
 | `e2e-smoke.ps1` | End-to-end smoke test (upload -> Worker -> OpenSearch access filter, outbox drained) |
 | `ui-live-check.ps1` | UI live check (TEST-4): uploads a document, waits until it is processed, then drives the real desktop window headless against the API (clicks, keys, screenshots). Same prerequisites as `e2e-smoke.ps1` |
 | `seed-sample-data.ps1` | Sample document set (TEST-5): loads synthetic documents through the API, resumable, or writes them to a folder with `-OutputFolder` (see "Sample data") |
+| `search-load.ps1` | Search load (ADMIN-4): sends the desktop's own search requests through the API, to watch on System status (see "Sample data") |
 | `linux-vm.ps1` | Builds the desktop app for Linux, copies it to a VM over SSH and starts it there, tunnelling the API and Keycloak to this host (see "Linux VM") |
 | `postgres/init/` | First-start SQL (creates the `keycloak` database) |
 | `pgadmin/servers.json` | Preconfigured pgAdmin server |

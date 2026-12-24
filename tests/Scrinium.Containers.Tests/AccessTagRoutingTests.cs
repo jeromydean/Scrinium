@@ -48,7 +48,7 @@ public sealed class AccessTagRoutingTests
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), Ct);
     using (HttpClient client = await ClientAsync())
     {
-      OpenSearchSearchService search = new(client, _index);
+      OpenSearchSearchService search = TestSearchService.Create(client, _index);
       Identity tag = await AddAccessTagAsync(database, [new AccessTagGrantSpec(_coding, AccessLevel.Write, false), new AccessTagGrantSpec(_audit, AccessLevel.Write, true)]);
       Seeded bundle = await SeedAsync(database);
 
@@ -72,7 +72,7 @@ public sealed class AccessTagRoutingTests
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), Ct);
     using (HttpClient client = await ClientAsync())
     {
-      OpenSearchSearchService search = new(client, _index);
+      OpenSearchSearchService search = TestSearchService.Create(client, _index);
       Identity routed = await AddAccessTagAsync(database, [new AccessTagGrantSpec(_coding, AccessLevel.Read, false)]);
       Identity plain = await AddPlainTagAsync(database);
       Seeded routedAndPlain = await SeedAsync(database);
@@ -121,7 +121,7 @@ public sealed class AccessTagRoutingTests
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), Ct);
     using (HttpClient client = await ClientAsync())
     {
-      OpenSearchSearchService search = new(client, _index);
+      OpenSearchSearchService search = TestSearchService.Create(client, _index);
       Identity tag = await AddAccessTagAsync(database, [new AccessTagGrantSpec(_coding, AccessLevel.Write, false)]);
       Seeded bundle = await SeedAsync(database);
       await EditAsync(database, s => s.AddTagAsync(bundle.Bundle.Id, Alice, tag, Ct));

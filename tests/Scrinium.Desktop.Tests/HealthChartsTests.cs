@@ -21,6 +21,16 @@ public sealed class HealthChartsTests
     Assert.Null(HealthCharts.CountTop(values));
   }
 
+  [Theory]
+  [InlineData(new double[0], 10.0)]
+  [InlineData(new[] { 9.9 }, 10.0)]
+  [InlineData(new[] { 10.0 }, null)]
+  [InlineData(new[] { 0.5, 250 }, null)]
+  public void AxisTop_Values_FixedOnlyBelowTheSmallest(double[] values, double? expected)
+  {
+    Assert.Equal(expected, HealthCharts.AxisTop(values, HealthCharts.SmallestTimeTop));
+  }
+
   [Fact]
   public void CountTop_Null_Throws()
   {

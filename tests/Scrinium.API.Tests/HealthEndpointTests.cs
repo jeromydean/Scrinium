@@ -3,8 +3,12 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Scrinium.API.Endpoints;
 using Scrinium.Core.Health;
+using Scrinium.Core.Search;
+using Scrinium.Infrastructure.Health;
 using Scrinium.Infrastructure.Persistence;
 
 namespace Scrinium.API.Tests;
@@ -118,6 +122,46 @@ public sealed class HealthEndpointTests : IClassFixture<ScriniumApiFactory>
       instance.GetProperty("currentWork").GetString()));
     JsonElement check = instance.GetProperty("checks").EnumerateArray().Single();
     Assert.Equal(("Tika", "unhealthy", "Connection refused"), (check.GetProperty("name").GetString(), check.GetProperty("status").GetString(), check.GetProperty("description").GetString()));
+  }
+
+  [Fact]
+  public async Task AdminHealth_SystemAdmin_ReturnsThisProcessesSearchWindow()
+  {
+    (HttpStatusCode status, JsonElement body) = await GetAsync("/api/admin/health", AdminToken());
+
+    Assert.Equal(HttpStatusCode.OK, status);
+    HeartbeatIdentity identity = _factory.Services.GetRequiredService<HeartbeatIdentity>();
+    JsonElement searches = body.GetProperty("searches");
+    Assert.Equal((identity.InstanceId, identity.Host, identity.StartedAt, 10), (
+      searches.GetProperty("instanceId").GetString(),
+      searches.GetProperty("host").GetString(),
+      searches.GetProperty("startedAt").GetDateTime(),
+      searches.GetProperty("bucketSeconds").GetInt32()));
+    JsonElement[] buckets = [.. searches.GetProperty("buckets").EnumerateArray()];
+    Assert.Equal(180, buckets.Length);
+    Assert.Equal(TimeSpan.FromSeconds(10), buckets[1].GetProperty("start").GetDateTime() - buckets[0].GetProperty("start").GetDateTime());
+    Assert.Equal(DateTimeKind.Utc, buckets[0].GetProperty("start").GetDateTime().Kind);
+    Assert.Equal(
+      ["count", "failed", "totalMs", "openSearchCount", "openSearchFailed", "openSearchTotalMs", "tookTotalMs"],
+      buckets[0].GetProperty("searches").EnumerateObject().Select(p => p.Name));
+    Assert.Equal(JsonValueKind.Object, buckets[0].GetProperty("filterCounts").ValueKind);
+  }
+
+  [Fact]
+  public void SearchActivityResponseFrom_Window_MapsEveryTotal()
+  {
+    DateTime start = new(2026, 12, 24, 12, 0, 0, DateTimeKind.Utc);
+    SearchActivityWindow window = new(
+      start.AddSeconds(12),
+      TimeSpan.FromSeconds(10),
+      [new SearchActivityBucket(start, new SearchGroupTotals(new SearchLayerTotals(1, 2, 3), new SearchLayerTotals(4, 5, 6), 7), new SearchGroupTotals(new SearchLayerTotals(8, 9, 10), new SearchLayerTotals(11, 12, 13), 14))]);
+
+    SearchActivityResponse response = SearchActivityResponse.From(window, new HeartbeatIdentity(ServiceKind.Api, "api-1", "host-1", "1.0", start.AddHours(-1), false));
+
+    Assert.Equal(("api-1", "host-1", start.AddHours(-1), 10), (response.InstanceId, response.Host, response.StartedAt, response.BucketSeconds));
+    Assert.Equal(
+      new SearchActivityBucketResponse(start, new SearchGroupTotalsResponse(1, 2, 3, 4, 5, 6, 7), new SearchGroupTotalsResponse(8, 9, 10, 11, 12, 13, 14)),
+      Assert.Single(response.Buckets));
   }
 
   // A member of the admins group, whom the test configuration makes a System administrator.

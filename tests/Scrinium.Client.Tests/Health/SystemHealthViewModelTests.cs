@@ -164,6 +164,57 @@ public sealed class SystemHealthViewModelTests : IDisposable
   }
 
   [Fact]
+  public async Task RefreshAsync_Searches_ReplacesThePointsAndFillsTheTexts()
+  {
+    SearchGroupTotals two = new(2, 0, 80, 2, 0, 60, 40);
+    _api.Setup(a => a.GetHealthAsync(It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() => HealthTestData.Report(searches: HealthTestData.Searches(busy: (1, two, HealthTestData.NoSearches))));
+
+    await _viewModel.RefreshAsync(ct: Ct);
+    await _viewModel.RefreshAsync(ct: Ct);
+
+    Assert.Equal(180, _viewModel.SearchPoints.Count);
+    Assert.Equal(12, _viewModel.SearchPoints[^1].SearchesPerMinute);
+    Assert.Equal(180, _viewModel.SearchReport?.Buckets.Count);
+    Assert.Equal("Last minute: 2 searches · 40 ms average", _viewModel.SearchLastMinuteText);
+    Assert.Equal("Last 30 minutes: 2 searches · 40 ms average", _viewModel.SearchWindowText);
+    Assert.Equal("Of 40 ms in the API: OpenSearch round trip 30 ms, inside OpenSearch 20 ms", _viewModel.SearchBreakdownText);
+    Assert.Equal("Counted by the API on host-a since 12:00.", _viewModel.SearchInstanceText);
+    Assert.False(_viewModel.HasSearchReplicaWarning);
+  }
+
+  [Theory]
+  [InlineData("live", true)]
+  [InlineData("silent", false)]
+  [InlineData("stopped", false)]
+  public async Task RefreshAsync_SecondApiInstance_WarnsOnlyWhenItIsLive(string state, bool warns)
+  {
+    _api.Setup(a => a.GetHealthAsync(It.IsAny<CancellationToken>())).ReturnsAsync(HealthTestData.Report(
+      instances: [HealthTestData.Instance("api"), HealthTestData.Instance("api", state, host: "host-b"), HealthTestData.Instance("worker")]));
+
+    await _viewModel.RefreshAsync(ct: Ct);
+
+    Assert.Equal(warns, _viewModel.HasSearchReplicaWarning);
+    Assert.Equal(warns ? "2 API instances are running; this shows only the one that answered (host-a)." : null, _viewModel.SearchReplicaWarning);
+  }
+
+  [Fact]
+  public async Task Clear_AfterSearches_EmptiesThem()
+  {
+    _api.Setup(a => a.GetHealthAsync(It.IsAny<CancellationToken>())).ReturnsAsync(HealthTestData.Report(
+      instances: [HealthTestData.Instance("api"), HealthTestData.Instance("api", host: "host-b")]));
+    await _viewModel.RefreshAsync(ct: Ct);
+
+    _viewModel.Clear();
+
+    Assert.Empty(_viewModel.SearchPoints);
+    Assert.Null(_viewModel.SearchReport);
+    Assert.All(
+      [_viewModel.SearchLastMinuteText, _viewModel.SearchWindowText, _viewModel.SearchBreakdownText, _viewModel.SearchInstanceText, _viewModel.SearchReplicaWarning],
+      Assert.Null);
+  }
+
+  [Fact]
   public async Task RefreshAsync_ApiFails_SaysWhyAndKeepsWhatItHad()
   {
     await _viewModel.RefreshAsync(ct: Ct);

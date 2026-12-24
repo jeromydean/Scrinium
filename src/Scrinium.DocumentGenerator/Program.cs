@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Scrinium.Client;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
+using Scrinium.DocumentGenerator.Load;
 using Scrinium.DocumentGenerator.Samples;
 using Scrinium.Infrastructure.Audit;
 using Scrinium.Infrastructure.Http;
@@ -60,6 +62,8 @@ internal static class Program
                                               their page PDF sizes against the originals (ING-1, D19).
       seed [options]                          Load the sample document set through the API, or write it to a folder
                                               with --output (TEST-5). "seed --help" lists the options.
+      search-load [options]                   Search the API as desktop users do, for demos (ADMIN-4; docker/search-load.ps1).
+                                              "search-load --help" lists the options.
     """;
 
   private static async Task<int> Main(string[] args)
@@ -169,6 +173,8 @@ internal static class Program
         return 0;
       case "seed":
         return await SeedAsync(args[1..]);
+      case "search-load":
+        return await SearchLoadAsync(args[1..]);
       case "benchmark-renditions" when args.Length is 1 or 2:
         Console.WriteLine(RenditionBenchmark.Header(TimeProvider.System.GetLocalNow()));
         Console.WriteLine();
@@ -216,21 +222,68 @@ internal static class Program
     }
   }
 
+  private static async Task<int> SearchLoadAsync(string[] args)
+  {
+    if (!SearchLoadOptions.TryParse(args, out SearchLoadOptions? options, out string? error))
+    {
+      await Console.Error.WriteLineAsync(error);
+      await Console.Error.WriteLineAsync(SearchLoadOptions.Usage);
+      return 2;
+    }
+
+    if (ReadCredentials(options.DevUsers) is not { } credentials)
+    {
+      await Console.Error.WriteLineAsync($"Set {string.Join(" and ", options.DevUsers.Select(u => VariablesOf(u).Token))} (docker/search-load.ps1 does this).");
+      return 1;
+    }
+
+    ServiceCollection services = new();
+    services.AddHttpClient(TokenClient);
+    services.AddSingleton<ISeedTokenSource>(sp => new DevTokenProvider(
+      sp.GetRequiredService<IHttpClientFactory>().CreateClient(TokenClient),
+      options.TokenUrl,
+      TimeProvider.System,
+      credentials));
+    foreach (SampleUploader user in options.DevUsers)
+    {
+      services.AddHttpClient(user.ToString(), client => client.BaseAddress = options.Api)
+        .AddHttpMessageHandler(sp => new DevTokenHandler(sp.GetRequiredService<ISeedTokenSource>(), user));
+    }
+
+    using (ServiceProvider provider = services.BuildServiceProvider())
+    using (CancellationTokenSource cancellation = new())
+    {
+      ConsoleCancelEventHandler onCancel = (_, e) =>
+      {
+        e.Cancel = true;
+        cancellation.Cancel();
+      };
+      Console.CancelKeyPress += onCancel;
+      try
+      {
+        IHttpClientFactory clients = provider.GetRequiredService<IHttpClientFactory>();
+        SearchLoadRunner runner = new(
+          [.. options.DevUsers.Select(user => new ScriniumApiClient(clients.CreateClient(user.ToString()), TimeProvider.System))],
+          new SearchLoadPlan(options.Rate, options.Pattern, options.MaxInFlight),
+          new SearchQueryMix(options.Seed),
+          TimeProvider.System,
+          Console.Out);
+        return await runner.RunAsync(options.Duration, cancellation.Token);
+      }
+      finally
+      {
+        Console.CancelKeyPress -= onCancel;
+      }
+    }
+  }
+
   private static async Task<int> UploadSampleSetAsync(SeedOptions options, CancellationToken cancellationToken)
   {
-    string? userToken = Environment.GetEnvironmentVariable(UserTokenVariable);
-    string? adminToken = Environment.GetEnvironmentVariable(AdminTokenVariable);
-    if (string.IsNullOrWhiteSpace(userToken) || string.IsNullOrWhiteSpace(adminToken))
+    if (ReadCredentials([SampleUploader.User, SampleUploader.Admin]) is not { } credentials)
     {
       await Console.Error.WriteLineAsync($"Set {UserTokenVariable} and {AdminTokenVariable} (docker/seed-sample-data.ps1 does this).");
       return 1;
     }
-
-    Dictionary<SampleUploader, DevCredential> credentials = new()
-    {
-      [SampleUploader.User] = new DevCredential(userToken, NullIfEmpty(Environment.GetEnvironmentVariable(UserRefreshTokenVariable))),
-      [SampleUploader.Admin] = new DevCredential(adminToken, NullIfEmpty(Environment.GetEnvironmentVariable(AdminRefreshTokenVariable))),
-    };
 
     ServiceCollection services = new();
     services.AddHttpClient(TokenClient);
@@ -263,6 +316,28 @@ internal static class Program
       }
     }
   }
+
+  // The dev users' tokens from the environment, or null when an access token is missing.
+  private static Dictionary<SampleUploader, DevCredential>? ReadCredentials(IReadOnlyList<SampleUploader> users)
+  {
+    Dictionary<SampleUploader, DevCredential> credentials = [];
+    foreach (SampleUploader user in users)
+    {
+      (string tokenVariable, string refreshTokenVariable) = VariablesOf(user);
+      if (NullIfEmpty(Environment.GetEnvironmentVariable(tokenVariable)) is not { } token)
+      {
+        return null;
+      }
+
+      credentials[user] = new DevCredential(token, NullIfEmpty(Environment.GetEnvironmentVariable(refreshTokenVariable)));
+    }
+
+    return credentials;
+  }
+
+  private static (string Token, string RefreshToken) VariablesOf(SampleUploader user) => user == SampleUploader.Admin
+    ? (AdminTokenVariable, AdminRefreshTokenVariable)
+    : (UserTokenVariable, UserRefreshTokenVariable);
 
   private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 

@@ -4,6 +4,7 @@ using Scrinium.API.Metadata;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Metadata;
 using Scrinium.Core.Models;
+using Scrinium.Core.Search;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 
@@ -95,9 +96,11 @@ public static class SearchEndpoints
   {
     app.MapGet("/api/search", SearchAsync)
       .WithDescription(Description)
+      .AddEndpointFilter(new SearchActivityFilter(SearchCallKind.Search))
       .RequireAuthorization();
     app.MapGet("/api/search/facets", GetFacetsAsync)
       .WithDescription(FacetsDescription)
+      .AddEndpointFilter(new SearchActivityFilter(SearchCallKind.Facets))
       .RequireAuthorization();
   }
 

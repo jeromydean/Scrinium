@@ -229,7 +229,8 @@ public sealed partial record SeedOptions
     }
   }
 
-  private static Uri? HttpUri(string value) =>
+  /// <summary>Parses an absolute http or https address; <c>null</c> when it isn't one.</summary>
+  internal static Uri? HttpUri(string value) =>
     Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) ? uri : null;
 
   [GeneratedRegex("^([0-9]+)(ms|s|m|h)$", RegexOptions.CultureInvariant)]

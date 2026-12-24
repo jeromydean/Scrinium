@@ -119,5 +119,5 @@ public sealed class OpenSearchSimilarTests
     new(Identity.FromGuid(BundleGuid), sheets.Select(Identity.FromGuid).ToList(), 10);
 
   private static OpenSearchSearchService CreateService(RecordingHttpMessageHandler handler) =>
-    new(new HttpClient(handler) { BaseAddress = Node }, "scrinium");
+    TestSearchService.Create(new HttpClient(handler) { BaseAddress = Node }, "scrinium");
 }

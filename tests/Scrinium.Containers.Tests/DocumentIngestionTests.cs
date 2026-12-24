@@ -73,7 +73,7 @@ public sealed class DocumentIngestionTests
     using (HttpClient client = index.CreateClient())
     {
       await new OpenSearchIndexInitializer(client, index.Name, TimeProvider.System).EnsureSchemaAsync(ct);
-      OpenSearchSearchService search = new(client, index.Name);
+      OpenSearchSearchService search = TestSearchService.Create(client, index.Name);
       await using (ScriniumDbContext context = database.CreateContext())
       {
         // What SearchIndexConsumer does for the sheets' SheetIndexed messages.
@@ -128,7 +128,7 @@ public sealed class DocumentIngestionTests
         Dictionary<Identity, Bundle> bundles = (await new BundleRepository(context).GetByIdsAsync([bundleId], ct)).ToDictionary(b => b.Id);
         Assert.Equal(firstSheet, bundles[bundleId].AnchorSheetId);
         SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context), new SheetRepository(context)).BuildAsync([.. sheets], bundles, ct);
-        await new OpenSearchSearchService(client, index.Name).UpdateAsync(new SearchIndexBatch([.. built.Entries.Values], [], []), ct);
+        await TestSearchService.Create(client, index.Name).UpdateAsync(new SearchIndexBatch([.. built.Entries.Values], [], []), ct);
       }
 
       using (HttpResponseMessage refresh = await client.PostAsync(Uri.EscapeDataString(index.Name) + "/_refresh", null, ct))

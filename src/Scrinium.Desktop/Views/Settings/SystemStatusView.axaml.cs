@@ -50,11 +50,16 @@ public sealed partial class SystemStatusView : UserControl
     {
       DrawStageTimes();
     }
+    else if (e.PropertyName == nameof(SystemHealthViewModel.SearchPoints))
+    {
+      DrawSearches();
+    }
   }
 
   private void DrawAll()
   {
     DrawLive();
+    DrawSearches();
     DrawUploads();
     DrawStageTimes();
   }
@@ -64,6 +69,16 @@ public sealed partial class SystemStatusView : UserControl
     if (_viewModel is not null)
     {
       HealthCharts.ShowLive(LiveChart, _viewModel.LivePoints, ChartColors.Of(this));
+    }
+  }
+
+  private void DrawSearches()
+  {
+    if (_viewModel is not null)
+    {
+      ChartColors colors = ChartColors.Of(this);
+      HealthCharts.ShowSearchCounts(SearchCountChart, _viewModel.SearchPoints, colors);
+      HealthCharts.ShowSearchTimes(SearchTimeChart, _viewModel.SearchPoints, colors);
     }
   }
 

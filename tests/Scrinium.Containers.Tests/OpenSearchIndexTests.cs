@@ -138,7 +138,7 @@ public sealed class OpenSearchIndexTests
       (Bundle bundle, SheetIndexEntry withText) = CreateBundle("user_x");
       Sheet bare = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundle.Id, SheetPositions.First * 2, withText.OriginalFile.Id, 1, UploadedAt, TestPrincipals.Alice);
       SheetIndexEntry withoutText = withText with { Sheet = bare };
-      OpenSearchSearchService service = new(client, index);
+      OpenSearchSearchService service = TestSearchService.Create(client, index);
 
       HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() => service.UpdateAsync(new SearchIndexBatch([withoutText, withText], [], []), ct));
 
@@ -155,7 +155,7 @@ public sealed class OpenSearchIndexTests
     using (client)
     {
       await Initializer(client, index).EnsureSchemaAsync(ct);
-      OpenSearchSearchService service = new(client, index);
+      OpenSearchSearchService service = TestSearchService.Create(client, index);
       Identity bundleId = Identity.FromGuid(Guid.NewGuid());
 
       await service.UpdateAsync(new SearchIndexBatch([], [new SheetDocumentKey(bundleId, Identity.FromGuid(Guid.NewGuid()))], [bundleId]), ct);
@@ -183,7 +183,7 @@ public sealed class OpenSearchIndexTests
       await new OpenSearchIndexInitializer(client, index, new FakeTimeProvider(Now), refreshInterval: "-1").EnsureSchemaAsync(ct);
       string token = "user_count";
       await LoadSheetsAsync(client, index, bundles, token, ct);
-      OpenSearchSearchService service = new(client, index);
+      OpenSearchSearchService service = TestSearchService.Create(client, index);
 
       SheetSearchResult result = await service.SearchSheetsAsync(new SheetSearchRequest(string.Empty, 0, 10, SheetSearchFilters.None), [token], ct);
 

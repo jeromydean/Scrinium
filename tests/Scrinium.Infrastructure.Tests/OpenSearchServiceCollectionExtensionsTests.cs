@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Search;
 using Scrinium.Infrastructure.Search.OpenSearch;
 
 namespace Scrinium.Infrastructure.Tests;
@@ -73,6 +74,19 @@ public class OpenSearchServiceCollectionExtensionsTests
     using (ServiceProvider provider = services.BuildServiceProvider())
     {
       Assert.Null(provider.GetService<ISearchSchemaInitializer>());
+    }
+  }
+
+  [Fact]
+  public void AddOpenSearch_SearchActivity_IsOneSharedInstance()
+  {
+    ServiceCollection services = new();
+    services.AddOpenSearch(Configuration(new() { ["Search:OpenSearch:BaseUrl"] = "http://node:9200/" }));
+
+    using (ServiceProvider provider = services.BuildServiceProvider())
+    {
+      Assert.IsType<OpenSearchSearchService>(provider.GetRequiredService<ISearchService>());
+      Assert.Same(provider.GetRequiredService<SearchActivity>(), Assert.Single(provider.GetServices<SearchActivity>()));
     }
   }
 

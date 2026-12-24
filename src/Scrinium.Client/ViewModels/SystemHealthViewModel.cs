@@ -9,7 +9,7 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// The System status page (ADMIN-1): the problems first, then the services, a live chart, uploads per day, time per
-/// stage, the processing queue, the outbox with its dead letters, and capacity. While the page is shown
+/// stage, the API's searches (ADMIN-4), the processing queue, the outbox with its dead letters, and capacity. While the page is shown
 /// (<see cref="IsShown"/>) it asks for the health snapshot every <see cref="PollInterval"/> and keeps the live chart's
 /// points for <see cref="LiveWindow"/>; the charts by day and the dead letters every <see cref="SlowPollInterval"/>.
 /// Hiding the page stops it and forgets the live chart. Retrying dead letters needs <see cref="CanMaintain"/> and a
@@ -35,6 +35,9 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
   /// <summary>The outbox consumer whose backlog is the search index's.</summary>
   public const string SearchIndexer = "search-indexer";
 
+  // The API's name among the instances' services.
+  private const string ApiService = "api";
+
   private readonly IScriniumApiClient _apiClient;
   private readonly TimeProvider _timeProvider;
   private CancellationTokenSource? _polling;
@@ -59,6 +62,38 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
 
   /// <summary>The live chart's points, oldest first, at most <see cref="LiveWindow"/> old.</summary>
   public ObservableCollection<LivePoint> LivePoints { get; } = [];
+
+  /// <summary>The search charts' points, oldest first (ADMIN-4). The API keeps them, so every poll replaces them all.</summary>
+  [ObservableProperty]
+  public partial IReadOnlyList<SearchActivityPoint> SearchPoints { get; private set; } = [];
+
+  /// <summary>The searches as the API sent them, or <c>null</c> before the first answer.</summary>
+  [ObservableProperty]
+  public partial SearchActivityReport? SearchReport { get; private set; }
+
+  /// <summary>"Last minute: 24 searches · 41 ms average", or <c>null</c> before the first answer.</summary>
+  [ObservableProperty]
+  public partial string? SearchLastMinuteText { get; private set; }
+
+  /// <summary>"Last 30 minutes: 612 searches · 47 ms average", or <c>null</c> before the first answer.</summary>
+  [ObservableProperty]
+  public partial string? SearchWindowText { get; private set; }
+
+  /// <summary>Where a search's average time went, or <c>null</c> without searches.</summary>
+  [ObservableProperty]
+  public partial string? SearchBreakdownText { get; private set; }
+
+  /// <summary>Which API process counted, or <c>null</c> before the first answer.</summary>
+  [ObservableProperty]
+  public partial string? SearchInstanceText { get; private set; }
+
+  /// <summary>That other API instances aren't counted, or <c>null</c> when only one runs.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasSearchReplicaWarning))]
+  public partial string? SearchReplicaWarning { get; private set; }
+
+  /// <summary><c>true</c> when <see cref="SearchReplicaWarning"/> is set.</summary>
+  public bool HasSearchReplicaWarning => SearchReplicaWarning is not null;
 
   /// <summary>Uploads per day, oldest first.</summary>
   [ObservableProperty]
@@ -228,6 +263,13 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
     TableRows.Clear();
     DatabaseText = null;
     WatermarksText = null;
+    SearchReport = null;
+    SearchPoints = [];
+    SearchLastMinuteText = null;
+    SearchWindowText = null;
+    SearchBreakdownText = null;
+    SearchInstanceText = null;
+    SearchReplicaWarning = null;
     HasDeadLetters = false;
     UploadDays = [];
     StageTimes = [];
@@ -330,6 +372,7 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
     Processing = report.Processing;
     Capacity = report.Capacity;
     ShowRows(report, now);
+    ShowSearches(report.Searches, now, zone);
     CheckedText = HealthText.CheckedAt(report.CheckedAt, zone);
 
     DateTimeOffset at = new(DateTime.SpecifyKind(report.CheckedAt, DateTimeKind.Utc));
@@ -339,6 +382,19 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
     {
       LivePoints.RemoveAt(0);
     }
+  }
+
+  private void ShowSearches(SearchActivityReport report, DateTimeOffset now, TimeZoneInfo zone)
+  {
+    int liveApiInstances = Services.Count(s => s.IsLive && s.Instance.Service == ApiService);
+    SearchActivitySummary summary = SearchActivitySummary.Of(report, liveApiInstances, now, zone);
+    SearchReport = report;
+    SearchPoints = summary.Points;
+    SearchLastMinuteText = summary.LastMinuteText;
+    SearchWindowText = summary.WindowText;
+    SearchBreakdownText = summary.BreakdownText;
+    SearchInstanceText = summary.InstanceText;
+    SearchReplicaWarning = summary.ReplicaWarning;
   }
 
   private async Task RefreshSlowAsync(CancellationToken ct)
@@ -405,7 +461,7 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
 
   private static int ServiceOrder(string service) => service switch
   {
-    "api" => 0,
+    ApiService => 0,
     "worker" => 1,
     "processing" => 2,
     _ => 3,

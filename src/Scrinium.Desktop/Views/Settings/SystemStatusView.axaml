@@ -188,6 +188,31 @@
           <lvc:CartesianChart x:Name="LiveChart" Height="200" />
         </StackPanel>
       </Border>
+      <!-- Searches (ADMIN-4): counted by the API itself, so the last 30 minutes show at once. -->
+      <Border x:Name="SearchesCard" Classes="card">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="sectionHeader" Text="SEARCHES (LAST 30 MINUTES)" />
+          <TextBlock x:Name="SearchWindowText" Classes="small muted" TextWrapping="Wrap" Text="{Binding SearchWindowText}" />
+          <TextBlock x:Name="SearchLastMinuteText" Classes="small muted" TextWrapping="Wrap" Text="{Binding SearchLastMinuteText}" />
+          <TextBlock x:Name="SearchBreakdownText" Classes="small muted" TextWrapping="Wrap"
+                     IsVisible="{Binding SearchBreakdownText, Converter={x:Static ObjectConverters.IsNotNull}}" Text="{Binding SearchBreakdownText}" />
+          <Grid x:Name="SearchReplicaWarning" ColumnDefinitions="Auto,*" IsVisible="{Binding HasSearchReplicaWarning}">
+            <mi:MaterialIcon Kind="Alert" Width="13" Height="13" Margin="0,0,4,0" Foreground="{DynamicResource ScWarningBrush}" />
+            <TextBlock x:Name="SearchReplicaWarningText" Grid.Column="1" Classes="small warning" TextWrapping="Wrap" Text="{Binding SearchReplicaWarning}" />
+          </Grid>
+          <Grid ColumnDefinitions="*,14,*">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="small" FontWeight="SemiBold" Text="Per minute" />
+              <lvc:CartesianChart x:Name="SearchCountChart" Height="200" AutomationProperties.Name="Searches per minute, last 30 minutes" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="4">
+              <TextBlock Classes="small" FontWeight="SemiBold" Text="Average time" />
+              <lvc:CartesianChart x:Name="SearchTimeChart" Height="200" AutomationProperties.Name="Average search time, last 30 minutes" />
+            </StackPanel>
+          </Grid>
+          <TextBlock x:Name="SearchInstanceText" Classes="small muted" TextWrapping="Wrap" Text="{Binding SearchInstanceText}" />
+        </StackPanel>
+      </Border>
       <Grid ColumnDefinitions="*,14,*">
         <Border x:Name="UploadsCard" Classes="card">
           <StackPanel Spacing="6">
