@@ -1,6 +1,8 @@
 using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
+using Scrinium.Client.Viewing;
 using Scrinium.Client.ViewModels;
 using Scrinium.Core.Ingestion;
 
@@ -9,13 +11,14 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// <summary>
 /// ING-3: a fresh PNG "scan" has no text layer; its words exist only as pixels. The Ocr stage reads it through Tika's
 /// Tesseract, so a search for a word that is only in the picture (<see cref="SyntheticScan.WordFor"/>) finds the upload as
-/// one row with the word highlighted in its snippet.
+/// one row with the word highlighted in its snippet. Opened beside the search, the scan has the compact toolbar, whose More
+/// menu shows and hides the OCR text (UI-39).
 /// </summary>
 public sealed class OcrSearchCheck : ILiveCheck
 {
   public string Name => "ocr-search";
 
-  public string Description => "a word only in a scanned picture is found through OCR, as one row with the word in its snippet";
+  public string Description => "a word only in a scanned picture is found through OCR, as one row with the word in its snippet; the compact toolbar's More menu shows and hides its OCR text";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -53,5 +56,36 @@ public sealed class OcrSearchCheck : ILiveCheck
       item.Snippet.Any(p => p.Match && p.Text.Contains(word, StringComparison.OrdinalIgnoreCase)),
       $"The row's snippet highlights '{word}'.");
     session.SaveScreenshot("ocr-search");
+    await MoreMenuAsync(session, upload, ct);
+  }
+
+  // UI-39. The headless window has no web view, so the check reports the page as viewer.js would;
+  // ViewerWebViewCheck covers that report and the tint on the real page.
+  private static async Task MoreMenuAsync(LiveSession session, LiveUpload upload, CancellationToken ct)
+  {
+    DocumentWorkspaceViewModel workspace = session.ViewModel.Documents;
+    Control row = session.Find<ListBox>("ResultsList").ContainerFromIndex(0) ?? throw new LiveCheckFailedException("The result row is not shown.");
+    session.Click(row);
+    session.PressKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control, null);
+    await session.WaitForAsync(() => workspace.Documents.Any(d => d.BundleId == upload.BundleId && d is { IsShown: true, IsLoading: false }), "the scan in a beside pane", ct);
+    DocumentViewModel document = workspace.Documents.Single(d => d.BundleId == upload.BundleId);
+    Button more = session.Find<Button>("MoreToolsButton");
+    await session.WaitForAsync(() => more.IsEffectivelyVisible, "the compact toolbar's More button", ct);
+    MenuFlyout menu = more.Flyout as MenuFlyout ?? throw new LiveCheckFailedException("The More button has no menu.");
+    MenuItem entry = menu.Items.OfType<MenuItem>().Single(i => i.Name == "MoreOcrTextItem");
+
+    session.Click(more);
+    LiveSession.Expect(menu.IsOpen && !entry.IsEffectivelyEnabled, "'Show OCR text' is disabled until the viewer reports an OCR page.");
+    document.ReportPage(new PageInfo(100, true, true, 0));
+    Dispatcher.UIThread.RunJobs();
+    LiveSession.Expect(entry.IsEffectivelyEnabled && !entry.IsChecked, "On an OCR page the entry is enabled and not checked.");
+    LiveSession.ClickInPopup(entry);
+    LiveSession.Expect(document.ShowOcrText && document.View.ShowOcrText, "Choosing 'Show OCR text' shows the OCR text.");
+
+    session.Click(more);
+    LiveSession.Expect(menu.IsOpen && entry.IsChecked, "Opened again, the menu shows the entry checked.");
+    session.SaveScreenshot("ocr-more-menu");
+    LiveSession.ClickInPopup(entry);
+    LiveSession.Expect(!document.ShowOcrText && !document.View.ShowOcrText, "Choosing it again hides the OCR text.");
   }
 }

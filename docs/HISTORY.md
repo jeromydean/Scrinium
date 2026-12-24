@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-24: UI-39 "Show OCR text" in the More menu
+
+No spec: the user agreed to do it without one. Passed the Definition of done; no container tests, because nothing on the server changed. The live checks `ocr-search` (extended for this), `panels` and `side-by-side` passed, and the agent looked at the new screenshot. The full UI live check and the real-window checks were not run.
+
+- [x] **UI-39** "Show OCR text" in the compact toolbar's More menu shows and hides the OCR text; before, choosing it did nothing. Its `IsChecked` binding is now `Mode=TwoWay`, like "Details panel" beside it. Test: `MoreMenuOcrText_CompactToolbarClickedTwice_ShowsAndHidesTheOcrText`, which failed before the fix.
+
 ## 2026-12-24: UI-38 panels that open when needed and can be pinned
 
 Spec `docs/tasks/UI-38.md`. Passed the Definition of done; no container tests, because nothing on the server changed. The real-window checks `panels-webview`, `viewer-webview` and `docking-webview` passed. The full UI live check passed 29 of 30: `document-properties` failed because the check doesn't wait for the type and tag to be indexed, then passed two of three reruns (TEST-11). The agent looked at the new checks' screenshots. Linux is not checked (XPLAT-1).

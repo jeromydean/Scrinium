@@ -219,7 +219,7 @@
                 <MenuItem x:Name="MoreZoomOutItem" Header="Zoom out" InputGesture="Ctrl+OemMinus" Command="{Binding ZoomOutCommand}" />
                 <MenuItem x:Name="MoreRotateItem" Header="Rotate a quarter turn" Command="{Binding RotateCommand}" />
                 <MenuItem x:Name="MoreOcrTextItem" Header="Show OCR text" ToggleType="CheckBox"
-                          IsChecked="{Binding ShowOcrText}" IsEnabled="{Binding IsOcrPage}" />
+                          IsChecked="{Binding ShowOcrText, Mode=TwoWay}" IsEnabled="{Binding IsOcrPage}" />
                 <MenuItem x:Name="MoreDownloadItem" Header="Download" views:Planned.Feature="{x:Static planned:PlannedFeatures.Download}" />
                 <MenuItem x:Name="MoreDetailsItem" Header="Details panel" ToggleType="CheckBox" IsChecked="{Binding DetailsPanel.IsOpen, Mode=TwoWay}" />
               </MenuFlyout>

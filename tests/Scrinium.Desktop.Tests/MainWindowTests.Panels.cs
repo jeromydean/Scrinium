@@ -618,10 +618,10 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => IsShown(window, "MoreToolsButton"));
       DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
 
-      ChooseMoreDetails(window);
+      ChooseMore(window, "MoreDetailsItem");
       Assert.True(document.DetailsPanel.IsFlyout);
 
-      ChooseMoreDetails(window);
+      ChooseMore(window, "MoreDetailsItem");
       Assert.False(document.DetailsPanel.IsOpen);
     }
     finally
@@ -630,13 +630,41 @@ public sealed partial class MainWindowTests
     }
   }
 
-  private static void ChooseMoreDetails(Window window)
+  [AvaloniaFact]
+  public async Task MoreMenuOcrText_CompactToolbarClickedTwice_ShowsAndHidesTheOcrText()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    List<Guid> bundles = AnswerBundles(apiClient, 10423);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await viewModel.Documents.OpenAsync(bundles[0], bundles[0], null, DocumentPlacement.Beside);
+      await WaitForAsync(() => IsShown(window, "MoreToolsButton"));
+      DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
+      document.ReportPage(new PageInfo(100, true, true, 0));
+
+      ChooseMore(window, "MoreOcrTextItem");
+      Assert.True(document.ShowOcrText);
+      Assert.True(document.View.ShowOcrText);
+
+      ChooseMore(window, "MoreOcrTextItem");
+      Assert.False(document.ShowOcrText);
+      Assert.False(document.View.ShowOcrText);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  private static void ChooseMore(Window window, string itemName)
   {
     Button more = Find<Button>(window, "MoreToolsButton");
     Click(window, more);
     MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
     Assert.True(menu.IsOpen);
-    ClickInItsPopup(menu.Items.OfType<MenuItem>().Single(i => i.Name == "MoreDetailsItem"));
+    ClickInItsPopup(menu.Items.OfType<MenuItem>().Single(i => i.Name == itemName));
   }
 
   private static async Task<TextBox> EditTitleInFlyoutAsync(MainWindow window, MainWindowViewModel viewModel, Guid bundleId)
