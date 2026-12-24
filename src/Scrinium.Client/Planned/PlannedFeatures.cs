@@ -60,12 +60,6 @@ public static class PlannedFeatures
   public static PlannedFeature SavedSearches { get; } = new("Saved searches", "Run a saved query with its filters again", ["SEARCH-18"]);
 
   // Results
-  /// <summary>The table view of the results.</summary>
-  public static PlannedFeature TableView { get; } = new("Table view", "Results as a table with sortable columns", ["UI-30"]);
-
-  /// <summary>The grid view of the results.</summary>
-  public static PlannedFeature GridView { get; } = new("Grid view", "Results as a grid of thumbnails", ["UI-30"]);
-
   /// <summary>Saving the current search.</summary>
   public static PlannedFeature SaveSearch { get; } = new("Save this search", "Save the query and filters to run again", ["SEARCH-18"]);
 
@@ -126,7 +120,7 @@ public static class PlannedFeatures
     SettingsAuditLog,
     SearchScope, Notifications,
     SavedSearches,
-    TableView, GridView, SaveSearch, ExportResults, BulkAccess, BulkMerge,
+    SaveSearch, ExportResults, BulkAccess, BulkMerge,
     Download,
     LinkToRecord, VersionsTab, NotesTab, HistoryTab, Correspondent, Fields, Retention,
     UploadFolder, ImportSources, UploadDefaults, AppliedAtUpload,

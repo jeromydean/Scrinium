@@ -41,7 +41,7 @@ public sealed class SearchViewModelFacetsTests
   {
     MetadataLists lists = new(_api.Object, _time);
     await lists.LoadAsync(TestContext.Current.CancellationToken);
-    SearchViewModel viewModel = new(_api.Object, _time, lists) { Query = query };
+    SearchViewModel viewModel = new(_api.Object, _time, lists, TestPreferences.Store()) { Query = query };
     await viewModel.SearchCommand.ExecuteAsync(null);
     await viewModel.PendingFacets;
     return viewModel;
@@ -84,7 +84,7 @@ public sealed class SearchViewModelFacetsTests
     SearchViewModel viewModel = await SearchedAsync();
 
     await viewModel.LoadMoreCommand.ExecuteAsync(null);
-    viewModel.SelectedSort = SearchSortOption.All[1];
+    viewModel.SelectedSortField = SearchSortField.Uploaded;
     if (viewModel.SearchCommand.ExecutionTask is Task sorting)
     {
       await sorting;
@@ -104,7 +104,7 @@ public sealed class SearchViewModelFacetsTests
       .ReturnsAsync(Facets(contract: 2));
     MetadataLists lists = new(_api.Object, _time);
     await lists.LoadAsync(TestContext.Current.CancellationToken);
-    SearchViewModel viewModel = new(_api.Object, _time, lists) { Query = "old" };
+    SearchViewModel viewModel = new(_api.Object, _time, lists, TestPreferences.Store()) { Query = "old" };
     await viewModel.SearchCommand.ExecuteAsync(null);
     Task olderFacets = viewModel.PendingFacets;
 

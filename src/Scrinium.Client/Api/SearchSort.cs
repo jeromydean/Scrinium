@@ -13,5 +13,32 @@ public enum SearchSort
   UploadedOldest,
 
   /// <summary>Lowest document number first.</summary>
-  DocumentNumber,
+  DocumentNumberAscending,
+
+  /// <summary>Highest document number first.</summary>
+  DocumentNumberDescending,
+
+  /// <summary>Title A to Z, ignoring case and accents. Untitled documents sort by their file's title or name.</summary>
+  TitleAscending,
+
+  /// <summary>Title Z to A, ignoring case and accents.</summary>
+  TitleDescending,
+
+  /// <summary>File author A to Z, ignoring case and accents; documents without an author last.</summary>
+  AuthorAscending,
+
+  /// <summary>File author Z to A, ignoring case and accents; documents without an author last.</summary>
+  AuthorDescending,
+
+  /// <summary>Fewest pages first.</summary>
+  PagesAscending,
+
+  /// <summary>Most pages first.</summary>
+  PagesDescending,
+
+  /// <summary>File type label ("DOCX", "PDF") A to Z; unknown types last.</summary>
+  FileTypeAscending,
+
+  /// <summary>File type label Z to A; unknown types last.</summary>
+  FileTypeDescending,
 }

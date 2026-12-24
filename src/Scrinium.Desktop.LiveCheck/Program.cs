@@ -24,7 +24,7 @@ namespace Scrinium.Desktop.LiveCheck;
 internal static class Program
 {
   // Add a new check here (one per UI behavior; see Checks/).
-  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new ShellCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck(), new SearchScreenCheck(), new PlannedCheck(), new DocumentTabsCheck(), new SideBySideCheck(), new InspectorCheck(), new StatusBarCheck(), new ProcessingCheck(), new AccessCheck(), new SystemHealthCheck(), new HelpMenuCheck(), new SimilarCheck(), new DocumentPropertiesCheck(), new AccessTagsCheck(), new FacetsCheck()];
+  private static readonly ILiveCheck[] Checks = [new SearchAndOpenCheck(), new ThumbnailStripCheck(), new ResultRowCheck(), new LookCheck(), new ShellCheck(), new SessionRenewalCheck(), new UploadProcessingCheck(), new RealPagesCheck(), new ConvertedUploadCheck(), new PageTextSearchCheck(), new OcrSearchCheck(), new SearchScreenCheck(), new PlannedCheck(), new DocumentTabsCheck(), new SideBySideCheck(), new InspectorCheck(), new StatusBarCheck(), new ProcessingCheck(), new AccessCheck(), new SystemHealthCheck(), new HelpMenuCheck(), new SimilarCheck(), new DocumentPropertiesCheck(), new AccessTagsCheck(), new FacetsCheck(), new ResultViewsCheck()];
 
   // Checks that need the real desktop platform and real web views; run with --real-window (DOCK-1).
   private static readonly ILiveCheck[] RealWindowChecks = [new DockingWebViewCheck(), new ViewerWebViewCheck()];
@@ -123,7 +123,13 @@ internal static class Program
     ServiceCollection services = new();
     // The real dev realm: renewing the token goes to Keycloak like in the app.
     services.AddScriniumClient(new ClientSettings(options.ApiUrl, ScriniumClientOptions.DefaultAuthority));
-    services.Configure<ScriniumClientOptions>(o => o.ClientId = DevClientId);
+    services.Configure<ScriniumClientOptions>(o =>
+    {
+      o.ClientId = DevClientId;
+
+      // UI-30: a preferences file of this run, never the user's own.
+      o.PreferencesFilePath = PreferencesFilePath(options);
+    });
     services.AddSingleton<ISignInFlow>(new TokenSignInFlow(options.Token, options.RefreshToken));
     services.AddSingleton<IFilePicker>(new NoFilePicker());
     using (ServiceProvider provider = services.BuildServiceProvider())
@@ -175,6 +181,8 @@ internal static class Program
         {
           Tokens = new LiveTokens(options.Token, options.RefreshToken is not null, provider.GetRequiredService<ITokenStore>()),
           Witness = witness,
+          NewClientServices = path => ClientServices(options, path),
+          PreferencesFilePath = PreferencesFilePath(options),
         };
         IReadOnlyList<CheckResult> results = await LiveCheckRunner.RunAsync(checks, options.Only, async check =>
         {
@@ -197,12 +205,41 @@ internal static class Program
     }
   }
 
+  /// <summary>
+  /// The preferences file the run's windows use (UI-30): in a folder of its own under the temp folder, so the
+  /// user's own file is never read or written. Checks that need a fresh one make their own.
+  /// </summary>
+  public static string PreferencesFilePath(LiveCheckOptions options)
+  {
+    ArgumentNullException.ThrowIfNull(options);
+    return Path.Combine(Path.GetTempPath(), "scrinium-live-check", Environment.ProcessId.ToString(CultureInfo.InvariantCulture), "desktop-preferences.json");
+  }
+
+  // A client of its own, signed out, on the given preferences file (UI-30: the result-views check opens a second window).
+  private static ServiceProvider ClientServices(LiveCheckOptions options, string preferencesFilePath)
+  {
+    ServiceCollection services = new();
+    services.AddScriniumClient(new ClientSettings(options.ApiUrl, ScriniumClientOptions.DefaultAuthority));
+    services.Configure<ScriniumClientOptions>(o =>
+    {
+      o.ClientId = DevClientId;
+      o.PreferencesFilePath = preferencesFilePath;
+    });
+    services.AddSingleton<ISignInFlow>(new TokenSignInFlow(options.Token, options.RefreshToken));
+    services.AddSingleton<IFilePicker>(new NoFilePicker());
+    return services.BuildServiceProvider();
+  }
+
   // The second dev user's own client (SEC-1), signed in with the witness token and never renewed.
   private static ServiceProvider WitnessServices(LiveCheckOptions options)
   {
     ServiceCollection services = new();
     services.AddScriniumClient(new ClientSettings(options.ApiUrl, ScriniumClientOptions.DefaultAuthority));
-    services.Configure<ScriniumClientOptions>(o => o.ClientId = DevClientId);
+    services.Configure<ScriniumClientOptions>(o =>
+    {
+      o.ClientId = DevClientId;
+      o.PreferencesFilePath = PreferencesFilePath(options);
+    });
     services.AddSingleton<ISignInFlow>(new TokenSignInFlow(options.WitnessToken ?? throw new ArgumentException("No witness token.", nameof(options))));
     services.AddSingleton<IFilePicker>(new NoFilePicker());
     return services.BuildServiceProvider();

@@ -183,6 +183,27 @@ public static class ContentTypes
     return DeclaredAliases.TryGetValue(lowered, out string? canonical) ? canonical : lowered;
   }
 
+  /// <summary>
+  /// The short label of a content type, e.g. <c>DOCX</c> for a Word document (UI-30): the label the
+  /// search's file type column shows and the index's <c>file_type</c> sorts by. Parameters such as
+  /// <c>; charset=utf-8</c> and case are ignored.
+  /// </summary>
+  /// <param name="contentType">The content type, or <c>null</c>.</param>
+  /// <returns>One of the 15 accepted formats' labels, or <c>null</c> for a blank or unknown type.</returns>
+  public static string? ShortLabel(string? contentType)
+  {
+    string normalized = Normalize(contentType);
+    foreach ((string type, string displayName) in AllAcceptedFormats)
+    {
+      if (string.Equals(type, normalized, StringComparison.OrdinalIgnoreCase))
+      {
+        return displayName;
+      }
+    }
+
+    return null;
+  }
+
   /// <summary>The display name shown to the uploader for a canonical content type, e.g. <c>DOCX</c>.</summary>
   /// <param name="contentType">The canonical content type.</param>
   /// <returns>The display name, or <paramref name="contentType"/> itself when it is not a known type.</returns>

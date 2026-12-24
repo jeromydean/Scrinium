@@ -54,7 +54,7 @@ public sealed class SearchFacetsEndpointTests : IClassFixture<ScriniumApiFactory
     List<SheetFacetRequest> calls = SetupFacets(NoCounts);
 
     string query = "?q=invoice&documentType=" + type + "&documentType=none&tag=" + tag + "&contentType=application%2Fpdf"
-      + "&uploadedFrom=2026-01-01&uploadedTo=2026-03-31&tz=Europe%2FBerlin&tagLimit=5&uploaderLimit=7&offset=40&sort=doc_number&pages=0";
+      + "&uploadedFrom=2026-01-01&uploadedTo=2026-03-31&tz=Europe%2FBerlin&tagLimit=5&uploaderLimit=7&offset=40&sort=doc_number_asc&pages=0";
     using (HttpResponseMessage response = await GetAsync(FacetsPath + query, DevUserToken()))
     {
       Assert.Equal(HttpStatusCode.OK, response.StatusCode);

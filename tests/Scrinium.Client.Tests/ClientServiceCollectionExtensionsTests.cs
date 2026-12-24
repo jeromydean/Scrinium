@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Scrinium.Client.Preferences;
 
 namespace Scrinium.Client.Tests;
 
@@ -44,6 +45,20 @@ public sealed class ClientServiceCollectionExtensionsTests
     using (ServiceProvider provider = services.BuildServiceProvider())
     {
       Assert.Equal(ScriniumClientOptions.DefaultUserGuideUrl, provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.UserGuideUrl);
+    }
+  }
+
+  [Fact]
+  public void AddScriniumClient_Always_KeepsPreferencesUnderTheLocalAppDataFolder()
+  {
+    ServiceCollection services = new();
+    services.AddScriniumClient(ClientSettings.Default);
+
+    using (ServiceProvider provider = services.BuildServiceProvider())
+    {
+      string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Scrinium", "desktop-preferences.json");
+      Assert.Equal(expected, provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.PreferencesFilePath);
+      Assert.IsType<JsonFileLocalPreferencesStore>(provider.GetRequiredService<ILocalPreferencesStore>());
     }
   }
 }

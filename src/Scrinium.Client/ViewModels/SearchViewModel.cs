@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Scrinium.Client.Api;
 using Scrinium.Client.Metadata;
+using Scrinium.Client.Preferences;
 
 namespace Scrinium.Client.ViewModels;
 
@@ -13,7 +14,9 @@ namespace Scrinium.Client.ViewModels;
 /// on screen (<see cref="Thumbnails"/>). File types, the upload preset and the dates apply at once,
 /// after <see cref="FilterDebounce"/> so several clicks send one search. After each search's first page answers, the
 /// filter counts are asked for separately (POC-6, <see cref="Facets"/>): results never wait for them, and paging and a
-/// sort change don't ask again.
+/// sort change don't ask again. The results show as a list, a table or a grid (UI-30, <see cref="ResultView"/>), all
+/// over the same <see cref="Results"/>; the view is kept on the machine (<see cref="ILocalPreferencesStore"/>). Every
+/// sort runs on the server, as a field and a direction.
 /// </summary>
 public sealed partial class SearchViewModel : ObservableObject, IDisposable
 {
@@ -34,6 +37,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
 
   private readonly IScriniumApiClient _apiClient;
   private readonly TimeProvider _timeProvider;
+  private readonly ILocalPreferencesStore _preferences;
 
   // Bumped by every search and by Clear; an answer for an older generation is dropped.
   private int _generation;
@@ -59,13 +63,29 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   // Set while a sort change runs the search.
   private bool _sortChanged;
 
-  public SearchViewModel(IScriniumApiClient apiClient, TimeProvider timeProvider, MetadataLists lists)
+  // Set while SetSort changes the field and the direction together, so the change searches once.
+  private bool _settingSort;
+
+  // The sort SetSort last applied; the box sets SelectedSortField before SetSort runs, so changes are measured
+  // against this rather than against the properties.
+  private SearchSort _appliedSort = SearchSort.Relevance;
+
+  // Set once the saved view is applied, so applying it isn't saved again.
+  private bool _preferencesLoaded;
+
+  /// <summary>Creates the search screen; it starts in the view <paramref name="preferences"/> saved.</summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  public SearchViewModel(IScriniumApiClient apiClient, TimeProvider timeProvider, MetadataLists lists, ILocalPreferencesStore preferences)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(lists);
+    ArgumentNullException.ThrowIfNull(preferences);
     _apiClient = apiClient;
     _timeProvider = timeProvider;
+    _preferences = preferences;
+    ResultView = preferences.Load().View;
+    _preferencesLoaded = true;
     Lists = lists;
     Filters.SetLists(lists.DocumentTypes, lists.Tags, lists.AccessTip);
     Filters.SetRouting(lists.HasRoutedTags);
@@ -80,7 +100,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Preview.TagFilterRequested += (_, tag) => _ = FilterByTagCommand.ExecuteAsync(tag);
     Preview.TagCreated += (_, _) => _ = Lists.LoadAsync();
     Bulk = new BulkEditViewModel(apiClient, lists, () => SelectedItems);
-    SelectedSort = SearchSortOption.All[0];
+    RefreshSortState();
     Results.CollectionChanged += (_, _) => NotifyResultState();
     Filters.AppliesAtOnceChanged += OnFiltersAppliesAtOnce;
     Filters.FacetLimitsChanged += (_, _) =>
@@ -113,9 +133,65 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   /// <summary><c>true</c> when at least one filter chip is shown.</summary>
   public bool HasFilterChips => FilterChips.Count > 0;
 
-  /// <summary>The order of the results. Changing it searches again once a search has answered.</summary>
+  /// <summary>
+  /// What the results are sorted by (the sort box). Choosing a field gives it its default direction and searches
+  /// again once a search has answered.
+  /// </summary>
   [ObservableProperty]
-  public partial SearchSortOption SelectedSort { get; set; }
+  public partial SearchSortField SelectedSortField { get; set; } = SearchSortField.Relevance;
+
+  /// <summary><c>true</c> when the order is descending; ignored for relevance.</summary>
+  [ObservableProperty]
+  public partial bool IsSortDescending { get; private set; }
+
+  /// <summary><c>true</c> when the direction can be reversed: every field but relevance.</summary>
+  public bool CanReverseSort => SelectedSortField != SearchSortField.Relevance;
+
+  /// <summary>The order in words, e.g. "Sorted by Title, A to Z" or "Sorted by relevance".</summary>
+  public string SortDescription => SearchSortMapping.Describe(SelectedSortField, IsSortDescending);
+
+  /// <summary>The reverse button's tooltip and accessible name, e.g. "Reverse order (now A to Z)".</summary>
+  public string ReverseSortLabel => CanReverseSort
+    ? "Reverse order (now " + SearchSortMapping.DirectionText(SelectedSortField, IsSortDescending) + ")"
+    : "Reverse order (not for relevance)";
+
+  /// <summary>The order the API is asked for.</summary>
+  public SearchSort CurrentSort => SearchSortMapping.ToSort(SelectedSortField, IsSortDescending);
+
+  /// <summary>The table's Type header (sorts by file type).</summary>
+  public SortColumnHeader TypeHeader { get; } = new(SearchSortField.FileType, "Type", "type");
+
+  /// <summary>The table's No. header (sorts by document number).</summary>
+  public SortColumnHeader NumberHeader { get; } = new(SearchSortField.DocumentNumber, "No.", "number");
+
+  /// <summary>The table's Title header.</summary>
+  public SortColumnHeader TitleHeader { get; } = new(SearchSortField.Title, "Title", "title");
+
+  /// <summary>The table's Pages header.</summary>
+  public SortColumnHeader PagesHeader { get; } = new(SearchSortField.Pages, "Pages", "pages");
+
+  /// <summary>The table's Author header.</summary>
+  public SortColumnHeader AuthorHeader { get; } = new(SearchSortField.Author, "Author", "author");
+
+  /// <summary>The table's Uploaded header.</summary>
+  public SortColumnHeader UploadedHeader { get; } = new(SearchSortField.Uploaded, "Uploaded", "uploaded");
+
+  /// <summary>How the results are shown. A change keeps the results, ticks and selection, runs no search and is saved.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsListView), nameof(IsTableView), nameof(IsGridView))]
+  public partial ResultView ResultView { get; set; }
+
+  /// <summary><c>true</c> in the list view.</summary>
+  public bool IsListView => ResultView == ResultView.List;
+
+  /// <summary><c>true</c> in the table view.</summary>
+  public bool IsTableView => ResultView == ResultView.Table;
+
+  /// <summary><c>true</c> in the grid view.</summary>
+  public bool IsGridView => ResultView == ResultView.Grid;
+
+  /// <summary>The save of the last view change, for tests; a failed save is logged by the store and ignored.</summary>
+  public Task PendingPreferencesSave { get; private set; } = Task.CompletedTask;
 
   /// <summary>The results loaded so far.</summary>
   public ObservableCollection<SearchResultItem> Results { get; } = [];
@@ -364,8 +440,19 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Preview.Dispose();
   }
 
-  /// <summary>A row (or an entry of the preview's Hits tab) came on screen: fetches its thumbnail (see <see cref="ResultThumbnailLoader.Show"/>).</summary>
-  public void ShowThumbnail(IThumbnailTarget item) => Thumbnails.Show(item);
+  /// <summary>
+  /// A row (or an entry of the preview's Hits tab) came on screen: fetches its thumbnail (see
+  /// <see cref="ResultThumbnailLoader.Show"/>). The table's rows show a file type icon instead, so they fetch nothing.
+  /// </summary>
+  public void ShowThumbnail(IThumbnailTarget item)
+  {
+    if (ResultView == ResultView.Table && item is SearchResultItem)
+    {
+      return;
+    }
+
+    Thumbnails.Show(item);
+  }
 
   /// <summary>A row (or an entry of the preview's Hits tab) left the screen: lets go of its thumbnail (see <see cref="ResultThumbnailLoader.Hide"/>).</summary>
   public void HideThumbnail(IThumbnailTarget item) => Thumbnails.Hide(item);
@@ -424,13 +511,92 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     _ = Preview.ShowAsync(value, placeholder);
   }
 
-  partial void OnSelectedSortChanged(SearchSortOption value)
+  partial void OnSelectedSortFieldChanged(SearchSortField value)
   {
-    if (_hasResults)
+    if (_settingSort)
+    {
+      return;
+    }
+
+    // A field chosen in the box starts in its own direction.
+    SetSort(value, SearchSortFieldOption.For(value).DefaultDescending);
+  }
+
+  partial void OnResultViewChanged(ResultView value)
+  {
+    if (!_preferencesLoaded)
+    {
+      return;
+    }
+
+    PendingPreferencesSave = _preferences.SaveAsync(new LocalPreferences(value));
+  }
+
+  /// <summary>Shows the results as a list.</summary>
+  [RelayCommand]
+  private void ShowList() => ResultView = ResultView.List;
+
+  /// <summary>Shows the results as a table.</summary>
+  [RelayCommand]
+  private void ShowTable() => ResultView = ResultView.Table;
+
+  /// <summary>Shows the results as a grid of thumbnails.</summary>
+  [RelayCommand]
+  private void ShowGrid() => ResultView = ResultView.Grid;
+
+  /// <summary>Reverses the direction of the current sort and searches again once; nothing for relevance.</summary>
+  [RelayCommand(CanExecute = nameof(CanReverseSort))]
+  private void ReverseSort() => SetSort(SelectedSortField, !IsSortDescending);
+
+  /// <summary>
+  /// A table header was clicked: on the column the results are sorted by it reverses the direction, on another it
+  /// sorts by that column in its default direction. Searches again once.
+  /// </summary>
+  [RelayCommand]
+  private void SortByColumn(SearchSortField field)
+  {
+    bool descending = field == SelectedSortField ? !IsSortDescending : SearchSortFieldOption.For(field).DefaultDescending;
+    SetSort(field, descending);
+  }
+
+  // Sets the field and the direction together and runs one search, once a search has answered.
+  private void SetSort(SearchSortField field, bool descending)
+  {
+    bool direction = field != SearchSortField.Relevance && descending;
+    SearchSort sort = SearchSortMapping.ToSort(field, direction);
+    bool changed = sort != _appliedSort;
+    _appliedSort = sort;
+    _settingSort = true;
+    try
+    {
+      SelectedSortField = field;
+      IsSortDescending = direction;
+    }
+    finally
+    {
+      _settingSort = false;
+    }
+
+    RefreshSortState();
+    if (changed && _hasResults)
     {
       _sortChanged = true;
       SearchCommand.Execute(null);
     }
+  }
+
+  private void RefreshSortState()
+  {
+    foreach (SortColumnHeader header in new[] { TypeHeader, NumberHeader, TitleHeader, PagesHeader, AuthorHeader, UploadedHeader })
+    {
+      header.Update(SelectedSortField, IsSortDescending);
+    }
+
+    OnPropertyChanged(nameof(CanReverseSort));
+    OnPropertyChanged(nameof(SortDescription));
+    OnPropertyChanged(nameof(ReverseSortLabel));
+    OnPropertyChanged(nameof(CurrentSort));
+    ReverseSortCommand.NotifyCanExecuteChanged();
   }
 
   private void OnFiltersAppliesAtOnce(object? sender, EventArgs e)
@@ -538,7 +704,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     LoadMoreCommand.Cancel();
     _currentQuery = Query?.Trim() ?? string.Empty;
     _currentFilters = filters;
-    _currentSort = SelectedSort?.Sort ?? SearchSort.Relevance;
+    _currentSort = CurrentSort;
     Filters.MarkApplied();
     Thumbnails.Reset();
     SelectedResult = null;

@@ -53,7 +53,10 @@ public static class SearchEndpoints
     (within about 1%) above that.
 
     `sort` orders the bundles: `relevance` (the default; best match first, or newest uploaded first
-    when `q` is blank), `uploaded_desc`, `uploaded_asc` or `doc_number` (lowest first).
+    when `q` is blank), `uploaded_desc`, `uploaded_asc`, `doc_number_asc`, `doc_number_desc`,
+    `title_asc`, `title_desc`, `author_asc`, `author_desc`, `pages_asc`, `pages_desc`, `file_type_asc`
+    or `file_type_desc`. Titles and authors sort ignoring case and accents; an untitled document sorts
+    by its file's title or name. Documents without an author or a known file type come last either way.
 
     `pages` (0 to 1000, default 20) is how many of each bundle's matching pages a hit lists in
     `matchingPages`, in page order; `matchingPageCount` counts them all, even above that. With a blank
@@ -338,6 +341,7 @@ public static class SearchEndpoints
       hit.MatchingSheetCount,
       hit.Title,
       type,
-      tags);
+      tags,
+      hit.PageCount);
   }
 }

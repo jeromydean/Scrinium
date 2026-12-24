@@ -19,6 +19,7 @@ namespace Scrinium.Client.Api;
 /// <param name="Title">The title a person set on the bundle (POC-5), or <c>null</c>; shown before the file's title.</param>
 /// <param name="DocumentType">The bundle's document type (POC-5), or <c>null</c>.</param>
 /// <param name="Tags">The bundle's tags (POC-5); <c>null</c> or empty when it has none.</param>
+/// <param name="PageCount">How many pages the bundle has (UI-30), or <c>null</c> when the server doesn't know it.</param>
 public sealed record SearchHit(
   Guid SheetId,
   Guid BundleId,
@@ -34,4 +35,5 @@ public sealed record SearchHit(
   long? MatchingPageCount = null,
   string? Title = null,
   HitDocumentType? DocumentType = null,
-  IReadOnlyList<HitTag>? Tags = null);
+  IReadOnlyList<HitTag>? Tags = null,
+  int? PageCount = null);

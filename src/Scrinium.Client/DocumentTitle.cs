@@ -35,6 +35,19 @@ public static class DocumentTitle
     return string.IsNullOrWhiteSpace(fileName) ? For(documentNumber) : For(documentNumber) + " · " + fileName;
   }
 
+  /// <summary>
+  /// Returns a result's title in the table view (UI-30): the stored title when it isn't blank, else the file's own
+  /// title, else the file name, else "Document 10423". The number has its own column, so it isn't repeated, and
+  /// this is the text the server's title sort orders by.
+  /// </summary>
+  /// <param name="title">The title a person set on the bundle, or <c>null</c>.</param>
+  /// <param name="fileTitle">The file's title from its metadata, or <c>null</c>.</param>
+  /// <param name="fileName">The file name, or <c>null</c>.</param>
+  /// <param name="documentNumber">The bundle's document number, or <c>null</c>.</param>
+  public static string ForTable(string? title, string? fileTitle, string? fileName, long? documentNumber) =>
+    OwnTitle(title, fileTitle)
+    ?? (string.IsNullOrWhiteSpace(fileName) ? For(documentNumber) : fileName.Trim());
+
   /// <summary><c>true</c> when <see cref="ForResult"/> uses a title (stored or the file's own) rather than the number and file name.</summary>
   public static bool HasTitle(string? title, string? fileTitle) => OwnTitle(title, fileTitle) is not null;
 

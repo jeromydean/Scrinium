@@ -1,9 +1,11 @@
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Scrinium.Client.Authentication;
 using Scrinium.Client.Help;
+using Scrinium.Client.Preferences;
 using Scrinium.Client.Uploads;
 using Scrinium.Client.ViewModels;
 
@@ -21,8 +23,9 @@ public static class ClientServiceCollectionExtensions
   /// <summary>
   /// Adds the API client (which sends the signed-in user's token, renewed when needed), the
   /// authentication service, the identity provider's <see cref="OidcTokenClient.HttpClientName"/>
-  /// client and the view models. The host must also register an <see cref="ISignInFlow"/> and an
-  /// <see cref="IFilePicker"/>.
+  /// client, the machine's preferences file (<see cref="JsonFileLocalPreferencesStore"/>, unless the host registered
+  /// another <see cref="ILocalPreferencesStore"/> first) and the view models. The host must also register an
+  /// <see cref="ISignInFlow"/> and an <see cref="IFilePicker"/>.
   /// </summary>
   /// <param name="services">The service collection.</param>
   /// <param name="settings">The settings from <see cref="ClientArguments.Parse(string[], ClientSettings)"/>.</param>
@@ -54,6 +57,9 @@ public static class ClientServiceCollectionExtensions
       client.Timeout = UploadTimeout;
     })
       .AddHttpMessageHandler<BearerTokenHandler>();
+    services.TryAddSingleton<ILocalPreferencesStore>(provider => new JsonFileLocalPreferencesStore(
+      provider.GetRequiredService<IOptions<ScriniumClientOptions>>().Value.PreferencesFilePath,
+      provider.GetRequiredService<ILogger<JsonFileLocalPreferencesStore>>()));
     services.AddSingleton<Metadata.MetadataLists>();
     services.AddTransient<SearchViewModel>();
     services.AddTransient<UploadChoiceViewModel>();

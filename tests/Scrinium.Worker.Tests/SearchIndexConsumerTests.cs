@@ -49,6 +49,9 @@ public class SearchIndexConsumerTests
     _sheets.Setup(r => r.GetKeysInBundlesAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((IReadOnlyCollection<Identity> ids, CancellationToken _) =>
         (IReadOnlyList<SheetDocumentKey>)_sheetRows.Values.Where(s => ids.Contains(s.BundleId)).Select(s => new SheetDocumentKey(s.BundleId, s.Id)).ToList());
+    _sheets.Setup(r => r.CountInBundlesAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((IReadOnlyCollection<Identity> ids, CancellationToken _) =>
+        (IReadOnlyDictionary<Identity, int>)_sheetRows.Values.Where(s => ids.Contains(s.BundleId)).GroupBy(s => s.BundleId).ToDictionary(g => g.Key, g => g.Count()));
     _bundles.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((IReadOnlyCollection<Identity> ids, CancellationToken _) => Pick(_bundleRows, ids));
     _files.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
@@ -105,6 +108,23 @@ public class SearchIndexConsumerTests
     Assert.Equal([gone, removed], batch.SheetDeletes);
     Assert.Empty(batch.BundleDeletes);
     Assert.Equal([DeliveryOutcome.Success(indexSheet.Id), DeliveryOutcome.Success(indexGone.Id), DeliveryOutcome.Success(remove.Id)], outcomes);
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_BundleOfThreeSheets_WritesThePageCountOnEachSheet()
+  {
+    Bundle bundle = AddBundle();
+    SourceFile file = AddOriginal("a.pdf");
+    Sheet first = AddSheet(bundle, file);
+    AddSheet(bundle, file);
+    AddSheet(bundle, file);
+    Sheet alone = AddSheet(AddBundle(), AddOriginal("b.pdf"));
+
+    await HandleAsync(Indexed(first), Indexed(alone));
+
+    SearchIndexBatch batch = Assert.Single(_updates);
+    Assert.Equal(3, batch.Sheets.Single(e => e.Sheet.Id == first.Id).PageCount);
+    Assert.Equal(1, batch.Sheets.Single(e => e.Sheet.Id == alone.Id).PageCount);
   }
 
   [Fact]
@@ -550,7 +570,7 @@ public class SearchIndexConsumerTests
   public void Constructor_NullDependency_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clauses.
-    SheetIndexEntryBuilder builder = new(_files.Object);
+    SheetIndexEntryBuilder builder = new(_files.Object, _sheets.Object);
     Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, null!, builder, _search.Object, _writeLock.Object, _rebuilds.Object, _mapping, NullLogger<SearchIndexConsumer>.Instance));
     Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, builder, _search.Object, null!, _rebuilds.Object, _mapping, NullLogger<SearchIndexConsumer>.Instance));
     Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, builder, _search.Object, _writeLock.Object, null!, _mapping, NullLogger<SearchIndexConsumer>.Instance));
@@ -643,7 +663,7 @@ public class SearchIndexConsumerTests
   }
 
   private SearchIndexConsumer CreateConsumer() =>
-    new(_sheets.Object, _bundles.Object, new SheetIndexEntryBuilder(_files.Object), _search.Object, _writeLock.Object, _rebuilds.Object, _mapping, NullLogger<SearchIndexConsumer>.Instance);
+    new(_sheets.Object, _bundles.Object, new SheetIndexEntryBuilder(_files.Object, _sheets.Object), _search.Object, _writeLock.Object, _rebuilds.Object, _mapping, NullLogger<SearchIndexConsumer>.Instance);
 
   private void SetActiveRebuild(SearchIndexRebuildState state, string? target) =>
     _rebuilds.Setup(r => r.GetActiveAsync(It.IsAny<CancellationToken>())).ReturnsAsync(TestRebuilds.InState(state, target));

@@ -101,7 +101,7 @@ public class SearchIndexRebuilderTests
       new Mock<ISearchRebuildSource>().Object,
       new Mock<ISheetRepository>().Object,
       new Mock<IBundleRepository>().Object,
-      new SheetIndexEntryBuilder(new Mock<ISourceFileRepository>().Object),
+      new SheetIndexEntryBuilder(new Mock<ISourceFileRepository>().Object, new Mock<ISheetRepository>().Object),
       new Mock<ISearchService>().Object,
       _admin.Object,
       new Mock<IIndexWriteLock>().Object,

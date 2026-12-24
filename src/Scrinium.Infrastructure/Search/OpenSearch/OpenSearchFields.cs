@@ -13,11 +13,26 @@ public static class OpenSearchFields
   /// <summary>The bundle's document number, copied onto every sheet of the bundle.</summary>
   public const string DocNumberField = "doc_number";
 
-  /// <summary>The bundle's title (POC-5), analyzed like <see cref="PageTextField"/>, with a <see cref="TitleKeywordSubfield"/> for sorting.</summary>
+  /// <summary>The bundle's title (POC-5), analyzed like <see cref="PageTextField"/>. Sorting uses <see cref="SortTitleField"/>.</summary>
   public const string TitleField = "title";
 
-  /// <summary>The name of <see cref="TitleField"/>'s keyword subfield (<c>title.raw</c>).</summary>
-  public const string TitleKeywordSubfield = "raw";
+  /// <summary>
+  /// What a title sort orders by (UI-30): the bundle's title, else the file's title, else the file name
+  /// (<see cref="Core.Search.SortTitle"/>), as a keyword normalized by <see cref="OpenSearchMapping.SortNormalizer"/>.
+  /// </summary>
+  public const string SortTitleField = "sort_title";
+
+  /// <summary>What an author sort orders by (UI-30): the file author, as a keyword normalized by <see cref="OpenSearchMapping.SortNormalizer"/>.</summary>
+  public const string SortAuthorField = "sort_author";
+
+  /// <summary>The original's short file type label (UI-30), e.g. <c>PDF</c> (<see cref="Core.Ingestion.ContentTypes.ShortLabel"/>); left out for an unknown type.</summary>
+  public const string FileTypeField = "file_type";
+
+  /// <summary>
+  /// How many sheets the bundle had when the sheet was indexed (UI-30), the same on every sheet of the
+  /// bundle. A change to a bundle's set of sheets re-indexes the bundle (a <c>BundleIndexed</c> message).
+  /// </summary>
+  public const string PageCountField = "page_count";
 
   /// <summary>The bundle's document type id (POC-5); names are resolved by the API, so a rename re-indexes nothing.</summary>
   public const string DocumentTypeField = "document_type";

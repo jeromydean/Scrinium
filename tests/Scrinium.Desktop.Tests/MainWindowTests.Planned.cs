@@ -23,8 +23,6 @@ public sealed partial class MainWindowTests
   [InlineData("SearchScopeButton", nameof(PlannedFeatures.SearchScope))]
   [InlineData("NotificationsButton", nameof(PlannedFeatures.Notifications))]
   [InlineData("PlannedSavedSearches", nameof(PlannedFeatures.SavedSearches))]
-  [InlineData("TableViewButton", nameof(PlannedFeatures.TableView))]
-  [InlineData("GridViewButton", nameof(PlannedFeatures.GridView))]
   [InlineData("SaveSearchButton", nameof(PlannedFeatures.SaveSearch))]
   [InlineData("ExportResultsButton", nameof(PlannedFeatures.ExportResults))]
   public async Task PlannedPart_SignedIn_IsDisabledWithItsToolTipAndName(string name, string feature)

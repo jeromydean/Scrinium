@@ -80,7 +80,7 @@ public sealed class DocumentIngestionTests
         List<Identity> sheetIds = await context.Sheets.AsNoTracking().Where(s => s.BundleId == accepted.BundleId).Select(s => s.Id).ToListAsync(ct);
         IReadOnlyList<Sheet> sheets = await new SheetRepository(context).GetByIdsAsync(sheetIds, ct);
         Dictionary<Identity, Bundle> bundles = (await new BundleRepository(context).GetByIdsAsync([accepted.BundleId], ct)).ToDictionary(b => b.Id);
-        SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context)).BuildAsync([.. sheets], bundles, ct);
+        SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context), new SheetRepository(context)).BuildAsync([.. sheets], bundles, ct);
         Assert.Empty(built.Problems);
         await search.UpdateAsync(new SearchIndexBatch([.. built.Entries.Values], [], []), ct);
       }
@@ -127,7 +127,7 @@ public sealed class DocumentIngestionTests
         IReadOnlyList<Sheet> sheets = await new SheetRepository(context).GetByIdsAsync(sheetIds, ct);
         Dictionary<Identity, Bundle> bundles = (await new BundleRepository(context).GetByIdsAsync([bundleId], ct)).ToDictionary(b => b.Id);
         Assert.Equal(firstSheet, bundles[bundleId].AnchorSheetId);
-        SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context)).BuildAsync([.. sheets], bundles, ct);
+        SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context), new SheetRepository(context)).BuildAsync([.. sheets], bundles, ct);
         await new OpenSearchSearchService(client, index.Name).UpdateAsync(new SearchIndexBatch([.. built.Entries.Values], [], []), ct);
       }
 

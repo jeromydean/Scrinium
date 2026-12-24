@@ -115,4 +115,39 @@ public class ContentTypesTests
   {
     Assert.Equal(["PDF", "JPEG", "PNG", "TIFF", "DOC", "DOCX", "RTF", "ODT", "TXT", "XLS", "XLSX", "ODS", "PPT", "PPTX", "ODP"], ContentTypes.AllAcceptedDisplayNames);
   }
+
+  [Theory]
+  [InlineData(ContentTypes.Pdf, "PDF")]
+  [InlineData(ContentTypes.Jpeg, "JPEG")]
+  [InlineData(ContentTypes.Png, "PNG")]
+  [InlineData(ContentTypes.Tiff, "TIFF")]
+  [InlineData(ContentTypes.Doc, "DOC")]
+  [InlineData(ContentTypes.Docx, "DOCX")]
+  [InlineData(ContentTypes.Rtf, "RTF")]
+  [InlineData(ContentTypes.Odt, "ODT")]
+  [InlineData(ContentTypes.PlainText, "TXT")]
+  [InlineData(ContentTypes.Xls, "XLS")]
+  [InlineData(ContentTypes.Xlsx, "XLSX")]
+  [InlineData(ContentTypes.Ods, "ODS")]
+  [InlineData(ContentTypes.Ppt, "PPT")]
+  [InlineData(ContentTypes.Pptx, "PPTX")]
+  [InlineData(ContentTypes.Odp, "ODP")]
+  [InlineData("text/plain; charset=utf-8", "TXT")]
+  [InlineData(" APPLICATION/PDF ", "PDF")]
+  [InlineData("text/rtf", "RTF")]
+  public void ShortLabel_KnownType_ReturnsItsLabel(string contentType, string expected)
+  {
+    Assert.Equal(expected, ContentTypes.ShortLabel(contentType));
+  }
+
+  [Theory]
+  [InlineData(null)]
+  [InlineData("")]
+  [InlineData("   ")]
+  [InlineData("application/zip")]
+  [InlineData(ContentTypes.OctetStream)]
+  public void ShortLabel_BlankOrUnknownType_ReturnsNull(string? contentType)
+  {
+    Assert.Null(ContentTypes.ShortLabel(contentType));
+  }
 }

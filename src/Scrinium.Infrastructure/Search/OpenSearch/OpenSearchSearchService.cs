@@ -73,6 +73,7 @@ public sealed class OpenSearchSearchService : ISearchService
     OpenSearchFields.TitleField,
     OpenSearchFields.DocumentTypeField,
     OpenSearchFields.TagsField,
+    OpenSearchFields.PageCountField,
   ];
 
   private readonly HttpClient _httpClient;
@@ -352,7 +353,9 @@ public sealed class OpenSearchSearchService : ISearchService
   /// Builds the sort: the order's own field first, then <c>bundle_id asc, position asc</c>, so the order
   /// is stable across pages and each bundle is shown by its lowest-position sheet among equals.
   /// Relevance is <c>_score desc</c>; without a query every score is equal, so it sorts newest uploaded
-  /// first instead. Sheets without the field (no upload time or document number) come last.
+  /// first instead. Sheets without the field (no author, an unknown file type) come last in both
+  /// directions. The collapse keeps each bundle's first sheet in this order, so the row shows the value
+  /// it was sorted by (UI-30).
   /// </summary>
   /// <param name="sort">The order asked for.</param>
   /// <param name="hasQuery"><c>true</c> when the search box text isn't blank.</param>
@@ -364,7 +367,16 @@ public sealed class OpenSearchSearchService : ISearchService
       SearchSort.Relevance when hasQuery => Sort("_score", "desc"),
       SearchSort.Relevance or SearchSort.UploadedNewest => Sort(OpenSearchFields.UploadedAtField, "desc", "_last"),
       SearchSort.UploadedOldest => Sort(OpenSearchFields.UploadedAtField, "asc", "_last"),
-      SearchSort.DocumentNumber => Sort(OpenSearchFields.DocNumberField, "asc", "_last"),
+      SearchSort.DocumentNumberAscending => Sort(OpenSearchFields.DocNumberField, "asc", "_last"),
+      SearchSort.DocumentNumberDescending => Sort(OpenSearchFields.DocNumberField, "desc", "_last"),
+      SearchSort.TitleAscending => Sort(OpenSearchFields.SortTitleField, "asc", "_last"),
+      SearchSort.TitleDescending => Sort(OpenSearchFields.SortTitleField, "desc", "_last"),
+      SearchSort.AuthorAscending => Sort(OpenSearchFields.SortAuthorField, "asc", "_last"),
+      SearchSort.AuthorDescending => Sort(OpenSearchFields.SortAuthorField, "desc", "_last"),
+      SearchSort.PagesAscending => Sort(OpenSearchFields.PageCountField, "asc", "_last"),
+      SearchSort.PagesDescending => Sort(OpenSearchFields.PageCountField, "desc", "_last"),
+      SearchSort.FileTypeAscending => Sort(OpenSearchFields.FileTypeField, "asc", "_last"),
+      SearchSort.FileTypeDescending => Sort(OpenSearchFields.FileTypeField, "desc", "_last"),
       _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown search order."),
     };
 
@@ -645,7 +657,8 @@ public sealed class OpenSearchSearchService : ISearchService
       matchingSheetCount,
       ReadString(source, OpenSearchFields.TitleField),
       ReadIds(source, OpenSearchFields.DocumentTypeField).FirstOrDefault(),
-      ReadIds(source, OpenSearchFields.TagsField) is { Count: > 0 } tagIds ? tagIds : null);
+      ReadIds(source, OpenSearchFields.TagsField) is { Count: > 0 } tagIds ? tagIds : null,
+      ReadInt64(source, OpenSearchFields.PageCountField) is long pageCount and >= 0 and <= int.MaxValue ? (int)pageCount : null);
   }
 
   // A keyword field of GUIDs, one value or an array; values that aren't GUIDs are skipped.

@@ -37,6 +37,13 @@ public interface ISheetRepository
   Task<int> CountInBundleAsync(Identity bundleId, CancellationToken ct = default);
 
   /// <summary>
+  /// Returns how many sheets each of the given bundles has, in one grouped query (UI-30, the index's
+  /// <c>page_count</c>). A bundle with no sheets, or that doesn't exist, is left out.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="bundleIds"/> is null.</exception>
+  Task<IReadOnlyDictionary<Identity, int>> CountInBundlesAsync(IReadOnlyCollection<Identity> bundleIds, CancellationToken ct = default);
+
+  /// <summary>
   /// Returns each sheet's bundle and page number: its 1-based rank by <see cref="Sheet.Position"/> within
   /// the bundle it belongs to now, in one query. Unknown ids, and sheets whose bundle grants none of
   /// <paramref name="callerTokens"/>, are left out.

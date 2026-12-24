@@ -46,7 +46,7 @@ public sealed class OcrSearchCheck : ILiveCheck
     // UI-17: without a title in the file's metadata, the row's title names the document and the file.
     string expectedTitle = string.Format(CultureInfo.InvariantCulture, "Document {0} · {1}", upload.DocumentNumber, upload.FileName);
     LiveSession.Expect(item.Title == expectedTitle, $"The row's title reads '{expectedTitle}' (got '{item.Title}').");
-    string expectedDetail = "Page 1 · Uploaded ";
+    string expectedDetail = string.Format(CultureInfo.InvariantCulture, "Page 1 of {0} · Uploaded ", upload.SheetCount);
     LiveSession.Expect(item.Detail.StartsWith(expectedDetail, StringComparison.Ordinal), $"The row's facts start with '{expectedDetail}' (got '{item.Detail}').");
     session.Note("Snippet: " + string.Concat(item.Snippet.Select(p => p.Match ? "[" + p.Text + "]" : p.Text)));
     LiveSession.Expect(

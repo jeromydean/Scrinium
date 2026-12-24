@@ -104,6 +104,7 @@ public sealed class AttachStage
       // Another upload or move into this bundle waits here until this transaction ends.
       await _bundles.LockAsync(bundle.Id, ct);
       long position = await _bundles.GetNextPositionAsync(bundle.Id, ct);
+      bool appends = await _sheets.CountInBundleAsync(bundle.Id, ct) > 0;
 
       List<Sheet> sheets = new(pageCount);
       List<OutboxMessage> messages = new(pageCount);
@@ -118,6 +119,13 @@ public sealed class AttachStage
         // worker attached it now, as its own system actor.
         messages.Add(new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(sheet.Id, bundle.Id), job.UploadedAt.UtcDateTime, actor, attachedAt));
         position = SheetPositions.After(position);
+      }
+
+      // An upload added to a document that already has pages changes its page count, so the existing
+      // sheets are re-indexed too (UI-30). A new or empty bundle's sheets all come from the events above.
+      if (appends)
+      {
+        messages.Add(new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(bundle.Id), job.UploadedAt.UtcDateTime, actor, attachedAt));
       }
 
       // A new bundle's first sheet becomes its anchor (POC-6); appends keep the existing one. Under the lock, so two

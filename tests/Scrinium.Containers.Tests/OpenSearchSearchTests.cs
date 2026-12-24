@@ -283,10 +283,11 @@ public sealed class OpenSearchSearchTests
 
       Assert.Equal([newest.Bundle.Id, middle.Bundle.Id, oldest.Bundle.Id], await OrderAsync("ledger", SearchSort.UploadedNewest));
       Assert.Equal([oldest.Bundle.Id, middle.Bundle.Id, newest.Bundle.Id], await OrderAsync("ledger", SearchSort.UploadedOldest));
-      Assert.Equal([middle.Bundle.Id, oldest.Bundle.Id, newest.Bundle.Id], await OrderAsync("ledger", SearchSort.DocumentNumber));
+      Assert.Equal([middle.Bundle.Id, oldest.Bundle.Id, newest.Bundle.Id], await OrderAsync("ledger", SearchSort.DocumentNumberAscending));
+      Assert.Equal([newest.Bundle.Id, oldest.Bundle.Id, middle.Bundle.Id], await OrderAsync("ledger", SearchSort.DocumentNumberDescending));
       Assert.Equal([newest.Bundle.Id, middle.Bundle.Id, oldest.Bundle.Id], await OrderAsync(string.Empty, SearchSort.Relevance));
       Assert.Equal([middle.Bundle.Id, newest.Bundle.Id], await OrderAsync("ledger", SearchSort.UploadedOldest, offset: 1, limit: 2));
-      SheetSearchResult sorted = await service.SearchSheetsAsync(new SheetSearchRequest("ledger", 0, 20, SheetSearchFilters.None, SearchSort.DocumentNumber), [_token], ct);
+      SheetSearchResult sorted = await service.SearchSheetsAsync(new SheetSearchRequest("ledger", 0, 20, SheetSearchFilters.None, SearchSort.DocumentNumberAscending), [_token], ct);
       Assert.Equal(3, sorted.Total);
       Assert.All(sorted.Hits, h => Assert.Equal(SheetPositions.First, h.Position));
     }
@@ -925,6 +926,124 @@ public sealed class OpenSearchSearchTests
       response.EnsureSuccessStatusCode();
     }
   }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_TitleSort_IgnoresCaseAndAccentsInBothDirections()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      SheetIndexEntry apple = SortEntry(title: "apple");
+      SheetIndexEntry angstrom = SortEntry(title: "Ångström");
+      SheetIndexEntry banana = SortEntry(title: "Banana");
+      OpenSearchSearchService service = await IndexEntriesAsync(client, ct, apple, angstrom, banana);
+
+      Assert.Equal([angstrom.Sheet.BundleId, apple.Sheet.BundleId, banana.Sheet.BundleId], await SortedAsync(service, SearchSort.TitleAscending, ct));
+      Assert.Equal([banana.Sheet.BundleId, apple.Sheet.BundleId, angstrom.Sheet.BundleId], await SortedAsync(service, SearchSort.TitleDescending, ct));
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_AuthorSort_PutsABlankAuthorLastInBothDirections()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      SheetIndexEntry zed = SortEntry(author: "zed");
+      SheetIndexEntry none = SortEntry();
+      SheetIndexEntry abe = SortEntry(author: "Abe");
+      OpenSearchSearchService service = await IndexEntriesAsync(client, ct, zed, none, abe);
+
+      Assert.Equal([abe.Sheet.BundleId, zed.Sheet.BundleId, none.Sheet.BundleId], await SortedAsync(service, SearchSort.AuthorAscending, ct));
+      Assert.Equal([zed.Sheet.BundleId, abe.Sheet.BundleId, none.Sheet.BundleId], await SortedAsync(service, SearchSort.AuthorDescending, ct));
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_PagesSort_OrdersByThePageCountInBothDirections()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      SheetIndexEntry one = SortEntry(pageCount: 1);
+      SheetIndexEntry twelve = SortEntry(pageCount: 12);
+      SheetIndexEntry three = SortEntry(pageCount: 3);
+      OpenSearchSearchService service = await IndexEntriesAsync(client, ct, one, twelve, three);
+
+      Assert.Equal([one.Sheet.BundleId, three.Sheet.BundleId, twelve.Sheet.BundleId], await SortedAsync(service, SearchSort.PagesAscending, ct));
+      Assert.Equal([twelve.Sheet.BundleId, three.Sheet.BundleId, one.Sheet.BundleId], await SortedAsync(service, SearchSort.PagesDescending, ct));
+      SheetSearchResult result = await service.SearchSheetsAsync(new SheetSearchRequest(string.Empty, 0, 20, SheetSearchFilters.None, SearchSort.PagesAscending), [_token], ct);
+      Assert.Equal([1, 3, 12], result.Hits.Select(h => h.PageCount));
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_FileTypeSort_OrdersByTheLabelWithUnknownTypesLast()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      SheetIndexEntry tiff = SortEntry(contentType: ContentTypes.Tiff);
+      SheetIndexEntry unknown = SortEntry(contentType: "application/x-synthetic");
+      SheetIndexEntry docx = SortEntry(contentType: ContentTypes.Docx);
+      SheetIndexEntry pdf = SortEntry(contentType: ContentTypes.Pdf);
+      OpenSearchSearchService service = await IndexEntriesAsync(client, ct, tiff, unknown, docx, pdf);
+
+      Assert.Equal([docx.Sheet.BundleId, pdf.Sheet.BundleId, tiff.Sheet.BundleId, unknown.Sheet.BundleId], await SortedAsync(service, SearchSort.FileTypeAscending, ct));
+      Assert.Equal([tiff.Sheet.BundleId, pdf.Sheet.BundleId, docx.Sheet.BundleId, unknown.Sheet.BundleId], await SortedAsync(service, SearchSort.FileTypeDescending, ct));
+    }
+  }
+
+  [ContainerFact]
+  public async Task SearchSheetsAsync_TitleSortOfATwoFileBundle_ShowsTheSheetWithTheFirstTitle()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      // An untitled bundle of two files: "zebra.pdf" first in the bundle, "alpha.pdf" after it.
+      SheetIndexEntry zebra = SortEntry(fileName: "zebra.pdf");
+      SheetIndexEntry alpha = SortEntry(fileName: "alpha.pdf", bundleId: zebra.Sheet.BundleId, position: SheetPositions.After(SheetPositions.First));
+      SheetIndexEntry middle = SortEntry(fileName: "mango.pdf");
+      OpenSearchSearchService service = await IndexEntriesAsync(client, ct, zebra, alpha, middle);
+
+      SheetSearchResult ascending = await service.SearchSheetsAsync(new SheetSearchRequest(string.Empty, 0, 20, SheetSearchFilters.None, SearchSort.TitleAscending), [_token], ct);
+      Assert.Equal([alpha.Sheet.Id, middle.Sheet.Id], ascending.Hits.Select(h => h.SheetId));
+      Assert.Equal("alpha.pdf", ascending.Hits[0].FileName);
+      SheetSearchResult descending = await service.SearchSheetsAsync(new SheetSearchRequest(string.Empty, 0, 20, SheetSearchFilters.None, SearchSort.TitleDescending), [_token], ct);
+      Assert.Equal([zebra.Sheet.Id, middle.Sheet.Id], descending.Hits.Select(h => h.SheetId));
+    }
+  }
+
+  // One sheet with the given sort values, readable with this test's token; a new bundle unless one is given.
+  private SheetIndexEntry SortEntry(
+    string? title = null,
+    string? author = null,
+    int? pageCount = null,
+    string contentType = ContentTypes.Pdf,
+    string? fileName = null,
+    Identity? bundleId = null,
+    long position = SheetPositions.First)
+  {
+    long number = Random.Shared.NextInt64(1, 10_000_000);
+    SourceFile file = SourceFile.CreateOriginal(
+      Identity.FromGuid(Guid.NewGuid()), "blob", fileName ?? "Synthetic Document " + number + ".pdf", contentType, 100, new string('a', SourceFile.ContentHashLength), 1);
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), bundleId ?? Identity.FromGuid(Guid.NewGuid()), position, file.Id, 0, UploadedAt, TestPrincipals.Alice);
+    sheet.SetPageText("sorted page", PageTextSource.TextLayer);
+    List<MetadataEntry> metadata = author is null ? [] : [new(FileMetadataKeys.Author, author)];
+    return new SheetIndexEntry(sheet, number, file, metadata, [_token], title, PageCount: pageCount);
+  }
+
+  private async Task<OpenSearchSearchService> IndexEntriesAsync(HttpClient client, CancellationToken ct, params SheetIndexEntry[] entries)
+  {
+    OpenSearchSearchService service = new(client, _index);
+    await service.UpdateAsync(new SearchIndexBatch([.. entries], [], []), ct);
+    int bundles = entries.Select(e => e.Sheet.BundleId).Distinct().Count();
+    await SearchUntilAsync(service, string.Empty, [_token], r => r.Total == bundles, ct);
+    return service;
+  }
+
+  private async Task<List<Identity>> SortedAsync(OpenSearchSearchService service, SearchSort sort, CancellationToken ct) =>
+    (await service.SearchSheetsAsync(new SheetSearchRequest(string.Empty, 0, 20, SheetSearchFilters.None, sort), [_token], ct)).Hits.Select(h => h.BundleId).ToList();
 
   private TestBundle Page(string text, string? fileName = null) =>
     TestBundle.Create([_token], text, "filler", PageTextSource.TextLayer, fileName);

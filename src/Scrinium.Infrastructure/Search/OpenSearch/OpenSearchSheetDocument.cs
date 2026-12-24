@@ -1,6 +1,7 @@
 using System.Globalization;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Search;
 
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
@@ -9,7 +10,8 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// (<see cref="OpenSearchDocumentIds.ForSheet(Core.ValueObjects.Identity, Core.ValueObjects.Identity)"/>): the
 /// sheet's own fields, its page text and where it came from, its bundle's id, document number and read
 /// tokens (<see cref="OpenSearchFields.AccessTokensField"/>, which the access filter matches), its upload
-/// facts, its bundle's title, type and tags, whether it is the bundle's anchor sheet, and its original file's name, type, size and metadata. Fields
+/// facts, its bundle's title, type, tags and page count, whether it is the bundle's anchor sheet, its original file's name, type, size and metadata,
+/// and the values the sorts use (<c>sort_title</c>, <c>sort_author</c>, <c>file_type</c>, UI-30). Fields
 /// without a value are left out.
 /// </summary>
 public static class OpenSearchSheetDocument
@@ -89,6 +91,12 @@ public static class OpenSearchSheetDocument
       document.Add(OpenSearchFields.BundleAnchorField, true);
     }
 
+    if (entry.PageCount is int pageCount)
+    {
+      document.Add(OpenSearchFields.PageCountField, pageCount);
+    }
+
+    AddSortValues(document, entry, file);
     AddMetadata(document, entry.Metadata);
     return document;
   }
@@ -115,6 +123,27 @@ public static class OpenSearchSheetDocument
 
     int dot = fileName.LastIndexOf('.');
     return dot < 0 || dot == fileName.Length - 1 ? null : fileName[(dot + 1)..].ToLowerInvariant();
+  }
+
+  // The values the sorts order by (UI-30); each is left out when blank, so it sorts last.
+  private static void AddSortValues(Dictionary<string, object> document, SheetIndexEntry entry, SourceFile file)
+  {
+    string? fileTitle = entry.Metadata.FirstOrDefault(m => m.Key == FileMetadataKeys.Title)?.Value;
+    if (SortTitle.For(entry.Title, fileTitle, file.FileName) is string sortTitle)
+    {
+      document.Add(OpenSearchFields.SortTitleField, sortTitle);
+    }
+
+    string? author = entry.Metadata.FirstOrDefault(m => m.Key == FileMetadataKeys.Author)?.Value;
+    if (SortTitle.Key(author) is string sortAuthor)
+    {
+      document.Add(OpenSearchFields.SortAuthorField, sortAuthor);
+    }
+
+    if (ContentTypes.ShortLabel(file.ContentType) is string fileType)
+    {
+      document.Add(OpenSearchFields.FileTypeField, fileType);
+    }
   }
 
   private static void AddMetadata(Dictionary<string, object> document, IReadOnlyList<MetadataEntry> metadata)

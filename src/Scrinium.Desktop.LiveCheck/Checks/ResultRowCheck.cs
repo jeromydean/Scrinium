@@ -40,7 +40,8 @@ public sealed class ResultRowCheck : ILiveCheck
     // The synthetic PDF has no title in its metadata, so the title names the document and the file (UI-17).
     string expectedTitle = string.Format(CultureInfo.InvariantCulture, "Document {0} · {1}", upload.DocumentNumber, upload.FileName);
     LiveSession.Expect(item.Title == expectedTitle, $"The row's title reads '{expectedTitle}' (got '{item.Title}').");
-    string expectedDetail = string.Format(CultureInfo.InvariantCulture, "Page 1 · Uploaded {0}", today);
+    // UI-30: the page count of the bundle follows the page number.
+    string expectedDetail = string.Format(CultureInfo.InvariantCulture, "Page 1 of {0} · Uploaded {1}", upload.SheetCount, today);
     LiveSession.Expect(item.Detail == expectedDetail, $"The row's facts read '{expectedDetail}' (got '{item.Detail}').");
     LiveSession.Expect(item.TypeLabel == "PDF", $"The row's type badge reads 'PDF' (got '{item.TypeLabel}').");
     string expectedNumber = string.Format(CultureInfo.InvariantCulture, "No. {0}", upload.DocumentNumber);
@@ -58,7 +59,7 @@ public sealed class ResultRowCheck : ILiveCheck
     string? accessibleName = AutomationProperties.GetName(row);
     session.Note("Accessible name: " + accessibleName);
     LiveSession.Expect(
-      accessibleName == string.Format(CultureInfo.InvariantCulture, "{0}, PDF, page 1, uploaded {1}", expectedTitle, now.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)),
+      accessibleName == string.Format(CultureInfo.InvariantCulture, "{0}, PDF, page 1 of {2}, uploaded {1}", expectedTitle, now.ToString("d MMMM yyyy", CultureInfo.InvariantCulture), upload.SheetCount),
       "The row's accessible name is built from the facts.");
     session.SaveScreenshot("result-row");
 

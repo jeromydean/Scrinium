@@ -225,8 +225,17 @@ public sealed class SearchRequestParserTests
   [InlineData("relevance", SearchSort.Relevance)]
   [InlineData("uploaded_desc", SearchSort.UploadedNewest)]
   [InlineData("uploaded_asc", SearchSort.UploadedOldest)]
-  [InlineData("doc_number", SearchSort.DocumentNumber)]
-  [InlineData("DOC_NUMBER", SearchSort.DocumentNumber)]
+  [InlineData("doc_number_asc", SearchSort.DocumentNumberAscending)]
+  [InlineData("doc_number_desc", SearchSort.DocumentNumberDescending)]
+  [InlineData("title_asc", SearchSort.TitleAscending)]
+  [InlineData("title_desc", SearchSort.TitleDescending)]
+  [InlineData("author_asc", SearchSort.AuthorAscending)]
+  [InlineData("author_desc", SearchSort.AuthorDescending)]
+  [InlineData("pages_asc", SearchSort.PagesAscending)]
+  [InlineData("pages_desc", SearchSort.PagesDescending)]
+  [InlineData("file_type_asc", SearchSort.FileTypeAscending)]
+  [InlineData("file_type_desc", SearchSort.FileTypeDescending)]
+  [InlineData("TITLE_ASC", SearchSort.TitleAscending)]
   public void TryParse_Sort_IsRead(string value, SearchSort expected)
   {
     Assert.Equal(expected, Parse([("sort", value)]).Sort);
@@ -241,6 +250,7 @@ public sealed class SearchRequestParserTests
   [Theory]
   [InlineData("id desc")]
   [InlineData("newest")]
+  [InlineData("doc_number")]
   public void TryParse_UnknownSort_ReturnsTheSortError(string value)
   {
     Assert.False(SearchRequestParser.TryParse(Query([("sort", value)]), out SheetSearchRequest? _, out string? errorMessage));

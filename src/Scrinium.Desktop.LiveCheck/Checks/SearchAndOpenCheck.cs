@@ -8,7 +8,7 @@ using Scrinium.Client.ViewModels;
 namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
-/// UI-2, UI-3 and SEARCH-2: the upload is found as one row (one hit per bundle, "Page 1 · file name · Uploaded day") by typing in the search box, opens in a document tab by
+/// UI-2, UI-3 and SEARCH-2: the upload is found as one row (one hit per bundle, "Page 1 of 3 · file name · Uploaded day") by typing in the search box, opens in a document tab by
 /// double-click at page 1 with real page PDFs, flips with Next, and Escape goes back to the results with the tab still open (DOCK-1).
 /// </summary>
 public sealed class SearchAndOpenCheck : ILiveCheck
@@ -26,7 +26,7 @@ public sealed class SearchAndOpenCheck : ILiveCheck
     // UI-17: without a title in the file's metadata, the row's title names the document and the file.
     string expectedRowTitle = string.Format(CultureInfo.InvariantCulture, "Document {0} · {1}", upload.DocumentNumber, upload.FileName);
     LiveSession.Expect(session.ViewModel.Search.Results[0].Title == expectedRowTitle, $"The row's title reads '{expectedRowTitle}'.");
-    string expectedDetail = "Page 1 · Uploaded ";
+    string expectedDetail = string.Format(CultureInfo.InvariantCulture, "Page 1 of {0} · Uploaded ", upload.SheetCount);
     LiveSession.Expect(session.ViewModel.Search.Results[0].Detail.StartsWith(expectedDetail, StringComparison.Ordinal), $"The row's detail starts with '{expectedDetail}'.");
     session.SaveScreenshot("search-results");
 

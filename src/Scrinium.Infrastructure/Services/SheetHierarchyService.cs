@@ -110,7 +110,9 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
       oldBundle.Touch(now);
       await _bundleRepository.UpdateAsync(oldBundle, ct);
 
+      // The old bundle lost a sheet, so each of its remaining sheets gets the new page count (UI-30).
       await AddMessageAsync(OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(newBundle.Id), now, ct);
+      await AddMessageAsync(OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(oldBundleId), now, ct);
       await AddMessageAsync(OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(sheet.Id, oldBundleId), now, ct);
 
       await transaction.CommitAsync(ct);
@@ -156,6 +158,9 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
       target.Touch(now);
       await _bundleRepository.UpdateAsync(target, ct);
 
+      // A change to a bundle's set of sheets re-indexes the bundle, so every sheet's page count stays right (UI-30).
+      await AddMessageAsync(OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(target.Id), now, ct);
+
       // A bundle still waiting for an upload stays, even empty: the upload's Attach stage fills it.
       if (await _sheetRepository.CountInBundleAsync(source.Id, ct) == 0 && !await _jobRepository.HasUnfinishedForBundleAsync(source.Id, ct: ct))
       {
@@ -167,6 +172,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
       {
         source.Touch(now);
         await _bundleRepository.UpdateAsync(source, ct);
+        await AddMessageAsync(OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(source.Id), now, ct);
       }
 
       await AddMessageAsync(OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(sheet.Id, sourceBundleId), now, ct);

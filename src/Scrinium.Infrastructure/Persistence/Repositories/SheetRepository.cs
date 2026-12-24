@@ -104,6 +104,23 @@ public sealed class SheetRepository : ISheetRepository
   }
 
   /// <inheritdoc />
+  public async Task<IReadOnlyDictionary<Identity, int>> CountInBundlesAsync(IReadOnlyCollection<Identity> bundleIds, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(bundleIds);
+    if (bundleIds.Count == 0)
+    {
+      return new Dictionary<Identity, int>();
+    }
+
+    List<Identity> ids = bundleIds.Distinct().ToList();
+    return await _context.Sheets
+      .Where(s => ids.Contains(s.BundleId))
+      .GroupBy(s => s.BundleId)
+      .Select(g => new { BundleId = g.Key, Count = g.Count() })
+      .ToDictionaryAsync(r => r.BundleId, r => r.Count, ct);
+  }
+
+  /// <inheritdoc />
   public async Task<IReadOnlyList<SheetPageNumber>> GetPageNumbersAsync(IReadOnlyCollection<Identity> sheetIds, IReadOnlyCollection<string> callerTokens, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sheetIds);

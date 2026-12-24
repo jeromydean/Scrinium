@@ -142,7 +142,7 @@ public class MainWindowViewModelTests
   {
     IScriniumApiClient api = new Mock<IScriniumApiClient>().Object;
     AuthenticationService auth = CreateAuthentication(new Mock<ISignInFlow>());
-    SearchViewModel search = new(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System));
+    SearchViewModel search = new(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System), TestPreferences.Store());
     UploadViewModel upload = new(api, new Mock<IFilePicker>().Object, TimeProvider.System, new UploadChoiceViewModel(api, new MetadataLists(api, TimeProvider.System)));
     DocumentWorkspaceViewModel documents = new(api);
     SystemStatusViewModel status = new(api, auth, TimeProvider.System);
@@ -171,7 +171,7 @@ public class MainWindowViewModelTests
     ProcessingViewModel processing = new(api, auth, new UploadViewModel(api, new Mock<IFilePicker>().Object, TimeProvider.System, new UploadChoiceViewModel(api, new MetadataLists(api, TimeProvider.System))), TimeProvider.System);
 
     Assert.Throws<ArgumentException>(() => new MainWindowViewModel(
-      api, auth, Options, new SearchViewModel(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System)), upload, new DocumentWorkspaceViewModel(api), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
+      api, auth, Options, new SearchViewModel(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System), TestPreferences.Store()), upload, new DocumentWorkspaceViewModel(api), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
       new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new DocumentTypeListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new AccessTagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System)), Help()));
   }
 
@@ -1161,7 +1161,7 @@ public class MainWindowViewModelTests
       apiClient.Object,
       authentication,
       options ?? Options,
-      new SearchViewModel(apiClient.Object, TimeProvider.System, new MetadataLists(apiClient.Object, TimeProvider.System)),
+      new SearchViewModel(apiClient.Object, TimeProvider.System, new MetadataLists(apiClient.Object, TimeProvider.System), TestPreferences.Store()),
       upload,
       new DocumentWorkspaceViewModel(apiClient.Object),
       new SystemStatusViewModel(apiClient.Object, authentication, new FakeTimeProvider()),

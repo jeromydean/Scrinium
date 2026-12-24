@@ -27,8 +27,8 @@ namespace Scrinium.Worker.Handlers;
 /// <para>
 /// The batch's sheets and bundles are locked (<see cref="IIndexWriteLock"/>) from before their state is
 /// read until the index update returns, so two Workers can't write one entity's old state over its new
-/// state. A batch costs at most seven reads (the bundles' sheet ids, sheets, bundles, files, missing
-/// originals, metadata, the active rebuild).
+/// state. A batch costs at most eight reads (the bundles' sheet ids, sheets, bundles, files, missing
+/// originals, metadata, the bundles' page counts, the active rebuild).
 /// </para>
 /// <para>
 /// During a search index rebuild (ADMIN-1) every write also goes to the rebuild's target from the moment it is

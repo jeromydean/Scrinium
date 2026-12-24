@@ -89,6 +89,22 @@ public class OpenSearchSearchServiceTests
     Assert.Equal([new Identity(tag)], hit.TagIds);
   }
 
+  [Theory]
+  [InlineData(""","page_count":12""", 12)]
+  [InlineData("", null)]
+  public async Task SearchSheetsAsync_Hit_ReadsThePageCountWhenIndexed(string pageCountField, int? expected)
+  {
+    Guid id = Guid.NewGuid();
+    Guid bundle = Guid.NewGuid();
+    RecordingHttpMessageHandler handler = new($$$$"""
+      {"hits":{"hits":[{"_source":{"sheet_id":"{{{{id}}}}","bundle_id":"{{{{bundle}}}}","position":1024{{{{pageCountField}}}}}}]},"aggregations":{"bundles":{"value":1}}}
+      """);
+
+    SheetSearchResult result = await CreateService(handler).SearchSheetsAsync(Request("lease"), Tokens, TestContext.Current.CancellationToken);
+
+    Assert.Equal(expected, Assert.Single(result.Hits).PageCount);
+  }
+
   [Fact]
   public async Task SearchSheetsAsync_Request_PostsToTheIndexSearchWithAccessFilterCollapseSortAndCardinality()
   {
@@ -222,7 +238,7 @@ public class OpenSearchSearchServiceTests
 
     Assert.NotNull(body);
     Assert.Equal(
-      """["sheet_id","bundle_id","position","doc_number","file_name","content_type","uploaded_at","file_title","file_author","title","document_type","tags"]""",
+      """["sheet_id","bundle_id","position","doc_number","file_name","content_type","uploaded_at","file_title","file_author","title","document_type","tags","page_count"]""",
       body["_source"]?.ToJsonString());
   }
 
@@ -231,7 +247,16 @@ public class OpenSearchSearchServiceTests
   [InlineData(SearchSort.Relevance, false, """{"uploaded_at":{"order":"desc","missing":"_last"}}""")]
   [InlineData(SearchSort.UploadedNewest, true, """{"uploaded_at":{"order":"desc","missing":"_last"}}""")]
   [InlineData(SearchSort.UploadedOldest, true, """{"uploaded_at":{"order":"asc","missing":"_last"}}""")]
-  [InlineData(SearchSort.DocumentNumber, false, """{"doc_number":{"order":"asc","missing":"_last"}}""")]
+  [InlineData(SearchSort.DocumentNumberAscending, true, """{"doc_number":{"order":"asc","missing":"_last"}}""")]
+  [InlineData(SearchSort.DocumentNumberDescending, true, """{"doc_number":{"order":"desc","missing":"_last"}}""")]
+  [InlineData(SearchSort.TitleAscending, true, """{"sort_title":{"order":"asc","missing":"_last"}}""")]
+  [InlineData(SearchSort.TitleDescending, true, """{"sort_title":{"order":"desc","missing":"_last"}}""")]
+  [InlineData(SearchSort.AuthorAscending, true, """{"sort_author":{"order":"asc","missing":"_last"}}""")]
+  [InlineData(SearchSort.AuthorDescending, true, """{"sort_author":{"order":"desc","missing":"_last"}}""")]
+  [InlineData(SearchSort.PagesAscending, true, """{"page_count":{"order":"asc","missing":"_last"}}""")]
+  [InlineData(SearchSort.PagesDescending, true, """{"page_count":{"order":"desc","missing":"_last"}}""")]
+  [InlineData(SearchSort.FileTypeAscending, true, """{"file_type":{"order":"asc","missing":"_last"}}""")]
+  [InlineData(SearchSort.FileTypeDescending, true, """{"file_type":{"order":"desc","missing":"_last"}}""")]
   public void BuildSort_Order_PutsItsFieldFirstThenBundleAndPosition(SearchSort sort, bool hasQuery, string first)
   {
     JsonArray clauses = OpenSearchSearchService.BuildSort(sort, hasQuery);
@@ -242,9 +267,9 @@ public class OpenSearchSearchServiceTests
   [Fact]
   public void BuildSearchBody_SortAndBlankQuery_UsesTheSortClauses()
   {
-    JsonObject? body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest(" ", 0, 20, SheetSearchFilters.None, SearchSort.DocumentNumber), Tokens);
+    JsonObject? body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest(" ", 0, 20, SheetSearchFilters.None, SearchSort.DocumentNumberAscending), Tokens);
 
-    Assert.Equal(OpenSearchSearchService.BuildSort(SearchSort.DocumentNumber, false).ToJsonString(), body?["sort"]?.ToJsonString());
+    Assert.Equal(OpenSearchSearchService.BuildSort(SearchSort.DocumentNumberAscending, false).ToJsonString(), body?["sort"]?.ToJsonString());
   }
 
   [Fact]

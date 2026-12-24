@@ -120,7 +120,7 @@ public sealed partial class MainWindowTests
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
       ComboBox sort = Find<ComboBox>(window, "SortBox");
-      Assert.Equal("Relevance", ((SearchSortOption?)sort.SelectedItem)?.Label);
+      Assert.Equal("Relevance", ((SearchSortFieldOption?)sort.SelectedItem)?.Label);
 
       sort.SelectedIndex = 1;
       await WaitForAsync(() => !viewModel.Search.IsSearching);

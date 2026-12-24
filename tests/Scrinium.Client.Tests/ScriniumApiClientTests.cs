@@ -267,7 +267,16 @@ public class ScriniumApiClientTests
   [Theory]
   [InlineData(SearchSort.UploadedNewest, "&sort=uploaded_desc")]
   [InlineData(SearchSort.UploadedOldest, "&sort=uploaded_asc")]
-  [InlineData(SearchSort.DocumentNumber, "&sort=doc_number")]
+  [InlineData(SearchSort.DocumentNumberAscending, "&sort=doc_number_asc")]
+  [InlineData(SearchSort.DocumentNumberDescending, "&sort=doc_number_desc")]
+  [InlineData(SearchSort.TitleAscending, "&sort=title_asc")]
+  [InlineData(SearchSort.TitleDescending, "&sort=title_desc")]
+  [InlineData(SearchSort.AuthorAscending, "&sort=author_asc")]
+  [InlineData(SearchSort.AuthorDescending, "&sort=author_desc")]
+  [InlineData(SearchSort.PagesAscending, "&sort=pages_asc")]
+  [InlineData(SearchSort.PagesDescending, "&sort=pages_desc")]
+  [InlineData(SearchSort.FileTypeAscending, "&sort=file_type_asc")]
+  [InlineData(SearchSort.FileTypeDescending, "&sort=file_type_desc")]
   [InlineData(SearchSort.Relevance, "")]
   public async Task SearchAsync_Sort_SendsItsParameterExceptForRelevance(SearchSort sort, string expected)
   {

@@ -1756,7 +1756,8 @@ public sealed partial class MainWindowTests
     TimeProvider? statusClock = null,
     TimeProvider? processingClock = null,
     TimeProvider? settingsClock = null,
-    IThirdPartyNotices? notices = null)
+    IThirdPartyNotices? notices = null,
+    ResultView resultView = ResultView.List)
   {
     AuthenticationService authentication = new(
       signInFlow ?? new Mock<ISignInFlow>().Object,
@@ -1771,7 +1772,7 @@ public sealed partial class MainWindowTests
       apiClient,
       authentication,
       options ?? ClientOptions,
-      new SearchViewModel(apiClient, searchClock ?? LocalClock(), lists),
+      new SearchViewModel(apiClient, searchClock ?? LocalClock(), lists, TestPreferences.Store(resultView)),
       upload,
       new DocumentWorkspaceViewModel(apiClient),
       new SystemStatusViewModel(apiClient, authentication, statusClock ?? new FakeTimeProvider()),

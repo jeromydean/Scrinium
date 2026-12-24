@@ -258,7 +258,7 @@ public sealed class SearchIndexRebuildTests
     {
       IReadOnlyList<Sheet> sheets = await new SheetRepository(context).GetByIdsAsync([.. bundle.Sheets.Select(s => s.Id)], Ct);
       Dictionary<Identity, Bundle> bundles = (await new BundleRepository(context).GetByIdsAsync([bundle.Bundle.Id], Ct)).ToDictionary(b => b.Id);
-      SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context)).BuildAsync([.. sheets], bundles, Ct);
+      SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context), new SheetRepository(context)).BuildAsync([.. sheets], bundles, Ct);
       Assert.Empty(built.Problems);
       await harness.Search.UpdateAsync(new SearchIndexBatch([.. built.Entries.Values], [], []), targets, Ct);
     }
@@ -316,7 +316,7 @@ public sealed class SearchIndexRebuildTests
         Source,
         new SheetRepository(_context),
         new BundleRepository(_context),
-        new SheetIndexEntryBuilder(new SourceFileRepository(_context)),
+        new SheetIndexEntryBuilder(new SourceFileRepository(_context), new SheetRepository(_context)),
         Search,
         Admin,
         new PostgresIndexWriteLock(_context),

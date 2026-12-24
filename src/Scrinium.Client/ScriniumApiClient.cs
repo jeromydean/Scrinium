@@ -246,7 +246,16 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     SearchSort.Relevance => null,
     SearchSort.UploadedNewest => "uploaded_desc",
     SearchSort.UploadedOldest => "uploaded_asc",
-    SearchSort.DocumentNumber => "doc_number",
+    SearchSort.DocumentNumberAscending => "doc_number_asc",
+    SearchSort.DocumentNumberDescending => "doc_number_desc",
+    SearchSort.TitleAscending => "title_asc",
+    SearchSort.TitleDescending => "title_desc",
+    SearchSort.AuthorAscending => "author_asc",
+    SearchSort.AuthorDescending => "author_desc",
+    SearchSort.PagesAscending => "pages_asc",
+    SearchSort.PagesDescending => "pages_desc",
+    SearchSort.FileTypeAscending => "file_type_asc",
+    SearchSort.FileTypeDescending => "file_type_desc",
     _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown search order."),
   };
 

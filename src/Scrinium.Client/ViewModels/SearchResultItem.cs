@@ -7,9 +7,9 @@ using Scrinium.Client.Metadata;
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>
-/// One row of the result list: the matching sheet's thumbnail, the type badge, the title, the
-/// document number, the facts line, the snippet and the matching pages (UI-18). The thumbnail arrives
-/// while the row is on screen.
+/// One result: a row of the list (the matching sheet's thumbnail, the type badge, the title, the document number,
+/// the facts line, the snippet and the matching pages, UI-18), a row of the table and a tile of the grid (UI-30).
+/// The thumbnail arrives while the row or tile is on screen.
 /// </summary>
 public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarget
 {
@@ -63,6 +63,8 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     MatchingPagesPrefix = MatchingPageCount == 1 ? "Matches on page " : "Matches on pages ";
     DocumentTypeName = string.IsNullOrWhiteSpace(documentTypeName) ? null : documentTypeName;
     Tags = tags ?? [];
+    TableTitle = title;
+    UploadedText = string.Empty;
   }
 
   // The hit the row was made from, so a bulk change can redraw its facts (POC-5); null for a row made directly.
@@ -144,6 +146,27 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   public string DocumentNumberText =>
     DocumentNumber is long number ? string.Format(CultureInfo.InvariantCulture, "No. {0}", number) : string.Empty;
 
+  /// <summary>How many pages the document has (UI-30); <c>null</c> when unknown.</summary>
+  public int? PageCount { get; private set; }
+
+  /// <summary>The table's Pages cell, e.g. "12"; empty when the count is unknown.</summary>
+  public string PageCountText => PageCount is int count ? count.ToString("N0", CultureInfo.InvariantCulture) : string.Empty;
+
+  /// <summary>The file's author, trimmed; <c>null</c> when it has none.</summary>
+  public string? Author { get; private set; }
+
+  /// <summary>The table's Uploaded cell, the local day, e.g. "1 Dec 2026"; empty when unknown.</summary>
+  public string UploadedText { get; private set; }
+
+  /// <summary>
+  /// The table's title (UI-30): the own title, else the file name, else "Document 10423" (see
+  /// <see cref="DocumentTitle.ForTable"/>). The number has its own column, and the title sort orders by this text.
+  /// </summary>
+  public string TableTitle { get; private set; }
+
+  /// <summary>The grid tile's facts, e.g. "No. 10423 · 12 pages" or "No. 10423 · 1 page"; a missing part is dropped.</summary>
+  public string TileFacts => DescribeTileFacts(DocumentNumber, PageCount);
+
   /// <summary>The type badge's text, e.g. "PDF" or "DOCX"; <c>null</c> when the type is unknown.</summary>
   public string? TypeLabel { get; }
 
@@ -210,8 +233,33 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     item._hit = hit;
     item._zone = zone;
     item._accessTip = accessTip;
+    item.PageCount = hit.PageCount;
+    item.Author = string.IsNullOrWhiteSpace(hit.FileAuthor) ? null : hit.FileAuthor.Trim();
+    item.UploadedText = UploadDay(hit, zone) is DateTime day ? day.ToString("d MMM yyyy", CultureInfo.InvariantCulture) : string.Empty;
+    item.TableTitle = DocumentTitle.ForTable(hit.Title, hit.FileTitle, hit.FileName, hit.DocumentNumber);
     return item;
   }
+
+  /// <summary>Returns the grid tile's facts: "No. 10423 · 12 pages", "No. 10423 · 1 page", "12 pages" or "No. 10423"; empty when neither is known.</summary>
+  public static string DescribeTileFacts(long? documentNumber, int? pageCount)
+  {
+    List<string> parts = [];
+    if (documentNumber is long number)
+    {
+      parts.Add(string.Format(CultureInfo.InvariantCulture, "No. {0}", number));
+    }
+
+    if (pageCount is int count)
+    {
+      parts.Add(PagesText(count));
+    }
+
+    return string.Join(" · ", parts);
+  }
+
+  // "1 page" or "12 pages".
+  private static string PagesText(int count) =>
+    string.Format(CultureInfo.InvariantCulture, count == 1 ? "{0:N0} page" : "{0:N0} pages", count);
 
   /// <summary>Returns a hit's tags as chips, by name; empty for none. Access tags get a shield (POC-5b).</summary>
   /// <param name="tags">The hit's tags.</param>
@@ -299,7 +347,13 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     List<string> parts = [];
     if (hit.PageNumber is int page)
     {
-      parts.Add(string.Format(CultureInfo.InvariantCulture, "Page {0}", page));
+      parts.Add(hit.PageCount is int pageCount
+        ? string.Format(CultureInfo.InvariantCulture, "Page {0} of {1}", page, pageCount)
+        : string.Format(CultureInfo.InvariantCulture, "Page {0}", page));
+    }
+    else if (hit.PageCount is int count)
+    {
+      parts.Add(PagesText(count));
     }
 
     if (!string.IsNullOrWhiteSpace(hit.DocumentType?.Name))
@@ -326,7 +380,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   }
 
   /// <summary>
-  /// Returns the screen reader label: "&lt;title&gt;, &lt;type&gt;, document &lt;n&gt;, page &lt;n&gt;,
+  /// Returns the screen reader label: "&lt;title&gt;, &lt;type&gt;, document &lt;n&gt;, page &lt;n&gt; of &lt;count&gt;,
   /// &lt;file name&gt;, &lt;author&gt;, uploaded &lt;d MMMM yyyy&gt;, &lt;document type&gt;, tags &lt;a, b&gt;". The document
   /// number and file name are left out when the title already holds them; a missing part is dropped.
   /// </summary>
@@ -349,7 +403,13 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
 
     if (hit.PageNumber is int page)
     {
-      parts.Add(string.Format(CultureInfo.InvariantCulture, "page {0}", page));
+      parts.Add(hit.PageCount is int pageCount
+        ? string.Format(CultureInfo.InvariantCulture, "page {0} of {1}", page, pageCount)
+        : string.Format(CultureInfo.InvariantCulture, "page {0}", page));
+    }
+    else if (hit.PageCount is int count)
+    {
+      parts.Add(PagesText(count));
     }
 
     if (hasFileTitle && !string.IsNullOrWhiteSpace(hit.FileName))

@@ -30,7 +30,6 @@ public sealed class PlannedCheck : ILiveCheck
 
     await session.SearchForUploadAsync(ct);
     ExpectPlanned(session.Find<Control>("SaveSearchButton"), PlannedFeatures.SaveSearch);
-    ExpectPlanned(session.Find<Control>("TableViewButton"), PlannedFeatures.TableView);
     Control row = session.Find<ListBox>("ResultsList").ContainerFromIndex(0)
       ?? throw new LiveCheckFailedException("The result row is not shown.");
     // UI-26 (POC-5) shipped the row check box: ticking it shows the selection bar, whose Access and Merge are planned.

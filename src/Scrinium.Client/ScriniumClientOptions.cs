@@ -24,6 +24,14 @@ public sealed class ScriniumClientOptions
   /// <summary>Where the Help menu's User guide leads when no other address is set (HELP-1): the project's README.</summary>
   public static readonly Uri DefaultUserGuideUrl = new("https://github.com/jeromydean/Scrinium#readme");
 
+  /// <summary>
+  /// Where the desktop app keeps its choices on this machine when no other file is given (UI-30):
+  /// <c>Scrinium/desktop-preferences.json</c> under the user's local app data folder (<c>%LOCALAPPDATA%</c> on
+  /// Windows, <c>~/.local/share</c> on Linux).
+  /// </summary>
+  public static string DefaultPreferencesFilePath { get; } =
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Scrinium", "desktop-preferences.json");
+
   /// <summary>The API's base address; always ends with <c>/</c>.</summary>
   public Uri ApiBaseUrl { get; set; } = DefaultApiBaseUrl;
 
@@ -44,4 +52,7 @@ public sealed class ScriniumClientOptions
 
   /// <summary>Where the Help menu's User guide leads (HELP-1).</summary>
   public Uri UserGuideUrl { get; set; } = DefaultUserGuideUrl;
+
+  /// <summary>The file the desktop app keeps its choices on this machine in (UI-30).</summary>
+  public string PreferencesFilePath { get; set; } = DefaultPreferencesFilePath;
 }

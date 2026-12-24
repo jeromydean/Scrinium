@@ -75,6 +75,9 @@ public class SearchIndexRebuildRunnerTests
         _steps.Add("read");
         return (IReadOnlyList<Sheet>)_sheetRows.Where(s => ids.Contains(s.Id)).ToList();
       });
+    _sheets.Setup(r => r.CountInBundlesAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((IReadOnlyCollection<Identity> ids, CancellationToken _) =>
+        (IReadOnlyDictionary<Identity, int>)_sheetRows.Where(s => ids.Contains(s.BundleId)).GroupBy(s => s.BundleId).ToDictionary(g => g.Key, g => g.Count()));
     _bundles.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((IReadOnlyCollection<Identity> ids, CancellationToken _) => (IReadOnlyList<Bundle>)_bundleRows.Where(b => ids.Contains(b.Id)).ToList());
     _files.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
@@ -168,6 +171,7 @@ public class SearchIndexRebuildRunnerTests
     (SearchIndexBatch batch, IndexTargets targets) = Assert.Single(_writes);
     Assert.Equal(IndexTargets.Only(Target), targets);
     Assert.Equal(first.Concat(second).Select(s => s.Id.Value).Order(), batch.Sheets.Select(e => e.Sheet.Id.Value).Order());
+    Assert.All(batch.Sheets, e => Assert.Equal(e.Sheet.BundleId == first[0].BundleId ? 2 : 1, e.PageCount));
   }
 
   [Fact]
@@ -400,7 +404,7 @@ public class SearchIndexRebuildRunnerTests
   private Task<SearchIndexRebuildState> RunAsync(SearchIndexRebuild rebuild)
   {
     _row = rebuild;
-    return new SearchIndexRebuildRunner(_rebuilds.Object, _source.Object, _sheets.Object, _bundles.Object, new SheetIndexEntryBuilder(_files.Object), _search.Object, _admin.Object, _writeLock.Object, _work, _time, NullLogger<SearchIndexRebuildRunner>.Instance)
+    return new SearchIndexRebuildRunner(_rebuilds.Object, _source.Object, _sheets.Object, _bundles.Object, new SheetIndexEntryBuilder(_files.Object, _sheets.Object), _search.Object, _admin.Object, _writeLock.Object, _work, _time, NullLogger<SearchIndexRebuildRunner>.Instance)
       .RunAsync(rebuild, Worker, TestContext.Current.CancellationToken);
   }
 

@@ -1,3 +1,4 @@
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Search.OpenSearch;
@@ -264,8 +265,79 @@ public class OpenSearchSheetDocumentTests
     Assert.False(document.ContainsKey(OpenSearchFields.TagsField));
   }
 
+  [Theory]
+  [InlineData("Signed lease", "File title", "scan.pdf", "Signed lease")]
+  [InlineData(null, "File title", "scan.pdf", "File title")]
+  [InlineData(" ", null, "scan.pdf", "scan.pdf")]
+  public void From_SortTitle_IsTheTitleElseTheFileTitleElseTheFileName(string? title, string? fileTitle, string fileName, string expected)
+  {
+    Sheet sheet = CreateSheet();
+    List<MetadataEntry> metadata = fileTitle is null ? [] : [new(FileMetadataKeys.Title, fileTitle)];
+
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(Entry(sheet, metadata, fileName: fileName) with { Title = title });
+
+    Assert.Equal(expected, document[OpenSearchFields.SortTitleField]);
+  }
+
+  [Fact]
+  public void From_LongTitle_CutsSortTitleTo256Characters()
+  {
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(Entry(CreateSheet(), []) with { Title = new string('t', 300) });
+
+    Assert.Equal(new string('t', 256), document[OpenSearchFields.SortTitleField]);
+    Assert.Equal(new string('t', 300), document[OpenSearchFields.TitleField]);
+  }
+
+  [Theory]
+  [InlineData(" Jane Doe ", "Jane Doe")]
+  [InlineData("  ", null)]
+  public void From_FileAuthor_SetsSortAuthorTrimmedOrLeavesItOut(string author, string? expected)
+  {
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(Entry(CreateSheet(), [new(FileMetadataKeys.Author, author)]));
+
+    Assert.Equal(expected, document.TryGetValue(OpenSearchFields.SortAuthorField, out object? value) ? value : null);
+  }
+
+  [Fact]
+  public void From_NoAuthor_LeavesSortAuthorOut()
+  {
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(Entry(CreateSheet(), []));
+
+    Assert.False(document.ContainsKey(OpenSearchFields.SortAuthorField));
+  }
+
+  [Theory]
+  [InlineData("application/pdf", "PDF")]
+  [InlineData("text/plain; charset=utf-8", "TXT")]
+  [InlineData("application/zip", null)]
+  public void From_ContentType_SetsFileTypeToItsLabelOrLeavesItOut(string contentType, string? expected)
+  {
+    Sheet sheet = CreateSheet();
+    SheetIndexEntry entry = new(sheet, 1, SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.bin", contentType, 1, Hash, 1), [], []);
+
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(entry);
+
+    Assert.Equal(expected, document.TryGetValue(OpenSearchFields.FileTypeField, out object? value) ? value : null);
+  }
+
+  [Fact]
+  public void From_PageCount_IsWritten()
+  {
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(Entry(CreateSheet(), []) with { PageCount = 12 });
+
+    Assert.Equal(12, document[OpenSearchFields.PageCountField]);
+  }
+
+  [Fact]
+  public void From_NoPageCount_LeavesItOut()
+  {
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(Entry(CreateSheet(), []));
+
+    Assert.False(document.ContainsKey(OpenSearchFields.PageCountField));
+  }
+
   private static Sheet CreateSheet() => Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, UploadedAt, TestPrincipals.Alice);
 
-  private static SheetIndexEntry Entry(Sheet sheet, IReadOnlyList<MetadataEntry> metadata, IReadOnlyList<string>? tokens = null) =>
-    new(sheet, 1, SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, Hash, 1), metadata, tokens ?? []);
+  private static SheetIndexEntry Entry(Sheet sheet, IReadOnlyList<MetadataEntry> metadata, IReadOnlyList<string>? tokens = null, string fileName = "a.pdf") =>
+    new(sheet, 1, SourceFile.CreateOriginal(sheet.SourceFileId, "blob", fileName, "application/pdf", 1, Hash, 1), metadata, tokens ?? []);
 }

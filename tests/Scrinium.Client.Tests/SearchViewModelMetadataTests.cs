@@ -18,7 +18,7 @@ public sealed class SearchViewModelMetadataTests
     Mock<IScriniumApiClient> api = Api();
     FakeTimeProvider time = new();
     MetadataLists lists = new(api.Object, time);
-    SearchViewModel viewModel = new(api.Object, time, lists);
+    SearchViewModel viewModel = new(api.Object, time, lists, TestPreferences.Store());
 
     await lists.LoadAsync(TestContext.Current.CancellationToken);
 
@@ -34,7 +34,7 @@ public sealed class SearchViewModelMetadataTests
     api.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(1, 0, SearchViewModel.PageSize, [hit]));
     FakeTimeProvider time = new();
-    SearchViewModel viewModel = new(api.Object, time, new MetadataLists(api.Object, time)) { Query = "x" };
+    SearchViewModel viewModel = new(api.Object, time, new MetadataLists(api.Object, time), TestPreferences.Store()) { Query = "x" };
     await viewModel.SearchCommand.ExecuteAsync(null);
     TagChipItem chip = Assert.Single(viewModel.Results[0].Tags);
 
@@ -50,7 +50,7 @@ public sealed class SearchViewModelMetadataTests
   {
     Mock<IScriniumApiClient> api = Api();
     FakeTimeProvider time = new();
-    SearchViewModel viewModel = new(api.Object, time, new MetadataLists(api.Object, time));
+    SearchViewModel viewModel = new(api.Object, time, new MetadataLists(api.Object, time), TestPreferences.Store());
 
     viewModel.Filters.IsOpen = false;
     viewModel.Filters.IsOpen = true;
@@ -70,7 +70,7 @@ public sealed class SearchViewModelMetadataTests
   [Fact]
   public void Constructor_NullLists_ThrowsArgumentNullException()
   {
-    Assert.Throws<ArgumentNullException>(() => new SearchViewModel(new Mock<IScriniumApiClient>().Object, TimeProvider.System, null!)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new SearchViewModel(new Mock<IScriniumApiClient>().Object, TimeProvider.System, null!, TestPreferences.Store())); // null! tests the guard.
   }
 
   private static Mock<IScriniumApiClient> Api()

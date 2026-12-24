@@ -54,11 +54,20 @@ public static class SearchRequestParser
     ["relevance"] = SearchSort.Relevance,
     ["uploaded_desc"] = SearchSort.UploadedNewest,
     ["uploaded_asc"] = SearchSort.UploadedOldest,
-    ["doc_number"] = SearchSort.DocumentNumber,
+    ["doc_number_asc"] = SearchSort.DocumentNumberAscending,
+    ["doc_number_desc"] = SearchSort.DocumentNumberDescending,
+    ["title_asc"] = SearchSort.TitleAscending,
+    ["title_desc"] = SearchSort.TitleDescending,
+    ["author_asc"] = SearchSort.AuthorAscending,
+    ["author_desc"] = SearchSort.AuthorDescending,
+    ["pages_asc"] = SearchSort.PagesAscending,
+    ["pages_desc"] = SearchSort.PagesDescending,
+    ["file_type_asc"] = SearchSort.FileTypeAscending,
+    ["file_type_desc"] = SearchSort.FileTypeDescending,
   };
 
   /// <summary>The error for an unknown <c>sort</c> value.</summary>
-  public const string SortError = "sort must be one of relevance, uploaded_desc, uploaded_asc or doc_number.";
+  public const string SortError = "sort must be one of relevance, uploaded_desc, uploaded_asc, doc_number_asc, doc_number_desc, title_asc, title_desc, author_asc, author_desc, pages_asc, pages_desc, file_type_asc or file_type_desc.";
 
   /// <summary>The error for a <c>routedToMe</c> that isn't true or false.</summary>
   public const string RoutedToMeError = "routedToMe must be true or false.";

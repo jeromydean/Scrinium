@@ -217,6 +217,32 @@ public sealed class SheetRepositoryTests : IDisposable
   }
 
   [Fact]
+  public async Task CountInBundlesAsync_SeveralBundles_CountsEachAndLeavesEmptyOnesOut()
+  {
+    Bundle bundle = await AddBundleAsync();
+    Bundle other = await AddBundleAsync();
+    Bundle empty = await AddBundleAsync();
+    Bundle notAsked = await AddBundleAsync();
+    await AddSheetAsync(bundle, 1024);
+    await AddSheetAsync(bundle, 2048);
+    await AddSheetAsync(bundle, 3072);
+    await AddSheetAsync(other, 1024);
+    await AddSheetAsync(notAsked, 1024);
+
+    IReadOnlyDictionary<Identity, int> counts = await _repository.CountInBundlesAsync([bundle.Id, other.Id, empty.Id, bundle.Id], TestContext.Current.CancellationToken);
+
+    Assert.Equal(2, counts.Count);
+    Assert.Equal(3, counts[bundle.Id]);
+    Assert.Equal(1, counts[other.Id]);
+  }
+
+  [Fact]
+  public async Task CountInBundlesAsync_NoBundles_ReturnsEmpty()
+  {
+    Assert.Empty(await _repository.CountInBundlesAsync([], TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task GetPageNumbersAsync_SparsePositionsInTwoBundles_RanksWithinEachBundle()
   {
     Bundle bundle = await AddBundleAsync();

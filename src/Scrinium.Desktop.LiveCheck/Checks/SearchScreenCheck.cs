@@ -34,7 +34,11 @@ public sealed class SearchScreenCheck : ILiveCheck
     LiveSession.Expect(!item.HasFailed, "The row's thumbnail loaded (UI-10: rows on screen fetch theirs).");
 
     // An upload-date chip searches at once; the upload is from today.
-    session.Click(session.Find<Control>("UploadedTodayChip"));
+    // The chips sit below the filter panel's fold since file types became one column (POC-6).
+    Control todayChip = session.Find<Control>("UploadedTodayChip");
+    todayChip.BringIntoView();
+    Dispatcher.UIThread.RunJobs();
+    session.Click(todayChip);
     await FiltersAppliedAsync(session, ct);
     LiveSession.Expect(search.Results.Count == 1, "'Uploaded today' keeps the row.");
     LiveSession.Expect(search.FilterChips.Count == 1, $"The results header shows one filter chip (got {search.FilterChips.Count}).");
@@ -47,7 +51,7 @@ public sealed class SearchScreenCheck : ILiveCheck
 
     // The sort box searches again in the chosen order.
     ComboBox sortBox = session.Find<ComboBox>("SortBox");
-    sortBox.SelectedItem = SearchSortOption.All.Single(o => o.Sort == SearchSort.UploadedNewest);
+    sortBox.SelectedItem = SearchSortFieldOption.For(SearchSortField.Uploaded);
     Dispatcher.UIThread.RunJobs();
     await session.WaitForAsync(() => !search.IsSearching, "the re-sorted search", ct);
     LiveSession.Expect(search.SearchError is null, $"The sorted search succeeded (error: {search.SearchError}).");

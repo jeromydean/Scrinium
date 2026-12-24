@@ -117,7 +117,7 @@ public sealed class BulkEditAccessTagTests
     List<SearchHit> hits = [new(First, First, 1, 1, Title: "Document 1"), new(Second, Second, 1, 2, Title: "Document 2")];
     _api.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(2, 0, 50, hits));
-    SearchViewModel search = new(_api.Object, _time, new MetadataLists(_api.Object, _time)) { Query = "invoice" };
+    SearchViewModel search = new(_api.Object, _time, new MetadataLists(_api.Object, _time), TestPreferences.Store()) { Query = "invoice" };
     await search.SearchCommand.ExecuteAsync(null);
     search.ToggleSelection(Row(search, First), extendRange: false);
     search.ToggleSelection(Row(search, Second), extendRange: false);

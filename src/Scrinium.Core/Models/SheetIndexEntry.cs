@@ -17,6 +17,10 @@ namespace Scrinium.Core.Models;
 /// <param name="DocumentTypeId">The bundle's document type (POC-5), or <c>null</c>.</param>
 /// <param name="TagIds">The bundle's tags (POC-5); <c>null</c> means none.</param>
 /// <param name="IsBundleAnchor">Whether the sheet is its bundle's anchor sheet (<see cref="Bundle.AnchorSheetId"/>, POC-6).</param>
+/// <param name="PageCount">
+/// How many sheets the bundle had when the sheet was read (UI-30), or <c>null</c> when unknown. A change to
+/// a bundle's set of sheets re-indexes the whole bundle, so every sheet carries the same count.
+/// </param>
 public sealed record SheetIndexEntry(
   Sheet Sheet,
   long DocumentNumber,
@@ -26,4 +30,5 @@ public sealed record SheetIndexEntry(
   string? Title = null,
   ValueObjects.Identity? DocumentTypeId = null,
   IReadOnlyList<ValueObjects.Identity>? TagIds = null,
-  bool IsBundleAnchor = false);
+  bool IsBundleAnchor = false,
+  int? PageCount = null);

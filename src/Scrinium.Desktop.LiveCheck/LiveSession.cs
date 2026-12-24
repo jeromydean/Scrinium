@@ -7,6 +7,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Client;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Views;
@@ -96,6 +97,15 @@ public sealed class LiveSession
   /// A second dev user, signed in on their own API client (SEC-1), or <c>null</c> when no witness token was given.
   /// </summary>
   public LiveWitness? Witness { get; init; }
+
+  /// <summary>
+  /// Builds a new client of its own, signed out, on the given preferences file, for a check that opens another window
+  /// (UI-30), or <c>null</c> when not given. The caller disposes the provider.
+  /// </summary>
+  public Func<string, ServiceProvider>? NewClientServices { get; init; }
+
+  /// <summary>The preferences file the run's windows use (UI-30), under the temp folder; <c>null</c> when not given.</summary>
+  public string? PreferencesFilePath { get; init; }
 
   /// <summary>The current time from the session's clock.</summary>
   public DateTimeOffset UtcNow => _timeProvider.GetUtcNow();

@@ -258,7 +258,7 @@ public sealed class AccessTagRoutingTests
     {
       IReadOnlyList<Sheet> sheets = await new SheetRepository(context).GetByIdsAsync([.. seeded.SelectMany(s => s.Sheets).Select(s => s.Id)], Ct);
       Dictionary<Identity, Bundle> bundles = (await new BundleRepository(context).GetByIdsAsync([.. seeded.Select(s => s.Bundle.Id)], Ct)).ToDictionary(b => b.Id);
-      SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context)).BuildAsync([.. sheets], bundles, Ct);
+      SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context), new SheetRepository(context)).BuildAsync([.. sheets], bundles, Ct);
       Assert.Empty(built.Problems);
       await search.UpdateAsync(new SearchIndexBatch([.. built.Entries.Values], [], []), Ct);
     }

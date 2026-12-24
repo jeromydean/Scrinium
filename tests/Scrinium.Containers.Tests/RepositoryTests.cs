@@ -106,6 +106,28 @@ public sealed class RepositoryTests
   }
 
   [ContainerFact]
+  public async Task SheetRepositoryCountInBundlesAsync_ThreeBundlesOneUnknown_CountsEachKnownBundleInOneGroupedQuery()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+    Seeded three = await AddBundleAsync(database, pages: 3, ["user_test-a"], ct);
+    Seeded one = await AddBundleAsync(database, pages: 1, ["user_test-a"], ct);
+    Seeded notAsked = await AddBundleAsync(database, pages: 2, ["user_test-a"], ct);
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      IReadOnlyDictionary<Identity, int> counts = await new SheetRepository(context).CountInBundlesAsync(
+        [three.Bundle.Id, one.Bundle.Id, three.Bundle.Id, Identity.FromGuid(Guid.NewGuid())],
+        ct);
+
+      Assert.Equal(2, counts.Count);
+      Assert.Equal(3, counts[three.Bundle.Id]);
+      Assert.Equal(1, counts[one.Bundle.Id]);
+      Assert.False(counts.ContainsKey(notAsked.Bundle.Id));
+    }
+  }
+
+  [ContainerFact]
   public async Task SheetRepositoryGetPageNumbersAsync_SparsePositionsMovedSheetAndTokens_RanksVisibleSheetsInTheirCurrentBundle()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;

@@ -54,6 +54,13 @@ public static class OpenSearchMapping
   /// </summary>
   public const string PageTextAnalyzer = "page_text_english";
 
+  /// <summary>
+  /// The normalizer of the sort keywords (<see cref="OpenSearchFields.SortTitleField"/>,
+  /// <see cref="OpenSearchFields.SortAuthorField"/>): lowercase, then fold accents, so "Ångström" sorts
+  /// before "apple" and "Banana" sorts after both.
+  /// </summary>
+  public const string SortNormalizer = "sort_normalizer";
+
   private const string FileNameTokenizer = "filename_tokenizer";
 
   private const string EnglishStopFilter = "english_stop";
@@ -76,7 +83,11 @@ public static class OpenSearchMapping
     new(OpenSearchFields.SourceIndexField, "integer"),
     new(OpenSearchFields.DocNumberField, "long"),
     new(OpenSearchFields.PageTextField, "text", PageTextAnalyzer),
-    new(OpenSearchFields.TitleField, "text", PageTextAnalyzer, KeywordSubfield: OpenSearchFields.TitleKeywordSubfield),
+    new(OpenSearchFields.TitleField, "text", PageTextAnalyzer),
+    new(OpenSearchFields.SortTitleField, "keyword", Normalizer: SortNormalizer),
+    new(OpenSearchFields.SortAuthorField, "keyword", Normalizer: SortNormalizer),
+    Keyword(OpenSearchFields.FileTypeField),
+    new(OpenSearchFields.PageCountField, "integer"),
     Keyword(OpenSearchFields.DocumentTypeField),
     Keyword(OpenSearchFields.TagsField),
     Keyword(OpenSearchFields.TextSourceField),
@@ -115,7 +126,7 @@ public static class OpenSearchMapping
     };
   }
 
-  /// <summary>The body that creates the index: shards, replicas, refresh interval, the file name and page text analyzers and the mappings.</summary>
+  /// <summary>The body that creates the index: shards, replicas, refresh interval, the file name and page text analyzers, the sort normalizer and the mappings.</summary>
   /// <param name="shards">Primary shards (fixed at creation).</param>
   /// <param name="replicas">Replicas of each primary.</param>
   /// <param name="refreshInterval">How often new writes become searchable, e.g. <c>1s</c>.</param>
@@ -169,6 +180,14 @@ public static class OpenSearchMapping
             {
               ["type"] = "standard",
               ["stopwords"] = "_english_",
+            },
+          },
+          ["normalizer"] = new JsonObject
+          {
+            [SortNormalizer] = new JsonObject
+            {
+              ["type"] = "custom",
+              ["filter"] = new JsonArray("lowercase", "asciifolding"),
             },
           },
           ["filter"] = new JsonObject

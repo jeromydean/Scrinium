@@ -93,7 +93,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     SheetSearchResult result = new(42,
     [
       new SheetSearchHit(Identity.FromGuid(secondSheetId), Identity.FromGuid(bundleId), 2048, 10423, "Invoice_2024-03.pdf", "application/pdf", uploadedAt,
-        [new SearchSnippetPart("the ", false), new SearchSnippetPart("invoice", true)], "March invoice", "Alex Morgan"),
+        [new SearchSnippetPart("the ", false), new SearchSnippetPart("invoice", true)], "March invoice", "Alex Morgan", PageCount: 12),
       new SheetSearchHit(Identity.FromGuid(unknownSheetId), Identity.FromGuid(unknownBundleId), 1024, null),
     ]);
     SetupSearch(result);
@@ -125,6 +125,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
           Assert.Equal(uploadedAt, hit.GetProperty("uploadedAt").GetDateTimeOffset());
           Assert.Equal("March invoice", hit.GetProperty("fileTitle").GetString());
           Assert.Equal("Alex Morgan", hit.GetProperty("fileAuthor").GetString());
+          Assert.Equal(12, hit.GetProperty("pageCount").GetInt32());
           Assert.Collection(
             hit.GetProperty("snippet").EnumerateArray(),
             part =>
@@ -150,6 +151,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
           Assert.Equal(JsonValueKind.Null, hit.GetProperty("snippet").ValueKind);
           Assert.Equal(JsonValueKind.Null, hit.GetProperty("fileTitle").ValueKind);
           Assert.Equal(JsonValueKind.Null, hit.GetProperty("fileAuthor").ValueKind);
+          Assert.Equal(JsonValueKind.Null, hit.GetProperty("pageCount").ValueKind);
         });
     }
   }

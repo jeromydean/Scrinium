@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Scrinium.Client.ViewModels;
 
@@ -16,23 +17,42 @@ namespace Scrinium.Desktop.Views.Search;
 /// the open documents on Ctrl+Enter or a middle click, UI-19), and closes the preview on Escape. In a
 /// narrow pane, or while a document is beside it, it hides the preview and moves the filter panel over
 /// the results (UI-19). A click on a row's check box or Space ticks the row (UI-26), Shift for a range.
+/// UI-30: the list, the table and the grid are three ListBoxes over the same results, with the same handlers; the
+/// keys and opening act on the visible one, and a view change moves the focus and the scroll to the selected result.
 /// </summary>
 public sealed partial class SearchView : UserControl
 {
   public SearchView()
   {
     InitializeComponent();
-    ResultsList.AddHandler(ScrollViewer.ScrollChangedEvent, OnResultsScrolled);
-    ResultsList.DoubleTapped += OnResultDoubleTapped;
-    ResultsList.AddHandler(PointerPressedEvent, OnResultPointerPressed, RoutingStrategies.Tunnel);
-    ResultsList.ContainerPrepared += OnResultContainerPrepared;
-    ResultsList.ContainerClearing += OnResultContainerClearing;
+    foreach (ListBox list in ResultLists)
+    {
+      list.AddHandler(ScrollViewer.ScrollChangedEvent, OnResultsScrolled);
+      list.DoubleTapped += OnResultDoubleTapped;
+      list.AddHandler(PointerPressedEvent, OnResultPointerPressed, RoutingStrategies.Tunnel);
+      list.ContainerPrepared += OnResultContainerPrepared;
+      list.ContainerClearing += OnResultContainerClearing;
 
-    // Tunnel: the list would otherwise take Enter for itself.
-    ResultsList.AddHandler(KeyDownEvent, OnResultsKeyDown, RoutingStrategies.Tunnel);
+      // Tunnel: the list would otherwise take Enter for itself.
+      list.AddHandler(KeyDownEvent, OnResultsKeyDown, RoutingStrategies.Tunnel);
+    }
   }
 
   private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
+
+  // The search, watched for the result view changing (UI-30).
+  private SearchViewModel? _search;
+
+  /// <summary>The list, the table and the grid (UI-30).</summary>
+  private IEnumerable<ListBox> ResultLists => [ResultsList, ResultsTable, ResultsGrid];
+
+  /// <summary>The visible results: the list, the table or the grid (UI-30).</summary>
+  public ListBox ActiveResultsList => ViewModel?.Search.ResultView switch
+  {
+    ResultView.Table => ResultsTable,
+    ResultView.Grid => ResultsGrid,
+    _ => ResultsList,
+  };
 
   // Whether the filter panel was open when the search became narrow, to open it again when it widens.
   private bool _filtersOpenBeforeNarrow;
@@ -112,7 +132,42 @@ public sealed partial class SearchView : UserControl
       _filters.PropertyChanged += OnFiltersPropertyChanged;
     }
 
+    if (_search is not null)
+    {
+      _search.PropertyChanged -= OnSearchPropertyChanged;
+    }
+
+    _search = ViewModel?.Search;
+    if (_search is not null)
+    {
+      _search.PropertyChanged += OnSearchPropertyChanged;
+    }
+
     UpdateNarrow();
+  }
+
+  // UI-30: the new view shows the selected result, and takes the focus when the old view had it.
+  private void OnSearchPropertyChanged(object? sender, PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName != nameof(SearchViewModel.ResultView))
+    {
+      return;
+    }
+
+    bool hadFocus = ResultLists.Any(l => l.IsKeyboardFocusWithin);
+    Dispatcher.UIThread.Post(() =>
+    {
+      ListBox list = ActiveResultsList;
+      if (list.SelectedIndex >= 0)
+      {
+        list.ScrollIntoView(list.SelectedIndex);
+      }
+
+      if (hadFocus)
+      {
+        FocusResults();
+      }
+    }, DispatcherPriority.Loaded);
   }
 
   private void OnFiltersPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -192,12 +247,18 @@ public sealed partial class SearchView : UserControl
     set => PreviewArea.PreviewPageView.WebViewFactory = value;
   }
 
-  /// <summary>Gives the keyboard focus to the selected result row (the first when none is selected).</summary>
+  /// <summary>Gives the keyboard focus to the selected result in the visible view (the first when none is selected).</summary>
   public void FocusResults()
   {
     // The list's rows take the focus, not the list itself.
-    int row = Math.Max(ResultsList.SelectedIndex, 0);
-    (ResultsList.ContainerFromIndex(row) ?? (Control)ResultsList).Focus();
+    ListBox list = ActiveResultsList;
+    int row = Math.Max(list.SelectedIndex, 0);
+    if (list.ContainerFromIndex(row) is null && list.ItemCount > row)
+    {
+      list.ScrollIntoView(row);
+    }
+
+    (list.ContainerFromIndex(row) ?? (Control)list).Focus();
   }
 
   private void OnResultsScrolled(object? sender, ScrollChangedEventArgs e)
@@ -215,8 +276,9 @@ public sealed partial class SearchView : UserControl
   private void OnResultContainerPrepared(object? sender, ContainerPreparedEventArgs e)
   {
     // ItemFromContainer isn't set yet while the container is being prepared; the index is.
-    if (ResultsList.Items.Count > e.Index
-      && ResultsList.Items[e.Index] is SearchResultItem item
+    if (sender is ListBox list
+      && list.Items.Count > e.Index
+      && list.Items[e.Index] is SearchResultItem item
       && ViewModel is { } viewModel)
     {
       viewModel.Search.ShowThumbnail(item);
@@ -248,7 +310,7 @@ public sealed partial class SearchView : UserControl
       return;
     }
 
-    PointerPointProperties pointer = e.GetCurrentPoint(ResultsList).Properties;
+    PointerPointProperties pointer = e.GetCurrentPoint(sender as Visual).Properties;
     if (pointer.IsMiddleButtonPressed)
     {
       viewModel.OpenResultBesideCommand.Execute(item);
@@ -272,8 +334,9 @@ public sealed partial class SearchView : UserControl
 
   private void OnResultsKeyDown(object? sender, KeyEventArgs e)
   {
+    ListBox list = sender as ListBox ?? ActiveResultsList;
     if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Control
-      && ResultsList.SelectedItem is SearchResultItem selected && ViewModel is { } besideViewModel)
+      && list.SelectedItem is SearchResultItem selected && ViewModel is { } besideViewModel)
     {
       besideViewModel.OpenResultBesideCommand.Execute(selected);
       e.Handled = true;
@@ -283,7 +346,7 @@ public sealed partial class SearchView : UserControl
       e.Handled = true;
     }
     else if (e.Key == Key.Space && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift
-      && ResultsList.SelectedItem is SearchResultItem focused && ViewModel is { } selectViewModel)
+      && list.SelectedItem is SearchResultItem focused && ViewModel is { } selectViewModel)
     {
       // UI-26: Space ticks the focused row (Shift+Space the range from the last ticked row).
       selectViewModel.Search.ToggleSelection(focused, e.KeyModifiers == KeyModifiers.Shift);
@@ -298,7 +361,7 @@ public sealed partial class SearchView : UserControl
 
   private bool OpenSelectedResult()
   {
-    if (ResultsList.SelectedItem is not SearchResultItem item || ViewModel is not { } viewModel)
+    if (ActiveResultsList.SelectedItem is not SearchResultItem item || ViewModel is not { } viewModel)
     {
       return false;
     }

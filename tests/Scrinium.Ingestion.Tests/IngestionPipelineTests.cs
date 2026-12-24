@@ -629,6 +629,19 @@ public sealed class IngestionPipelineTests : IDisposable
     Assert.All(appended, s => Assert.Equal((bundleId, Now.AddHours(2), TestPrincipals.Bob), (s.BundleId, s.UploadedAt, s.UploadedBy)));
     Bundle bundle = await Db.Bundles.SingleAsync(TestContext.Current.CancellationToken);
     Assert.Equal((10423L, Now, Now.AddHours(2)), (bundle.DocumentNumber, bundle.CreatedAt, bundle.UpdatedAt));
+
+    // One event from the first upload's new bundle, one from the append: the bundle's page count changed (UI-30).
+    List<OutboxMessage> bundleEvents = await Db.OutboxMessages.Where(m => m.Type == OutboxMessageTypes.BundleIndexed).OrderBy(m => m.Id).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal([OutboxPayload.ForEntity(bundleId), OutboxPayload.ForEntity(bundleId)], bundleEvents.Select(m => m.Payload));
+    Assert.Equal(Now.AddHours(2).UtcDateTime, bundleEvents[1].CreatedAt);
+  }
+
+  [Fact]
+  public async Task ProcessNextAsync_FirstAttach_WritesNoBundleEventOfItsOwn()
+  {
+    await _harness.IngestAsync("first.pdf");
+
+    // The upload's own BundleIndexed only; the attach to an empty bundle adds sheet events, no bundle event.
     Assert.Single(await Db.OutboxMessages.Where(m => m.Type == OutboxMessageTypes.BundleIndexed).ToListAsync(TestContext.Current.CancellationToken));
   }
 

@@ -26,7 +26,7 @@ public class OpenSearchMappingTests
       new(FileMetadataKeys.CreatorApp, "app"),
     ];
 
-    Dictionary<string, object> document = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 1, file, metadata, ["user:alice"], "Signed lease", Identity.FromGuid(Guid.NewGuid()), [Identity.FromGuid(Guid.NewGuid())], IsBundleAnchor: true));
+    Dictionary<string, object> document = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 1, file, metadata, ["user:alice"], "Signed lease", Identity.FromGuid(Guid.NewGuid()), [Identity.FromGuid(Guid.NewGuid())], IsBundleAnchor: true, PageCount: 3));
 
     List<string> mapped = OpenSearchMapping.Fields.Select(f => f.Name).ToList();
     Assert.Equal(mapped.Count, mapped.Distinct().Count());
@@ -49,14 +49,38 @@ public class OpenSearchMappingTests
   }
 
   [Fact]
-  public void Fields_Title_IsPageTextAnalyzedWithAKeywordSubfield()
+  public void Fields_Title_IsPageTextAnalyzedWithoutAKeywordSubfield()
   {
     OpenSearchFieldMapping title = OpenSearchMapping.Fields.Single(f => f.Name == OpenSearchFields.TitleField);
 
-    Assert.Equal(
-      """{"type":"text","analyzer":"page_text_english","fields":{"raw":{"type":"keyword","ignore_above":256}}}""",
-      title.ToJson().ToJsonString());
-    Assert.True(title.Matches(title.ToJson()));
+    Assert.Equal("""{"type":"text","analyzer":"page_text_english"}""", title.ToJson().ToJsonString());
+    Assert.DoesNotContain(OpenSearchMapping.Fields, f => f.ToJson().ContainsKey("fields"));
+  }
+
+  [Theory]
+  [InlineData(OpenSearchFields.SortTitleField)]
+  [InlineData(OpenSearchFields.SortAuthorField)]
+  public void Fields_SortKeyword_UsesTheSortNormalizer(string name)
+  {
+    OpenSearchFieldMapping field = OpenSearchMapping.Fields.Single(f => f.Name == name);
+
+    Assert.Equal("""{"type":"keyword","normalizer":"sort_normalizer"}""", field.ToJson().ToJsonString());
+    Assert.True(field.Matches(field.ToJson()));
+  }
+
+  [Fact]
+  public void Fields_FileTypeAndPageCount_AreKeywordAndInteger()
+  {
+    Assert.Equal(new OpenSearchFieldMapping(OpenSearchFields.FileTypeField, "keyword"), OpenSearchMapping.Fields.Single(f => f.Name == OpenSearchFields.FileTypeField));
+    Assert.Equal(new OpenSearchFieldMapping(OpenSearchFields.PageCountField, "integer"), OpenSearchMapping.Fields.Single(f => f.Name == OpenSearchFields.PageCountField));
+  }
+
+  [Fact]
+  public void BuildCreateIndexBody_SortNormalizer_IsLowercaseAndAsciiFolding()
+  {
+    JsonNode? normalizer = OpenSearchMapping.BuildCreateIndexBody()["settings"]?["analysis"]?["normalizer"]?[OpenSearchMapping.SortNormalizer];
+
+    Assert.Equal("""{"type":"custom","filter":["lowercase","asciifolding"]}""", normalizer?.ToJsonString());
   }
 
   [Fact]
@@ -145,6 +169,17 @@ public class OpenSearchMappingTests
   public void Matches_ExistingMapping_ComparesTypeAndAnalyzers(string existing, string type, string? analyzer, string? searchAnalyzer, bool expected)
   {
     OpenSearchFieldMapping field = new("f", type, analyzer, searchAnalyzer);
+
+    Assert.Equal(expected, field.Matches(Assert.IsType<JsonObject>(JsonNode.Parse(existing))));
+  }
+
+  [Theory]
+  [InlineData("""{"type":"keyword","normalizer":"sort_normalizer"}""", true)]
+  [InlineData("""{"type":"keyword"}""", false)]
+  [InlineData("""{"type":"keyword","normalizer":"other"}""", false)]
+  public void Matches_ExistingMapping_ComparesTheNormalizer(string existing, bool expected)
+  {
+    OpenSearchFieldMapping field = new("f", "keyword", Normalizer: OpenSearchMapping.SortNormalizer);
 
     Assert.Equal(expected, field.Matches(Assert.IsType<JsonObject>(JsonNode.Parse(existing))));
   }

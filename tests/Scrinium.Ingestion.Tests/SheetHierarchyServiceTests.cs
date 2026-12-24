@@ -101,14 +101,14 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   }
 
   [Fact]
-  public async Task PromoteAsync_Sheet_WritesEventsOnlyForTheNewBundleAndTheMovedSheet()
+  public async Task PromoteAsync_Sheet_WritesEventsForTheNewBundleTheOldBundleAndTheMovedSheet()
   {
     (Bundle bundle, List<Sheet> sheets) = await AddBundleAsync(3, "user_alice");
     long before = _ids.Count;
 
     Identity newBundleId = await _service.PromoteAsync(sheets[1].Id, AliceTokens, TestContext.Current.CancellationToken);
 
-    // Ids in order: the new bundle, its one ACL row, then the two events.
+    // Ids in order: the new bundle, its one ACL row, then the three events.
     Db.ChangeTracker.Clear();
     List<OutboxMessage> messages = await Db.OutboxMessages.OrderBy(m => m.Id).ToListAsync(TestContext.Current.CancellationToken);
     Assert.Equal(SequentialIdGenerator.Expected(before + 1), newBundleId);
@@ -122,7 +122,13 @@ public sealed class SheetHierarchyServiceTests : IDisposable
       },
       m =>
       {
-        Assert.Equal((SequentialIdGenerator.Expected(before + 4), OutboxMessageTypes.SheetIndexed), (m.Id, m.Type));
+        // The old bundle lost a page, so its remaining sheets get the new page count (UI-30).
+        Assert.Equal((SequentialIdGenerator.Expected(before + 4), OutboxMessageTypes.BundleIndexed), (m.Id, m.Type));
+        Assert.Equal(OutboxPayload.ForEntity(bundle.Id), m.Payload);
+      },
+      m =>
+      {
+        Assert.Equal((SequentialIdGenerator.Expected(before + 5), OutboxMessageTypes.SheetIndexed), (m.Id, m.Type));
 
         // Names the bundle the sheet left, so the indexer deletes its old document.
         Assert.Equal(OutboxPayload.ForSheet(sheets[1].Id, bundle.Id), m.Payload);
@@ -178,18 +184,24 @@ public sealed class SheetHierarchyServiceTests : IDisposable
   }
 
   [Fact]
-  public async Task MoveToBundleAsync_Sheet_WritesOneEventNamingTheBundleItLeft()
+  public async Task MoveToBundleAsync_SourceSurvives_ReindexesBothBundlesAndNamesTheBundleTheSheetLeft()
   {
     (Bundle source, List<Sheet> sourceSheets) = await AddBundleAsync(2, "user_alice");
     (Bundle target, _) = await AddBundleAsync(1, "user_alice");
 
     await _service.MoveToBundleAsync(sourceSheets[1].Id, target.Id, AliceTokens, TestContext.Current.CancellationToken);
 
+    // Both bundles' sets of sheets changed, so both are re-indexed for their page counts (UI-30).
     Db.ChangeTracker.Clear();
-    OutboxMessage message = Assert.Single(await Db.OutboxMessages.ToListAsync(TestContext.Current.CancellationToken));
-    Assert.Equal(OutboxMessageTypes.SheetIndexed, message.Type);
-    Assert.Equal(OutboxPayload.ForSheet(sourceSheets[1].Id, source.Id), message.Payload);
-    Assert.Equal(MovedAt.UtcDateTime, message.CreatedAt);
+    List<OutboxMessage> messages = await Db.OutboxMessages.OrderBy(m => m.Id).ToListAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(
+      [
+        (OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(target.Id)),
+        (OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(source.Id)),
+        (OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(sourceSheets[1].Id, source.Id)),
+      ],
+      messages.Select(m => (m.Type, m.Payload)));
+    Assert.All(messages, m => Assert.Equal(MovedAt.UtcDateTime, m.CreatedAt));
   }
 
   [Fact]
@@ -204,8 +216,13 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     Assert.False(await Db.Bundles.AnyAsync(b => b.Id == source.Id, TestContext.Current.CancellationToken));
     Assert.Empty(await _aclRepository.GetEntriesAsync(source.Id, TestContext.Current.CancellationToken));
     List<OutboxMessage> messages = await Db.OutboxMessages.OrderBy(m => m.Id).ToListAsync(TestContext.Current.CancellationToken);
-    Assert.Equal([OutboxMessageTypes.BundleIndexed, OutboxMessageTypes.SheetIndexed], messages.Select(m => m.Type));
-    Assert.Equal(OutboxPayload.ForEntity(source.Id), messages[0].Payload);
+    Assert.Equal(
+      [
+        (OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(target.Id)),
+        (OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(source.Id)),
+        (OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(sourceSheets[0].Id, source.Id)),
+      ],
+      messages.Select(m => (m.Type, m.Payload)));
     Assert.All(messages, m => TestActors.AssertRecorded(TestActors.Person, MovedAt, m));
   }
 
@@ -224,7 +241,13 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     Bundle kept = await Db.Bundles.SingleAsync(b => b.Id == source.Id, TestContext.Current.CancellationToken);
     Assert.Equal(MovedAt, kept.UpdatedAt);
     Assert.Equal(["user_alice"], (await _aclRepository.GetEntriesAsync(source.Id, TestContext.Current.CancellationToken)).Select(a => a.PrincipalToken));
-    Assert.Equal([OutboxMessageTypes.SheetIndexed], await Db.OutboxMessages.Select(m => m.Type).ToListAsync(TestContext.Current.CancellationToken));
+    Assert.Equal(
+      [
+        (OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(target.Id)),
+        (OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(source.Id)),
+        (OutboxMessageTypes.SheetIndexed, OutboxPayload.ForSheet(sourceSheets[0].Id, source.Id)),
+      ],
+      (await Db.OutboxMessages.OrderBy(m => m.Id).ToListAsync(TestContext.Current.CancellationToken)).Select(m => (m.Type, m.Payload)));
   }
 
   [Fact]

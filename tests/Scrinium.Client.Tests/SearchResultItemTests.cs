@@ -317,5 +317,77 @@ public sealed class SearchResultItemTests
     Assert.Empty(item.MatchingPages);
   }
 
+  [Theory]
+  [InlineData("Signed lease", "File title", "scan.pdf", 10423L, "Signed lease")]
+  [InlineData(null, " File title ", "scan.pdf", 10423L, "File title")]
+  [InlineData(null, null, "scan.pdf", 10423L, "scan.pdf")]
+  [InlineData(" ", null, null, 10423L, "Document 10423")]
+  public void From_Hit_TableTitleIsTheOwnTitleElseTheFileNameElseTheNumber(string? title, string? fileTitle, string? fileName, long number, string expected)
+  {
+    SearchHit hit = new(SheetId, BundleId, 1, number, fileName, FileTitle: fileTitle, Title: title);
+
+    Assert.Equal(expected, SearchResultItem.From(hit, TimeZoneInfo.Utc).TableTitle);
+  }
+
+  [Fact]
+  public void From_Hit_FillsTheTableCells()
+  {
+    SearchHit hit = new(SheetId, BundleId, 3, 10423, "a.pdf", "application/pdf", Noon, FileAuthor: "  Alex Morgan ", PageCount: 1234);
+
+    SearchResultItem item = SearchResultItem.From(hit, PlusTwo);
+
+    Assert.Equal(1234, item.PageCount);
+    Assert.Equal("1,234", item.PageCountText);
+    Assert.Equal("Alex Morgan", item.Author);
+    Assert.Equal("1 Dec 2026", item.UploadedText);
+  }
+
+  [Fact]
+  public void From_HitWithoutOptionalFacts_LeavesTheTableCellsEmpty()
+  {
+    SearchResultItem item = SearchResultItem.From(new SearchHit(SheetId, BundleId, null, null, FileAuthor: " "), TimeZoneInfo.Utc);
+
+    Assert.Null(item.PageCount);
+    Assert.Equal(string.Empty, item.PageCountText);
+    Assert.Null(item.Author);
+    Assert.Equal(string.Empty, item.UploadedText);
+    Assert.Equal(string.Empty, item.TileFacts);
+  }
+
+  [Theory]
+  [InlineData(10423L, 1, "No. 10423 · 1 page")]
+  [InlineData(10423L, 12, "No. 10423 · 12 pages")]
+  [InlineData(null, 12, "12 pages")]
+  [InlineData(10423L, null, "No. 10423")]
+  [InlineData(null, null, "")]
+  public void DescribeTileFacts_NumberAndPages_DropsAMissingPart(long? number, int? pages, string expected)
+  {
+    Assert.Equal(expected, SearchResultItem.DescribeTileFacts(number, pages));
+  }
+
+  [Fact]
+  public void From_HitWithPageCount_TileFactsShowTheNumberAndPages()
+  {
+    Assert.Equal("No. 10423 · 12 pages", SearchResultItem.From(new SearchHit(SheetId, BundleId, 3, 10423, PageCount: 12), TimeZoneInfo.Utc).TileFacts);
+  }
+
+  [Theory]
+  [InlineData(3, 12, "Page 3 of 12")]
+  [InlineData(3, null, "Page 3")]
+  [InlineData(null, 12, "12 pages")]
+  [InlineData(null, 1, "1 page")]
+  public void DescribeDetail_PageAndCount_SaysPageOfCount(int? page, int? count, string expected)
+  {
+    Assert.Equal(expected, SearchResultItem.DescribeDetail(new SearchHit(SheetId, BundleId, page, 1, PageCount: count), TimeZoneInfo.Utc));
+  }
+
+  [Fact]
+  public void DescribeAccessibleName_PageAndCount_SaysPageOfCount()
+  {
+    string name = SearchResultItem.DescribeAccessibleName(new SearchHit(SheetId, BundleId, 3, 10423, "a.pdf", FileTitle: "Lease", PageCount: 12), TimeZoneInfo.Utc);
+
+    Assert.Equal("Lease, document 10423, page 3 of 12, a.pdf", name);
+  }
+
   private static List<MatchingPage> PagesOf(params int[] pages) => pages.Select(p => new MatchingPage(Guid.NewGuid(), p)).ToList();
 }

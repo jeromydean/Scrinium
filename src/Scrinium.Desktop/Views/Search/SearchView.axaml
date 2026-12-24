@@ -5,7 +5,9 @@
      table and grid views, save search and export are planned parts. UI-26 (POC-5): a check box on each row
      (Shift+click a range, Space toggles the focused row) and the selection bar with bulk Tag and Set type.
      UI-19: narrower than 640 px (beside a document), the preview stays closed and the filter panel
-     moves into an overlay over the results, opened by the Filters button. -->
+     moves into an overlay over the results, opened by the Filters button. UI-30: the results show as a list, a
+     table (ResultsTable, sortable column headers) or a grid (ResultsGrid, a virtualizing tile panel); three
+     ListBoxes over the same results, one visible at a time. The sort is a field plus a direction button. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
@@ -18,13 +20,78 @@
              x:Class="Scrinium.Desktop.Views.Search.SearchView"
              x:DataType="vm:MainWindowViewModel">
   <UserControl.Styles>
-    <Style Selector="ListBox#ResultsList > ListBoxItem" x:DataType="vm:SearchResultItem">
+    <Style Selector="ListBox.results > ListBoxItem" x:DataType="vm:SearchResultItem">
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
       <Setter Property="Padding" Value="16,12" />
       <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
       <Setter Property="BorderThickness" Value="0,0,0,1" />
       <Setter Property="Background" Value="{DynamicResource ScCardBackgroundBrush}" />
     </Style>
+    <!-- UI-30: one line per result in the table. -->
+    <Style Selector="ListBox#ResultsTable > ListBoxItem">
+      <Setter Property="Padding" Value="16,0" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <!-- UI-30: tiles in the grid, with the row's screen reader label as their tooltip. -->
+    <Style Selector="ListBox#ResultsGrid > ListBoxItem" x:DataType="vm:SearchResultItem">
+      <Setter Property="Padding" Value="8" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="ToolTip.Tip" Value="{Binding AccessibleName}" />
+    </Style>
+    <Style Selector="TextBlock.cell">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Padding" Value="0,0,10,0" />
+    </Style>
+    <Style Selector="Button.columnHeader">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0,0,10,0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <!-- UI-30: the view switch: three radio buttons that look like toggles; the checked one has the accent look. -->
+    <Style Selector="RadioButton.viewToggle">
+      <Setter Property="Foreground" Value="{DynamicResource ScMutedForegroundBrush}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="PART_Border" CornerRadius="4" Padding="6" Background="Transparent">
+            <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.viewToggle:pointerover /template/ Border#PART_Border">
+      <Setter Property="Background" Value="{DynamicResource ScSurfaceAltBrush}" />
+    </Style>
+    <Style Selector="RadioButton.viewToggle:checked /template/ Border#PART_Border">
+      <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+    </Style>
+    <Style Selector="RadioButton.viewToggle:checked">
+      <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+    </Style>
+    <Style Selector="RadioButton.viewToggle mi|MaterialIcon">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
+    </Style>
+    <!-- UI-30: the table's less important columns give way when the results column is narrow. -->
+    <ContainerQuery Name="ResultsCard" Query="max-width:800">
+      <Style Selector=":is(Control).colAuthor">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+    </ContainerQuery>
+    <ContainerQuery Name="ResultsCard" Query="max-width:650">
+      <Style Selector=":is(Control).colDocType">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+    </ContainerQuery>
     <!-- UI-28: the planned tools and tag give way first when the results column is narrow (UI-27). -->
     <ContainerQuery Name="ResultsHeader" Query="max-width:690">
       <Style Selector="StackPanel#ResultTools">
@@ -36,7 +103,7 @@
         <Setter Property="IsVisible" Value="False" />
       </Style>
     </ContainerQuery>
-    <Style Selector="ListBox#ResultsList > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox#ResultsList > ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ListBox.results > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox.results > ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource ScSelectedRowBrush}" />
     </Style>
   </UserControl.Styles>
@@ -45,7 +112,7 @@
       <search:FilterPanel x:Name="FilterPanelArea" DockPanel.Dock="Left" />
       <search:PreviewPane x:Name="PreviewArea" DockPanel.Dock="Right" />
 
-      <DockPanel x:Name="ResultsCard">
+      <DockPanel x:Name="ResultsCard" Container.Name="ResultsCard" Container.Sizing="Width">
         <!-- Results header: count and sort, errors, filter chips. -->
         <Border x:Name="ResultsHeader"
                 DockPanel.Dock="Top"
@@ -70,35 +137,62 @@
                            VerticalAlignment="Center" />
               </StackPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                <StackPanel x:Name="ResultViewButtons" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                  <RadioButton x:Name="ListViewButton"
+                               Classes="viewToggle"
+                               GroupName="ResultView"
+                               IsChecked="{Binding Search.IsListView, Mode=OneWay}"
+                               Command="{Binding Search.ShowListCommand}"
+                               ToolTip.Tip="List"
+                               AutomationProperties.Name="List view">
+                    <mi:MaterialIcon Kind="ViewAgendaOutline" />
+                  </RadioButton>
+                  <RadioButton x:Name="TableViewButton"
+                               Classes="viewToggle"
+                               GroupName="ResultView"
+                               IsChecked="{Binding Search.IsTableView, Mode=OneWay}"
+                               Command="{Binding Search.ShowTableCommand}"
+                               ToolTip.Tip="Table"
+                               AutomationProperties.Name="Table view">
+                    <mi:MaterialIcon Kind="TableLarge" />
+                  </RadioButton>
+                  <RadioButton x:Name="GridViewButton"
+                               Classes="viewToggle"
+                               GroupName="ResultView"
+                               IsChecked="{Binding Search.IsGridView, Mode=OneWay}"
+                               Command="{Binding Search.ShowGridCommand}"
+                               ToolTip.Tip="Grid"
+                               AutomationProperties.Name="Grid view">
+                    <mi:MaterialIcon Kind="ViewGridOutline" />
+                  </RadioButton>
+                </StackPanel>
+                <Border Width="1" Margin="4,6" Background="{DynamicResource ScCardBorderBrush}" />
                 <TextBlock Classes="small muted" Text="Sort" VerticalAlignment="Center" />
                 <ComboBox x:Name="SortBox"
-                          MinWidth="170"
-                          ItemsSource="{x:Static vm:SearchSortOption.All}"
-                          SelectedItem="{Binding Search.SelectedSort}"
+                          MinWidth="150"
+                          ItemsSource="{x:Static vm:SearchSortFieldOption.All}"
+                          SelectedValueBinding="{ReflectionBinding Field}"
+                          SelectedValue="{Binding Search.SelectedSortField}"
+                          ToolTip.Tip="{Binding Search.SortDescription}"
                           AutomationProperties.Name="Sort results">
                   <ComboBox.ItemTemplate>
-                    <DataTemplate x:DataType="vm:SearchSortOption">
+                    <DataTemplate x:DataType="vm:SearchSortFieldOption">
                       <TextBlock Text="{Binding Label}" />
                     </DataTemplate>
                   </ComboBox.ItemTemplate>
                 </ComboBox>
+                <Button x:Name="SortDirectionButton"
+                        Classes="ghost"
+                        Command="{Binding Search.ReverseSortCommand}"
+                        ToolTip.Tip="{Binding Search.ReverseSortLabel}"
+                        ToolTip.ShowOnDisabled="True"
+                        AutomationProperties.Name="{Binding Search.ReverseSortLabel}">
+                  <Panel>
+                    <mi:MaterialIcon x:Name="SortAscendingIcon" Kind="SortAscending" IsVisible="{Binding !Search.IsSortDescending}" />
+                    <mi:MaterialIcon x:Name="SortDescendingIcon" Kind="SortDescending" IsVisible="{Binding Search.IsSortDescending}" />
+                  </Panel>
+                </Button>
                 <StackPanel x:Name="ResultTools" Orientation="Horizontal" Spacing="6">
-                <Border Width="1" Margin="4,6" Background="{DynamicResource ScCardBorderBrush}" />
-                <Border x:Name="ListViewIndicator"
-                        CornerRadius="4"
-                        Padding="6"
-                        VerticalAlignment="Center"
-                        Background="{DynamicResource ScAccentSoftBrush}"
-                        ToolTip.Tip="List view"
-                        AutomationProperties.Name="List view, selected">
-                  <mi:MaterialIcon Kind="ViewAgendaOutline" Width="18" Height="18" Foreground="{DynamicResource ScAccentBrush}" />
-                </Border>
-                <Button x:Name="TableViewButton" Classes="ghost" views:Planned.Feature="{x:Static planned:PlannedFeatures.TableView}">
-                  <mi:MaterialIcon Kind="TableLarge" />
-                </Button>
-                <Button x:Name="GridViewButton" Classes="ghost" views:Planned.Feature="{x:Static planned:PlannedFeatures.GridView}">
-                  <mi:MaterialIcon Kind="ViewGridOutline" />
-                </Button>
                 <Border Width="1" Margin="4,6" Background="{DynamicResource ScCardBorderBrush}" />
                 <Button x:Name="SaveSearchButton" Classes="ghost" views:Planned.Feature="{x:Static planned:PlannedFeatures.SaveSearch}">
                   <mi:MaterialIcon Kind="StarOutline" />
@@ -363,9 +457,12 @@
                 </Popup>
               </StackPanel>
             </Border>
+            <Panel x:Name="ResultViews">
             <ListBox x:Name="ResultsList"
+                     Classes="results"
                      ItemsSource="{Binding Search.Results}"
                      SelectedItem="{Binding Search.SelectedResult}"
+                     IsVisible="{Binding Search.IsListView}"
                      Background="Transparent">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:SearchResultItem">
@@ -478,6 +575,211 @@
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
+
+            <!-- UI-30: the table: a header row outside the scroll area, then one line per result. Header and rows
+                 share their columns; every cell but Title has a fixed width, so a hidden column takes no space. -->
+            <DockPanel x:Name="ResultsTableView" IsVisible="{Binding Search.IsTableView}">
+              <Border x:Name="ResultsTableHeader"
+                      DockPanel.Dock="Top"
+                      Height="32"
+                      Padding="17,0"
+                      Background="{DynamicResource ScHeaderBackgroundBrush}"
+                      BorderBrush="{DynamicResource ScCardBorderBrush}"
+                      BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto">
+                  <Border x:Name="HeaderSelectCell" Width="28" />
+                  <Button x:Name="SortByTypeHeader" Grid.Column="1" Width="64" Classes="columnHeader"
+                          DataContext="{Binding Search.TypeHeader}" x:DataType="vm:SortColumnHeader"
+                          Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.SortByColumnCommand}"
+                          CommandParameter="{Binding Field}"
+                          AutomationProperties.Name="{Binding AccessibleName}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <TextBlock Classes="label" Text="{Binding Label}" VerticalAlignment="Center" />
+                      <mi:MaterialIcon Kind="ArrowUp" Width="12" Height="12" IsVisible="{Binding ShowsAscending}" />
+                      <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding ShowsDescending}" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="SortByNumberHeader" Grid.Column="2" Width="80" Classes="columnHeader"
+                          DataContext="{Binding Search.NumberHeader}" x:DataType="vm:SortColumnHeader"
+                          Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.SortByColumnCommand}"
+                          CommandParameter="{Binding Field}"
+                          AutomationProperties.Name="{Binding AccessibleName}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <TextBlock Classes="label" Text="{Binding Label}" VerticalAlignment="Center" />
+                      <mi:MaterialIcon Kind="ArrowUp" Width="12" Height="12" IsVisible="{Binding ShowsAscending}" />
+                      <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding ShowsDescending}" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="SortByTitleHeader" Grid.Column="3" MinWidth="160" Classes="columnHeader"
+                          DataContext="{Binding Search.TitleHeader}" x:DataType="vm:SortColumnHeader"
+                          Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.SortByColumnCommand}"
+                          CommandParameter="{Binding Field}"
+                          AutomationProperties.Name="{Binding AccessibleName}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <TextBlock Classes="label" Text="{Binding Label}" VerticalAlignment="Center" />
+                      <mi:MaterialIcon Kind="ArrowUp" Width="12" Height="12" IsVisible="{Binding ShowsAscending}" />
+                      <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding ShowsDescending}" />
+                    </StackPanel>
+                  </Button>
+                  <TextBlock x:Name="DocumentTypeHeader" Grid.Column="4" Width="140" Classes="label cell colDocType" Text="Document type" />
+                  <Button x:Name="SortByPagesHeader" Grid.Column="5" Width="64" Classes="columnHeader"
+                          HorizontalContentAlignment="Right"
+                          DataContext="{Binding Search.PagesHeader}" x:DataType="vm:SortColumnHeader"
+                          Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.SortByColumnCommand}"
+                          CommandParameter="{Binding Field}"
+                          AutomationProperties.Name="{Binding AccessibleName}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <mi:MaterialIcon Kind="ArrowUp" Width="12" Height="12" IsVisible="{Binding ShowsAscending}" />
+                      <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding ShowsDescending}" />
+                      <TextBlock Classes="label" Text="{Binding Label}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="SortByAuthorHeader" Grid.Column="6" Width="150" Classes="columnHeader colAuthor"
+                          DataContext="{Binding Search.AuthorHeader}" x:DataType="vm:SortColumnHeader"
+                          Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.SortByColumnCommand}"
+                          CommandParameter="{Binding Field}"
+                          AutomationProperties.Name="{Binding AccessibleName}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <TextBlock Classes="label" Text="{Binding Label}" VerticalAlignment="Center" />
+                      <mi:MaterialIcon Kind="ArrowUp" Width="12" Height="12" IsVisible="{Binding ShowsAscending}" />
+                      <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding ShowsDescending}" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="SortByUploadedHeader" Grid.Column="7" Width="104" Classes="columnHeader"
+                          DataContext="{Binding Search.UploadedHeader}" x:DataType="vm:SortColumnHeader"
+                          Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.SortByColumnCommand}"
+                          CommandParameter="{Binding Field}"
+                          AutomationProperties.Name="{Binding AccessibleName}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <TextBlock Classes="label" Text="{Binding Label}" VerticalAlignment="Center" />
+                      <mi:MaterialIcon Kind="ArrowUp" Width="12" Height="12" IsVisible="{Binding ShowsAscending}" />
+                      <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding ShowsDescending}" />
+                    </StackPanel>
+                  </Button>
+                </Grid>
+              </Border>
+              <ListBox x:Name="ResultsTable"
+                       Classes="results"
+                       ItemsSource="{Binding Search.Results}"
+                       SelectedItem="{Binding Search.SelectedResult}"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                       Background="Transparent">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SearchResultItem">
+                    <Grid x:Name="TableRow" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto" Height="36">
+                      <CheckBox x:Name="ResultSelectBox"
+                                Width="28"
+                                MinWidth="0"
+                                VerticalAlignment="Center"
+                                Focusable="False"
+                                IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                ToolTip.Tip="{Binding SelectName}"
+                                AutomationProperties.Name="{Binding SelectName}" />
+                      <Panel x:Name="TableTypeCell" Grid.Column="1" Width="64">
+                        <Border Classes="typeBadge" HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="{Binding HasTypeLabel}">
+                          <StackPanel Orientation="Horizontal" Spacing="3">
+                            <mi:MaterialIcon Kind="{Binding ContentType, Converter={x:Static views:ContentTypeIconConverter.Instance}}"
+                                             Width="11" Height="11"
+                                             Foreground="{DynamicResource ScMutedForegroundBrush}" />
+                            <TextBlock Text="{Binding TypeLabel}" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource ScMutedForegroundBrush}" />
+                          </StackPanel>
+                        </Border>
+                      </Panel>
+                      <TextBlock x:Name="TableNumberCell" Grid.Column="2" Width="80" Classes="cell small muted" Text="{Binding DocumentNumber}" />
+                      <Grid x:Name="TableTitleCell" Grid.Column="3" MinWidth="160" ColumnDefinitions="*,Auto" Margin="0,0,10,0">
+                        <TextBlock x:Name="TableTitle"
+                                   Classes="cell"
+                                   Padding="0"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource ScAccentBrush}"
+                                   Text="{Binding TableTitle}"
+                                   ToolTip.Tip="{Binding TableTitle}" />
+                        <ItemsControl x:Name="TableTags" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" ItemsSource="{Binding Tags}" IsVisible="{Binding HasTags}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <StackPanel Orientation="Horizontal" Spacing="4" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="metadata:TagChipItem">
+                              <Button x:Name="ResultTagChip"
+                                      Classes="tagChip"
+                                      Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByTagCommand}"
+                                      CommandParameter="{Binding}"
+                                      ToolTip.Tip="{Binding ToolTip}"
+                                      AutomationProperties.Name="{Binding FilterName}">
+                                <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
+                                  <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <mi:MaterialIcon x:Name="ResultTagShield" Kind="ShieldLockOutline" Width="11" Height="11" IsVisible="{Binding IsAccess}" AutomationProperties.Name="Access tag" />
+                                    <TextBlock Text="{Binding Name}" />
+                                  </StackPanel>
+                                </views:TagChipBorder>
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </Grid>
+                      <TextBlock x:Name="TableDocumentTypeCell" Grid.Column="4" Width="140" Classes="cell small colDocType" Text="{Binding DocumentTypeName}" />
+                      <TextBlock x:Name="TablePagesCell" Grid.Column="5" Width="64" Classes="cell small" TextAlignment="Right" Text="{Binding PageCountText}" />
+                      <TextBlock x:Name="TableAuthorCell" Grid.Column="6" Width="150" Classes="cell small colAuthor" Text="{Binding Author}" />
+                      <TextBlock x:Name="TableUploadedCell" Grid.Column="7" Width="104" Classes="cell small muted" Text="{Binding UploadedText}" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+
+            <!-- UI-30: the grid: tiles with a large thumbnail, realized only for the rows on screen. -->
+            <ListBox x:Name="ResultsGrid"
+                     Classes="results"
+                     ItemsSource="{Binding Search.Results}"
+                     SelectedItem="{Binding Search.SelectedResult}"
+                     IsVisible="{Binding Search.IsGridView}"
+                     Padding="12"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     Background="Transparent">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <search:VirtualizingTilePanel ItemWidth="176" ItemHeight="292" Spacing="12" />
+                </ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:SearchResultItem">
+                  <StackPanel x:Name="GridTile" Spacing="6">
+                    <Panel x:Name="TileThumbnail" Width="160" Height="208">
+                      <Border Classes="thumbnailPlaceholder" />
+                      <Image Source="{Binding Image, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}" Stretch="Uniform" />
+                      <Border Classes="typeBadge" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6" IsVisible="{Binding HasTypeLabel}">
+                        <StackPanel Orientation="Horizontal" Spacing="3">
+                          <mi:MaterialIcon Kind="{Binding ContentType, Converter={x:Static views:ContentTypeIconConverter.Instance}}"
+                                           Width="11" Height="11"
+                                           Foreground="{DynamicResource ScMutedForegroundBrush}" />
+                          <TextBlock Text="{Binding TypeLabel}" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource ScMutedForegroundBrush}" />
+                        </StackPanel>
+                      </Border>
+                      <CheckBox x:Name="ResultSelectBox"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Top"
+                                Margin="4,2,0,0"
+                                MinWidth="0"
+                                Focusable="False"
+                                IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                ToolTip.Tip="{Binding SelectName}"
+                                AutomationProperties.Name="{Binding SelectName}" />
+                    </Panel>
+                    <TextBlock x:Name="TileTitle"
+                               Text="{Binding Title}"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource ScAccentBrush}"
+                               TextWrapping="Wrap"
+                               MaxLines="2"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="TileFacts" Classes="small muted" Text="{Binding TileFacts}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            </Panel>
           </DockPanel>
 
             <StackPanel x:Name="SignedOutState" Classes="emptyState" IsVisible="{Binding IsSignedOut}">

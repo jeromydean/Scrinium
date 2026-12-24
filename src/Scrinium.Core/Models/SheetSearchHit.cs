@@ -23,6 +23,7 @@ namespace Scrinium.Core.Models;
 /// <param name="Title">The bundle's title (POC-5), or <c>null</c>.</param>
 /// <param name="DocumentTypeId">The bundle's document type (POC-5), or <c>null</c>.</param>
 /// <param name="TagIds">The bundle's tags (POC-5); <c>null</c> means none.</param>
+/// <param name="PageCount">How many sheets the bundle has (UI-30), or <c>null</c> when it is not indexed.</param>
 public sealed record SheetSearchHit(
   Identity SheetId,
   Identity BundleId,
@@ -38,4 +39,5 @@ public sealed record SheetSearchHit(
   long? MatchingSheetCount = null,
   string? Title = null,
   Identity? DocumentTypeId = null,
-  IReadOnlyList<Identity>? TagIds = null);
+  IReadOnlyList<Identity>? TagIds = null,
+  int? PageCount = null);

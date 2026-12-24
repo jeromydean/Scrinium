@@ -107,7 +107,7 @@ public sealed class SearchSelectionTests
     SearchViewModel search = await SearchWithAsync(3);
     search.ToggleSelection(search.Results[0], extendRange: false);
 
-    search.SelectedSort = SearchSortOption.All[1];
+    search.SelectedSortField = SearchSortField.Uploaded;
     await search.SearchCommand.ExecuteAsync(null);
 
     Assert.False(search.HasSelection);
@@ -139,7 +139,7 @@ public sealed class SearchSelectionTests
     List<SearchHit> hits = Enumerable.Range(1, count).Select(i => new SearchHit(Guid.NewGuid(), Guid.NewGuid(), 1, i, Title: "Document " + i)).ToList();
     _api.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(new SearchPage(count, 0, count, hits));
-    SearchViewModel search = new(_api.Object, _time, new MetadataLists(_api.Object, _time)) { Query = "invoice" };
+    SearchViewModel search = new(_api.Object, _time, new MetadataLists(_api.Object, _time), TestPreferences.Store()) { Query = "invoice" };
     await search.SearchCommand.ExecuteAsync(null);
     return search;
   }

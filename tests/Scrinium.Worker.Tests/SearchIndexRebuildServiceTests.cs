@@ -56,7 +56,7 @@ public class SearchIndexRebuildServiceTests
     services.AddSingleton(new Mock<ISearchRebuildSource>().Object);
     services.AddSingleton(new Mock<ISheetRepository>().Object);
     services.AddSingleton(new Mock<IBundleRepository>().Object);
-    services.AddSingleton(new SheetIndexEntryBuilder(new Mock<ISourceFileRepository>().Object));
+    services.AddSingleton(new SheetIndexEntryBuilder(new Mock<ISourceFileRepository>().Object, new Mock<ISheetRepository>().Object));
     services.AddSingleton(new Mock<ISearchService>().Object);
     services.AddSingleton(_admin.Object);
     services.AddSingleton(new Mock<IIndexWriteLock>().Object);
