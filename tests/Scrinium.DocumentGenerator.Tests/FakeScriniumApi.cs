@@ -18,6 +18,7 @@ public sealed class FakeScriniumApi : HttpMessageHandler
   private readonly List<Upload> _uploads = [];
   private readonly List<Guid> _statusRequests = [];
   private int _maxInFlight;
+  private int _uploading;
 
   /// <summary>How many status polls answer Processing before a job is Ready.</summary>
   public int PollsBeforeReady { get; set; } = 1;
@@ -27,6 +28,12 @@ public sealed class FakeScriniumApi : HttpMessageHandler
 
   /// <summary>Uploads whose file name this matches are refused with 400.</summary>
   public Func<string, bool> Refuses { get; set; } = _ => false;
+
+  /// <summary>Uploads are answered only once this completes.</summary>
+  public Task UploadGate { get; set; } = Task.CompletedTask;
+
+  /// <summary>How many uploads are waiting for their answer.</summary>
+  public int Uploading => Volatile.Read(ref _uploading);
 
   /// <summary>Sample bundles indexed before the run.</summary>
   public long PreexistingMarkers { get; set; }
@@ -112,6 +119,9 @@ public sealed class FakeScriniumApi : HttpMessageHandler
     string fileName = file.Headers.ContentDisposition?.FileNameStar ?? file.Headers.ContentDisposition?.FileName?.Trim('"') ?? string.Empty;
     byte[] bytes = await file.ReadAsByteArrayAsync(cancellationToken);
     Guid? bundleId = bundlePart is null ? null : Guid.Parse(await bundlePart.ReadAsStringAsync(cancellationToken));
+    Interlocked.Increment(ref _uploading);
+    await UploadGate.WaitAsync(cancellationToken);
+    Interlocked.Decrement(ref _uploading);
     if (Refuses(fileName))
     {
       return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("The file type is not accepted.") };

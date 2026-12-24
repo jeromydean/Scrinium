@@ -43,3 +43,16 @@ nothing** (the accented spellings find both documents): page text is not accent-
 The SHA-256 of six files (PDF, TIFF, XLSX and three more) matched their manifest rows. Formats at 1,000: PDF 787,
 DOCX 105, XLSX 38, TXT 25, RTF 11, ODT 10, ODS 9, PPTX 4, TIFF 3, JPEG 3, ODP 3, PNG 2; 511 medical and 489 business;
 10 scans.
+
+## Fast set with 16 processing slots (2026-12-24)
+
+Same machine, Debug builds, `Processing__Concurrency=16`, one Worker, one processing worker, on a stack that already held
+data. The seeder used to ask about 20 jobs a second, which capped any run at 1,200 documents a minute; it now goes on
+while it finds finished jobs, and `-Uploads` sets how many files are sent at once.
+
+| Run | Result |
+|---|---|
+| `-Count 2150 -Fast -Uploads 8`, resumed after document 150 | `Uploaded 2000, Ready 2000, Failed 0, Bundles 1680, indexed 1680, 2000 pages in 0:01:20 (1487 docs/min, 1487 pages/min)`, exit 0; no outbox delivery left waiting |
+
+The 200 in-flight places stayed almost full, so processing, not uploading, set the rate. **Extrapolation to 100,000:**
+about 70 minutes if the rate holds; a run that long was not measured.

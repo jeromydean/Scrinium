@@ -22,6 +22,12 @@ public sealed partial record SeedOptions
   /// <summary>The default most jobs still processing at once.</summary>
   public const int DefaultMaxInFlight = 200;
 
+  /// <summary>The default number of uploads sent at once.</summary>
+  public const int DefaultUploads = 4;
+
+  /// <summary>The highest <see cref="Uploads"/>.</summary>
+  public const int MaxUploads = 64;
+
   /// <summary>The default time without any progress after which the run stops.</summary>
   public static readonly TimeSpan DefaultStallTimeout = TimeSpan.FromMinutes(10);
 
@@ -39,13 +45,14 @@ public sealed partial record SeedOptions
     Upload only (not with --output):
       --api <url>             The API (default http://localhost:5233/).
       --max-in-flight <n>     Most jobs still processing before uploading pauses (default 200).
+      --uploads <n>           Uploads sent at once, 1 to 64 (default 4).
       --stall-timeout <time>  Stop when nothing progresses this long, e.g. 90s, 10m, 1h (default 10m).
       --token-url <url>       Keycloak's token endpoint, for refreshing tokens (default: the dev realm).
     Tokens come from SCRINIUM_SEED_USER_TOKEN and SCRINIUM_SEED_ADMIN_TOKEN (and optionally
     SCRINIUM_SEED_USER_REFRESH_TOKEN and SCRINIUM_SEED_ADMIN_REFRESH_TOKEN), never from arguments.
     """;
 
-  private static readonly string[] UploadOnlyOptions = ["--api", "--max-in-flight", "--stall-timeout", "--token-url"];
+  private static readonly string[] UploadOnlyOptions = ["--api", "--max-in-flight", "--uploads", "--stall-timeout", "--token-url"];
 
   /// <summary>The API to upload to.</summary>
   public Uri Api { get; init; } = DefaultApi;
@@ -61,6 +68,9 @@ public sealed partial record SeedOptions
 
   /// <summary>The most jobs that may be neither ready nor failed before uploading pauses.</summary>
   public int MaxInFlight { get; init; } = DefaultMaxInFlight;
+
+  /// <summary>How many uploads are sent at once.</summary>
+  public int Uploads { get; init; } = DefaultUploads;
 
   /// <summary>The time without an accepted upload or a finished job after which the run stops.</summary>
   public TimeSpan StallTimeout { get; init; } = DefaultStallTimeout;
@@ -178,7 +188,7 @@ public sealed partial record SeedOptions
   }
 
   private static bool IsValueOption(string name) =>
-    name is "--api" or "--count" or "--seed" or "--scan-share" or "--max-in-flight" or "--stall-timeout" or "--output" or "--token-url";
+    name is "--api" or "--count" or "--seed" or "--scan-share" or "--max-in-flight" or "--uploads" or "--stall-timeout" or "--output" or "--token-url";
 
   private static string? Apply(ref SeedOptions options, string name, string value)
   {
@@ -204,6 +214,11 @@ public sealed partial record SeedOptions
         return null;
       case "--max-in-flight":
         return "--max-in-flight must be a whole number of at least 1.";
+      case "--uploads" when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int uploads) && uploads is >= 1 and <= MaxUploads:
+        options = options with { Uploads = uploads };
+        return null;
+      case "--uploads":
+        return "--uploads must be a whole number from 1 to 64.";
       case "--stall-timeout" when ParseDuration(value) is { } timeout:
         options = options with { StallTimeout = timeout };
         return null;

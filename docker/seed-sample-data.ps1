@@ -14,6 +14,8 @@
 #   .\docker\seed-sample-data.ps1 -ScanShare 0.1           # 10% of the background documents as scans (OCR load)
 #   .\docker\seed-sample-data.ps1 -Count 1000000 -Fast     # quick demo set: documents 101 and up are one-page text PDFs
 #                                                          # (no conversion, no OCR); the 100 core documents stay as designed
+#   .\docker\seed-sample-data.ps1 -Uploads 8               # files sent at once (default 4); processing speed is set by
+#                                                          # Processing__Concurrency where the processing worker starts
 #   .\docker\seed-sample-data.ps1 -Force                   # ignore the progress file and load the set again
 #   .\docker\seed-sample-data.ps1 -OutputFolder C:\export  # write files, manifest.csv and expected-searches.json
 #
@@ -27,6 +29,7 @@ param(
   [double] $ScanShare = 0,
   [switch] $Fast,
   [int] $MaxInFlight = 0,
+  [ValidateRange(0, 64)] [int] $Uploads = 0,
   [switch] $Force,
   [string] $Api = 'http://localhost:5233/',
   [string] $OutputFolder
@@ -44,8 +47,8 @@ if ($Fast) { $toolArgs += '--fast' }
 Push-Location $repoRoot
 try {
   if ($OutputFolder) {
-    if ($MaxInFlight -gt 0 -or $PSBoundParameters.ContainsKey('Api')) {
-      Write-Host '-MaxInFlight and -Api are for loading and cannot be used with -OutputFolder.' -ForegroundColor Red
+    if ($MaxInFlight -gt 0 -or $Uploads -gt 0 -or $PSBoundParameters.ContainsKey('Api')) {
+      Write-Host '-MaxInFlight, -Uploads and -Api are for loading and cannot be used with -OutputFolder.' -ForegroundColor Red
       exit 2
     }
 
@@ -75,6 +78,8 @@ try {
 
   $toolArgs += @('--api', $Api)
   if ($MaxInFlight -gt 0) { $toolArgs += @('--max-in-flight', $MaxInFlight.ToString($invariant)) }
+
+  if ($Uploads -gt 0) { $toolArgs += @('--uploads', $Uploads.ToString($invariant)) }
 
   $names = 'SCRINIUM_SEED_USER_TOKEN', 'SCRINIUM_SEED_ADMIN_TOKEN', 'SCRINIUM_SEED_USER_REFRESH_TOKEN', 'SCRINIUM_SEED_ADMIN_REFRESH_TOKEN'
   $previous = @{}

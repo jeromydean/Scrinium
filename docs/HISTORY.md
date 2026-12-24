@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-24: faster sample data loading (TEST-5 follow-up)
+
+Asked for by the user, to test on 100,000 documents loaded through the real upload path. No plan item and no spec.
+
+- `SampleSeeder` polls batch after batch while they hold finished jobs (it stopped at 20 jobs a second, a cap of 1,200 documents a minute), and `seed --uploads` / `seed-sample-data.ps1 -Uploads` sets how many files are sent at once (default 4, at most 64). Tests: `SampleSeederTests`, `SeedOptionsTests`. Live run with 16 processing slots: 2,000 `-Fast` documents, Failed 0, all indexed, 1,487 a minute (`docs/benchmarks/TEST-5.md`).
+
 ## 2026-12-24: ADMIN-4 search activity on System status
 
 Spec `docs/tasks/ADMIN-4.md`. Passed the full Definition of done, all 222 container tests, a 2-minute `docker/search-load.ps1` run (793 requests, 0 failed) and the full UI live check (28 checks, the new `search-activity` among them); the agent looked at every screenshot. An earlier full run, made while the unit tests ran beside it, failed two checks: `search-activity` (it relied on Settings opening on System status, but Settings reopens on the page shown last; fixed in the check) and `facets` (timed out after the click on today's histogram bar; cause not found, passed twice since without other load).

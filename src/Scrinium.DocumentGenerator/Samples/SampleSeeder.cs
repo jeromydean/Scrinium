@@ -14,10 +14,10 @@ namespace Scrinium.DocumentGenerator.Samples;
 /// </summary>
 public sealed class SampleSeeder
 {
-  /// <summary>How many uploads run at once.</summary>
-  public const int UploadParallelism = 4;
-
-  /// <summary>How many of the oldest jobs still processing are asked about per poll.</summary>
+  /// <summary>
+  /// How many jobs still processing are asked about at once, oldest first. A poll goes on with the next batch while
+  /// batches hold finished jobs, so polling keeps up with any processing rate.
+  /// </summary>
   public const int PollBatch = 20;
 
   /// <summary>How many failure reasons the summary lists.</summary>
@@ -347,7 +347,7 @@ public sealed class SampleSeeder
       Task pollTick = Task.Delay(PollInterval, Time, cancellationToken);
       while (true)
       {
-        while (_fatal is null && _uploads.Count < UploadParallelism && next <= _options.Count && _inFlight.Count + _uploads.Count < _options.MaxInFlight)
+        while (_fatal is null && _uploads.Count < _options.Uploads && next <= _options.Count && _inFlight.Count + _uploads.Count < _options.MaxInFlight)
         {
           waiting ??= SampleCorpus.Document(_options.Seed, next, _options.ScanShare, _options.Fast);
           Guid? bundle = null;
@@ -488,14 +488,22 @@ public sealed class SampleSeeder
 
     private async Task PollAsync(CancellationToken cancellationToken)
     {
-      List<InFlightJob> batch = [.. _inFlight.Take(PollBatch)];
-      if (batch.Count == 0)
+      // A copy: finished jobs leave _inFlight. Jobs finish roughly in order, so a batch without one ends the poll.
+      foreach (InFlightJob[] batch in _inFlight.ToList().Chunk(PollBatch))
       {
-        return;
+        if (!await PollBatchAsync(batch, cancellationToken))
+        {
+          return;
+        }
       }
+    }
 
+    // Asks about each job of the batch once; returns whether any had finished.
+    private async Task<bool> PollBatchAsync(InFlightJob[] batch, CancellationToken cancellationToken)
+    {
+      bool anyFinished = false;
       JobStatus?[] statuses = await Task.WhenAll(batch.Select(job => _seeder.StatusAsync(job, cancellationToken)));
-      for (int i = 0; i < batch.Count; i++)
+      for (int i = 0; i < batch.Length; i++)
       {
         InFlightJob job = batch[i];
         switch (statuses[i]?.State)
@@ -516,7 +524,10 @@ public sealed class SampleSeeder
 
         _inFlight.Remove(job);
         _lastActivity = Time.GetUtcNow();
+        anyFinished = true;
       }
+
+      return anyFinished;
     }
 
     private async Task<long> WaitForIndexAsync(CancellationToken cancellationToken)

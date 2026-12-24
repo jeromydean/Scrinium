@@ -10,10 +10,10 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-24
 - **Goal:** none set: the user picks individual tasks from the Backlog.
-- **Last done:** ADMIN-4, live search count and time on System status, with the `Scrinium.Search` meter and `docker/search-load.ps1`. Full DoD, all 222 container tests and the full live check (28 checks) passed. Moved to `docs/HISTORY.md`.
-- **Next:** whichever task the user picks. Specs ready to implement: STOR-2, SEARCH-23, ADMIN-3. STOR-3 needs a spec.
+- **Last done:** faster sample data loading (TEST-5 follow-up, no plan item): the seeder no longer caps at 1,200 documents a minute, and `seed-sample-data.ps1` has `-Uploads`. 2,000 `-Fast` documents loaded at about 1,500 a minute with `Processing__Concurrency=16`.
+- **Next:** the user loads 100,000 documents (`docker/README.md` "Sample data") for user testing, then whichever task the user picks. Specs ready to implement: STOR-2, SEARCH-23, ADMIN-3. STOR-3 needs a spec.
 - **Blockers:** none.
-- **Key files:** `src/Scrinium.Core/Search/SearchActivity.cs`, `src/Scrinium.API/Endpoints/SearchActivityFilter.cs`, `OpenSearchSearchService.MeasureAsync`, `src/Scrinium.Client/Health/SearchActivitySummary.cs`, `src/Scrinium.Desktop/Views/Settings/HealthCharts.cs`, `src/Scrinium.DocumentGenerator/Load/`.
+- **Key files:** `src/Scrinium.DocumentGenerator/Samples/SampleSeeder.cs`, `SeedOptions.cs`, `docker/seed-sample-data.ps1`.
 - **Watch out:** a new search endpoint needs `SearchActivityFilter`, or System status doesn't count it. The `facets` live check timed out once (the click on today's histogram bar) while the unit tests ran beside it, and passed twice alone: run the live check without other load. A dev stack from before STOR-1 needs a reset (`.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`).
 
 ## Non-goals (don't build these)

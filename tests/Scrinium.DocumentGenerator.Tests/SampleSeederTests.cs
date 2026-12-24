@@ -77,6 +77,51 @@ public sealed class SampleSeederTests : IDisposable
   }
 
   [Fact]
+  public async Task RunAsync_MoreFinishedJobsThanOneBatch_AreAllCollectedByOnePoll()
+  {
+    const int jobs = (SampleSeeder.PollBatch * 2) + 10;
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    ResumeFastSetAfter(100);
+    _api.PollsBeforeReady = 0;
+
+    using (HttpClient client = new(_api, disposeHandler: false) { BaseAddress = Api })
+    {
+      SampleSeeder seeder = new(client, new FixedTokenSource(), _store, _time, _output);
+      Task<int> run = seeder.RunAsync(new SeedOptions { Count = 100 + jobs, Fast = true }, ct);
+      await WaitUntilAsync(() => _store.Current?.LastNumber == 100 + jobs);
+
+      // The clock moves once, so only one poll can happen.
+      _time.Advance(SampleSeeder.PollInterval);
+
+      Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(10), ct));
+    }
+
+    Assert.Equal(jobs, _api.StatusRequests.Count);
+  }
+
+  [Theory]
+  [InlineData(1)]
+  [InlineData(7)]
+  public async Task RunAsync_Uploads_SendsThatManyAtOnce(int uploads)
+  {
+    TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    // A group's later documents wait for its first one, so start where enough documents each make a bundle.
+    int before = Enumerable.Range(100, 10_000).First(n =>
+      Enumerable.Range(n + 1, uploads + 1).All(number => SampleCorpus.Document(1, number, fast: true).CreatesBundle));
+    ResumeFastSetAfter(before);
+    _api.UploadGate = gate.Task;
+
+    Task<int> run = RunAsync(new SeedOptions { Count = before + uploads + 1, Fast = true, Uploads = uploads });
+    await WaitUntilAsync(() => _api.Uploading >= uploads);
+    await Task.Delay(50, TestContext.Current.CancellationToken);
+    int sent = _api.Uploading;
+    gate.SetResult();
+
+    Assert.Equal(0, await run);
+    Assert.Equal(uploads, sent);
+  }
+
+  [Fact]
   public async Task RunAsync_ReadyJob_IsNotPolledAgain()
   {
     _api.PollsBeforeReady = 2;
@@ -308,6 +353,24 @@ public sealed class SampleSeederTests : IDisposable
   private string Output => _output.ToString();
 
   private FakeScriniumApi.Upload UploadOf(SampleDocument document) => Assert.Single(_api.Uploads, u => u.FileName == document.FileName);
+
+  // Documents 101 and up of a fast set are one-page PDFs, the quickest to make.
+  private void ResumeFastSetAfter(int number)
+  {
+    Guid first = Guid.NewGuid();
+    _api.AddBundle(first);
+    _api.PreexistingMarkers = 1;
+    _store.Current = new SeedProgress(1, 0, number, 1, first, number, first, Started: number, Fast: true);
+  }
+
+  private static async Task WaitUntilAsync(Func<bool> condition)
+  {
+    for (int step = 0; !condition(); step++)
+    {
+      Assert.True(step < 1_000, "The condition was not met in time.");
+      await Task.Delay(10, TestContext.Current.CancellationToken);
+    }
+  }
 
   // Runs the seeder while moving the fake clock along, so its polling and waits pass without real time.
   private async Task<int> RunAsync(SeedOptions options)

@@ -14,6 +14,7 @@ public sealed class SeedOptionsTests
     Assert.Equal(0, options.ScanShare);
     Assert.False(options.Fast);
     Assert.Equal(200, options.MaxInFlight);
+    Assert.Equal(4, options.Uploads);
     Assert.Equal(TimeSpan.FromMinutes(10), options.StallTimeout);
     Assert.False(options.Force);
     Assert.False(options.IsExport);
@@ -25,7 +26,7 @@ public sealed class SeedOptionsTests
   {
     string[] args =
     [
-      "--count", "1200", "--seed", "-7", "--scan-share", "0.25", "--max-in-flight", "50", "--stall-timeout", "90s",
+      "--count", "1200", "--seed", "-7", "--scan-share", "0.25", "--max-in-flight", "50", "--uploads", "64", "--stall-timeout", "90s",
       "--force", "--api", "http://example.test:5000", "--token-url", "http://keycloak.test/token",
     ];
 
@@ -35,6 +36,7 @@ public sealed class SeedOptionsTests
     Assert.Equal(-7, options.Seed);
     Assert.Equal(0.25, options.ScanShare);
     Assert.Equal(50, options.MaxInFlight);
+    Assert.Equal(64, options.Uploads);
     Assert.Equal(TimeSpan.FromSeconds(90), options.StallTimeout);
     Assert.True(options.Force);
     Assert.Equal(new Uri("http://example.test:5000/"), options.Api);
@@ -85,6 +87,8 @@ public sealed class SeedOptionsTests
   [InlineData("--count", "many")]
   [InlineData("--scan-share", "1.5")]
   [InlineData("--max-in-flight", "0")]
+  [InlineData("--uploads", "0")]
+  [InlineData("--uploads", "65")]
   [InlineData("--stall-timeout", "soon")]
   [InlineData("--stall-timeout", "0s")]
   [InlineData("--api", "ftp://example.test")]
@@ -118,6 +122,7 @@ public sealed class SeedOptionsTests
   [Theory]
   [InlineData("--api", "http://localhost:5233")]
   [InlineData("--max-in-flight", "10")]
+  [InlineData("--uploads", "8")]
   [InlineData("--stall-timeout", "5m")]
   [InlineData("--token-url", "http://localhost:8180/token")]
   public void TryParse_UploadOptionWithOutput_Fails(string name, string value)
