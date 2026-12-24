@@ -10,11 +10,11 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-24
 - **Goal:** none set: the user picks individual tasks from the Backlog.
-- **Last done:** UI-33, the account menu and "My account" window; `GET /api/me` now also returns email, provider, groups, roles with the groups that give them, and when access was checked.
+- **Last done:** fixed the crash when scrolling the results while the next page loads, and the same cancellation bug in the search, API check and sign-out commands (`docs/HISTORY.md`).
 - **Next:** the user loads 100,000 documents (`docker/README.md` "Sample data") for user testing, then whichever task the user picks. Specs ready to implement: STOR-2, SEARCH-23, ADMIN-3. Draft specs waiting for the user's review: UI-35, UI-36, UI-37. UI-34 (Access tags in "My account") is unblocked and needs a spec, as does STOR-3.
 - **Blockers:** none.
-- **Key files:** `src/Scrinium.API/Endpoints/MeResponse.cs`, `src/Scrinium.Client/ViewModels/AccountViewModel.cs`, `src/Scrinium.Desktop/Views/Account/AccountWindow.axaml`; for loading sample data, `docker/seed-sample-data.ps1`.
-- **Watch out:** a new search endpoint needs `SearchActivityFilter`, or System status doesn't count it. Live checks that wait for the index are flaky: `document-properties` (TEST-11) and, once, `facets`; run the live check without other load. A dev stack from before STOR-1 needs a reset (`.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`).
+- **Key files:** `src/Scrinium.Client/ViewModels/SearchViewModel.cs`, `src/Scrinium.Client/ViewModels/MainWindowViewModel.cs`; for loading sample data, `docker/seed-sample-data.ps1`.
+- **Watch out:** a `[RelayCommand]` that code can run again while it runs must not take a `CancellationToken`: the toolkit cancels the previous run's token on every run, and an uncaught cancellation closes the app. a new search endpoint needs `SearchActivityFilter`, or System status doesn't count it. Live checks that wait for the index are flaky: `document-properties` (TEST-11) and, once, `facets`; run the live check without other load. A dev stack from before STOR-1 needs a reset (`.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`).
 
 ## Non-goals (don't build these)
 

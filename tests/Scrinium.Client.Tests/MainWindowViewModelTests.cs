@@ -125,6 +125,31 @@ public class MainWindowViewModelTests
   }
 
   [Fact]
+  public async Task CheckApiCommand_AgainWhileProbing_KeepsTheNewestAnswerQuietly()
+  {
+    // A session that ends runs the command from code, even while an earlier check is still waiting.
+    TaskCompletionSource<ApiStatus> first = new();
+    TaskCompletionSource<ApiStatus> second = new();
+    Queue<Task<ApiStatus>> answers = new([first.Task, second.Task]);
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.ProbeAsync(It.IsAny<CancellationToken>())).Returns((CancellationToken ct) => answers.Dequeue().WaitAsync(ct));
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, new Mock<ISignInFlow>());
+    Task firstRun = viewModel.CheckApiCommand.ExecuteAsync(null);
+
+    Task secondRun = viewModel.CheckApiCommand.ExecuteAsync(null);
+    first.SetResult(ApiStatus.Unreachable);
+    Exception? failure = await Record.ExceptionAsync(() => firstRun.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+    Assert.Null(failure);
+    Assert.True(viewModel.IsChecking);
+    Assert.Null(viewModel.Status);
+    second.SetResult(ApiStatus.SignInRequired);
+    await secondRun;
+    Assert.False(viewModel.IsChecking);
+    Assert.Equal(ApiStatus.SignInRequired, viewModel.Status);
+  }
+
+  [Fact]
   public async Task CheckApiCommand_StatusChanges_RaisesStatusTextChanged()
   {
     Mock<IScriniumApiClient> apiClient = new();
@@ -767,6 +792,29 @@ public class MainWindowViewModelTests
     Assert.True(viewModel.HasSignInError);
     Assert.Equal(ApiStatus.SignInRequired, viewModel.Status);
     apiClient.Verify(c => c.ProbeAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+  }
+
+  [Fact]
+  public async Task SignOutCommand_AgainWhileRevocationPending_FinishesBothQuietly()
+  {
+    // Signed in again before the first revocation answered, then signed out again: the menu runs the command from code.
+    TaskCompletionSource<bool> revocation = new();
+    Mock<ITokenClient> tokenClient = new();
+    tokenClient.Setup(c => c.RevokeAsync("refresh-1", It.IsAny<CancellationToken>())).Returns((string _, CancellationToken ct) => revocation.Task.WaitAsync(ct));
+    Mock<ISignInFlow> flow = new();
+    flow.Setup(f => f.SignInAsync(It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SignInResult("access-1", TimeSpan.FromHours(1), TestTokens.IdToken("user"), "refresh-1"));
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), CreateAuthentication(flow, tokenClient, new FakeTimeProvider()));
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    Task firstSignOut = viewModel.SignOutCommand.ExecuteAsync(null);
+    await viewModel.SignInCommand.ExecuteAsync(null);
+
+    Task secondSignOut = viewModel.SignOutCommand.ExecuteAsync(null);
+    revocation.SetResult(true);
+    Exception? failure = await Record.ExceptionAsync(() => Task.WhenAll(firstSignOut, secondSignOut).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+    Assert.Null(failure);
+    Assert.False(viewModel.IsSignedIn);
   }
 
   [Fact]

@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-24: crash while scrolling the results (bug fix)
+
+Reported by the user; no plan item and no spec. Found from the crash reports in the Windows event log. The live app was not driven.
+
+- Every scroll step near the end of the results runs `LoadMoreCommand`, and the toolkit's `AsyncRelayCommand` cancels the previous run's token whenever the command runs again. The page on its way was cancelled with no newer search to explain it, so the cancellation went uncaught and closed the app. `SearchViewModel` now owns that request's cancellation. The same flaw is fixed in `SearchCommand` (run again with a filter error), `CheckApiCommand` (the session ends during a check) and `SignOutCommand` (signed out again while a revocation waits). Tests: `SearchViewModelTests`, `MainWindowViewModelTests`.
+
 ## 2026-12-24: UI-33 account menu and "My account"
 
 Spec `docs/tasks/UI-33.md`. Passed the Definition of done; no container tests, because no repository, outbox, index or storage code changed. The new `account` live check passed and the agent looked at its screenshots. The full UI live check passed 28 of 29: `document-properties` failed waiting on the search index, then passed two of three reruns (TEST-11).

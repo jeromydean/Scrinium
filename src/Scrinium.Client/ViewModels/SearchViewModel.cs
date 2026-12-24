@@ -47,6 +47,9 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   private SearchSort _currentSort = SearchSort.Relevance;
   private bool _hasResults;
 
+  // The next page on its way; cancelled by a new search, Clear and Dispose.
+  private CancellationTokenSource? _loadMoreCancel;
+
   // Set while a command changes several filters itself, so their changes don't schedule a search.
   private bool _suppressFilterApply;
   private CancellationTokenSource? _filterDebounce;
@@ -431,6 +434,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   public void Dispose()
   {
     _generation++;
+    CancelLoadMore();
     CancelFacets();
     _filterDebounce?.Cancel();
     _filterDebounce?.Dispose();
@@ -464,7 +468,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   {
     _generation++;
     SearchCommand.Cancel();
-    LoadMoreCommand.Cancel();
+    CancelLoadMore();
     _filterDebounce?.Cancel();
     Thumbnails.ResetAndClearCache();
     SelectedResult = null;
@@ -722,7 +726,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     }
 
     int generation = ++_generation;
-    LoadMoreCommand.Cancel();
+    CancelLoadMore();
     _currentQuery = Query?.Trim() ?? string.Empty;
     _currentFilters = filters;
     _currentSort = CurrentSort;
@@ -766,9 +770,10 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     {
       // A newer search or Clear has replaced this one; its error doesn't matter.
     }
-    catch (OperationCanceledException) when (generation != _generation)
+    catch (OperationCanceledException)
     {
-      // Replaced by a newer search or by Clear.
+      // Replaced by a newer search or by Clear. Or the command ran again with a filter error: the toolkit cancels
+      // this run then too, without a new generation, and the filter error is what the user sees.
     }
     finally
     {
@@ -914,10 +919,11 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   [RelayCommand]
   private void ClosePreview() => SelectedResult = null;
 
-  // Concurrent runs are allowed so a run still fetching its thumbnails doesn't block the next page;
-  // IsLoadingMore keeps two page loads from overlapping.
+  // Runs on every scroll step near the end of the list; IsLoadingMore keeps two page loads from overlapping. No
+  // CancellationToken on purpose: the toolkit cancels the previous run's token whenever the command runs again, so the
+  // next scroll step would cancel the page on its way.
   [RelayCommand(AllowConcurrentExecutions = true)]
-  private async Task LoadMoreAsync(CancellationToken ct)
+  private async Task LoadMoreAsync()
   {
     int offset = Results.Count;
     if (!_hasResults || IsSearching || IsLoadingMore || offset >= Total || offset > MaxOffset)
@@ -926,11 +932,13 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     }
 
     int generation = _generation;
+    CancellationTokenSource cancel = new();
+    _loadMoreCancel = cancel;
     SearchError = null;
     IsLoadingMore = true;
     try
     {
-      SearchPage page = await _apiClient.SearchAsync(_currentQuery, _currentFilters, _currentSort, offset, PageSize, ct);
+      SearchPage page = await _apiClient.SearchAsync(_currentQuery, _currentFilters, _currentSort, offset, PageSize, cancel.Token);
       if (generation != _generation)
       {
         return;
@@ -957,7 +965,22 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
       {
         IsLoadingMore = false;
       }
+
+      if (ReferenceEquals(_loadMoreCancel, cancel))
+      {
+        _loadMoreCancel = null;
+      }
+
+      cancel.Dispose();
     }
+  }
+
+  // Cancels the next page in flight. Callers bump _generation first, so its answer is dropped.
+  private void CancelLoadMore()
+  {
+    CancellationTokenSource? cancel = _loadMoreCancel;
+    _loadMoreCancel = null;
+    cancel?.Cancel();
   }
 
   private void Append(SearchPage page)

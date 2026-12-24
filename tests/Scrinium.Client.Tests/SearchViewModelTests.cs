@@ -158,6 +158,84 @@ public class SearchViewModelTests
   }
 
   [Fact]
+  public async Task LoadMoreCommand_AgainWhileLoadingMore_DoesNotCancelTheFirstLoad()
+  {
+    // Scrolling near the end of the list runs the command on every scroll step.
+    TaskCompletionSource<SearchPage> more = new();
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 200, offset: 0, count: 50));
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 50, 50, It.IsAny<CancellationToken>()))
+      .Returns((string _, SearchFilters _, SearchSort _, int _, int _, CancellationToken ct) => more.Task.WaitAsync(ct));
+    SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service());
+    await viewModel.SearchCommand.ExecuteAsync(null);
+    Task loading = viewModel.LoadMoreCommand.ExecuteAsync(null);
+
+    Task again = viewModel.LoadMoreCommand.ExecuteAsync(null);
+    more.SetResult(Page(total: 200, offset: 50, count: 50));
+    Exception? failure = await Record.ExceptionAsync(() => Task.WhenAll(loading, again).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+    Assert.Null(failure);
+    Assert.Equal(100, viewModel.Results.Count);
+    Assert.False(viewModel.IsLoadingMore);
+    Assert.Null(viewModel.SearchError);
+  }
+
+  [Theory]
+  [InlineData("search")]
+  [InlineData("clear")]
+  [InlineData("dispose")]
+  public async Task LoadMoreCommand_ListReplacedWhileLoadingMore_CancelsTheLoadQuietly(string replacedBy)
+  {
+    List<CancellationToken> tokens = [];
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, 50, It.IsAny<CancellationToken>())).ReturnsAsync(Page(total: 200, offset: 0, count: 50));
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 50, 50, It.IsAny<CancellationToken>()))
+      .Callback((string _, SearchFilters _, SearchSort _, int _, int _, CancellationToken ct) => tokens.Add(ct))
+      .Returns((string _, SearchFilters _, SearchSort _, int _, int _, CancellationToken ct) => new TaskCompletionSource<SearchPage>().Task.WaitAsync(TimeSpan.FromSeconds(30), ct));
+    SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service());
+    await viewModel.SearchCommand.ExecuteAsync(null);
+    Task loading = viewModel.LoadMoreCommand.ExecuteAsync(null);
+
+    switch (replacedBy)
+    {
+      case "search":
+        await viewModel.SearchCommand.ExecuteAsync(null);
+        break;
+      case "clear":
+        viewModel.Clear();
+        break;
+      default:
+        viewModel.Dispose();
+        break;
+    }
+
+    Exception? failure = await Record.ExceptionAsync(() => loading.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+    Assert.Null(failure);
+    Assert.True(Assert.Single(tokens).IsCancellationRequested);
+    Assert.Null(viewModel.SearchError);
+  }
+
+  [Fact]
+  public async Task SearchCommand_FilterErrorWhileSearching_ShowsTheErrorAndStopsSearching()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, 50, It.IsAny<CancellationToken>()))
+      .Returns((string _, SearchFilters _, SearchSort _, int _, int _, CancellationToken ct) => new TaskCompletionSource<SearchPage>().Task.WaitAsync(TimeSpan.FromSeconds(30), ct));
+    SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service());
+    Task searching = viewModel.SearchCommand.ExecuteAsync(null);
+    viewModel.Filters.UploadedFrom = new DateTime(2026, 12, 2);
+    viewModel.Filters.UploadedTo = new DateTime(2026, 12, 1);
+
+    await viewModel.SearchCommand.ExecuteAsync(null);
+    Exception? failure = await Record.ExceptionAsync(() => searching.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+    Assert.Null(failure);
+    Assert.Equal(SearchFiltersViewModel.UploadedRangeError, viewModel.SearchError);
+    Assert.False(viewModel.IsSearching);
+  }
+
+  [Fact]
   public async Task LoadMoreCommand_NextOffsetOverTheApiLimit_DoesNothingAndSummarySaysSo()
   {
     // Pages of 50 up to offset 10000 load 10050 results; the next offset (10050) is over the limit.

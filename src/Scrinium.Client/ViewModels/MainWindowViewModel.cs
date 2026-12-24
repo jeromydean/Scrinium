@@ -26,6 +26,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
   // The UI thread's context, captured at construction: SessionEnded can be raised on an HTTP thread.
   private readonly SynchronizationContext? _uiContext;
 
+  // Bumped by every API check; an older answer is dropped.
+  private int _apiCheck;
+
   public MainWindowViewModel(
     IScriniumApiClient apiClient,
     IAuthenticationService authentication,
@@ -369,18 +372,28 @@ public sealed partial class MainWindowViewModel : ObservableObject
     return letters.ToUpperInvariant();
   }
 
+  // Can run while an earlier check waits (the session ended), and then the newest answer counts. No CancellationToken
+  // on purpose: the toolkit cancels the previous run's token when the command runs again, which would crash the app.
   [RelayCommand]
-  private async Task CheckApiAsync(CancellationToken ct)
+  private async Task CheckApiAsync()
   {
+    int check = ++_apiCheck;
     IsChecking = true;
     Status = null;
     try
     {
-      Status = await _apiClient.ProbeAsync(ct);
+      ApiStatus status = await _apiClient.ProbeAsync();
+      if (check == _apiCheck)
+      {
+        Status = status;
+      }
     }
     finally
     {
-      IsChecking = false;
+      if (check == _apiCheck)
+      {
+        IsChecking = false;
+      }
     }
   }
 
@@ -410,7 +423,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
       RefreshSignedIn();
     }
 
-    await CheckApiAsync(ct);
+    await CheckApiAsync();
 
     // Show the user's documents right away.
     Search.Query = string.Empty;
@@ -535,19 +548,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
   }
 
   // The upload list stays: it is a record of this session's uploads. Files still being processed
-  // are no longer checked.
+  // are no longer checked. No CancellationToken on purpose, as for CheckApiAsync: the menu can run this again while
+  // an earlier revocation waits.
   [RelayCommand]
-  private async Task SignOutAsync(CancellationToken ct)
+  private async Task SignOutAsync()
   {
     // The session is forgotten before SignOutAsync first waits; the revocation at the identity
     // provider then runs while the window already shows the signed-out state.
-    Task signingOut = _authentication.SignOutAsync(ct);
+    Task signingOut = _authentication.SignOutAsync();
     Upload.StopPolling();
     RefreshSignedIn();
     Documents.CloseAll();
     StatusNote = null;
     Search.Clear();
-    await CheckApiAsync(ct);
+    await CheckApiAsync();
     await signingOut;
   }
 
