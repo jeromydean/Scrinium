@@ -104,6 +104,8 @@ public sealed class ResultRowCheck : ILiveCheck
 
   private static CheckBox FileTypeCheckBox(LiveSession session, string label)
   {
+    // The short list may leave the type out (UI-41).
+    session.ViewModel.Search.Filters.ShowAllFileTypes = true;
     Dispatcher.UIThread.RunJobs();
     return session.Find<ItemsControl>("FilterFileTypes").GetVisualDescendants().OfType<CheckBox>().FirstOrDefault(c => Equals(c.Content, label))
       ?? throw new LiveCheckFailedException($"The filter panel has no '{label}' check box.");

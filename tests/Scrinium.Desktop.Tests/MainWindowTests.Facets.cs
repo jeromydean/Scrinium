@@ -97,6 +97,9 @@ public sealed partial class MainWindowTests
       Assert.Equal(N(402), CountBeside(window, "FilterDocumentTypes", "Contract"));
       Assert.Equal(N(3), CountBeside(window, "FilterDocumentTypes", "No type"));
       Assert.Equal(N(410), CountBeside(window, "FilterFileTypes", "PDF"));
+      Assert.Equal(["PDF", "TIFF"], FileTypeBoxes(window).Select(b => b.Content as string));
+      ViewCapture.SavePng(window, "facets-panel-short");
+      Click(window, Find<Button>(window, "FileTypesShowAllButton"));
       Assert.Equal(N(0), CountBeside(window, "FilterFileTypes", "PNG"));
       Assert.Equal(N(9), CountBeside(window, "FilterUploaders", "Me"));
       Assert.Contains(N(12), TagToggle(window, "Finance").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
@@ -111,6 +114,39 @@ public sealed partial class MainWindowTests
       string dark = ViewCapture.SavePng(window, "facets-panel-dark");
       window.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
       Assert.True(File.Exists(light) && File.Exists(dark));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaTheory]
+  [InlineData("DocumentTypesShowAllButton", "FilterDocumentTypes", 5, 9, "document types")]
+  [InlineData("FileTypesShowAllButton", "FilterFileTypes", 2, 15, "file types")]
+  public async Task TypesShowAll_ClickedTwice_ListsEveryTypeThenTheShortList(string button, string list, int few, int all, string named)
+  {
+    List<DocumentTypeSummary> types = Enumerable.Range(1, 8).Select(n => ContractType with { Id = new Guid(n, 0, 0, new byte[8]), Name = $"Type {n:00}" }).ToList();
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerLists(apiClient);
+    apiClient.Setup(c => c.GetDocumentTypesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new MetadataList<DocumentTypeSummary>(types, "d"));
+    AnswerFacets(apiClient, PanelFacets() with { DocumentTypes = types.Select((t, i) => new FacetDocumentType(t.Id, i + 1)).ToList() });
+    (MainWindow window, _, _) = await ShowWithFacetsAsync(apiClient);
+    try
+    {
+      int Rows() => Find<ItemsControl>(window, list).GetVisualDescendants().OfType<CheckBox>().Count();
+      Button link = Find<Button>(window, button);
+      Assert.Equal(few, Rows());
+      Assert.Equal("Show all " + named, AutomationProperties.GetName(link));
+      link.BringIntoView();
+
+      Click(window, link);
+      Assert.Equal(all, Rows());
+      Assert.Equal("Show less", link.Content);
+
+      link.BringIntoView();
+      Click(window, link);
+      Assert.Equal(few, Rows());
     }
     finally
     {

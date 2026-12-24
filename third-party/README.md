@@ -22,6 +22,7 @@ build output folders, the vendored pdf.js release and `docker-compose.yml`.
 |---|---|---|---|
 | Avalonia (`Avalonia.*`) | 12.2.2 | MIT | `avalonia.txt` |
 | Avalonia.Controls.WebView | 12.1.2 | MIT | `avalonia.txt` |
+| Avalonia.Controls.DataGrid (UI-42) | 12.1.2 | MIT | `avalonia.txt` |
 | ANGLE (`Avalonia.Angle.Windows.Natives`, native `libEGL`/`libGLESv2`) | 2.1.27548.20260419 | BSD-3-Clause | `angle.txt` |
 | SkiaSharp, SkiaSharp.HarfBuzz, HarfBuzzSharp (managed + native assets) | 3.119.4, 3.119.4, 8.3.1.3 and 8.3.1.5 | MIT | `skiasharp-harfbuzzsharp.txt` |
 | Native libraries inside SkiaSharp/HarfBuzzSharp (Skia, HarfBuzz, FreeType, libpng, zlib, Expat, libjpeg-turbo, libwebp, ...) | bundled | BSD-3-Clause, MIT, FTL, zlib, IJG, ... | `skiasharp-harfbuzzsharp-third-party-notices.txt` |

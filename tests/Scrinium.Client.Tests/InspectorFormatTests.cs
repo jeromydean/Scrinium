@@ -66,10 +66,38 @@ public sealed class InspectorFormatTests
     Assert.Empty(InspectorFormat.MetadataRows([], Plus2));
   }
 
-  [Fact]
-  public void ShowAllText_Count_NamesIt()
+  [Theory]
+  [InlineData(14, false, "Show all 14 keys")]
+  [InlineData(3, true, "Open file metadata")]
+  public void MetadataLinkText_Count_NamesItUnlessAllAreShown(int count, bool allShown, string expected)
   {
-    Assert.Equal("Show all 14 keys", InspectorFormat.ShowAllText(14));
+    Assert.Equal(expected, InspectorFormat.MetadataLinkText(count, allShown));
+  }
+
+  [Theory]
+  [InlineData("", "")]
+  [InlineData("one line", "one line")]
+  [InlineData("a\r\nb\n\nc\td\n", "a b c d")]
+  public void OneLine_LineBreaksAndTabs_BecomeOneSpace(string value, string expected)
+  {
+    Assert.Equal(expected, InspectorFormat.OneLine(value));
+  }
+
+  [Fact]
+  public void FileMetadataRows_RepeatedKey_JoinsTheValuesAndKeepsTheStoredKeyAndFile()
+  {
+    IReadOnlyList<FileMetadataRow> rows = InspectorFormat.FileMetadataRows(
+      "Lease.pdf",
+      [new MetadataPair("creator_app", "Writer"), new MetadataPair("keyword", "a"), new MetadataPair("x.y", "1"), new MetadataPair("keyword", "b")],
+      Plus2);
+
+    Assert.Equal(
+      [
+        new FileMetadataRow("Lease.pdf", "Creator tool", "Writer", "creator_app"),
+        new FileMetadataRow("Lease.pdf", "Keywords", "a, b", "keyword"),
+        new FileMetadataRow("Lease.pdf", "x.y", "1", "x.y"),
+      ],
+      rows);
   }
 
   [Theory]

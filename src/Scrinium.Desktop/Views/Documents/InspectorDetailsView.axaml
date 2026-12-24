@@ -1,7 +1,7 @@
 <!-- UI-14: the inspector's Details content (concept screen 03): the Document facts, POC-5's
      Classification (document type picker with search, the planned Correspondent row, tag chips with ✕ and
-     "+ Add"; disabled controls say why in their tooltip), the planned Fields section, the file metadata (readable names, first rows, "Show all n keys")
-     and the planned Retention section. Its data context is an InspectorViewModel. Used by the document
+     "+ Add"; disabled controls say why in their tooltip), the planned Fields section, the file metadata (readable names, first rows, values
+     cut at 3 lines; "Show all n keys" opens the file metadata window, UI-42) and the planned Retention section. Its data context is an InspectorViewModel. Used by the document
      tab's inspector and by the search preview's Details tab. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -191,7 +191,7 @@
           <DataTemplate x:DataType="inspecting:InspectorRow">
             <Grid Classes="kv" ColumnDefinitions="118,*">
               <TextBlock Classes="key" Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
-              <SelectableTextBlock Grid.Column="1" Classes="value" Text="{Binding Value}" />
+              <SelectableTextBlock Grid.Column="1" Classes="value" Text="{Binding Value}" MaxLines="3" TextTrimming="CharacterEllipsis" />
             </Grid>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
@@ -199,9 +199,9 @@
       <TextBlock x:Name="NoMetadataText" Classes="small faint" Text="The file has no metadata." IsVisible="{Binding HasNoMetadata}" />
       <Button x:Name="ShowAllMetadataButton"
               Classes="link"
-              Content="{Binding ShowAllMetadataText}"
-              Command="{Binding ShowAllMetadataCommand}"
-              IsVisible="{Binding CanShowAllMetadata}"
+              Content="{Binding MetadataLinkText}"
+              Click="OnOpenMetadataClick"
+              IsVisible="{Binding HasMetadata}"
               Margin="0,4,0,0" />
     </StackPanel>
 

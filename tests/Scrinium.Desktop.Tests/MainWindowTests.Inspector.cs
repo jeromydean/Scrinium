@@ -52,7 +52,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task InspectorDetails_Open_ShowsDocumentFactsAndFileMetadataWithShowAll()
+  public async Task InspectorDetails_Open_ShowsDocumentFactsAndTheFirstFileMetadataAndOpensTheRest()
   {
     Mock<IScriniumApiClient> apiClient = new();
     (Guid bundleId, _) = AnswerInspector(apiClient, metadataKeys: 8);
@@ -73,8 +73,9 @@ public sealed partial class MainWindowTests
 
       Click(window, showAll);
 
-      Assert.Equal(16, TextsIn(Find<ItemsControl>(window, "MetadataRowsList")).Count);
-      Assert.False(showAll.IsVisible);
+      FileMetadataWindow all = Assert.IsType<FileMetadataWindow>(Assert.Single(window.OwnedWindows));
+      Assert.Equal("8 keys", Named<TextBlock>(all, "MetadataCountText").Text);
+      Assert.Equal(12, TextsIn(Find<ItemsControl>(window, "MetadataRowsList")).Count);
     }
     finally
     {
@@ -284,7 +285,7 @@ public sealed partial class MainWindowTests
   }
 
   // The two-page bundle of AnswerViewer with its facts, metadata and page texts: page 1 from the text layer, page 2 an OCR page without text.
-  private static (Guid BundleId, Guid ChildId) AnswerInspector(Mock<IScriniumApiClient> apiClient, int metadataKeys = 2)
+  private static (Guid BundleId, Guid ChildId) AnswerInspector(Mock<IScriniumApiClient> apiClient, int metadataKeys = 2, string? longValue = null)
   {
     (Guid bundleId, Guid childId) = AnswerViewer(apiClient, 10423);
     apiClient.Setup(c => c.GetBundleDetailsAsync(bundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new BundleDetails(
@@ -292,6 +293,11 @@ public sealed partial class MainWindowTests
       [new BundleFile(Guid.NewGuid(), "Lease.pdf", "application/pdf", 2048, 2)], new PageTextCounts(1, 1, 0), new AccessSummary(1, 1, 2, 0)));
     List<MetadataPair> pairs = [new("title", "Lease agreement"), new("author", "Example Author")];
     pairs.AddRange(Enumerable.Range(0, Math.Max(0, metadataKeys - 2)).Select(i => new MetadataPair("custom.key" + i, "value " + i)));
+    if (longValue is not null)
+    {
+      pairs.Insert(2, new MetadataPair("subject", longValue));
+    }
+
     apiClient.Setup(c => c.GetBundleMetadataAsync(bundleId, It.IsAny<CancellationToken>()))
       .ReturnsAsync(new BundleMetadata(bundleId, [new FileMetadata(Guid.NewGuid(), "Lease.pdf", pairs)]));
     apiClient.Setup(c => c.GetSheetTextAsync(bundleId, It.IsAny<CancellationToken>())).ReturnsAsync(new SheetText(bundleId, LeaseText, SheetText.TextLayerSource));

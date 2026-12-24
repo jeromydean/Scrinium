@@ -104,7 +104,10 @@ public sealed class FacetsCheck : ILiveCheck
     admin.Click(box);
     box.Clear();
     admin.PressKey(Key.Enter, PhysicalKey.Enter);
-    await WaitForCountsAsync(admin, () => filters.DocumentTypeOptions.Any(o => o.Name == typeName), "the blank search's counts with the run's type listed", ct);
+    await WaitForCountsAsync(admin, () => true, "the blank search's counts", ct);
+    ShowAllTypes(admin, "FileTypesShowAllButton", filters.HasMoreFileTypes, () => filters.FileTypeOptions.Count);
+    ShowAllTypes(admin, "DocumentTypesShowAllButton", filters.HasMoreDocumentTypes, () => filters.DocumentTypeOptions.Count);
+    LiveSession.Expect(filters.DocumentTypeOptions.Any(o => o.Name == typeName), "The run's type is listed under Show all.");
 
     if (!filters.TagOptions.Any(o => o.Name == tagName))
     {
@@ -123,6 +126,21 @@ public sealed class FacetsCheck : ILiveCheck
     LiveSession.Expect(TypeCount(filters, SearchFiltersViewModel.NoTypeName) == 1, $"\"No type\" counts 1 ({TypeCount(filters, SearchFiltersViewModel.NoTypeName)}).");
     LiveSession.Expect(TagCount(filters, tagName) == 2, $"The ticked tag counts 2 ({TagCount(filters, tagName)}).");
     SaveLightAndDark(admin, "facets-panel");
+
+    // UI-41: "Show less" keeps the types with documents. (The run's type and "No type" count 1 each.)
+    Button lessTypes = admin.Find<Button>("DocumentTypesShowAllButton");
+    if (filters.HasMoreDocumentTypes)
+    {
+      lessTypes.BringIntoView();
+      admin.Click(lessTypes);
+    }
+
+    Button lessFiles = admin.Find<Button>("FileTypesShowAllButton");
+    lessFiles.BringIntoView();
+    admin.Click(lessFiles);
+    LiveSession.Expect(filters.FileTypeOptions.Select(o => o.Label).SequenceEqual(["PDF"]), $"The short File type list is PDF only ({string.Join(", ", filters.FileTypeOptions.Select(o => o.Label))}).");
+    LiveSession.Expect(TypeCount(filters, typeName) == 1, "The short Document type list keeps the run's type.");
+    SaveLightAndDark(admin, "facets-panel-short");
 
     CheckBox typeBox = TypeCheckBox(admin, typeName);
     typeBox.BringIntoView();
@@ -182,6 +200,22 @@ public sealed class FacetsCheck : ILiveCheck
     await WaitForCountsAsync(admin, () => search.FilterChips.Any(c => c.Text == expected), $"the chip \"{expected}\"", ct);
     LiveSession.Expect(search.Results.Count == 2 && uploads.All(u => search.Results.Any(r => r.BundleId == u.BundleId)), $"Today's local filter finds both uploads ({search.Results.Count} results).");
     admin.SaveScreenshot("facets-histogram-today");
+  }
+
+  // UI-41: a real click on "Show all" lists more types.
+  private static void ShowAllTypes(LiveSession admin, string button, bool hasMore, Func<int> count)
+  {
+    if (!hasMore)
+    {
+      admin.Note(button + " isn't offered: every type is listed already.");
+      return;
+    }
+
+    Button link = admin.Find<Button>(button);
+    int few = count();
+    link.BringIntoView();
+    admin.Click(link);
+    LiveSession.Expect(count() > few && Equals(link.Content, "Show less"), $"{button} lists more types ({few} before, {count()} after).");
   }
 
   // Waits for the search and its counts to answer and the condition to hold.

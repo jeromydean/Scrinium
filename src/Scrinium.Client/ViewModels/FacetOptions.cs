@@ -18,6 +18,9 @@ public static class FacetOptions
   /// <summary>How many a long list asks for and shows with "Show all" (or "Show more").</summary>
   public const int ShowAllLimit = 200;
 
+  /// <summary>How many document types and file types show without "Show all", beside the selected ones (UI-41).</summary>
+  public const int ShortCount = 5;
+
   /// <summary>The limit to ask the facets endpoint for: <see cref="ShowAllLimit"/> with "Show all", else <see cref="TopCount"/>.</summary>
   public static int Limit(bool showAll) => showAll ? ShowAllLimit : TopCount;
 
@@ -29,11 +32,12 @@ public static class FacetOptions
   }
 
   /// <summary>
-  /// The document type rows: every shown type in list order with "No type" last, each counted (0 when the answer lacks
-  /// it; <c>null</c> without an answer).
+  /// The document type rows in list order with "No type" last, each counted (0 when the answer lacks it; <c>null</c>
+  /// without an answer): the selected types and the <see cref="ShortCount"/> with the most documents, or every shown type with <paramref name="showAll"/>
+  /// or without an answer (UI-41).
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
-  public static IReadOnlyList<MetadataFilterOption> DocumentTypes(IEnumerable<MetadataFilterOption> options, bool showArchived, SearchFacets? facets)
+  public static FacetRows<MetadataFilterOption> DocumentTypes(IEnumerable<MetadataFilterOption> options, bool showArchived, SearchFacets? facets, bool showAll)
   {
     ArgumentNullException.ThrowIfNull(options);
     Dictionary<Guid, long>? counts = facets?.DocumentTypes.Where(t => t.Id is not null).GroupBy(t => t.Id.GetValueOrDefault()).ToDictionary(g => g.Key, g => g.Sum(t => t.Count));
@@ -44,12 +48,16 @@ public static class FacetOptions
       option.Count = option.Id is Guid id ? CountOf(counts, id) : untyped;
     }
 
-    return rows;
+    return ShortList(rows, o => o.Count, o => o.IsSelected, showAll);
   }
 
-  /// <summary>Counts every file type option by its content type (0 when the answer lacks it; <c>null</c> without an answer).</summary>
+  /// <summary>
+  /// Counts every file type option by its content type (0 when the answer lacks it; <c>null</c> without an answer) and
+  /// returns the rows: the selected types and the <see cref="ShortCount"/> with the most documents, or every type with <paramref name="showAll"/> or
+  /// without an answer (UI-41).
+  /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
-  public static void FileTypes(IEnumerable<SearchFileTypeOption> options, SearchFacets? facets)
+  public static FacetRows<SearchFileTypeOption> FileTypes(IReadOnlyList<SearchFileTypeOption> options, SearchFacets? facets, bool showAll)
   {
     ArgumentNullException.ThrowIfNull(options);
     Dictionary<string, long>? counts = facets?.FileTypes.GroupBy(t => t.ContentType, StringComparer.OrdinalIgnoreCase)
@@ -58,6 +66,24 @@ public static class FacetOptions
     {
       option.Count = CountOf(counts, option.FileType.ContentType);
     }
+
+    return ShortList(options, o => o.Count, o => o.IsSelected, showAll);
+  }
+
+  // The selected options and the ShortCount with the most documents (count above 0, ties in list order). They keep their
+  // list order, so ticking one never moves a row. Without counts nothing is left out. HasMore also says so with showAll,
+  // so "Show less" is offered only when it would shorten the list.
+  private static FacetRows<T> ShortList<T>(IReadOnlyList<T> options, Func<T, long?> count, Func<T, bool> isSelected, bool showAll)
+    where T : class
+  {
+    if (options.Any(o => count(o) is null))
+    {
+      return new FacetRows<T>(options, false);
+    }
+
+    HashSet<T> top = options.Where(o => count(o) > 0).OrderByDescending(count).Take(ShortCount).ToHashSet();
+    List<T> rows = options.Where(o => isSelected(o) || top.Contains(o)).ToList();
+    return new FacetRows<T>(showAll ? options : rows, rows.Count < options.Count);
   }
 
   /// <summary>

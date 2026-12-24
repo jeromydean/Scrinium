@@ -1,4 +1,5 @@
-Avalonia (Avalonia.* packages 12.2.2, Avalonia.Controls.WebView 12.1.2)
+Avalonia (Avalonia.* packages 12.2.2, Avalonia.Controls.WebView 12.1.2,
+Avalonia.Controls.DataGrid 12.1.2)
 
 License text: the standard SPDX "MIT" text. The package declares only the
 SPDX expression; the copyright line is taken from its .nuspec.

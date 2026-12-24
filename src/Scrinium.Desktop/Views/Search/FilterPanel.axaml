@@ -7,7 +7,8 @@
      Uploaded, Uploaded by ("Me" first, then the top uploaders), "Show all"/"Show more" under Tags and
      Uploaded by, and "Counts unavailable" when the counts failed. Each CheckBox's Content stays its label;
      the count is a separate TextBlock laid over its right end. UI-38: the pin docks the panel beside the results;
-     unpinned it lies over them (SearchView.axaml.cs moves it). -->
+     unpinned it lies over them (SearchView.axaml.cs moves it). UI-41: Document type and File type show the selected types and the
+     top 5, and "Show all". -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Scrinium.Client.ViewModels"
@@ -81,6 +82,13 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <Button x:Name="DocumentTypesShowAllButton"
+                  Classes="link"
+                  Margin="0,6,0,0"
+                  Content="{Binding Search.Filters.DocumentTypesMoreText}"
+                  Command="{Binding Search.Filters.ToggleShowAllDocumentTypesCommand}"
+                  IsVisible="{Binding Search.Filters.HasMoreDocumentTypes}"
+                  AutomationProperties.Name="{Binding Search.Filters.DocumentTypesMoreText, StringFormat='{}{0} document types'}" />
           <TextBlock x:Name="FilterNoDocumentTypes"
                      Classes="muted small"
                      TextWrapping="Wrap"
@@ -146,7 +154,7 @@
         <StackPanel>
           <TextBlock Classes="label" Text="FILE TYPE" />
           <!-- One column, like Document type: half a column left too little room beside the counts (POC-6). -->
-          <ItemsControl x:Name="FilterFileTypes" ItemsSource="{Binding Search.Filters.FileTypes}">
+          <ItemsControl x:Name="FilterFileTypes" ItemsSource="{Binding Search.Filters.FileTypeOptions}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:SearchFileTypeOption">
                 <Grid>
@@ -160,6 +168,13 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <Button x:Name="FileTypesShowAllButton"
+                  Classes="link"
+                  Margin="0,6,0,0"
+                  Content="{Binding Search.Filters.FileTypesMoreText}"
+                  Command="{Binding Search.Filters.ToggleShowAllFileTypesCommand}"
+                  IsVisible="{Binding Search.Filters.HasMoreFileTypes}"
+                  AutomationProperties.Name="{Binding Search.Filters.FileTypesMoreText, StringFormat='{}{0} file types'}" />
         </StackPanel>
 
         <StackPanel>

@@ -173,8 +173,15 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   public IReadOnlyList<SearchFileTypeOption> FileTypes { get; }
 
   /// <summary>
+  /// The file type check boxes shown (UI-41): the selected types and the <see cref="FacetOptions.ShortCount"/> with the
+  /// most documents, or all of <see cref="FileTypes"/> with <see cref="ShowAllFileTypes"/> or without counts.
+  /// </summary>
+  public ObservableCollection<SearchFileTypeOption> FileTypeOptions { get; } = [];
+
+  /// <summary>
   /// The document type check boxes shown: the active types, plus archived ones that are selected or, with
-  /// <see cref="ShowArchived"/>, all of them, then "No type" last.
+  /// <see cref="ShowArchived"/>, all of them, then "No type" last. With counts and without <see cref="ShowAllDocumentTypes"/>,
+  /// only the selected types and the <see cref="FacetOptions.ShortCount"/> with the most documents (UI-41).
   /// </summary>
   public ObservableCollection<MetadataFilterOption> DocumentTypeOptions { get; } = [];
 
@@ -197,6 +204,30 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(UploadersMoreText), nameof(IsUploadersMoreVisible), nameof(UploaderLimit))]
   public partial bool ShowAllUploaders { get; set; }
+
+  /// <summary>"Show all" under Document type: every type instead of the top ones (UI-41). The counts are already here, so nothing is asked again.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(DocumentTypesMoreText))]
+  public partial bool ShowAllDocumentTypes { get; set; }
+
+  /// <summary>"Show all" under File type, as <see cref="ShowAllDocumentTypes"/>.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(FileTypesMoreText))]
+  public partial bool ShowAllFileTypes { get; set; }
+
+  /// <summary>Whether the Document type link shows: the short list leaves some out, also while all are shown.</summary>
+  [ObservableProperty]
+  public partial bool HasMoreDocumentTypes { get; private set; }
+
+  /// <summary>Whether the File type link shows: the short list leaves some out, also while all are shown.</summary>
+  [ObservableProperty]
+  public partial bool HasMoreFileTypes { get; private set; }
+
+  /// <summary>The Document type link: "Show all", or "Show less" while all are shown.</summary>
+  public string DocumentTypesMoreText => ShowAllDocumentTypes ? "Show less" : "Show all";
+
+  /// <summary>The File type link: "Show all", or "Show less" while all are shown.</summary>
+  public string FileTypesMoreText => ShowAllFileTypes ? "Show less" : "Show all";
 
   /// <summary>How many tags the facets request asks for.</summary>
   public int TagLimit => FacetOptions.Limit(ShowAllTags);
@@ -426,7 +457,6 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   public void ApplyFacets(SearchFacets? facets)
   {
     _facets = facets;
-    FacetOptions.FileTypes(FileTypes, facets);
     RoutedToMeCount = facets?.RoutedToMe;
     UploadBars = facets is null ? [] : UploadHistogramBar.From(facets.Uploaded);
     RefreshVisibleOptions();
@@ -627,7 +657,12 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   private void RefreshVisibleOptions()
   {
-    Replace(DocumentTypeOptions, FacetOptions.DocumentTypes(_allTypeOptions, ShowArchived, _facets));
+    FacetRows<MetadataFilterOption> types = FacetOptions.DocumentTypes(_allTypeOptions, ShowArchived, _facets, ShowAllDocumentTypes);
+    Replace(DocumentTypeOptions, types.Rows);
+    HasMoreDocumentTypes = types.HasMore;
+    FacetRows<SearchFileTypeOption> fileTypes = FacetOptions.FileTypes(FileTypes, _facets, ShowAllFileTypes);
+    Replace(FileTypeOptions, fileTypes.Rows);
+    HasMoreFileTypes = fileTypes.HasMore;
     FacetRows<MetadataFilterOption> tags = FacetOptions.Tags(_allTagOptions, ShowArchived, _facets, ShowAllTags);
     Replace(TagOptions, tags.Rows);
     HasMoreTags = tags.HasMore;
@@ -666,6 +701,18 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       AppliesAtOnceChanged?.Invoke(this, EventArgs.Empty);
     }
   }
+
+  /// <summary>"Show all" / "Show less" under Document type.</summary>
+  [RelayCommand]
+  private void ToggleShowAllDocumentTypes() => ShowAllDocumentTypes = !ShowAllDocumentTypes;
+
+  /// <summary>"Show all" / "Show less" under File type.</summary>
+  [RelayCommand]
+  private void ToggleShowAllFileTypes() => ShowAllFileTypes = !ShowAllFileTypes;
+
+  partial void OnShowAllDocumentTypesChanged(bool value) => RefreshVisibleOptions();
+
+  partial void OnShowAllFileTypesChanged(bool value) => RefreshVisibleOptions();
 
   /// <summary>"Show all" / "Show less" under Tags.</summary>
   [RelayCommand]

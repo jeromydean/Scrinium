@@ -26,7 +26,8 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
   private readonly TimeZoneInfo _zone;
   private readonly TimeProvider _timeProvider;
   private readonly CancellationTokenSource _cancellation = new();
-  private IReadOnlyList<InspectorRow> _allMetadataRows = [];
+  private List<FileMetadataRow> _fileMetadata = [];
+  private bool _isMetadataCut;
   private CancellationTokenSource? _copiedTimer;
   private Task? _loading;
   private bool _loaded;
@@ -106,23 +107,20 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
   /// <summary>The Document section: number, files, pages, uploaded, text source.</summary>
   public ObservableCollection<InspectorRow> DocumentRows { get; } = [];
 
-  /// <summary>The File metadata rows shown: the first <see cref="InspectorFormat.MetadataRowsShown"/>, or all after Show all.</summary>
+  /// <summary>The File metadata rows shown: the first <see cref="InspectorFormat.MetadataRowsShown"/>; the file metadata window has them all.</summary>
   public ObservableCollection<InspectorRow> MetadataRows { get; } = [];
 
-  /// <summary>How many metadata rows (keys) there are in all.</summary>
-  public int MetadataKeyCount => _allMetadataRows.Count;
+  /// <summary>How many metadata keys the files have in all.</summary>
+  public int MetadataKeyCount => _fileMetadata.Count;
 
   /// <summary><c>true</c> when the files have metadata.</summary>
-  public bool HasMetadata => _allMetadataRows.Count > 0;
+  public bool HasMetadata => _fileMetadata.Count > 0;
 
   /// <summary>"No file metadata" when the facts arrived and the files have none.</summary>
-  public bool HasNoMetadata => _loaded && _allMetadataRows.Count == 0;
+  public bool HasNoMetadata => _loaded && _fileMetadata.Count == 0;
 
-  /// <summary><c>true</c> while some metadata rows are hidden (offers Show all).</summary>
-  public bool CanShowAllMetadata => MetadataRows.Count < _allMetadataRows.Count;
-
-  /// <summary>"Show all 14 keys".</summary>
-  public string ShowAllMetadataText => InspectorFormat.ShowAllText(_allMetadataRows.Count);
+  /// <summary>The link that opens the file metadata window: "Show all 14 keys", or "Open file metadata" when the panel has them all.</summary>
+  public string MetadataLinkText => InspectorFormat.MetadataLinkText(_fileMetadata.Count, allShown: !_isMetadataCut);
 
   /// <summary>The Access tab's sentence, e.g. "Shared with 1 person and 2 groups"; empty before the facts arrive.</summary>
   [ObservableProperty]
@@ -252,17 +250,9 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     return Task.WhenAll(RefreshPageTextAsync(), RefreshAccessListAsync());
   }
 
-  /// <summary>Shows every metadata row.</summary>
-  [RelayCommand(CanExecute = nameof(CanShowAllMetadata))]
-  private void ShowAllMetadata()
-  {
-    for (int i = MetadataRows.Count; i < _allMetadataRows.Count; i++)
-    {
-      MetadataRows.Add(_allMetadataRows[i]);
-    }
-
-    RaiseMetadataChanged();
-  }
+  /// <summary>Returns the file metadata window's view model (UI-42), or <c>null</c> while there is no metadata.</summary>
+  public FileMetadataViewModel? CreateFileMetadata() =>
+    HasMetadata ? new FileMetadataViewModel(BundleId, Title, _fileMetadata) : null;
 
   /// <summary>Stops every load; answers that still arrive are dropped.</summary>
   public void Dispose()
@@ -409,13 +399,14 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     DocumentRows.Add(new InspectorRow("Uploaded", InspectorFormat.Uploaded(details, _zone)));
     DocumentRows.Add(new InspectorRow("Text source", InspectorFormat.TextSources(details.Text)));
 
-    _allMetadataRows = metadata is null
-      ? []
-      : metadata.Files.Count == 1
-        ? InspectorFormat.MetadataRows(metadata.Files[0].Entries, _zone)
-        : metadata.Files.SelectMany(f => PrefixRows(f, InspectorFormat.MetadataRows(f.Entries, _zone))).ToList();
+    IReadOnlyList<FileMetadata> files = metadata?.Files ?? [];
+    _fileMetadata = files.SelectMany(f => InspectorFormat.FileMetadataRows(f.FileName, f.Entries, _zone)).ToList();
+    List<InspectorRow> rows = files.Count == 1
+      ? InspectorFormat.MetadataRows(files[0].Entries, _zone).ToList()
+      : files.SelectMany(f => PrefixRows(f, InspectorFormat.MetadataRows(f.Entries, _zone))).ToList();
+    _isMetadataCut = rows.Count > InspectorFormat.MetadataRowsShown;
     MetadataRows.Clear();
-    foreach (InspectorRow row in _allMetadataRows.Take(InspectorFormat.MetadataRowsShown))
+    foreach (InspectorRow row in rows.Take(InspectorFormat.MetadataRowsShown))
     {
       MetadataRows.Add(row);
     }
@@ -440,9 +431,7 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     OnPropertyChanged(nameof(MetadataKeyCount));
     OnPropertyChanged(nameof(HasMetadata));
     OnPropertyChanged(nameof(HasNoMetadata));
-    OnPropertyChanged(nameof(CanShowAllMetadata));
-    OnPropertyChanged(nameof(ShowAllMetadataText));
-    ShowAllMetadataCommand.NotifyCanExecuteChanged();
+    OnPropertyChanged(nameof(MetadataLinkText));
   }
 
   // An Access tag added or removed in the properties changed the rows: a list already shown loads again.

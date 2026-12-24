@@ -475,4 +475,54 @@ public sealed class SearchFiltersViewModelTests
     Assert.False(panel.IsOpen);
     Assert.False(panel.IsPinned);
   }
+
+  [Fact]
+  public void ToggleShowAllFileTypes_CountsAnswered_SwitchesTheListWithoutAskingAgain()
+  {
+    SearchFiltersViewModel filters = new();
+    int asked = 0;
+    filters.FacetLimitsChanged += (_, _) => asked++;
+    filters.AppliesAtOnceChanged += (_, _) => asked++;
+    Assert.Equal(SearchFileTypes.All.Count, filters.FileTypeOptions.Count);
+    filters.ApplyFacets(UploaderFacets() with { FileTypes = [new FacetFileType("application/pdf", 3)] });
+    Assert.Equal(["PDF"], filters.FileTypeOptions.Select(o => o.Label));
+    Assert.True(filters.HasMoreFileTypes);
+    Assert.Equal("Show all", filters.FileTypesMoreText);
+
+    filters.ToggleShowAllFileTypesCommand.Execute(null);
+
+    Assert.Equal(SearchFileTypes.All.Count, filters.FileTypeOptions.Count);
+    Assert.Equal("Show less", filters.FileTypesMoreText);
+    filters.ToggleShowAllFileTypesCommand.Execute(null);
+    Assert.Equal(["PDF"], filters.FileTypeOptions.Select(o => o.Label));
+    Assert.Equal(0, asked);
+  }
+
+  [Fact]
+  public void ShowLess_HiddenTypeSelected_StaysListedInTheSearchAndItsChip()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.ApplyFacets(UploaderFacets() with { FileTypes = [new FacetFileType("application/pdf", 3)] });
+    filters.ToggleShowAllFileTypesCommand.Execute(null);
+    Option(filters, "ODP").IsSelected = true;
+
+    filters.ToggleShowAllFileTypesCommand.Execute(null);
+
+    Assert.Equal(["PDF", "ODP"], filters.FileTypeOptions.Select(o => o.Label));
+    Assert.Equal(1, filters.ActiveCount);
+    Assert.Single(SearchFilterChips.For(filters));
+  }
+
+  [Fact]
+  public void ApplyFacets_FailedCounts_ShowsEveryTypeWithoutTheLinks()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.ApplyFacets(UploaderFacets() with { FileTypes = [new FacetFileType("application/pdf", 3)] });
+
+    filters.ApplyFacets(null);
+
+    Assert.Equal(SearchFileTypes.All.Count, filters.FileTypeOptions.Count);
+    Assert.False(filters.HasMoreFileTypes);
+    Assert.False(filters.HasMoreDocumentTypes);
+  }
 }

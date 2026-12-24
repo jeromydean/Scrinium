@@ -214,6 +214,7 @@ Resolve conflicts only when the user asks.
   - `Bogus` (pinned, 35.6.5) in `Scrinium.DocumentGenerator` and `tests/Scrinium.DocumentGenerator.Tests` only, for the sample document set (TEST-5; approved by the user 2026-12-22)
   - `Dock.Avalonia` (with the packages it needs for its theme and model, pinned) in `Scrinium.Desktop` only, for docked tabs, split panes and floating windows (DOCK-1; approved by the user 2026-12-22)
   - `LiveChartsCore.SkiaSharpView.Avalonia` (2.2.0, pinned) with `SkiaSharp.HarfBuzz` (3.119.4, pinned beside it) in `Scrinium.Desktop` only, for charts (CHART-1, built in POC-4; approved by the user 2026-12-22)
+  - `Avalonia.Controls.DataGrid` (12.1.2, pinned; MIT) in `Scrinium.Desktop` only, for the file metadata window (UI-42; approved by the user 2026-12-24)
 
   Approved 2026-12-20 in the architecture review; setup notes and licenses are in `docs/ARCHITECTURE_REVIEW.md` "Package approvals". Pin their versions when adding them and add their notices to `third-party/`.
 

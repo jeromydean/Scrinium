@@ -33,6 +33,19 @@
       <SolidColorBrush x:Key="ScPlannedSoftBrush" Color="#F1EAFB" />
       <SolidColorBrush x:Key="ScNeutralDotBrush" Color="#8A94A3" />
       <SolidColorBrush x:Key="ScOverlayBrush" Color="#D9F3F5F8" />
+      <!-- UI-42: the DataGrid's rows and headers (its own keys) in the app's colors. -->
+      <SolidColorBrush x:Key="DataGridRowSelectedBackgroundBrush" Color="#EEF2FD" />
+      <SolidColorBrush x:Key="DataGridRowSelectedUnfocusedBackgroundBrush" Color="#EEF2FD" />
+      <SolidColorBrush x:Key="DataGridRowSelectedHoveredBackgroundBrush" Color="#E8EDFB" />
+      <SolidColorBrush x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundBrush" Color="#E8EDFB" />
+      <SolidColorBrush x:Key="DataGridColumnHeaderBackgroundBrush" Color="#F8F9FB" />
+      <SolidColorBrush x:Key="DataGridColumnHeaderHoveredBackgroundBrush" Color="#E8EDFB" />
+      <SolidColorBrush x:Key="DataGridColumnHeaderPressedBackgroundBrush" Color="#E8EDFB" />
+      <SolidColorBrush x:Key="DataGridGridLinesBrush" Color="#E1E5EB" />
+      <x:Double x:Key="DataGridRowSelectedBackgroundOpacity">1</x:Double>
+      <x:Double x:Key="DataGridRowSelectedUnfocusedBackgroundOpacity">1</x:Double>
+      <x:Double x:Key="DataGridRowSelectedHoveredBackgroundOpacity">1</x:Double>
+      <x:Double x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundOpacity">1</x:Double>
       <!-- DOCK-1: the dock's tabs in the concept's colors: the active tab is a card with the accent line. -->
       <SolidColorBrush x:Key="DockThemeBackgroundBrush" Color="#F3F5F8" />
       <SolidColorBrush x:Key="DockThemeControlBackgroundBrush" Color="#FFFFFF" />
@@ -218,6 +231,19 @@
       <SolidColorBrush x:Key="ScPlannedSoftBrush" Color="#2C2440" />
       <SolidColorBrush x:Key="ScNeutralDotBrush" Color="#6E7887" />
       <SolidColorBrush x:Key="ScOverlayBrush" Color="#D912161C" />
+      <!-- UI-42: the DataGrid's rows and headers (its own keys) in the app's colors. -->
+      <SolidColorBrush x:Key="DataGridRowSelectedBackgroundBrush" Color="#212B42" />
+      <SolidColorBrush x:Key="DataGridRowSelectedUnfocusedBackgroundBrush" Color="#212B42" />
+      <SolidColorBrush x:Key="DataGridRowSelectedHoveredBackgroundBrush" Color="#25304F" />
+      <SolidColorBrush x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundBrush" Color="#25304F" />
+      <SolidColorBrush x:Key="DataGridColumnHeaderBackgroundBrush" Color="#1E242D" />
+      <SolidColorBrush x:Key="DataGridColumnHeaderHoveredBackgroundBrush" Color="#25304F" />
+      <SolidColorBrush x:Key="DataGridColumnHeaderPressedBackgroundBrush" Color="#25304F" />
+      <SolidColorBrush x:Key="DataGridGridLinesBrush" Color="#2A313C" />
+      <x:Double x:Key="DataGridRowSelectedBackgroundOpacity">1</x:Double>
+      <x:Double x:Key="DataGridRowSelectedUnfocusedBackgroundOpacity">1</x:Double>
+      <x:Double x:Key="DataGridRowSelectedHoveredBackgroundOpacity">1</x:Double>
+      <x:Double x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundOpacity">1</x:Double>
       <!-- DOCK-1: the dock's tabs in the concept's colors: the active tab is a card with the accent line. -->
       <SolidColorBrush x:Key="DockThemeBackgroundBrush" Color="#12161C" />
       <SolidColorBrush x:Key="DockThemeControlBackgroundBrush" Color="#191E26" />

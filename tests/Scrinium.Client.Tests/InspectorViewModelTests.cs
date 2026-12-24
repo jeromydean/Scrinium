@@ -36,7 +36,7 @@ public sealed class InspectorViewModelTests
       ],
       inspector.DocumentRows);
     Assert.Equal(3, inspector.MetadataRows.Count);
-    Assert.False(inspector.CanShowAllMetadata);
+    Assert.Equal("Open file metadata", inspector.MetadataLinkText);
     Assert.Equal("Shared with 1 person and 2 roles", inspector.AccessSentence);
     Assert.False(inspector.IsLoading);
   }
@@ -91,7 +91,7 @@ public sealed class InspectorViewModelTests
   }
 
   [Fact]
-  public async Task LoadAsync_TenKeys_ShowsSixUntilShowAll()
+  public async Task LoadAsync_TenKeys_ShowsSixAndTheWindowGetsAll()
   {
     AnswerDetails();
     AnswerMetadata(Pairs(10));
@@ -99,14 +99,15 @@ public sealed class InspectorViewModelTests
     await inspector.LoadAsync();
 
     Assert.Equal(InspectorFormat.MetadataRowsShown, inspector.MetadataRows.Count);
-    Assert.True(inspector.CanShowAllMetadata);
-    Assert.Equal("Show all 10 keys", inspector.ShowAllMetadataText);
+    Assert.Equal("Show all 10 keys", inspector.MetadataLinkText);
 
-    inspector.ShowAllMetadataCommand.Execute(null);
+    FileMetadataViewModel? metadata = inspector.CreateFileMetadata();
 
-    Assert.Equal(10, inspector.MetadataRows.Count);
-    Assert.False(inspector.CanShowAllMetadata);
-    Assert.False(inspector.ShowAllMetadataCommand.CanExecute(null));
+    Assert.NotNull(metadata);
+    Assert.Equal(BundleId, metadata.BundleId);
+    Assert.Equal("File metadata · Lease agreement", metadata.WindowTitle);
+    Assert.Equal(10, metadata.Rows.Count);
+    Assert.Equal(InspectorFormat.MetadataRowsShown, inspector.MetadataRows.Count);
   }
 
   [Fact]
@@ -120,6 +121,7 @@ public sealed class InspectorViewModelTests
 
     Assert.True(inspector.HasNoMetadata);
     Assert.False(inspector.HasMetadata);
+    Assert.Null(inspector.CreateFileMetadata());
   }
 
   [Fact]
@@ -139,6 +141,10 @@ public sealed class InspectorViewModelTests
     Assert.Equal(
       [new InspectorRow("File", "A.pdf"), new InspectorRow("Title", "A"), new InspectorRow("File", "B.pdf"), new InspectorRow("Title", "B")],
       inspector.MetadataRows);
+    Assert.Equal(2, inspector.MetadataKeyCount);
+    Assert.Equal(
+      [new FileMetadataRow("A.pdf", "Title", "A", "title"), new FileMetadataRow("B.pdf", "Title", "B", "title")],
+      inspector.CreateFileMetadata()?.Rows);
   }
 
   [Fact]

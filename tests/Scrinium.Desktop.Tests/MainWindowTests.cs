@@ -1817,13 +1817,13 @@ public sealed partial class MainWindowTests
 
   // A real mouse click in the middle of the control, so hit testing and IsEnabled are exercised too.
   // Pending layout runs first: a changed status text moves the button.
-  private static void Click(Window window, Control control)
+  private static void Click(Window window, Control control, RawInputModifiers modifiers = RawInputModifiers.None)
   {
     Dispatcher.UIThread.RunJobs();
     Point center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)
       ?? throw new InvalidOperationException("The control is not in the window.");
-    window.MouseDown(center, MouseButton.Left);
-    window.MouseUp(center, MouseButton.Left);
+    window.MouseDown(center, MouseButton.Left, modifiers);
+    window.MouseUp(center, MouseButton.Left, modifiers);
     Dispatcher.UIThread.RunJobs();
   }
   // Lets the command's continuations run on the UI thread until the condition holds.

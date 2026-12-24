@@ -442,6 +442,8 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
 
   private static CheckBox FilterCheckBox(LiveSession session, string label)
   {
+    // The short list may leave the type out (UI-41).
+    session.ViewModel.Search.Filters.ShowAllDocumentTypes = true;
     Dispatcher.UIThread.RunJobs();
     return session.Find<ItemsControl>("FilterDocumentTypes").GetVisualDescendants().OfType<CheckBox>().FirstOrDefault(c => Equals(c.Content, label))
       ?? throw new LiveCheckFailedException($"The type filter has no '{label}' entry.");

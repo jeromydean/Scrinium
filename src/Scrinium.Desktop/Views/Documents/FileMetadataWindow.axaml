@@ -1,0 +1,79 @@
+<!-- UI-42: every metadata key of one document's files in a grid: find, sort by a column, copy the selected rows; the
+     selected row's full value below. Not modal, so the page can be read beside it. Esc closes it, and so does signing
+     out. Its data context is FileMetadataViewModel; the code-behind gives the grid its filtered view. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Scrinium.Client.ViewModels"
+        xmlns:inspecting="using:Scrinium.Client.Inspecting"
+        x:Class="Scrinium.Desktop.Views.Documents.FileMetadataWindow"
+        x:DataType="vm:FileMetadataViewModel"
+        Title="{Binding WindowTitle}"
+        Icon="avares://Scrinium.Desktop/Assets/scrinium.ico"
+        Width="760"
+        Height="560"
+        MinWidth="420"
+        MinHeight="320"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource ScWindowBackgroundBrush}">
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12" Margin="16,14">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+      <TextBox x:Name="MetadataFindBox"
+               Text="{Binding FindText}"
+               PlaceholderText="Find a key or value"
+               AutomationProperties.Name="Find in the file metadata" />
+      <TextBlock x:Name="MetadataCountText"
+                 Grid.Column="1"
+                 Classes="muted"
+                 VerticalAlignment="Center"
+                 Text="{Binding CountText}"
+                 AutomationProperties.LiveSetting="Polite" />
+      <Button x:Name="CopyMetadataButton"
+              Grid.Column="2"
+              Classes="outline"
+              Content="Copy"
+              IsEnabled="{Binding HasSelection}"
+              Click="OnCopyClick"
+              ToolTip.Tip="Copy the selected rows (Ctrl+C)"
+              AutomationProperties.Name="Copy the selected rows" />
+    </Grid>
+
+    <Border Grid.Row="1" Classes="card" ClipToBounds="True">
+      <DataGrid x:Name="MetadataGrid"
+                x:DataType="inspecting:FileMetadataRow"
+                AutoGenerateColumns="False"
+                IsReadOnly="True"
+                CanUserReorderColumns="False"
+                CanUserResizeColumns="True"
+                CanUserSortColumns="True"
+                ClipboardCopyMode="None"
+                FontSize="13"
+                GridLinesVisibility="Horizontal"
+                HeadersVisibility="Column"
+                SelectionMode="Extended"
+                SelectionChanged="OnSelectionChanged"
+                AutomationProperties.Name="File metadata">
+        <DataGrid.Styles>
+          <Style Selector="DataGridCell TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+          </Style>
+        </DataGrid.Styles>
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="File" Binding="{Binding FileName}" Width="140" />
+          <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="170" />
+          <DataGridTextColumn Header="Value" Binding="{Binding ValueLine}" Width="*" />
+          <DataGridTextColumn Header="Key" Binding="{Binding Key}" Width="190" />
+        </DataGrid.Columns>
+      </DataGrid>
+    </Border>
+
+    <Border Grid.Row="2" Classes="card" IsVisible="{Binding HasSelection}">
+      <ScrollViewer MaxHeight="140">
+        <StackPanel Margin="12,8" Spacing="2">
+          <TextBlock x:Name="SelectedMetadataName" Classes="small muted" Text="{Binding SelectedRow.Name}" />
+          <SelectableTextBlock x:Name="SelectedMetadataValue" Text="{Binding SelectedRow.Value}" TextWrapping="Wrap" />
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</Window>

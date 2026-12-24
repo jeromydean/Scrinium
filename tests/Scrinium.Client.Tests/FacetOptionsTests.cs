@@ -39,7 +39,7 @@ public sealed class FacetOptionsTests
   {
     List<MetadataFilterOption> options = [new(null, SearchFiltersViewModel.NoTypeName, isArchived: false), .. TypeOptions().Take(2)];
 
-    IReadOnlyList<MetadataFilterOption> rows = FacetOptions.DocumentTypes(options, showArchived: false, Facets(types: [new FacetDocumentType(Contract, 402), new FacetDocumentType(null, 7)]));
+    IReadOnlyList<MetadataFilterOption> rows = FacetOptions.DocumentTypes(options, showArchived: false, Facets(types: [new FacetDocumentType(Contract, 402), new FacetDocumentType(null, 7)]), showAll: true).Rows;
 
     Assert.Equal([("Contract", (long?)402), ("Invoice", 0), ("No type", 7)], rows.Select(r => (r.Name, r.Count)));
   }
@@ -50,10 +50,10 @@ public sealed class FacetOptionsTests
     List<MetadataFilterOption> options = TypeOptions();
     SearchFacets facets = Facets(types: [new FacetDocumentType(Memo, 3)]);
 
-    IReadOnlyList<MetadataFilterOption> hidden = FacetOptions.DocumentTypes(options, showArchived: false, facets);
-    IReadOnlyList<MetadataFilterOption> shown = FacetOptions.DocumentTypes(options, showArchived: true, facets);
+    IReadOnlyList<MetadataFilterOption> hidden = FacetOptions.DocumentTypes(options, showArchived: false, facets, showAll: true).Rows;
+    IReadOnlyList<MetadataFilterOption> shown = FacetOptions.DocumentTypes(options, showArchived: true, facets, showAll: true).Rows;
     options[2].IsSelected = true;
-    IReadOnlyList<MetadataFilterOption> selected = FacetOptions.DocumentTypes(options, showArchived: false, facets);
+    IReadOnlyList<MetadataFilterOption> selected = FacetOptions.DocumentTypes(options, showArchived: false, facets, showAll: true).Rows;
 
     Assert.DoesNotContain(hidden, o => o.Name == "Memo");
     Assert.Equal(3, shown.Single(o => o.Name == "Memo").Count);
@@ -66,12 +66,79 @@ public sealed class FacetOptionsTests
     List<SearchFileTypeOption> options = SearchFileTypes.All.Select(t => new SearchFileTypeOption(t)).ToList();
     string pdf = options[0].FileType.ContentType;
 
-    FacetOptions.FileTypes(options, Facets(files: [new FacetFileType(pdf, 1284)]));
+    FacetOptions.FileTypes(options, Facets(files: [new FacetFileType(pdf, 1284)]), showAll: true);
 
     Assert.Equal(1284, options[0].Count);
     Assert.Equal(1284L.ToString("N0", System.Globalization.CultureInfo.CurrentCulture), options[0].CountText);
     Assert.All(options.Skip(1), o => Assert.Equal(0, o.Count));
     Assert.Equal(15, options.Count);
+  }
+
+  private static List<SearchFileTypeOption> FileOptions() => SearchFileTypes.All.Select(t => new SearchFileTypeOption(t)).ToList();
+
+  // Counts for the first types of SearchFileTypes.All, in that order.
+  private static SearchFacets FileCounts(params long[] counts) =>
+    Facets(files: counts.Select((c, i) => new FacetFileType(SearchFileTypes.All[i].ContentType, c)).ToList());
+
+  [Fact]
+  public void FileTypes_SevenWithDocuments_ShowsTheTopFiveInListOrderWithTiesByListOrder()
+  {
+    List<SearchFileTypeOption> options = FileOptions();
+
+    FacetRows<SearchFileTypeOption> rows = FacetOptions.FileTypes(options, FileCounts(2, 9, 1, 30, 2, 2, 8), showAll: false);
+
+    Assert.Equal([options[0], options[1], options[3], options[4], options[6]], rows.Rows);
+    Assert.True(rows.HasMore);
+  }
+
+  [Fact]
+  public void FileTypes_SelectedOutsideTheTop_IsKeptEvenWithoutDocuments()
+  {
+    List<SearchFileTypeOption> options = FileOptions();
+    options[14].IsSelected = true;
+    options[0].IsSelected = true;
+
+    FacetRows<SearchFileTypeOption> rows = FacetOptions.FileTypes(options, FileCounts(6, 5, 4, 3, 2, 1), showAll: false);
+
+    Assert.Equal([.. options.Take(5), options[14]], rows.Rows);
+  }
+
+  [Fact]
+  public void FileTypes_ShowAll_ListsEveryTypeAndStillOffersShowLess()
+  {
+    List<SearchFileTypeOption> options = FileOptions();
+
+    FacetRows<SearchFileTypeOption> rows = FacetOptions.FileTypes(options, FileCounts(3), showAll: true);
+
+    Assert.Equal(options, rows.Rows);
+    Assert.True(rows.HasMore);
+  }
+
+  [Fact]
+  public void DocumentTypes_ExactlyFiveWithDocuments_ShowsAllWithoutALink()
+  {
+    List<MetadataFilterOption> options = [.. TagOptions(4), new(null, SearchFiltersViewModel.NoTypeName, isArchived: false)];
+    SearchFacets facets = Facets(types: [.. Enumerable.Range(1, 4).Select(n => new FacetDocumentType(TagId(n), n)), new FacetDocumentType(null, 1)]);
+
+    FacetRows<MetadataFilterOption> rows = FacetOptions.DocumentTypes(options, showArchived: false, facets, showAll: false);
+
+    Assert.Equal(options, rows.Rows);
+    Assert.False(rows.HasMore);
+  }
+
+  [Fact]
+  public void DocumentTypes_ManyTypes_ShowsTheTopFiveAndLeavesOutNoTypeWithFewDocuments()
+  {
+    List<MetadataFilterOption> options = [new(null, SearchFiltersViewModel.NoTypeName, isArchived: false), .. TagOptions(8)];
+    SearchFacets facets = Facets(types: [.. Enumerable.Range(1, 8).Select(n => new FacetDocumentType(TagId(n), n * 10)), new FacetDocumentType(null, 1)]);
+
+    FacetRows<MetadataFilterOption> rows = FacetOptions.DocumentTypes(options, showArchived: false, facets, showAll: false);
+    FacetRows<MetadataFilterOption> all = FacetOptions.DocumentTypes(options, showArchived: false, facets, showAll: true);
+
+    Assert.Equal(["T04", "T05", "T06", "T07", "T08"], rows.Rows.Select(r => r.Name));
+    Assert.True(rows.HasMore);
+    Assert.Equal(9, all.Rows.Count);
+    Assert.Equal(SearchFiltersViewModel.NoTypeName, all.Rows[^1].Name);
   }
 
   [Fact]
@@ -82,9 +149,9 @@ public sealed class FacetOptionsTests
     List<SearchFileTypeOption> files = SearchFileTypes.All.Select(t => new SearchFileTypeOption(t)).ToList();
     UploaderFilterOption me = new("p-me", "Robin Diaz", isMe: true);
 
-    IReadOnlyList<MetadataFilterOption> typeRows = FacetOptions.DocumentTypes(types, showArchived: false, null);
+    IReadOnlyList<MetadataFilterOption> typeRows = FacetOptions.DocumentTypes(types, showArchived: false, null, showAll: false).Rows;
     FacetRows<MetadataFilterOption> tagRows = FacetOptions.Tags(tags, showArchived: false, null, showAll: false);
-    FacetOptions.FileTypes(files, null);
+    FacetRows<SearchFileTypeOption> fileRows = FacetOptions.FileTypes(files, null, showAll: false);
     FacetRows<UploaderFilterOption> uploaderRows = FacetOptions.Uploaders([me], null, showAll: false, Create);
 
     Assert.All(typeRows, o => Assert.Null(o.Count));
@@ -92,6 +159,8 @@ public sealed class FacetOptionsTests
     Assert.All(tagRows.Rows, o => Assert.Null(o.Count));
     Assert.False(tagRows.HasMore);
     Assert.All(files, o => Assert.Equal(string.Empty, o.CountText));
+    Assert.Equal(files, fileRows.Rows);
+    Assert.False(fileRows.HasMore);
     Assert.Equal([me], uploaderRows.Rows);
     Assert.Null(me.Count);
   }

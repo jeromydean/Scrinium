@@ -2,6 +2,13 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-24: UI-41 short type lists, UI-42 file metadata window
+
+Specs `docs/tasks/UI-41.md` and `docs/tasks/UI-42.md`, built together. Passed the Definition of done; no container tests, because nothing on the server changed. The UI live check passed 31 of 32, with `file-metadata` new and `facets` extended, and the agent looked at their screenshots; `document-properties` failed as in TEST-11, equally often on the last commit (3 of 6 runs each). The real-window checks and Linux were not run.
+
+- [x] **UI-41** ([spec](tasks/UI-41.md)) File type and Document type in the filter panel show the selected types and the 5 with the most documents, in list order, with "Show all"/"Show less". Without counts they show everything. `FacetOptions.FileTypes` and `DocumentTypes` hold the rules.
+- [x] **UI-42** ([spec](tasks/UI-42.md)) "Show all n keys" (or "Open file metadata") in Details opens a resizable window with every metadata key in a sortable grid, a find box, Copy and Ctrl+C, and the selected row's full value. One window per document, not modal; Esc and signing out close it. Values in Details stop at 3 lines. New package `Avalonia.Controls.DataGrid` 12.1.2 (MIT, approved by the user), recolored in `Styles/Theme.axaml`.
+
 ## 2026-12-24: ING-10 crooked and faint scans are read from a straightened copy
 
 Spec `docs/tasks/ING-10.md`, measurements `docs/benchmarks/ING-10.md`. Passed the full Definition of done, container tests included. The live check `ocr-search` and the real-window check `viewer-webview` (extended with a scan lying 20 degrees off) passed, and the agent looked at the screenshot of the tilted scan. The full UI live check was not run. The dev stack needs no reset, but documents uploaded before this are not read again.

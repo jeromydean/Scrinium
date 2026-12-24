@@ -10,7 +10,7 @@ namespace Scrinium.Client.Inspecting;
 /// </summary>
 public static class InspectorFormat
 {
-  /// <summary>How many metadata rows show before "Show all".</summary>
+  /// <summary>How many metadata rows the Details panel shows; the file metadata window shows all.</summary>
   public const int MetadataRowsShown = 6;
 
   /// <summary>The Text tab's line for a page without text.</summary>
@@ -50,6 +50,8 @@ public static class InspectorFormat
     ("tiff.model", "Camera model"),
   ];
 
+  private static readonly char[] LineBreaks = ['\r', '\n', '\t'];
+
   private static readonly HashSet<string> DateKeys = new(StringComparer.Ordinal) { "created", "modified" };
 
   /// <summary>Returns a readable name for a stored key ("creator_app" → "Creator tool"); an unknown key stays as stored.</summary>
@@ -81,8 +83,14 @@ public static class InspectorFormat
   /// first, as stored), repeated keys joined with ", ", dates of the well-known date keys in local time.
   /// </summary>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
-  public static IReadOnlyList<InspectorRow> MetadataRows(IEnumerable<MetadataPair> pairs, TimeZoneInfo zone)
+  public static IReadOnlyList<InspectorRow> MetadataRows(IEnumerable<MetadataPair> pairs, TimeZoneInfo zone) =>
+    FileMetadataRows(string.Empty, pairs, zone).Select(r => new InspectorRow(r.Name, r.Value)).ToList();
+
+  /// <summary>Returns a file's rows of the file metadata window (UI-42): as <see cref="MetadataRows"/>, with the file and the stored key.</summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  public static IReadOnlyList<FileMetadataRow> FileMetadataRows(string fileName, IEnumerable<MetadataPair> pairs, TimeZoneInfo zone)
   {
+    ArgumentNullException.ThrowIfNull(fileName);
     ArgumentNullException.ThrowIfNull(pairs);
     ArgumentNullException.ThrowIfNull(zone);
 
@@ -100,12 +108,20 @@ public static class InspectorFormat
       list.Add(FormatValue(pair.Key, pair.Value, zone));
     }
 
-    return order.Select(key => new InspectorRow(KeyName(key), string.Join(", ", values[key]))).ToList();
+    return order.Select(key => new FileMetadataRow(fileName, KeyName(key), string.Join(", ", values[key]), key)).ToList();
   }
 
-  /// <summary>Returns "Show all 14 keys".</summary>
-  public static string ShowAllText(int count) =>
-    string.Format(CultureInfo.InvariantCulture, "Show all {0} keys", count);
+  /// <summary>Returns the link that opens the file metadata window: "Show all 14 keys", or "Open file metadata" when the panel shows them all.</summary>
+  public static string MetadataLinkText(int count, bool allShown) =>
+    allShown ? "Open file metadata" : string.Format(CultureInfo.InvariantCulture, "Show all {0} keys", count);
+
+  /// <summary>Returns <paramref name="value"/> on one line: every run of line breaks and tabs becomes one space.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
+  public static string OneLine(string value)
+  {
+    ArgumentNullException.ThrowIfNull(value);
+    return string.Join(' ', value.Split(LineBreaks, StringSplitOptions.RemoveEmptyEntries));
+  }
 
   /// <summary>Formats a size: "512 bytes", "1 byte", "2.4 MB", "88 KB".</summary>
   public static string Size(long bytes)
