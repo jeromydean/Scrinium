@@ -155,6 +155,7 @@ public sealed partial class MainWindowTests
   public void KeyboardShortcuts_ListedGestures_AreHandledByTheApp()
   {
     Assert.True(MainWindow.IsFocusSearchGesture(Key.K, KeyModifiers.Control));
+    Assert.True(MainWindow.IsRefreshGesture(Key.F5, KeyModifiers.None));
     Assert.Equal(TabGesture.Next, MainWindow.TabGestureOf(Key.Tab, KeyModifiers.Control));
     Assert.Equal(TabGesture.Previous, MainWindow.TabGestureOf(Key.Tab, KeyModifiers.Control | KeyModifiers.Shift));
     Assert.Equal(TabGesture.CloseActive, MainWindow.TabGestureOf(Key.W, KeyModifiers.Control));
@@ -174,6 +175,7 @@ public sealed partial class MainWindowTests
     Assert.Equal(ViewerKeyAction.BackToSearch, ViewerKeys.FromKey(Key.Escape));
     string[] listed = KeyboardShortcuts.Groups.SelectMany(g => g.Shortcuts).Select(s => s.Keys).ToArray();
     Assert.Contains("Ctrl+K", listed);
+    Assert.Contains("F5", listed);
     Assert.Contains("F3, Shift+F3", listed);
     Assert.Contains("Ctrl+0", listed);
   }

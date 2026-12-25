@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-25: UI-43 Refresh button in the results header
+
+No spec: a small change the user asked for directly. Passed the Definition of done; no container tests, because nothing on the server changed. The agent looked at headless screenshots at 1440 and 1100 px. The live check `search-screen` was extended for this but not run, because the dev stack was down.
+
+- [x] **UI-43** A Refresh button before the view buttons, or F5 while the search tab is active, runs the shown search again: its query, not text typed since, with the panel's filters and the current sort. The selected document stays selected when it is on the first page of the new answer; ticked results are cleared, as with every search (UI-26). It also retries a failed search, and is disabled until a search was sent.
+
 ## 2026-12-24: UI-41 short type lists, UI-42 file metadata window
 
 Specs `docs/tasks/UI-41.md` and `docs/tasks/UI-42.md`, built together. Passed the Definition of done; no container tests, because nothing on the server changed. The UI live check passed 31 of 32, with `file-metadata` new and `facets` extended, and the agent looked at their screenshots; `document-properties` failed as in TEST-11, equally often on the last commit (3 of 6 runs each). The real-window checks and Linux were not run.

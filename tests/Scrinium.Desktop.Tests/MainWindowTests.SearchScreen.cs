@@ -134,6 +134,126 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
+  public async Task RefreshResultsButton_ClickedAfterResults_SearchesAgain()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 2, count: 2);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+      apiClient.Invocations.Clear();
+
+      Click(window, Find<Button>(window, "RefreshResultsButton"));
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+
+      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+      Assert.Equal(2, viewModel.Search.Results.Count);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task F5_OnTheResults_SearchesAgain()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 2, count: 2);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+      apiClient.Invocations.Clear();
+
+      PressKey(window, Key.F5, PhysicalKey.F5);
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+
+      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task F5_FocusInTheSearchBox_SearchesAgain()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 2, count: 2);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+      PressCtrlK(window);
+      apiClient.Invocations.Clear();
+
+      PressKey(window, Key.F5, PhysicalKey.F5);
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+
+      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task F5_DocumentTabActive_DoesNotSearch()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    List<Guid> bundles = AnswerBundles(apiClient, 1);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+      await OpenDocumentAsync(window, viewModel, bundles[0]);
+      apiClient.Invocations.Clear();
+
+      PressKey(window, Key.F5, PhysicalKey.F5);
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+
+      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task F5_OnTheProcessingScreen_DoesNotSearch()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 2, count: 2);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+      viewModel.ShowProcessingCommand.Execute(null);
+      Dispatcher.UIThread.RunJobs();
+      apiClient.Invocations.Clear();
+
+      PressKey(window, Key.F5, PhysicalKey.F5);
+      await WaitForAsync(() => !viewModel.Search.IsSearching);
+
+      apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
   public async Task ResultRow_Clicked_PreviewsItAndPagesFlipAndOpenOpensATabThere()
   {
     Mock<IScriniumApiClient> apiClient = new();

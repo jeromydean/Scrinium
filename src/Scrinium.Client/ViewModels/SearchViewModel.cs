@@ -47,6 +47,9 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   private SearchSort _currentSort = SearchSort.Relevance;
   private bool _hasResults;
 
+  // Set once a search was sent, answered or not; Refresh repeats it (UI-43).
+  private bool _hasSearched;
+
   // The next page on its way; cancelled by a new search, Clear and Dispose.
   private CancellationTokenSource? _loadMoreCancel;
 
@@ -506,6 +509,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   {
     _generation++;
     SearchCommand.Cancel();
+    RefreshCommand.Cancel();
     CancelLoadMore();
     _filterDebounce?.Cancel();
     Thumbnails.ResetAndClearCache();
@@ -517,6 +521,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     _currentFilters = SearchFilters.None;
     Results.Clear();
     _hasResults = false;
+    SetHasSearched(false);
     Total = 0;
     MatchingPagesSummary = null;
     SearchError = null;
@@ -742,7 +747,34 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
 
   // Concurrent runs are allowed: a new search starts at once and the older one is dropped.
   [RelayCommand(AllowConcurrentExecutions = true)]
-  private async Task SearchAsync(CancellationToken ct)
+  private Task SearchAsync(CancellationToken ct)
+  {
+    RefreshCommand.Cancel();
+    return RunSearchAsync(Query?.Trim() ?? string.Empty, keepSelected: null, ct);
+  }
+
+  /// <summary>
+  /// Runs the last search again (UI-43), so documents added or changed since show up: its query, not text typed in the
+  /// box since, with the panel's filters and the current sort. The selected document stays selected when it is on the
+  /// first page of the new answer. Also retries a search that failed.
+  /// </summary>
+  [RelayCommand(CanExecute = nameof(CanRefresh))]
+  private Task RefreshAsync(CancellationToken ct)
+  {
+    SearchCommand.Cancel();
+    return RunSearchAsync(_currentQuery, SelectedResult?.BundleId, ct);
+  }
+
+  private bool CanRefresh() => _hasSearched;
+
+  private void SetHasSearched(bool value)
+  {
+    _hasSearched = value;
+    RefreshCommand.NotifyCanExecuteChanged();
+  }
+
+  // keepSelected: the document to select again when the first page still has it.
+  private async Task RunSearchAsync(string query, Guid? keepSelected, CancellationToken ct)
   {
     _filterDebounce?.Cancel();
     bool sortChanged = _sortChanged;
@@ -755,7 +787,6 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     }
 
     // A sort change with the same query and filters keeps the counts; anything else asks again once the page answers.
-    string query = Query?.Trim() ?? string.Empty;
     bool askFacets = !sortChanged || FacetsKey(query, filters) != _facetsKey;
     if (askFacets)
     {
@@ -764,7 +795,8 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
 
     int generation = ++_generation;
     CancelLoadMore();
-    _currentQuery = Query?.Trim() ?? string.Empty;
+    SetHasSearched(true);
+    _currentQuery = query;
     _currentFilters = filters;
     _currentSort = CurrentSort;
     Filters.MarkApplied();
@@ -794,6 +826,11 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
         ? null
         : DescribeMatchingPages(page.MatchingPageTotal, page.MatchingPageTotalIsLowerBound, page.TookMs);
       IsSearching = false;
+      if (keepSelected is Guid bundleId)
+      {
+        SelectedResult = Results.FirstOrDefault(r => r.BundleId == bundleId);
+      }
+
       if (askFacets)
       {
         PendingFacets = LoadFacetsAsync(_currentQuery, filters);

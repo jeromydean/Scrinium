@@ -14,12 +14,13 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// the sort box re-sorts, a click on a row opens the preview with the real page PDF, the preview flips
 /// pages and opens the viewer at the page it shows, and the search help opens. UI-27: at the window's minimum
 /// width the preview gives way while the filter panel is docked, and the results column keeps 480 px either way.
+/// UI-43: Refresh runs the search again and keeps the document selected.
 /// </summary>
 public sealed class SearchScreenCheck : ILiveCheck
 {
   public string Name => "search-screen";
 
-  public string Description => "date chip and its removal search at once, sort re-sorts, the preview shows real pages, flips and opens the viewer, help opens; results column at 1100 px";
+  public string Description => "date chip and its removal search at once, sort re-sorts, the preview shows real pages, flips and opens the viewer, help opens; results column at 1100 px; Refresh keeps the selection";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -69,6 +70,13 @@ public sealed class SearchScreenCheck : ILiveCheck
     session.Note("Preview facts: " + preview.Facts);
     session.SaveScreenshot("search-screen");
     await ResultsColumn.CheckAsync(session, "search-screen-1100", ct);
+
+    // Refresh (UI-43) runs the search again and keeps the document selected.
+    session.Click(session.Find<Button>("RefreshResultsButton"));
+    await session.WaitForAsync(() => !search.IsSearching && search.Results.Count > 0 && !ReferenceEquals(search.Results[0], item), "the refreshed results", ct);
+    LiveSession.Expect(search.SearchError is null, $"The refresh succeeded (error: {search.SearchError}).");
+    LiveSession.Expect(search.SelectedResult?.BundleId == item.BundleId, "The document is still selected after Refresh.");
+    await session.WaitForAsync(() => preview.IsOpen && !preview.IsLoading && preview.Pdf is not null && preview.PageLabel.Length > 0, "the preview to load again", ct);
 
     // Flipping shows the next page, and Open opens the viewer at it.
     session.Click(session.Find<Button>("PreviewNextButton"));

@@ -122,6 +122,10 @@ public sealed partial class MainWindow : Window
   public static bool IsFocusSearchGesture(Key key, KeyModifiers modifiers) =>
     key == Key.K && modifiers == KeyModifiers.Control;
 
+  /// <summary><c>true</c> for the key press that refreshes the search results (UI-43): F5.</summary>
+  public static bool IsRefreshGesture(Key key, KeyModifiers modifiers) =>
+    key == Key.F5 && modifiers == KeyModifiers.None;
+
   /// <summary>Returns what a key press does to the tabs (Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab), if anything.</summary>
   public static TabGesture TabGestureOf(Key key, KeyModifiers modifiers) => (key, modifiers) switch
   {
@@ -279,6 +283,18 @@ public sealed partial class MainWindow : Window
     // Escape on the Processing screen goes back to the dock as it was (UI-20).
     if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && viewModel.LeaveProcessing())
     {
+      e.Handled = true;
+      return;
+    }
+
+    // Only while the search tab is the active one: not in a document, nor on Processing, Admin or Preferences.
+    if (IsRefreshGesture(e.Key, e.KeyModifiers) && viewModel.IsRailSearchActive)
+    {
+      if (viewModel.Search.RefreshCommand.CanExecute(null))
+      {
+        viewModel.Search.RefreshCommand.Execute(null);
+      }
+
       e.Handled = true;
       return;
     }

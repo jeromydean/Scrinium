@@ -143,6 +143,13 @@
                            VerticalAlignment="Center" />
               </WrapPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                <Button x:Name="RefreshResultsButton"
+                        Classes="ghost"
+                        Command="{Binding Search.RefreshCommand}"
+                        ToolTip.Tip="Refresh results (F5)"
+                        AutomationProperties.Name="Refresh results">
+                  <mi:MaterialIcon Kind="Refresh" />
+                </Button>
                 <StackPanel x:Name="ResultViewButtons" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                   <RadioButton x:Name="ListViewButton"
                                Classes="viewToggle"

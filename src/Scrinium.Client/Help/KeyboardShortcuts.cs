@@ -21,6 +21,7 @@ public static class KeyboardShortcuts
     [
       new("Enter", "Search (in the search box)"),
       new("F1", "Search syntax (in the search box)"),
+      new("F5", "Refresh the results"),
       new("Enter", "Open the selected result"),
       new("Ctrl+Enter or middle click", "Open the result beside the search"),
       new("Esc", "Close the filters when they lie over the results, then the preview"),
