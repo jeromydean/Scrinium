@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Polly.CircuitBreaker;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Infrastructure.Extraction.Tika;
@@ -35,6 +37,7 @@ public sealed class TikaExtractorTests : IDisposable
     """;
 
   private readonly FakeTika _tika = new();
+  private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero));
 
   public void Dispose() => _tika.Dispose();
 
@@ -291,12 +294,123 @@ public sealed class TikaExtractorTests : IDisposable
   }
 
   [Fact]
+  public async Task ExtractPageTextsAsync_BusyThenOk_SendsTheSameBodyAgainAndReturnsTheTexts()
+  {
+    _tika.Next(HttpStatusCode.TooManyRequests, retryAfter: "3");
+    _tika.Answer(HttpStatusCode.OK, ThreePagesXml);
+    using (MemoryStream input = new([9, 9, .. File]))
+    {
+      // Sent from where the caller left the stream, both times.
+      input.Position = 2;
+      Task<IReadOnlyList<string>?> call = CreateExtractor().ExtractPageTextsAsync(input, TestContext.Current.CancellationToken);
+      Assert.False(call.IsCompleted, "It waits before it asks again.");
+
+      _time.Advance(TimeSpan.FromSeconds(3));
+
+      Assert.NotNull(await call);
+    }
+
+    Assert.Equal([File, File], _tika.Requests.Select(r => r.Body));
+    Assert.All(_tika.Requests, r => Assert.True(r.RetryDisabled, "The resilience handler must not add retries of its own."));
+  }
+
+  [Fact]
+  public async Task ExtractPageTextsAsync_BusyUntilTheLimit_ThrowsExtractorBusy()
+  {
+    _tika.Answer(HttpStatusCode.TooManyRequests, string.Empty);
+    using (MemoryStream input = new(File))
+    {
+      Task<IReadOnlyList<string>?> call = CreateExtractor().ExtractPageTextsAsync(input, TestContext.Current.CancellationToken);
+      for (int second = 0; second < 45; second++)
+      {
+        Assert.False(call.IsCompleted, $"It gave up after {second} s.");
+        _time.Advance(TimeSpan.FromSeconds(1));
+      }
+
+      await Assert.ThrowsAsync<ExtractorBusyException>(() => call);
+    }
+
+    // At 0 s, then once a second up to 45 s.
+    Assert.Equal(46, _tika.Requests.Count);
+  }
+
+  [Fact]
+  public async Task ExtractPageTextsAsync_CircuitOpen_ThrowsHttpRequestExceptionWithTheCause()
+  {
+    BrokenCircuitException open = new("open");
+    _tika.Fail(open);
+    using (MemoryStream input = new(File))
+    {
+      HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() => CreateExtractor().ExtractPageTextsAsync(input, TestContext.Current.CancellationToken));
+
+      Assert.Same(open, ex.InnerException);
+      Assert.Null(ex.StatusCode);
+    }
+  }
+
+  [Fact]
+  public async Task ExtractAsync_BusyThenOk_SendsTheSameBodyAgainAndReturnsTheMetadata()
+  {
+    _tika.Next(HttpStatusCode.TooManyRequests, retryAfter: "3");
+    _tika.Answer(HttpStatusCode.OK, "{}");
+    using (MemoryStream input = new([9, 9, .. File]))
+    {
+      // Sent from where the caller left the stream, both times.
+      input.Position = 2;
+      Task<IReadOnlyList<MetadataEntry>> call = CreateExtractor().ExtractAsync(input, UploaderFileName, DocxType, TestContext.Current.CancellationToken);
+      Assert.False(call.IsCompleted, "It waits before it asks again.");
+
+      _time.Advance(TimeSpan.FromSeconds(3));
+
+      Assert.NotNull(await call);
+    }
+
+    Assert.Equal([File, File], _tika.Requests.Select(r => r.Body));
+    Assert.All(_tika.Requests, r => Assert.True(r.RetryDisabled, "The resilience handler must not add retries of its own."));
+  }
+
+  [Fact]
+  public async Task ExtractAsync_BusyUntilTheLimit_ThrowsExtractorBusy()
+  {
+    _tika.Answer(HttpStatusCode.TooManyRequests, string.Empty);
+    using (MemoryStream input = new(File))
+    {
+      Task<IReadOnlyList<MetadataEntry>> call = CreateExtractor().ExtractAsync(input, UploaderFileName, DocxType, TestContext.Current.CancellationToken);
+      for (int second = 0; second < 45; second++)
+      {
+        Assert.False(call.IsCompleted, $"It gave up after {second} s.");
+        _time.Advance(TimeSpan.FromSeconds(1));
+      }
+
+      await Assert.ThrowsAsync<ExtractorBusyException>(() => call);
+    }
+
+    // At 0 s, then once a second up to 45 s.
+    Assert.Equal(46, _tika.Requests.Count);
+  }
+
+  [Fact]
+  public async Task ExtractAsync_CircuitOpen_ThrowsHttpRequestExceptionWithTheCause()
+  {
+    BrokenCircuitException open = new("open");
+    _tika.Fail(open);
+    using (MemoryStream input = new(File))
+    {
+      HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() => CreateExtractor().ExtractAsync(input, UploaderFileName, DocxType, TestContext.Current.CancellationToken));
+
+      Assert.Same(open, ex.InnerException);
+      Assert.Null(ex.StatusCode);
+    }
+  }
+
+  [Fact]
   public void Constructor_NullArguments_Throw()
   {
     using (HttpClient client = _tika.CreateClient())
     {
-      Assert.Throws<ArgumentNullException>(() => new TikaExtractor(null!, NullLogger<TikaExtractor>.Instance)); // Null is the case under test.
-      Assert.Throws<ArgumentNullException>(() => new TikaExtractor(client, null!)); // Null is the case under test.
+      Assert.Throws<ArgumentNullException>(() => new TikaExtractor(null!, _time, NullLogger<TikaExtractor>.Instance)); // Null is the case under test.
+      Assert.Throws<ArgumentNullException>(() => new TikaExtractor(client, null!, NullLogger<TikaExtractor>.Instance)); // Null is the case under test.
+      Assert.Throws<ArgumentNullException>(() => new TikaExtractor(client, _time, null!)); // Null is the case under test.
     }
   }
 
@@ -312,5 +426,5 @@ public sealed class TikaExtractorTests : IDisposable
     Assert.DoesNotContain("secret-uploader-name", Encoding.Latin1.GetString(request.Body), StringComparison.Ordinal);
   }
 
-  private TikaExtractor CreateExtractor() => new(_tika.CreateClient(), NullLogger<TikaExtractor>.Instance);
+  private TikaExtractor CreateExtractor() => new(_tika.CreateClient(), _time, NullLogger<TikaExtractor>.Instance);
 }

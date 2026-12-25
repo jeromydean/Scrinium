@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using Polly.CircuitBreaker;
 using Polly.Timeout;
 using Scrinium.Infrastructure.Http;
 
@@ -217,6 +218,55 @@ public sealed class HttpResilienceTests : IDisposable
     Assert.Equal(2, _handler.Attempts.Count);
   }
 
+  // Polly opens the circuit when 10% of at least 100 requests in the sampling window failed.
+  [Fact]
+  public async Task SendAsync_RetryDisabledAndAlwaysBusy_KeepsTheCircuitClosed()
+  {
+    _handler.Answer(HttpStatusCode.TooManyRequests);
+    HttpClient client = CreateClient(HttpResilience.OcrSection);
+
+    for (int i = 0; i < 150; i++)
+    {
+      Assert.Equal(HttpStatusCode.TooManyRequests, await SendOnceAsync(client));
+    }
+
+    Assert.Equal(150, _handler.Attempts.Count);
+  }
+
+  [Fact]
+  public async Task SendAsync_RetryDisabledAndAlwaysUnavailable_OpensTheCircuit()
+  {
+    _handler.Answer(HttpStatusCode.ServiceUnavailable);
+    HttpClient client = CreateClient(HttpResilience.OcrSection);
+
+    await Assert.ThrowsAsync<BrokenCircuitException>(async () =>
+    {
+      for (int i = 0; i < 150; i++)
+      {
+        await SendOnceAsync(client);
+      }
+    });
+    Assert.True(_handler.Attempts.Count < 150, "An open circuit sends nothing.");
+  }
+
+  [Fact]
+  public async Task GetAsync_RetriesAllowedAndAlwaysBusy_OpensTheCircuit()
+  {
+    // Only a caller that waits by itself (DisableRetry) is left out; other clients keep the standard rule.
+    _handler.Answer(HttpStatusCode.TooManyRequests);
+    HttpClient client = CreateClient(HttpResilience.SearchSection, new Dictionary<string, string?> { [HttpResilience.SearchSection + ":CircuitBreaker:MinimumThroughput"] = "10" });
+
+    await Assert.ThrowsAsync<BrokenCircuitException>(async () =>
+    {
+      for (int i = 0; i < 20; i++)
+      {
+        using (await RunWithClockAsync(client.GetAsync("select", TestContext.Current.CancellationToken)))
+        {
+        }
+      }
+    });
+  }
+
   [Fact]
   public void AddScriniumResilience_SwitchesOffTheHttpClientTimeout()
   {
@@ -245,6 +295,18 @@ public sealed class HttpResilienceTests : IDisposable
       .ConfigurePrimaryHttpMessageHandler(() => _handler)
       .AddScriniumResilience(configuration, section);
     return services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
+  }
+
+  private static async Task<HttpStatusCode> SendOnceAsync(HttpClient client)
+  {
+    using (HttpRequestMessage request = new(HttpMethod.Put, "tika"))
+    {
+      HttpResilience.DisableRetry(request);
+      using (HttpResponseMessage response = await client.SendAsync(request, TestContext.Current.CancellationToken))
+      {
+        return response.StatusCode;
+      }
+    }
   }
 
   // Moves the fake clock a second at a time until the call finishes (at most 10 minutes of fake time).

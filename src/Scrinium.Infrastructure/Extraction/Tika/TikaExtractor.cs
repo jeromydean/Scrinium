@@ -25,6 +25,8 @@ namespace Scrinium.Infrastructure.Extraction.Tika;
 /// <para>
 /// Each request is sent once (<see cref="HttpResilience.DisableRetry"/>): when a file makes Tika's parser time out,
 /// Tika drops the connection, which looks like any network error, and the ingestion stage's own retry is enough.
+/// Only a 429 (every Tika fork is busy, nothing was parsed) is sent again after its <c>Retry-After</c>; when Tika stays
+/// full, <see cref="ExtractorBusyException"/> tells the stage to come back later (ISSUE-18).
 /// </para>
 /// <para>
 /// Answers (measured in <c>docs/benchmarks/ING-5.md</c>, Tika 4.x): 200 is read; a file Tika can't parse (encrypted,
@@ -46,13 +48,16 @@ public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExt
   public const string ContainerExceptionKey = "tk:exception:container-exception";
 
   private readonly HttpClient _httpClient;
+  private readonly TimeProvider _timeProvider;
   private readonly ILogger<TikaExtractor> _logger;
 
-  public TikaExtractor(HttpClient httpClient, ILogger<TikaExtractor> logger)
+  public TikaExtractor(HttpClient httpClient, TimeProvider timeProvider, ILogger<TikaExtractor> logger)
   {
     ArgumentNullException.ThrowIfNull(httpClient);
+    ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(logger);
     _httpClient = httpClient;
+    _timeProvider = timeProvider;
     _logger = logger;
   }
 
@@ -61,7 +66,8 @@ public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExt
   /// <paramref name="fileName"/> is not sent.
   /// </summary>
   /// <exception cref="ArgumentException"><paramref name="contentType"/> isn't a valid media type.</exception>
-  /// <exception cref="ExtractionFailedException">Tika refused the request with a 4xx other than 422.</exception>
+  /// <exception cref="ExtractionFailedException">Tika refused the request with a 4xx other than 422 and 429.</exception>
+  /// <exception cref="ExtractorBusyException">Every Tika fork stayed busy (429).</exception>
   /// <exception cref="HttpRequestException">Tika failed (5xx) or couldn't be reached.</exception>
   public async Task<IReadOnlyList<MetadataEntry>> ExtractAsync(Stream fileStream, string fileName, string contentType, CancellationToken ct = default)
   {
@@ -90,7 +96,8 @@ public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExt
 
   /// <inheritdoc/>
   /// <returns>One text per page; <c>null</c> when Tika can't parse the file or doesn't read it as a PDF.</returns>
-  /// <exception cref="ExtractionFailedException">Tika refused the request with a 4xx other than 422, or answered with XML that isn't well-formed.</exception>
+  /// <exception cref="ExtractionFailedException">Tika refused the request with a 4xx other than 422 and 429, or answered with XML that isn't well-formed.</exception>
+  /// <exception cref="ExtractorBusyException">Every Tika fork stayed busy (429).</exception>
   /// <exception cref="HttpRequestException">Tika failed (5xx) or couldn't be reached.</exception>
   public async Task<IReadOnlyList<string>?> ExtractPageTextsAsync(Stream pdf, CancellationToken ct = default)
   {
@@ -182,7 +189,7 @@ public sealed partial class TikaExtractor : IFileMetadataExtractor, IPageTextExt
   // Returns the body of a 200, or null for a 422.
   private async Task<string?> SendAsync(string path, Stream content, MediaTypeHeaderValue contentType, string accept, CancellationToken ct)
   {
-    TikaAnswer answer = await TikaRequest.SendAsync(_httpClient, path, content, contentType, accept, ct);
+    TikaAnswer answer = await TikaRequest.SendAsync(_httpClient, path, content, contentType, accept, _timeProvider, ct);
     int status = (int)answer.Status;
     if (answer.Status == HttpStatusCode.OK)
     {

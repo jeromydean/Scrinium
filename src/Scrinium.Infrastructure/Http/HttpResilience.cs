@@ -1,7 +1,9 @@
+using System.Net;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
+using Polly.CircuitBreaker;
 using Polly.Retry;
 
 namespace Scrinium.Infrastructure.Http;
@@ -14,7 +16,8 @@ namespace Scrinium.Infrastructure.Http;
 /// <remarks>
 /// Every request is tried at most 1 + <see cref="MaxRetries"/> times, with exponential backoff and
 /// jitter, after a transient failure (a network error, a timeout, 408, 429 or 5xx). A request marked
-/// with <see cref="DisableRetry"/> is tried once. Each attempt and the whole call have their own
+/// with <see cref="DisableRetry"/> is tried once, and a 429 it gets doesn't count for the circuit breaker: the service is
+/// full, not broken, and its caller waits (Tika, ISSUE-18). Each attempt and the whole call have their own
 /// timeout; <see cref="HttpClient.Timeout"/> is switched off so the handler decides. Any value can be
 /// overridden in the client's configuration section, e.g. <c>Http:Resilience:Search:AttemptTimeout:Timeout</c>.
 /// </remarks>
@@ -165,5 +168,12 @@ public static class HttpResilience
       args.Context.GetRequestMessage() is { } request && IsRetryDisabled(request)
         ? ValueTask.FromResult(false)
         : standard(args);
+
+    // A full service must not open the circuit, which would stop the requests it still answers.
+    Func<CircuitBreakerPredicateArguments<HttpResponseMessage>, ValueTask<bool>> standardFailure = options.CircuitBreaker.ShouldHandle;
+    options.CircuitBreaker.ShouldHandle = args =>
+      args.Outcome.Result?.StatusCode == HttpStatusCode.TooManyRequests && args.Context.GetRequestMessage() is { } request && IsRetryDisabled(request)
+        ? ValueTask.FromResult(false)
+        : standardFailure(args);
   }
 }

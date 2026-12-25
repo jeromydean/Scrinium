@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Scrinium.Infrastructure.Http;
 
 namespace Scrinium.Containers.Tests;
 
@@ -40,6 +41,21 @@ public sealed class TikaConfigTests
 
       Assert.Equal(60000, timeout.GetProperty("totalTaskTimeoutMillis").GetInt32());
       Assert.Equal(["-Xmx1g"], jvmArgs.EnumerateArray().Select(e => e.GetString()));
+    }
+  }
+
+  [Fact]
+  public void Config_SaysItIsFullBeforeTheClientGivesUp()
+  {
+    // ISSUE-18: waiting for a fork and then parsing must fit into one client attempt, or a page Tika would have read times out.
+    using (JsonDocument config = Load())
+    {
+      int wait = config.RootElement.GetProperty("pipes").GetProperty("maxWaitForClientMillis").GetInt32();
+      int parse = config.RootElement.GetProperty("parse-context").GetProperty("timeout-limits").GetProperty("totalTaskTimeoutMillis").GetInt32();
+
+      Assert.Equal(20000, wait);
+      Assert.True(TimeSpan.FromMilliseconds(wait + parse) < HttpResilience.OcrAttemptTimeout);
+      Assert.True(TimeSpan.FromMilliseconds(wait + parse) < HttpResilience.ExtractionAttemptTimeout);
     }
   }
 

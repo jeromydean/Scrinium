@@ -16,6 +16,9 @@ public sealed class InMemoryStorage : IStorageService
   /// <summary>Thrown by the next PUTs, one per PUT, until the queue is empty.</summary>
   public Queue<Exception> PutFailures { get; } = new();
 
+  /// <summary>When set, each PUT waits here under its key before it stores anything.</summary>
+  public HeldCalls<string>? HeldPuts { get; set; }
+
   /// <summary>Every <see cref="PutBlobAsync"/> call: key and content type.</summary>
   public List<(string Key, string ContentType)> Puts { get; } = [];
 
@@ -40,6 +43,11 @@ public sealed class InMemoryStorage : IStorageService
     if (failure is not null)
     {
       throw failure;
+    }
+
+    if (HeldPuts is not null)
+    {
+      await HeldPuts.EnterAsync(blobKey, ct);
     }
 
     _blobs[blobKey] = (await ReadAllAsync(stream, ct), contentType);

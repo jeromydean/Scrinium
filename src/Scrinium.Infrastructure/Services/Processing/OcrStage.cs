@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -24,19 +25,31 @@ namespace Scrinium.Infrastructure.Services.Processing;
 /// </summary>
 /// <remarks>
 /// <para>
+/// Several pages are read at once (ING-12), each in a slot of the <see cref="OcrGate"/> all jobs of the process share.
+/// Only pages overlap: a page's own steps keep their order, and only the stage's own flow uses the database, because
+/// <see cref="ScriniumDbContext"/> isn't thread-safe.
+/// </para>
+/// <para>
 /// Pages are committed in batches of <see cref="OcrOptions.BatchDurationFor"/>, each with a lease renewal, so a
-/// long scan never outlives its lease. A stage that fails or stops after a batch starts again where it stopped:
-/// pages already read by OCR are never planned again.
+/// long scan never outlives its lease; the lease is renewed on that schedule even when no page has finished. A stage that
+/// fails or stops after a batch starts again where it stopped: pages already read by OCR are never planned again. When a
+/// page fails, no more are started, the running ones finish, and what was read is committed before the stage fails.
 /// </para>
 /// <para>
 /// A page OCR can't read (<c>null</c>, or an <see cref="ExtractionFailedException"/>) is stored as <c>""</c> from
 /// OCR, so the upload succeeds and the page is not tried again. When OCR is down or times out
 /// (<see cref="HttpRequestException"/>, <see cref="TimeoutRejectedException"/>), the stage fails and the pipeline
-/// retries it. A second read that OCR answers with an error, or that times out, only loses the second read. The pages of a PDF conversion of an Office or text file are not read by OCR (out of scope for ING-3).
+/// retries it. When OCR stays busy (<see cref="ExtractorBusyException"/>, also on a second read), the job is given back for
+/// <see cref="IngestionRetry.WaitForExtractor"/> without using an attempt (ISSUE-18). A second read that OCR answers with
+/// an error, or that times out, only loses the second read. The pages of a PDF conversion of an Office or text file are
+/// not read by OCR (out of scope for ING-3).
 /// </para>
 /// </remarks>
 public sealed partial class OcrStage
 {
+  // The shortest time between two lease renewals while no page finishes.
+  private static readonly TimeSpan MinRenewal = TimeSpan.FromSeconds(1);
+
   private readonly ScriniumDbContext _dbContext;
   private readonly IStorageService _storage;
   private readonly ISourceFileRepository _sourceFiles;
@@ -45,6 +58,7 @@ public sealed partial class OcrStage
   private readonly IPageStraightener _straightener;
   private readonly IDocumentSplitter _splitter;
   private readonly IOcrTextLayerWriter _layerWriter;
+  private readonly OcrGate _gate;
   private readonly TimeProvider _timeProvider;
   private readonly ProcessingOptions _options;
   private readonly ILogger<OcrStage> _logger;
@@ -60,6 +74,7 @@ public sealed partial class OcrStage
     IPageStraightener straightener,
     IDocumentSplitter splitter,
     IOcrTextLayerWriter layerWriter,
+    OcrGate gate,
     TimeProvider timeProvider,
     IOptions<ProcessingOptions> options,
     ILogger<OcrStage> logger)
@@ -72,6 +87,7 @@ public sealed partial class OcrStage
     ArgumentNullException.ThrowIfNull(straightener);
     ArgumentNullException.ThrowIfNull(splitter);
     ArgumentNullException.ThrowIfNull(layerWriter);
+    ArgumentNullException.ThrowIfNull(gate);
     ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(options);
     ArgumentNullException.ThrowIfNull(logger);
@@ -83,6 +99,7 @@ public sealed partial class OcrStage
     _straightener = straightener;
     _splitter = splitter;
     _layerWriter = layerWriter;
+    _gate = gate;
     _timeProvider = timeProvider;
     _options = options.Value;
     _logger = logger;
@@ -112,42 +129,14 @@ public sealed partial class OcrStage
       IReadOnlyList<PageText> stored = await _sourceFiles.GetPageTextsAsync(pagesFile.Id, ct);
       IReadOnlyList<int> pages = OcrPagePlanner.PagesToRecognize(pageCount, stored, _options.Ocr.MinTextLayerChars);
       Dictionary<int, PageText> textLayers = stored.Where(t => t.Source == PageTextSource.TextLayer).ToDictionary(t => t.SourceIndex);
-      TimeSpan batchDuration = _options.Ocr.BatchDurationFor(_options.LeaseDuration);
-      DateTimeOffset batchStart = _timeProvider.GetUtcNow();
-
-      for (int i = 0; i < pages.Count; i++)
+      StageOutcome? stopped = await ReadPagesAsync(job, worker, pagesFile, pages, textLayers, batch, page =>
       {
-        int sourceIndex = pages[i];
-        (byte[] pagePdf, OcrPage? ocrPage) = await RecognizeAsync(pagesFile, sourceIndex, ct);
-        PageText chosen = OcrPagePlanner.Choose(pagesFile.Id, sourceIndex, textLayers.GetValueOrDefault(sourceIndex), ocrPage?.Text ?? string.Empty);
-        if (chosen.Source == PageTextSource.Ocr && ocrPage is not null && ocrPage.Lines.Count > 0)
-        {
-          // Before the batch's commit, so a page stored as read always has its words and layer; a retry writes them again.
-          await OcrLayeredPages.PutOcrAsync(_storage, _layerWriter, pagesFile.Id, sourceIndex, pagePdf, ocrPage, _logger, ct);
-          straightened += ocrPage.SkewDegrees != 0 ? 1 : 0;
-        }
-
-        batch.Add(chosen);
         recognized++;
-
-        // Every page, so the upload's progress moves while OCR runs (API-2).
-        if (!await _jobs.ReportProgressAsync(job.Id, worker, i + 1, pages.Count, ct))
-        {
-          return StageOutcome.LeaseLost;
-        }
-
-        bool morePages = i < pages.Count - 1;
-        if (morePages && _timeProvider.GetUtcNow() - batchStart >= batchDuration)
-        {
-          if (!await CommitBatchAsync(job, worker, pagesFile, batch, ct))
-          {
-            return StageOutcome.LeaseLost;
-          }
-
-          LogBatchCommitted(_logger, batch.Count, pagesFile.Id.Value, pages.Count - i - 1);
-          batch.Clear();
-          batchStart = _timeProvider.GetUtcNow();
-        }
+        straightened += page.Straightened ? 1 : 0;
+      }, ct);
+      if (stopped is { } outcome)
+      {
+        return outcome;
       }
 
       if (pages.Count > 0)
@@ -181,8 +170,202 @@ public sealed partial class OcrStage
     }
   }
 
-  // Stores the pages read so far and renews the lease, staying at this stage; false when the lease was lost.
-  private async Task<bool> CommitBatchAsync(IngestionJob job, string worker, SourceFile pagesFile, List<PageText> batch, CancellationToken ct)
+  // Reads the pages, several at once, and leaves those of the last batch in batch. Returns null when every page was read, or
+  // how the stage ends early; throws a page's failure, after committing the pages that were read.
+  private async Task<StageOutcome?> ReadPagesAsync(
+    IngestionJob job,
+    string worker,
+    SourceFile pagesFile,
+    IReadOnlyList<int> pages,
+    Dictionary<int, PageText> textLayers,
+    List<PageText> batch,
+    Action<PageRead> onRead,
+    CancellationToken ct)
+  {
+    TimeSpan batchDuration = _options.Ocr.BatchDurationFor(_options.LeaseDuration);
+    // While pages run, the lease is renewed on the same schedule, but never in a tight loop.
+    TimeSpan renewEvery = batchDuration > MinRenewal ? batchDuration : MinRenewal;
+    DateTimeOffset batchStart = _timeProvider.GetUtcNow();
+    List<Task<PageRead?>> running = [];
+    Exception? failure = null;
+    int next = 0;
+    int done = 0;
+
+    using (CancellationTokenSource cancelRunning = CancellationTokenSource.CreateLinkedTokenSource(ct))
+    using (CancellationTokenSource stopQueued = CancellationTokenSource.CreateLinkedTokenSource(cancelRunning.Token))
+    {
+      try
+      {
+        while (true)
+        {
+          // A finished page is handled before another starts, so a failure stops the rest as early as possible.
+          while (!stopQueued.IsCancellationRequested && next < pages.Count && running.Count < _gate.Limit && !running.Exists(p => p.IsCompleted))
+          {
+            int sourceIndex = pages[next++];
+            running.Add(ReadPageInSlotAsync(pagesFile, sourceIndex, textLayers.GetValueOrDefault(sourceIndex), stopQueued, cancelRunning.Token));
+          }
+
+          if (running.Count == 0)
+          {
+            break;
+          }
+
+          Task<PageRead?>? finished = await WaitForPageAsync(running, batchStart + renewEvery, ct);
+          if (finished is not null)
+          {
+            running.Remove(finished);
+            PageRead? page;
+            try
+            {
+              page = await finished;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+              throw;
+            }
+            catch (Exception ex)
+            {
+              LogPageStoppedStage(_logger, ex, pagesFile.Id.Value);
+              // A real failure wins over a busy OCR: it must count as an attempt, or the job could wait for ever.
+              if (failure is null || (failure is ExtractorBusyException && ex is not ExtractorBusyException))
+              {
+                failure = ex;
+              }
+
+              continue;
+            }
+
+            if (page is null)
+            {
+              // Dropped because another page failed; that page's exception ends the stage.
+              continue;
+            }
+
+            batch.Add(page.Text);
+            onRead(page);
+            done++;
+
+            // Every page, so the upload's progress moves while OCR runs (API-2).
+            if (!await _jobs.ReportProgressAsync(job.Id, worker, done, pages.Count, ct))
+            {
+              return StageOutcome.LeaseLost;
+            }
+          }
+
+          bool morePages = running.Count > 0 || (!stopQueued.IsCancellationRequested && next < pages.Count);
+          bool due = finished is null || _timeProvider.GetUtcNow() - batchStart >= batchDuration;
+          if (morePages && due)
+          {
+            if (!await CommitBatchAsync(job, worker, pagesFile, batch, pages.Count - done, ct))
+            {
+              return StageOutcome.LeaseLost;
+            }
+
+            batchStart = _timeProvider.GetUtcNow();
+          }
+        }
+      }
+      finally
+      {
+        // Pages still run only when the lease was lost, the worker stops or the database failed: none may outlive the stage.
+        await cancelRunning.CancelAsync();
+        await ((Task)Task.WhenAll(running)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+      }
+    }
+
+    if (failure is null)
+    {
+      return null;
+    }
+
+    if (batch.Count > 0 && !await CommitBatchAsync(job, worker, pagesFile, batch, pages.Count - done, ct))
+    {
+      return StageOutcome.LeaseLost;
+    }
+
+    if (failure is ExtractorBusyException)
+    {
+      LogOcrBusy(_logger, pagesFile.Id.Value, IngestionRetry.WaitForExtractor);
+      DateTime dueAt = _timeProvider.GetUtcNow().UtcDateTime + IngestionRetry.WaitForExtractor;
+      return await _jobs.DeferAsync(job.Id, worker, dueAt, ct) ? StageOutcome.Deferred : StageOutcome.LeaseLost;
+    }
+
+    ExceptionDispatchInfo.Throw(failure);
+    return null;
+  }
+
+  // The first page that has finished, or null when the lease must be renewed before one does.
+  private async Task<Task<PageRead?>?> WaitForPageAsync(List<Task<PageRead?>> running, DateTimeOffset renewAt, CancellationToken ct)
+  {
+    Task<PageRead?>? finished = running.Find(p => p.IsCompleted);
+    TimeSpan left = renewAt - _timeProvider.GetUtcNow();
+    if (finished is not null || left <= TimeSpan.Zero)
+    {
+      return finished;
+    }
+
+    using (CancellationTokenSource stopTimer = CancellationTokenSource.CreateLinkedTokenSource(ct))
+    {
+      Task timer = Task.Delay(left, _timeProvider, stopTimer.Token);
+      await Task.WhenAny([.. running, timer]);
+      ct.ThrowIfCancellationRequested();
+      await stopTimer.CancelAsync();
+      return running.Find(p => p.IsCompleted);
+    }
+  }
+
+  // One page in a slot of the gate. When it fails, the job's pages that still wait for a slot are dropped before this one's
+  // is free, so none of them starts; a dropped page returns null.
+  private async Task<PageRead?> ReadPageInSlotAsync(SourceFile pagesFile, int sourceIndex, PageText? textLayer, CancellationTokenSource stopQueued, CancellationToken ct)
+  {
+    IDisposable slot;
+    try
+    {
+      slot = await _gate.EnterAsync(stopQueued.Token);
+    }
+    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+    {
+      return null;
+    }
+
+    using (slot)
+    {
+      // The slot can be granted at the moment the wait is cancelled.
+      if (stopQueued.IsCancellationRequested)
+      {
+        ct.ThrowIfCancellationRequested();
+        return null;
+      }
+
+      try
+      {
+        return await ReadAndStorePageAsync(pagesFile, sourceIndex, textLayer, ct);
+      }
+      catch
+      {
+        await stopQueued.CancelAsync();
+        throw;
+      }
+    }
+  }
+
+  // One page, from its stored PDF to its text layer. No database here: pages run at the same time.
+  private async Task<PageRead> ReadAndStorePageAsync(SourceFile pagesFile, int sourceIndex, PageText? textLayer, CancellationToken ct)
+  {
+    (byte[] pagePdf, OcrPage? ocrPage) = await RecognizeAsync(pagesFile, sourceIndex, ct);
+    PageText chosen = OcrPagePlanner.Choose(pagesFile.Id, sourceIndex, textLayer, ocrPage?.Text ?? string.Empty);
+    if (chosen.Source != PageTextSource.Ocr || ocrPage is null || ocrPage.Lines.Count == 0)
+    {
+      return new PageRead(chosen, Straightened: false);
+    }
+
+    // Before the batch's commit, so a page stored as read always has its words and layer; a retry writes them again.
+    await OcrLayeredPages.PutOcrAsync(_storage, _layerWriter, pagesFile.Id, sourceIndex, pagePdf, ocrPage, _logger, ct);
+    return new PageRead(chosen, ocrPage.SkewDegrees != 0);
+  }
+
+  // Stores and clears the pages read so far (there may be none) and renews the lease, staying at this stage; false when the lease was lost.
+  private async Task<bool> CommitBatchAsync(IngestionJob job, string worker, SourceFile pagesFile, List<PageText> batch, int remaining, CancellationToken ct)
   {
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
     {
@@ -194,8 +377,15 @@ public sealed partial class OcrStage
       }
 
       await transaction.CommitAsync(ct);
-      return true;
     }
+
+    if (batch.Count > 0)
+    {
+      LogBatchCommitted(_logger, batch.Count, pagesFile.Id.Value, remaining);
+      batch.Clear();
+    }
+
+    return true;
   }
 
   // The page PDF that was read, and what OCR found on it (null when OCR couldn't read it).
@@ -293,6 +483,15 @@ public sealed partial class OcrStage
       return copy.ToArray();
     }
   }
+
+  // What the stage keeps of a page it read: its text, and whether that comes from a straightened copy.
+  private sealed record PageRead(PageText Text, bool Straightened);
+
+  [LoggerMessage(Level = LogLevel.Warning, Message = "A page of source file {SourceFileId} could not be read by OCR now; no more pages are started")]
+  private static partial void LogPageStoppedStage(ILogger logger, Exception exception, Guid sourceFileId);
+
+  [LoggerMessage(Level = LogLevel.Warning, Message = "OCR is busy; source file {SourceFileId} waits {Delay} before its remaining pages are read")]
+  private static partial void LogOcrBusy(ILogger logger, Guid sourceFileId, TimeSpan delay);
 
   [LoggerMessage(Level = LogLevel.Information, Message = "Read {PageCount} page(s) of source file {SourceFileId} by OCR")]
   private static partial void LogPagesRecognized(ILogger logger, int pageCount, Guid sourceFileId);

@@ -15,6 +15,9 @@ public static class IngestionRetry
   /// <summary>How long a job waits for a file another job is still processing.</summary>
   public static readonly TimeSpan WaitForSourceFile = TimeSpan.FromSeconds(5);
 
+  /// <summary>How long a job waits when the extractor or OCR server stays busy (ISSUE-18).</summary>
+  public static readonly TimeSpan WaitForExtractor = TimeSpan.FromSeconds(30);
+
   /// <summary>The wait before the next attempt, after <paramref name="failedAttempts"/> failures in a row.</summary>
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="failedAttempts"/> is below 1.</exception>
   public static TimeSpan DelayAfter(int failedAttempts)

@@ -107,7 +107,8 @@ public static class Program
     builder.Services.AddSingleton<IOcrTextLayerWriter, OcrTextLayerWriter>();
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
-    builder.Services.Configure<ProcessingOptions>(builder.Configuration.GetSection(ProcessingOptions.SectionName));
+    // Validated at startup; also the OCR and upload limits all jobs share (ING-12, STOR-6).
+    builder.Services.AddProcessingOptions(builder.Configuration);
     builder.Services.AddSingleton<IConversionInputPreparer, OfficeFileInspector>();
     builder.Services.AddScoped<ConvertStage>();
     builder.Services.AddScoped<SplitStage>();

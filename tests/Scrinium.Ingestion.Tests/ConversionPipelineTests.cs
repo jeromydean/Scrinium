@@ -304,7 +304,7 @@ public sealed class ConversionPipelineTests : IDisposable
   {
     await UploadDocxAsync();
     IngestionJob job = await ClaimAsync();
-    SplitStage split = new(Db, _harness.Storage, new SourceFileRepository(Db), _harness.Jobs, _harness.Splitter, Options.Create(new ProcessingOptions()));
+    SplitStage split = new(Db, _harness.Storage, new SourceFileRepository(Db), _harness.Jobs, _harness.Splitter, new RenditionUploadGate(Options.Create(new ProcessingOptions())), Options.Create(new ProcessingOptions()));
 
     await Assert.ThrowsAsync<InvalidOperationException>(() => split.RunAsync(job, IngestionHarness.Worker, TestContext.Current.CancellationToken));
   }

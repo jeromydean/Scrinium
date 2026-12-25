@@ -6,6 +6,7 @@ using Polly.Timeout;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
+using Scrinium.Infrastructure.Extraction.Tika;
 using Scrinium.Infrastructure.Persistence;
 
 namespace Scrinium.Infrastructure.Services.Processing;
@@ -23,7 +24,8 @@ namespace Scrinium.Infrastructure.Services.Processing;
 /// stored without metadata or page texts. When the page texts don't match the page count, none are stored:
 /// text on the wrong sheet is worse than none. When the extractor is down or times out
 /// (<see cref="HttpRequestException"/>, <see cref="TimeoutRejectedException"/>), the stage fails and the
-/// pipeline retries it.
+/// pipeline retries it. When it stays busy (<see cref="ExtractorBusyException"/>), the job is given back for
+/// <see cref="IngestionRetry.WaitForExtractor"/> without using an attempt (ISSUE-18).
 /// </remarks>
 public sealed partial class ExtractStage
 {
@@ -33,6 +35,7 @@ public sealed partial class ExtractStage
   private readonly IIngestionJobRepository _jobs;
   private readonly IFileMetadataExtractor _extractor;
   private readonly IPageTextExtractor _pageTextExtractor;
+  private readonly TimeProvider _timeProvider;
   private readonly ProcessingOptions _options;
   private readonly ILogger<ExtractStage> _logger;
 
@@ -45,6 +48,7 @@ public sealed partial class ExtractStage
     IIngestionJobRepository jobs,
     IFileMetadataExtractor extractor,
     IPageTextExtractor pageTextExtractor,
+    TimeProvider timeProvider,
     IOptions<ProcessingOptions> options,
     ILogger<ExtractStage> logger)
   {
@@ -54,6 +58,7 @@ public sealed partial class ExtractStage
     ArgumentNullException.ThrowIfNull(jobs);
     ArgumentNullException.ThrowIfNull(extractor);
     ArgumentNullException.ThrowIfNull(pageTextExtractor);
+    ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(options);
     ArgumentNullException.ThrowIfNull(logger);
     _dbContext = dbContext;
@@ -62,6 +67,7 @@ public sealed partial class ExtractStage
     _jobs = jobs;
     _extractor = extractor;
     _pageTextExtractor = pageTextExtractor;
+    _timeProvider = timeProvider;
     _options = options.Value;
     _logger = logger;
   }
@@ -83,22 +89,32 @@ public sealed partial class ExtractStage
 
     IReadOnlyList<MetadataEntry> entries;
     List<PageText> pageTexts = [];
-    using (MemoryStream content = await SourceBlobs.ReadAsync(_storage, file, ct))
+    try
     {
-      entries = await ExtractMetadataAsync(content, file, ct);
-      if (readsPageTexts && ReferenceEquals(pagesFile, file))
+      using (MemoryStream content = await SourceBlobs.ReadAsync(_storage, file, ct))
       {
-        content.Position = 0;
-        pageTexts = await ExtractPageTextsAsync(content, pagesFile, ct);
+        entries = await ExtractMetadataAsync(content, file, ct);
+        if (readsPageTexts && ReferenceEquals(pagesFile, file))
+        {
+          content.Position = 0;
+          pageTexts = await ExtractPageTextsAsync(content, pagesFile, ct);
+        }
+      }
+
+      if (readsPageTexts && !ReferenceEquals(pagesFile, file))
+      {
+        using (MemoryStream pdf = await SourceBlobs.ReadAsync(_storage, pagesFile, ct))
+        {
+          pageTexts = await ExtractPageTextsAsync(pdf, pagesFile, ct);
+        }
       }
     }
-
-    if (readsPageTexts && !ReferenceEquals(pagesFile, file))
+    catch (ExtractorBusyException ex)
     {
-      using (MemoryStream pdf = await SourceBlobs.ReadAsync(_storage, pagesFile, ct))
-      {
-        pageTexts = await ExtractPageTextsAsync(pdf, pagesFile, ct);
-      }
+      // Nothing was stored yet: the next run reads the metadata and the texts again.
+      LogExtractorBusy(_logger, ex, file.Id.Value, IngestionRetry.WaitForExtractor);
+      DateTime due = _timeProvider.GetUtcNow().UtcDateTime + IngestionRetry.WaitForExtractor;
+      return await _jobs.DeferAsync(job.Id, worker, due, ct) ? StageOutcome.Deferred : StageOutcome.LeaseLost;
     }
 
     List<SourceFileMetadata> rows = entries
@@ -174,9 +190,13 @@ public sealed partial class ExtractStage
     return texts.Select((text, sourceIndex) => PageText.Create(pagesFile.Id, sourceIndex, text, PageTextSource.TextLayer)).ToList();
   }
 
-  // The extractor is down, failed (5xx) or timed out: trying again later may work, so the stage fails and is retried.
+  // The extractor is down, failed (5xx) or timed out: trying again later may work, so the stage fails and is retried. A busy
+  // one passes through too, and RunAsync gives the job back.
   private static bool IsRetryable(Exception ex) =>
-    ex is OperationCanceledException or HttpRequestException or TimeoutRejectedException;
+    ex is OperationCanceledException or HttpRequestException or TimeoutRejectedException or ExtractorBusyException;
+
+  [LoggerMessage(Level = LogLevel.Warning, Message = "The extractor is busy; source file {SourceFileId} waits {Delay} before it is tried again")]
+  private static partial void LogExtractorBusy(ILogger logger, Exception exception, Guid sourceFileId, TimeSpan delay);
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "Could not extract the metadata of source file {SourceFileId}; it is stored without metadata")]
   private static partial void LogMetadataExtractionFailed(ILogger logger, Exception exception, Guid sourceFileId);

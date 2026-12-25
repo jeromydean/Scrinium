@@ -1,6 +1,6 @@
 # ING-12: where ingestion time goes
 
-Measured 2026-12-25 for ISSUE-18, ING-12, ING-13 and STOR-6, on the dev machine (Windows, 32 logical processors; Podman VM with 32 processors and 16 GB). The harness was a throwaway project outside the repo running copies of `Scrinium.Core` and `Scrinium.Ingestion`, against its own Tika 4.3.0 and SeaweedFS 4.58 containers. **These are measurements of one machine, not targets.** A whole upload from start to finish was not timed.
+Measured 2026-12-25 for ISSUE-18, ING-12, ING-13 and STOR-6, on the dev machine (Windows, 32 logical processors; Podman VM with 32 processors and 16 GB). The harness was a throwaway project outside the repo running copies of `Scrinium.Core` and `Scrinium.Ingestion`, against its own Tika 4.3.0 and SeaweedFS 4.58 containers. **These are measurements of one machine, not targets.** Whole uploads were timed after the work was built (last section).
 
 ## Cutting pages
 
@@ -50,3 +50,27 @@ Generated 300 DPI pages, 50 dense lines with speckles, through the `ocr` preset:
 ## A full Tika
 
 With one fork and `pipes.maxWaitForClientMillis` = 500, three OCR requests at once gave one 200 and two **429** with `Retry-After: 1`. Tika's default is to wait 60,000 ms for a free fork before it answers 429. Its default number of forks is about half the cores, at most 4 (`max(1, min((cores - 2) / 2, 4))`), and its sizing rule is `numClients × 2 + 2 ≤ cores` ([Tika docs](https://tika.apache.org/docs/4.0.x/pipes/cpu-sizing.html)).
+
+## After building ISSUE-18, ING-12 and STOR-6
+
+Measured 2026-12-25 on the same machine.
+
+**Forks and memory.** Own Tika 4.3.0 container with `docker/tika/tika-config.json` and only `numClients` changed, as many requests at once as forks, a generated 300 DPI page with 50 dense lines and speckles. Time: two runs of 4 pages per fork, after a warm-up. Memory: the highest sum of the processes' resident memory during a separate run, so pages they share are counted more than once.
+
+| Forks | Time per page | Server | Largest fork | Largest Tesseract | All together |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 0.72 s, 0.71 s | 328 MB | 432 MB | 135 MB | 2,471 MB |
+| 8 | 0.44 s, 0.46 s | 403 MB | 420 MB | 135 MB | 4,603 MB |
+| 12 | 0.41 s, 0.38 s | 424 MB | 422 MB | 135 MB | 6,850 MB |
+
+**A whole upload.** A generated 24-page scan (33 MB, pages as above) through the API into the dev stack, one run each, times from the upload's timeline. "Before" is the new code with `Processing:Ocr:Concurrency` and `Processing:UploadConcurrency` at 1, which works like the old code; "after" is the defaults (4 and 16).
+
+| Stage | Before | After |
+|---|---:|---:|
+| Split | 4.3 s | 1.8 s |
+| Extract | 0.9 s | 0.6 s |
+| Ocr | 65.3 s | 19.9 s |
+| Attach | 0.2 s | 0.2 s |
+| **Upload to done** | **70.7 s** | **22.5 s** |
+
+That is 2.7 s a page before and 0.83 s after in the Ocr stage.

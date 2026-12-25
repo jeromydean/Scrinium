@@ -14,6 +14,13 @@ public sealed class OcrOptions
   public int MinTextLayerChars { get; set; } = DefaultMinTextLayerChars;
 
   /// <summary>
+  /// How many pages are read by OCR at once, across all jobs of the process (ING-12). At least 1. The default is the most
+  /// forks Tika starts by itself; raise it together with Tika's <c>pipes.numClients</c> (<c>docker/README.md</c>, "Sizing
+  /// the processing worker").
+  /// </summary>
+  public int Concurrency { get; set; } = 4;
+
+  /// <summary>
   /// How long the stage reads pages before it commits them and renews the job's lease, so a long scan never
   /// outlives its lease. <c>null</c> (the default) means a third of <see cref="ProcessingOptions.LeaseDuration"/>.
   /// </summary>

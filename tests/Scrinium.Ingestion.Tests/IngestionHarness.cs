@@ -108,7 +108,8 @@ public sealed class IngestionHarness : IDisposable
     IConversionInputPreparer? preparer = null,
     IPageTextExtractor? pageTextExtractor = null,
     IPageOcr? ocr = null,
-    OcrOptions? ocrOptions = null)
+    OcrOptions? ocrOptions = null,
+    OcrGate? ocrGate = null)
   {
     IOptions<ProcessingOptions> options = Options.Create(new ProcessingOptions { MaxAttempts = maxAttempts, Ocr = ocrOptions ?? new OcrOptions() });
     IDocumentSplitter pageSplitter = splitter ?? Splitter;
@@ -123,13 +124,30 @@ public sealed class IngestionHarness : IDisposable
       jobs,
       sourceFiles,
       new ConvertStage(Db, blobs, sourceFiles, jobs, preparer ?? new PassThroughConversionInputPreparer(), converter ?? Converter, Ids, options, NullLogger<ConvertStage>.Instance),
-      new SplitStage(Db, blobs, sourceFiles, jobs, pageSplitter, options),
-      new ExtractStage(Db, blobs, sourceFiles, jobs, extractor ?? new MockFileMetadataExtractor(), pageTextExtractor ?? PageTexts, options, NullLogger<ExtractStage>.Instance),
-      new OcrStage(Db, blobs, sourceFiles, jobs, ocr ?? Ocr, Straightener, pageSplitter, LayerWriter, Time, options, NullLogger<OcrStage>.Instance),
+      new SplitStage(Db, blobs, sourceFiles, jobs, pageSplitter, new RenditionUploadGate(options), options),
+      new ExtractStage(Db, blobs, sourceFiles, jobs, extractor ?? new MockFileMetadataExtractor(), pageTextExtractor ?? PageTexts, Time, options, NullLogger<ExtractStage>.Instance),
+      new OcrStage(Db, blobs, sourceFiles, jobs, ocr ?? Ocr, Straightener, pageSplitter, LayerWriter, ocrGate ?? new OcrGate(options), Time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(Db, sourceFiles, bundles, sheets, outbox, jobs, Ids, new FixedRequestOrigin(TestActors.System), Time, options),
       Time,
       options,
       PipelineLogger);
+  }
+
+  /// <summary>Makes the Split stage on its own, storing renditions through <paramref name="gate"/>.</summary>
+  public SplitStage CreateSplitStage(RenditionUploadGate gate) =>
+    new(Db, Storage, new SourceFileRepository(Db), Jobs, Splitter, gate, Options.Create(new ProcessingOptions()));
+
+  /// <summary>Makes the Ocr stage on its own, with the harness's fakes, its own job repository unless one is given, and <paramref name="gate"/>.</summary>
+  public OcrStage CreateOcrStage(OcrGate gate, IIngestionJobRepository? jobs = null, TimeProvider? time = null) =>
+    new(Db, Storage, new SourceFileRepository(Db), jobs ?? Jobs, Ocr, Straightener, Splitter, LayerWriter, gate, time ?? Time, Options.Create(new ProcessingOptions()), NullLogger<OcrStage>.Instance);
+
+  /// <summary>Uploads a scan (an image file) with <paramref name="pages"/> pages and claims its job.</summary>
+  public async Task<IngestionJob> ClaimScanAsync(int pages)
+  {
+    Splitter.Pages = pages;
+    await UploadAsync("scan.tif", contentType: ContentTypes.Tiff);
+    return await Jobs.ClaimAsync(Worker, TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken)
+      ?? throw new InvalidOperationException("No job to claim.");
   }
 
   /// <summary>Uploads a file; different content per call by default, so uploads are not de-duplicated by accident.</summary>

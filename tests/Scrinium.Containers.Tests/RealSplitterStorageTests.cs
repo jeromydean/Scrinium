@@ -10,6 +10,7 @@ using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Extraction.Tika;
 using Scrinium.Infrastructure.Ids;
 using Scrinium.Infrastructure.Persistence;
 using Scrinium.Infrastructure.Persistence.Repositories;
@@ -31,12 +32,14 @@ public sealed class RealSplitterStorageTests
 
   private readonly PostgresFixture _postgres;
   private readonly SeaweedFsFixture _seaweedFs;
+  private readonly TikaFixture _tika;
   private readonly FakeTimeProvider _time = new(Now);
 
-  public RealSplitterStorageTests(PostgresFixture postgres, SeaweedFsFixture seaweedFs)
+  public RealSplitterStorageTests(PostgresFixture postgres, SeaweedFsFixture seaweedFs, TikaFixture tika)
   {
     _postgres = postgres;
     _seaweedFs = seaweedFs;
+    _tika = tika;
   }
 
   [ContainerFact]
@@ -83,6 +86,44 @@ public sealed class RealSplitterStorageTests
     }
   }
 
+  [ContainerFact]
+  public async Task ProcessNextAsync_ScanReadFourPagesAtOnce_StoresTheSameTextsAsOneAtATime()
+  {
+    // ING-12: only pages overlap, so the real OCR, render processes and text layer give the same result.
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
+    S3StorageService storage = await _seaweedFs.StorageAsync(ct);
+    string[] numbers = ["one", "two", "three", "four", "five", "six"];
+    byte[] scan = SyntheticScans.Document(numbers.Select(n => (IReadOnlyList<string>)[$"Synthetic scan, page {n} of six", "The quarterly maintenance report lists seven pumps"]).ToList());
+
+    List<string> oneAtATime = await ReadScanAsync(database, storage, scan, 1, ct);
+    // A comment after the end makes it another file, so it isn't taken for the first one.
+    List<string> fourAtOnce = await ReadScanAsync(database, storage, [.. scan, .. "\n% again"u8], 4, ct);
+
+    Assert.Equal(numbers.Length, oneAtATime.Count);
+    Assert.All(numbers, (number, index) => Assert.Contains("page " + number, oneAtATime[index], StringComparison.OrdinalIgnoreCase));
+    Assert.Equal(oneAtATime, fourAtOnce);
+  }
+
+  private async Task<List<string>> ReadScanAsync(PostgresTestDatabase database, IStorageService storage, byte[] scan, int ocrConcurrency, CancellationToken ct)
+  {
+    Identity bundleId = await UploadAsync(database, storage, scan, ct);
+    using (HttpClient client = new() { BaseAddress = await _tika.BaseUrlAsync(ct) })
+    {
+      TikaOcr ocr = new(client, TimeProvider.System, NullLogger<TikaOcr>.Instance);
+      await ProcessAllAsync(database, storage, ct, ocr, ocrConcurrency);
+    }
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      IngestionJob job = await context.IngestionJobs.AsNoTracking().SingleAsync(j => j.BundleId == bundleId, ct);
+      Assert.Equal(IngestionStage.Done, job.Stage);
+      List<PageText> texts = await context.PageTexts.AsNoTracking().Where(t => t.SourceFileId == job.SourceFileId).OrderBy(t => t.SourceIndex).ToListAsync(ct);
+      Assert.All(texts, t => Assert.Equal(PageTextSource.Ocr, t.Source));
+      return texts.Select(t => t.Text).ToList();
+    }
+  }
+
   private async Task<Identity> UploadAsync(PostgresTestDatabase database, IStorageService storage, byte[] pdf, CancellationToken ct)
   {
     await using (ScriniumDbContext context = database.CreateContext())
@@ -109,13 +150,13 @@ public sealed class RealSplitterStorageTests
     }
   }
 
-  private async Task ProcessAllAsync(PostgresTestDatabase database, IStorageService storage, CancellationToken ct)
+  private async Task ProcessAllAsync(PostgresTestDatabase database, IStorageService storage, CancellationToken ct, IPageOcr? ocr = null, int ocrConcurrency = 4)
   {
     while (true)
     {
       await using (ScriniumDbContext context = database.CreateContext())
       {
-        if (!await CreatePipeline(context, storage).ProcessNextAsync("worker", ct))
+        if (!await CreatePipeline(context, storage, ocr ?? NoOcrText(), ocrConcurrency).ProcessNextAsync("worker", ct))
         {
           return;
         }
@@ -123,10 +164,10 @@ public sealed class RealSplitterStorageTests
     }
   }
 
-  private IngestionPipeline CreatePipeline(ScriniumDbContext context, IStorageService storage)
+  private IngestionPipeline CreatePipeline(ScriniumDbContext context, IStorageService storage, IPageOcr ocr, int ocrConcurrency)
   {
     UuidV7IdGenerator ids = new(_time);
-    IOptions<ProcessingOptions> options = Options.Create(new ProcessingOptions());
+    IOptions<ProcessingOptions> options = Options.Create(new ProcessingOptions { Ocr = new OcrOptions { Concurrency = ocrConcurrency } });
     SourceFileRepository sourceFiles = new(context);
     BundleRepository bundles = new(context);
     SheetRepository sheets = new(context);
@@ -144,11 +185,11 @@ public sealed class RealSplitterStorageTests
       sourceFiles,
       // Only PDF and images are uploaded here: nothing reaches the converter.
       new ConvertStage(context, storage, sourceFiles, jobs, new PassThroughConversionInputPreparer(), new Mock<IDocumentConverter>(MockBehavior.Strict).Object, ids, options, NullLogger<ConvertStage>.Instance),
-      new SplitStage(context, storage, sourceFiles, jobs, splitter, options),
+      new SplitStage(context, storage, sourceFiles, jobs, splitter, new RenditionUploadGate(options), options),
       // Page texts come from Tika, which TikaExtractionTests covers; here they are left out.
-      new ExtractStage(context, storage, sourceFiles, jobs, new MockFileMetadataExtractor(), NoPageTexts(), options, NullLogger<ExtractStage>.Instance),
-      // OCR comes from Tika, which TikaOcrTests covers; here it reads nothing.
-      new OcrStage(context, storage, sourceFiles, jobs, NoOcrText(), splitter, splitter, new OcrTextLayerWriter(), _time, options, NullLogger<OcrStage>.Instance),
+      new ExtractStage(context, storage, sourceFiles, jobs, new MockFileMetadataExtractor(), NoPageTexts(), _time, options, NullLogger<ExtractStage>.Instance),
+      // OCR comes from Tika, which TikaOcrTests covers; here it reads nothing unless the test is about reading pages.
+      new OcrStage(context, storage, sourceFiles, jobs, ocr, splitter, splitter, new OcrTextLayerWriter(), new OcrGate(options), _time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, new FixedRequestOrigin(TestActors.System), _time, options),
       _time,
       options,

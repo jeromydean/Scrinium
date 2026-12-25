@@ -3,7 +3,8 @@
     "endpoints": ["meta", "tika", "version"]
   },
   "pipes": {
-    "forkedJvmArgs": ["-Xmx1g"]
+    "forkedJvmArgs": ["-Xmx1g"],
+    "maxWaitForClientMillis": 20000
   },
   "parse-context": {
     "timeout-limits": {

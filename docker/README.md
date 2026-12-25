@@ -182,10 +182,12 @@ Settings (section `Processing`):
 
 | Setting | Default | What it does |
 |---|---|---|
-| `Processing:Concurrency` | `1` | Jobs one processing worker runs at the same time. |
+| `Processing:Concurrency` | `2` | Jobs one processing worker runs at the same time. With 2, a small upload doesn't wait behind a long scan. |
+| `Processing:Ocr:Concurrency` | `4` | Pages read by OCR at the same time, across all jobs of the worker (ING-12). At least 1, or the worker doesn't start. See "Sizing the processing worker". |
+| `Processing:UploadConcurrency` | `16` | Thumbnails and page PDFs stored at the same time, across all jobs of the worker (STOR-6). At least 1, or the worker doesn't start. |
 | `Processing:LeaseDuration` | `00:10:00` | How long a claim is held. A worker that dies leaves its jobs until the lease runs out; then another takes them. |
 | `Processing:PollInterval` | `00:00:05` | Longest wait between claims when no notification arrives. |
-| `Processing:MaxAttempts` | `5` | Attempts before a job is `Failed`. |
+| `Processing:MaxAttempts` | `5` | Attempts before a job is `Failed`. Waiting for a busy Tika uses none (ISSUE-18). |
 
 Calls to OpenSearch from the API, the Worker and the processing worker are retried 3 times with backoff on network errors, timeouts and 5xx (ARCH-3c), with a per-attempt and per-call timeout (10 s / 30 s). Change them under `Http:Resilience:Search`, e.g. `Http__Resilience__Search__AttemptTimeout__Timeout=00:00:20`. Blob storage uses the AWS SDK's own retries: `Storage:S3:MaxRetries` (3) and `Storage:S3:AttemptTimeout` (`00:01:00`, per attempt; there is no whole-call timeout).
 
@@ -194,6 +196,26 @@ Several processing workers can run against the same database. See the queue with
 ```powershell
 podman exec scrinium-postgres psql -U scrinium -d scrinium -c "select * from ingestion_queue"
 ```
+
+### Sizing the processing worker
+
+How fast scans are read depends on Tika's **forks**, the child processes that parse files and run Tesseract. Nothing is sized to the hardware automatically; set these together:
+
+1. **Forks:** `pipes.numClients` in the Tika config. Tika's own rule is `numClients × 2 + 2 ≤ cores`. Unset, as in the dev stack, Tika takes about half the cores but at most 4, so a bigger server gains nothing until it is set.
+2. **Memory:** each fork needs its Java heap (`pipes.forkedJvmArgs`, at most 1 GB here) plus one Tesseract process. Measured with dense 300 DPI pages: up to 430 MB per fork, 135 MB per Tesseract and 330–420 MB for the server. Plan for the full heap: a big PDF can fill it.
+3. **Pages at once:** `Processing:Ocr:Concurrency` × the number of processing workers ≈ `numClients`. More only makes pages wait; a full Tika slows uploads down but loses no text (ISSUE-18). Fewer leaves forks idle. Extract uses the same forks, so a fork or two more than pages keeps text PDFs moving while scans are read.
+4. **Jobs at once:** `Processing:Concurrency`. It doesn't make OCR faster, because all jobs share the page limit; it lets small uploads pass a long scan. Each job can hold a source file and a render child process in memory. With as many long scans as slots, other uploads still wait (ING-7).
+5. **A shared server:** give the Tika container CPU and memory limits (`--cpus`, `--memory`), or OCR takes the cores that PostgreSQL and OpenSearch need.
+
+Measured on the dev machine (32 logical processors, Podman VM with 16 GB; `docs/benchmarks/ING-12.md`), with as many pages at once as forks:
+
+| Forks | Time per page | Peak memory of Tika, all processes |
+|---:|---:|---:|
+| 4 | 0.71–0.72 s | 2.5 GB |
+| 8 | 0.44–0.46 s | 4.6 GB |
+| 12 | 0.38–0.41 s | 6.9 GB |
+
+These are examples from one machine, not targets, and the gain gets smaller with every fork. More than 12 forks, dedicated Linux servers and several workers sharing one Tika are untested: measure there.
 
 ## Gotenberg (document conversion)
 
@@ -216,12 +238,13 @@ What Gotenberg answers for each kind of file (measured, not guessed) is in `docs
 
 The `-full` image carries Tesseract 5.5.0 and the `deu eng fra ita jpn osd spa` language packs. Tika 4.x reads no per-request headers for OCR or attachments (the 3.x `X-Tika-OCRskipOcr` and `X-Tika-Skip-Embedded` are ignored), so the server config turns OCR off and skips attachments for every request, and turns OCR on only in the named preset `ocr` (ING-3). The processing worker's `TikaOcr` calls `PUT tika/preset/ocr/xml` with one page as a one-page PDF and gets that page's OCR words as hOCR inside the XHTML (word boxes, lines, confidences; VIEW-2), from which it builds the page text and the invisible text layer; a client can pick the preset by name but can't send parser settings (`allowPerRequestConfig` is off, so `/tika/config/*` answers 403). Try it with `curl -T page.pdf -H "Content-Type: application/pdf" -H "Accept: text/xml" http://localhost:9998/tika/preset/ocr/xml`.
 
-Settings are in `docker/tika/tika-config.json` (Tika 4.x reads only JSON), mounted read-only at `/tika-config.json` (the container tests copy in the same file; `TikaConfigTests` checks its values):
+Settings are in `docker/tika/tika-config.json` (Tika 4.x reads only JSON), mounted read-only at `/tika-config.json` (the container tests copy in the same file; `TikaConfigTests` checks its values). Tika reads them only when it starts, so after a change run `podman restart scrinium-tika`:
 
 | Setting | Why |
 |---|---|
 | `parse-context.timeout-limits.totalTaskTimeoutMillis` 60000 | Tika stops a parse after 60 s and answers 503. It parses in forked child processes, so a hang or an out-of-memory restarts a child, not the server. The client's timeout (`Http:Resilience:Extraction`, 90 s) is longer, so Tika gives up first. |
-| `pipes.forkedJvmArgs` `-Xmx1g` | Each child's heap. Tika 4.x starts several children (4 on the 32-core dev machine, sized by core count), so allow about 1 GB per child plus the server. |
+| `pipes.forkedJvmArgs` `-Xmx1g` | Each child's heap. Tika 4.x starts several children (4 on the 32-core dev machine, sized by core count), so allow about 1 GB per child plus the server. `pipes.numClients` sets their number ("Sizing the processing worker"). |
+| `pipes.maxWaitForClientMillis` 20000 | How long a request waits for a free child before Tika answers 429 (Tika's default: 60 s). 20 s of waiting and 60 s of parsing fit in the client's 90 s, so a page that waited doesn't time out while Tika still reads it (ISSUE-18). |
 | `parse-context.text-recognizers.enabled` `false` | No OCR on `meta` and `tika/xml`: a text PDF never waits for Tesseract. |
 | `parse-context.skip-embedded-document-selector` | Attachments in a file add no text, pages or metadata. |
 | `server.endpoints` `meta`, `tika`, `version` | Only the routes the processing worker calls, plus `/version` for the health check. Every other route answers 404. The preset routes (`tika/preset/<name>/…`) belong to `tika`; an unknown preset is a 404. |
@@ -302,7 +325,7 @@ It needs the stack, the API and the Worker; `-Duration 2m`, `-Rate 300` and `-Pa
 - **Output.** A line every 100 documents and every 30 s (`uploaded 400/1000, ready 200, failed 0, in flight 200, 81 docs/min (242 pages/min), ETA 0:09`), then a summary such as `Uploaded 1000, Ready 1000, Failed 0, Bundles 774, indexed 774, 3254 pages in 0:11:20`. At the end it checks that a search for `scriniumsample` counts every bundle. Exit 0 means all loaded and indexed; 1 means a failed upload or job, an index mismatch, no progress for 10 minutes, or sample documents without progress; 2 means bad arguments.
 - **Scale.** 1,000 documents are about 3,250 pages and 10 MB and take about 11 minutes with one processing slot (`docs/benchmarks/TEST-5.md`). 100,000 would be about 325,000 pages and 1 GB and, at the same rate, about 19 hours; more processing slots or workers shorten it.
 - **Fast demo set.** `-Fast` makes every background document (101 and up) a one-page PDF with a text layer, the quickest upload to process: no conversion (Gotenberg), no OCR, one page to split and extract. The 100 core documents and their search targets stay as designed. A fast set is its own set: progress or an export made without `-Fast` (or with it) is refused the other way until `-Force`. It can't be combined with `-ScanShare`. With millions of documents the Keycloak session limit below applies; rerun the same command to resume.
-- **Loading 100,000 documents.** The processing worker runs one job at a time unless told otherwise, and the seed script doesn't start it, so set its slots where you start it: `$env:Processing__Concurrency = 16; dotnet run --project src\Scrinium.Processing`. Then run `.\docker\seed-sample-data.ps1 -Count 100000 -Fast -Uploads 8`. Measured with 2,000 documents: about 1,500 a minute, so roughly 70 minutes for 100,000 if the rate holds (`docs/benchmarks/TEST-5.md`).
+- **Loading 100,000 documents.** The processing worker runs two jobs at a time unless told otherwise, and the seed script doesn't start it, so set its slots where you start it: `$env:Processing__Concurrency = 16; dotnet run --project src\Scrinium.Processing`. Then run `.\docker\seed-sample-data.ps1 -Count 100000 -Fast -Uploads 8`. Measured with 2,000 documents: about 1,500 a minute, so roughly 70 minutes for 100,000 if the rate holds (`docs/benchmarks/TEST-5.md`).
 - **Tokens.** The script gets both users' tokens and refresh tokens from Keycloak and passes them through environment variables only; the generator renews them before they expire. Keycloak's dev realm ends a session after 10 hours, so a longer run stops with a token error; run the same command again to resume with new tokens.
 
 ## Linux VM

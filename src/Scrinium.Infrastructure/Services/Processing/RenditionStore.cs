@@ -10,17 +10,21 @@ internal static class RenditionStore
   /// <summary>
   /// Stores each page's renditions of the given kinds; a kind the splitter did not render is skipped.
   /// A rendition already stored under the same key is overwritten, so a retry is harmless.
+  /// Several are stored at once, each in a slot of <paramref name="gate"/> (STOR-6), and a file is opened only in its slot.
+  /// The first failure cancels the rest and is thrown once none is running any more.
   /// </summary>
-  public static async Task PutAsync(IStorageService storage, Identity sourceFileId, IEnumerable<PageRenditions> pages, IEnumerable<RenditionKind> kinds, CancellationToken ct)
+  public static Task PutAsync(IStorageService storage, RenditionUploadGate gate, Identity sourceFileId, IEnumerable<PageRenditions> pages, IEnumerable<RenditionKind> kinds, CancellationToken ct)
   {
     List<RenditionKind> wanted = kinds.ToList();
-    foreach (PageRenditions page in pages)
+    IEnumerable<(PageRenditions Page, RenditionKind Kind)> files = pages.SelectMany(page => wanted.Select(kind => (page, kind)));
+    ParallelOptions options = new() { MaxDegreeOfParallelism = gate.Limit, CancellationToken = ct };
+    return Parallel.ForEachAsync(files, options, async (file, token) =>
     {
-      foreach (RenditionKind kind in wanted)
+      using (await gate.EnterAsync(token))
       {
-        await PutAsync(storage, sourceFileId, page, kind, ct);
+        await PutAsync(storage, sourceFileId, file.Page, file.Kind, token);
       }
-    }
+    });
   }
 
   /// <summary>Stores one rendition of a page, unless the splitter did not render that kind.</summary>

@@ -251,7 +251,7 @@ public sealed class TikaExtractionTests
     using (HttpClient client = new() { BaseAddress = await _tika.BaseUrlAsync(ct) })
     using (MemoryStream input = new(pdf))
     {
-      TikaExtractor extractor = new(client, NullLogger<TikaExtractor>.Instance);
+      TikaExtractor extractor = new(client, TimeProvider.System, NullLogger<TikaExtractor>.Instance);
       return await extractor.ExtractPageTextsAsync(input, ct);
     }
   }
@@ -261,7 +261,7 @@ public sealed class TikaExtractionTests
     using (HttpClient client = new() { BaseAddress = await _tika.BaseUrlAsync(ct) })
     using (MemoryStream input = new(file))
     {
-      TikaExtractor extractor = new(client, NullLogger<TikaExtractor>.Instance);
+      TikaExtractor extractor = new(client, TimeProvider.System, NullLogger<TikaExtractor>.Instance);
       return await extractor.ExtractAsync(input, "synthetic.bin", contentType, ct);
     }
   }

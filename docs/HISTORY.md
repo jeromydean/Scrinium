@@ -2,6 +2,14 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-25: ISSUE-18, ING-12 and STOR-6 a busy Tika loses no text, parallel OCR and rendition uploads
+
+Specs `docs/tasks/ISSUE-18.md`, `ING-12.md` and `STOR-6.md`, built together; measurements `docs/benchmarks/ING-12.md`. Passed the full Definition of done, container tests included. A 24-page scan went through the dev stack in 22.5 s instead of 70.7 s. The UI live check was not run, because nothing in the UI changed. No reset needed, but Tika must be restarted once to read its new setting (`podman restart scrinium-tika`).
+
+- [x] **ISSUE-18** ([spec](tasks/ISSUE-18.md)) A 429 from Tika means "full", not "can't be read": `TikaRequest` asks again after `Retry-After` for up to 45 s, then throws `ExtractorBusyException`, and Extract or Ocr gives the job back for 30 s without using an attempt. An open circuit breaker is retried like an unreachable Tika, and these 429s no longer open it. Tika answers 429 after 20 s (`pipes.maxWaitForClientMillis`), so waiting and parsing fit in the client's 90 s.
+- [x] **ING-12** ([spec](tasks/ING-12.md)) `OcrStage` reads up to `Processing:Ocr:Concurrency` pages at once (default 4), a limit all jobs of a worker share (`OcrGate`). The lease is renewed even while no page finishes. When a page fails, the pages already read are committed first, so a retry reads only the rest; before, the uncommitted batch was lost. When one page is busy and another fails, the failure counts. `Processing:Concurrency` is now 2 (decided by the user), so a small upload doesn't wait behind one long scan. Sizing guide in `docker/README.md`. ING-7 keeps the page cap and fairness between long scans.
+- [x] **STOR-6** ([spec](tasks/STOR-6.md)) The Split stage stores thumbnails and page PDFs up to `Processing:UploadConcurrency` at once (default 16), also shared by all jobs (`RenditionUploadGate`). The first failure cancels the rest. A value below 1 in either limit stops the worker at startup with a message naming the setting.
+
 ## 2026-12-25: UI-44 filters as an overlay from the top, no Search tab
 
 Spec `docs/tasks/UI-44.md`. Passed the Definition of done; no container tests, because nothing on the server changed. The UI live check passed all 32 checks, which also covers UI-43's extended `search-screen`, and the agent looked at the screenshots of the filters. The user tried the app, also maximized on a second screen. The real-window checks and Linux were not run.

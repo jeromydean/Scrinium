@@ -1,6 +1,6 @@
 # ISSUE-18: A busy Tika must never cost a page its text
 
-**PLAN item:** Backlog §3, ISSUE-18. **Status:** draft, written 2026-12-25, waiting for the user's review. Measurements: `docs/benchmarks/ING-12.md`. Do this before ING-12.
+**PLAN item:** Backlog §3, ISSUE-18. **Status:** built 2026-12-25. Measurements: `docs/benchmarks/ING-12.md`. Do this before ING-12.
 
 **Goal:** When Tika is full or briefly unavailable, uploads wait and then continue. No metadata, text layer or OCR text is given up because Tika was busy.
 
@@ -14,7 +14,7 @@
 
 Found by reading the code and by measuring Tika's answers; no lost text has been seen in the dev stack.
 
-## Decisions (proposed; the user reviews them)
+## Decisions
 
 1. **Busy is not a failure.** Waiting for Tika uses up none of the job's attempts.
 2. **Wait briefly, then release the job.** The client sends the request again after `Retry-After` for up to 45 s. If Tika is still full, the stage gives the job back for 30 s (`StageOutcome.Deferred`), as Attach does when it waits for another upload.

@@ -301,10 +301,10 @@ public sealed class DocumentIngestionTests
       sourceFiles,
       // Only PDF and images are uploaded here: nothing reaches the converter.
       new ConvertStage(context, _storage, sourceFiles, jobs, new PassThroughConversionInputPreparer(), new Mock<IDocumentConverter>(MockBehavior.Strict).Object, ids, options, NullLogger<ConvertStage>.Instance),
-      new SplitStage(context, _storage, sourceFiles, jobs, new TwoPageSplitter(), options),
-      new ExtractStage(context, _storage, sourceFiles, jobs, new MockFileMetadataExtractor(), new TwoPageTextExtractor(), options, NullLogger<ExtractStage>.Instance),
+      new SplitStage(context, _storage, sourceFiles, jobs, new TwoPageSplitter(), new RenditionUploadGate(options), options),
+      new ExtractStage(context, _storage, sourceFiles, jobs, new MockFileMetadataExtractor(), new TwoPageTextExtractor(), _time, options, NullLogger<ExtractStage>.Instance),
       // OCR is TikaOcrTests' job; here it reads nothing, so a sparse text layer is kept.
-      new OcrStage(context, _storage, sourceFiles, jobs, NoOcrText(), new Mock<IPageStraightener>().Object, new TwoPageSplitter(), new OcrTextLayerWriter(), _time, options, NullLogger<OcrStage>.Instance),
+      new OcrStage(context, _storage, sourceFiles, jobs, NoOcrText(), new Mock<IPageStraightener>().Object, new TwoPageSplitter(), new OcrTextLayerWriter(), new OcrGate(options), _time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, new FixedRequestOrigin(TestActors.System), _time, options),
       _time,
       options,

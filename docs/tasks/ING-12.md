@@ -1,12 +1,12 @@
 # ING-12: Read several pages by OCR at once
 
-**PLAN item:** Backlog §3, ING-12 *(blocked by: ISSUE-18)*. **Status:** draft, written 2026-12-25, waiting for the user's review. Measurements: `docs/benchmarks/ING-12.md`.
+**PLAN item:** Backlog §3, ING-12. **Status:** built 2026-12-25. The user chose `Processing:Concurrency` 2 (the review question). Measurements: `docs/benchmarks/ING-12.md`.
 
 **Goal:** A scan is read as fast as the Tika server allows, on any hardware, by changing settings and not code. A long scan no longer blocks every other upload.
 
 **What exists:** `OcrStage` sends one page, waits, then sends the next, although Tika runs up to 4 forks. On the dev machine 4 at once took 0.7–0.8 s a page instead of 2.4–3.4 s. `Processing:Concurrency` is 1, so one long scan also holds up the whole worker (ING-7).
 
-## Decisions (proposed; the user reviews them)
+## Decisions
 
 1. **Nothing sized to the hardware is hardcoded.** New setting `Processing:Ocr:Concurrency`, default **4** (Tika's own default limit), at least 1.
 2. **The limit is per worker process, shared by all its jobs,** so more job slots don't multiply the load on Tika. Several workers add up; a full Tika then slows them down but loses nothing (ISSUE-18).

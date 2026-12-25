@@ -12,7 +12,7 @@ namespace Scrinium.Infrastructure.Services.Processing;
 /// The <see cref="IngestionStage.Split"/> stage: finds the pages of the job's file (for an original that
 /// needs conversion, of its PDF conversion: <see cref="PagesFile"/>) and stores each
 /// page's thumbnail and page PDF (<see cref="RenderRequest.AtUpload"/>, under keys from
-/// <see cref="RenditionKeys"/>, so a retry overwrites them). Previews are not rendered here but when
+/// <see cref="RenditionKeys"/>, so a retry overwrites them), several at once (<see cref="RenditionUploadGate"/>, STOR-6). Previews are not rendered here but when
 /// someone asks for one (D18, RENDER-1). Page texts are read by <see cref="ExtractStage"/> (ING-5). The page
 /// count and the move to the next stage commit together.
 /// </summary>
@@ -26,6 +26,7 @@ public sealed class SplitStage
   private readonly ISourceFileRepository _sourceFiles;
   private readonly IIngestionJobRepository _jobs;
   private readonly IDocumentSplitter _splitter;
+  private readonly RenditionUploadGate _uploadGate;
   private readonly ProcessingOptions _options;
 
   /// <summary>Creates the stage.</summary>
@@ -36,6 +37,7 @@ public sealed class SplitStage
     ISourceFileRepository sourceFiles,
     IIngestionJobRepository jobs,
     IDocumentSplitter splitter,
+    RenditionUploadGate uploadGate,
     IOptions<ProcessingOptions> options)
   {
     ArgumentNullException.ThrowIfNull(dbContext);
@@ -43,12 +45,14 @@ public sealed class SplitStage
     ArgumentNullException.ThrowIfNull(sourceFiles);
     ArgumentNullException.ThrowIfNull(jobs);
     ArgumentNullException.ThrowIfNull(splitter);
+    ArgumentNullException.ThrowIfNull(uploadGate);
     ArgumentNullException.ThrowIfNull(options);
     _dbContext = dbContext;
     _storage = storage;
     _sourceFiles = sourceFiles;
     _jobs = jobs;
     _splitter = splitter;
+    _uploadGate = uploadGate;
     _options = options.Value;
   }
 
@@ -76,7 +80,7 @@ public sealed class SplitStage
 
       // No OCR text layer here: a file being split has no OCR words yet (the Ocr stage runs after Split, and a job that
       // reuses a file never splits it again). Renditions rendered later go through OcrLayeredPages (VIEW-2).
-      await RenditionStore.PutAsync(_storage, file.Id, rendered.Pages, RenderRequest.AtUpload.Kinds, ct);
+      await RenditionStore.PutAsync(_storage, _uploadGate, file.Id, rendered.Pages, RenderRequest.AtUpload.Kinds, ct);
     }
 
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))

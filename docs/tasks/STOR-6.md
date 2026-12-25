@@ -1,12 +1,12 @@
 # STOR-6: Store a file's renditions in parallel
 
-**PLAN item:** Backlog §2, STOR-6. **Status:** draft, written 2026-12-25, waiting for the user's review. Measurements: `docs/benchmarks/ING-12.md`.
+**PLAN item:** Backlog §2, STOR-6. **Status:** built 2026-12-25. Measurements: `docs/benchmarks/ING-12.md`.
 
 **Goal:** The Split stage stores thumbnails and page PDFs several at a time, with a configurable limit.
 
 **What exists:** `RenditionStore.PutAsync` stores two files per page, one after another. A 128-page PDF took 17.5 s that way on the dev machine and 1.2 s with 16 at once. Most of that delay comes from Podman's networking on Windows, so a Linux server gains less; remote storage gains more.
 
-## Decisions (proposed; the user reviews them)
+## Decisions
 
 1. **New setting `Processing:UploadConcurrency`**, default **16**, at least 1.
 2. **The limit is per worker process, shared by all its jobs,** like ING-12's OCR limit.

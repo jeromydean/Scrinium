@@ -1,5 +1,7 @@
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Polly.CircuitBreaker;
 using Scrinium.Core.Ingestion;
 using Scrinium.Infrastructure.Extraction.Tika;
 
@@ -56,6 +58,7 @@ public sealed class TikaOcrTests : IDisposable
     """;
 
   private readonly FakeTika _tika = new();
+  private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero));
 
   public void Dispose() => _tika.Dispose();
 
@@ -237,14 +240,123 @@ public sealed class TikaOcrTests : IDisposable
   }
 
   [Fact]
+  public async Task RecognizeAsync_BusyThenOk_SendsTheSameBodyAgainAndReturnsThePage()
+  {
+    _tika.Next(HttpStatusCode.TooManyRequests, retryAfter: "3");
+    _tika.Answer(HttpStatusCode.OK, OnePageXml);
+    using (MemoryStream input = new([9, 9, .. Page]))
+    {
+      // Sent from where the caller left the stream, both times.
+      input.Position = 2;
+      Task<OcrPage?> call = CreateOcr().RecognizeAsync(input, TestContext.Current.CancellationToken);
+      Assert.False(call.IsCompleted, "It waits before it asks again.");
+
+      _time.Advance(TimeSpan.FromSeconds(3));
+
+      Assert.NotNull(await call);
+    }
+
+    Assert.Equal([Page, Page], _tika.Requests.Select(r => r.Body));
+    Assert.All(_tika.Requests, r => Assert.True(r.RetryDisabled, "The resilience handler must not add retries of its own."));
+  }
+
+  [Fact]
+  public async Task RecognizeAsync_BusyUntilTheLimit_ThrowsExtractorBusy()
+  {
+    _tika.Answer(HttpStatusCode.TooManyRequests, string.Empty);
+    using (MemoryStream input = new(Page))
+    {
+      Task<OcrPage?> call = CreateOcr().RecognizeAsync(input, TestContext.Current.CancellationToken);
+      for (int second = 0; second < 45; second++)
+      {
+        Assert.False(call.IsCompleted, $"It gave up after {second} s.");
+        _time.Advance(TimeSpan.FromSeconds(1));
+      }
+
+      await Assert.ThrowsAsync<ExtractorBusyException>(() => call);
+    }
+
+    // At 0 s, then once a second up to 45 s.
+    Assert.Equal(46, _tika.Requests.Count);
+  }
+
+  [Fact]
+  public async Task RecognizeAsync_CircuitOpen_ThrowsHttpRequestExceptionWithTheCause()
+  {
+    BrokenCircuitException open = new("open");
+    _tika.Fail(open);
+    using (MemoryStream input = new(Page))
+    {
+      HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() => CreateOcr().RecognizeAsync(input, TestContext.Current.CancellationToken));
+
+      Assert.Same(open, ex.InnerException);
+      Assert.Null(ex.StatusCode);
+    }
+  }
+
+  [Theory]
+  [InlineData("7", 7)]
+  [InlineData("Fri, 25 Dec 2026 12:00:05 GMT", 5)] // As a date.
+  [InlineData(null, 1)]
+  [InlineData("soon", 1)]
+  [InlineData("0", 1)]
+  [InlineData("Fri, 25 Dec 2026 11:59:00 GMT", 1)] // Already over.
+  [InlineData("600", 15)] // Never longer than 15 s at once.
+  public async Task RecognizeAsync_Busy_WaitsAsRetryAfterSays(string? retryAfter, int expectedSeconds)
+  {
+    _tika.Next(HttpStatusCode.TooManyRequests, retryAfter: retryAfter);
+    _tika.Answer(HttpStatusCode.OK, OnePageXml);
+    using (MemoryStream input = new(Page))
+    {
+      Task<OcrPage?> call = CreateOcr().RecognizeAsync(input, TestContext.Current.CancellationToken);
+
+      _time.Advance(TimeSpan.FromSeconds(expectedSeconds) - TimeSpan.FromMilliseconds(1));
+      Assert.Single(_tika.Requests);
+      _time.Advance(TimeSpan.FromMilliseconds(1));
+
+      Assert.NotNull(await call);
+      Assert.Equal(2, _tika.Requests.Count);
+    }
+  }
+
+  [Fact]
+  public async Task RecognizeAsync_CancelledWhileBusy_Stops()
+  {
+    _tika.Answer(HttpStatusCode.TooManyRequests, string.Empty);
+    using (CancellationTokenSource stop = new())
+    using (MemoryStream input = new(Page))
+    {
+      Task<OcrPage?> call = CreateOcr().RecognizeAsync(input, stop.Token);
+      await stop.CancelAsync();
+
+      await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+    }
+
+    Assert.Single(_tika.Requests);
+  }
+
+  [Fact]
+  public async Task RecognizeAsync_StreamThatCannotSeek_ThrowsArgument()
+  {
+    using (MemoryStream compressed = new())
+    using (System.IO.Compression.DeflateStream input = new(compressed, System.IO.Compression.CompressionMode.Decompress))
+    {
+      await Assert.ThrowsAsync<ArgumentException>(() => CreateOcr().RecognizeAsync(input, TestContext.Current.CancellationToken));
+    }
+
+    Assert.Empty(_tika.Requests);
+  }
+
+  [Fact]
   public void Constructor_NullArguments_Throw()
   {
     using (HttpClient client = _tika.CreateClient())
     {
-      Assert.Throws<ArgumentNullException>(() => new TikaOcr(null!, NullLogger<TikaOcr>.Instance)); // Null is the case under test.
-      Assert.Throws<ArgumentNullException>(() => new TikaOcr(client, null!)); // Null is the case under test.
+      Assert.Throws<ArgumentNullException>(() => new TikaOcr(null!, _time, NullLogger<TikaOcr>.Instance)); // Null is the case under test.
+      Assert.Throws<ArgumentNullException>(() => new TikaOcr(client, null!, NullLogger<TikaOcr>.Instance)); // Null is the case under test.
+      Assert.Throws<ArgumentNullException>(() => new TikaOcr(client, _time, null!)); // Null is the case under test.
     }
   }
 
-  private TikaOcr CreateOcr() => new(_tika.CreateClient(), NullLogger<TikaOcr>.Instance);
+  private TikaOcr CreateOcr() => new(_tika.CreateClient(), _time, NullLogger<TikaOcr>.Instance);
 }

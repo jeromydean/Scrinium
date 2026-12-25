@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Headers;
+using DotNet.Testcontainers.Containers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Scrinium.Core.Ingestion;
 using Scrinium.Infrastructure.Extraction.Tika;
@@ -96,6 +99,40 @@ public sealed class TikaOcrTests
     string? text = await RecognizeAsync(pdf, ct);
 
     AssertHasWords(["synthetic", "layerword"], text);
+  }
+
+  [ContainerFact]
+  public async Task RecognizeAsync_FourAtOnceOnAFullTika_AllReturnTheirText()
+  {
+    // ISSUE-18: with one fork and a short wait Tika answers 429 to the others; the client asks again until each is read.
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    byte[] page = SyntheticScans.Page(EnglishLines);
+    await using (IContainer container = await TikaFixture.StartAsync(TikaFixture.ConfigWithOneFork(TimeSpan.FromMilliseconds(500)), ct))
+    {
+      Uri tika = TikaFixture.UrlOf(container);
+      using (HttpClient client = new() { BaseAddress = tika })
+      {
+        // Plain requests first, so the test fails if this Tika is never full.
+        HttpStatusCode[] answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => SendPlainAsync(client, page, ct)));
+        Assert.Contains(HttpStatusCode.TooManyRequests, answers);
+      }
+
+      OcrPage?[] pages = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => RecognizePageAsync(tika, page, ct)));
+
+      Assert.All(pages, p => AssertHasWords(EnglishWords, p?.Text));
+    }
+  }
+
+  private static async Task<HttpStatusCode> SendPlainAsync(HttpClient client, byte[] page, CancellationToken ct)
+  {
+    using (ByteArrayContent content = new(page))
+    {
+      content.Headers.ContentType = new MediaTypeHeaderValue(ContentTypes.Pdf);
+      using (HttpResponseMessage response = await client.PutAsync(new Uri(TikaOcr.OcrPath, UriKind.Relative), content, ct))
+      {
+        return response.StatusCode;
+      }
+    }
   }
 
   [ContainerFact]
@@ -240,12 +277,15 @@ public sealed class TikaOcrTests
 
   private async Task<string?> RecognizeAsync(byte[] page, CancellationToken ct) => (await RecognizePageAsync(page, ct))?.Text;
 
-  private async Task<OcrPage?> RecognizePageAsync(byte[] page, CancellationToken ct)
+  private async Task<OcrPage?> RecognizePageAsync(byte[] page, CancellationToken ct) =>
+    await RecognizePageAsync(await _tika.BaseUrlAsync(ct), page, ct);
+
+  private static async Task<OcrPage?> RecognizePageAsync(Uri tika, byte[] page, CancellationToken ct)
   {
-    using (HttpClient client = new() { BaseAddress = await _tika.BaseUrlAsync(ct) })
+    using (HttpClient client = new() { BaseAddress = tika })
     using (MemoryStream input = new(page))
     {
-      TikaOcr ocr = new(client, NullLogger<TikaOcr>.Instance);
+      TikaOcr ocr = new(client, TimeProvider.System, NullLogger<TikaOcr>.Instance);
       return await ocr.RecognizeAsync(input, ct);
     }
   }
@@ -255,7 +295,7 @@ public sealed class TikaOcrTests
     using (HttpClient client = new() { BaseAddress = await _tika.BaseUrlAsync(ct) })
     using (MemoryStream input = new(pdf))
     {
-      TikaExtractor extractor = new(client, NullLogger<TikaExtractor>.Instance);
+      TikaExtractor extractor = new(client, TimeProvider.System, NullLogger<TikaExtractor>.Instance);
       IReadOnlyList<string>? pages = await extractor.ExtractPageTextsAsync(input, ct);
       Assert.NotNull(pages);
       return Assert.Single(pages);

@@ -1,5 +1,6 @@
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
+using PdfSharp.Pdf.IO;
 using SkiaSharp;
 
 namespace Scrinium.Containers.Tests;
@@ -95,6 +96,27 @@ internal static class SyntheticScans
     double x = 0.5 + (((TextLeft / Width) - 0.5) * TiltedScale);
     double y = 0.5 + (((TiltedTextTop / Height) - 0.5) * TiltedScale);
     return new SKPoint((float)(x * imageWidth), (float)(y * imageHeight));
+  }
+
+  /// <summary>A PDF with one <see cref="Page"/> per entry of <paramref name="pages"/>.</summary>
+  public static byte[] Document(IReadOnlyList<IReadOnlyList<string>> pages)
+  {
+    ArgumentNullException.ThrowIfNull(pages);
+    using (PdfDocument document = new())
+    using (MemoryStream output = new())
+    {
+      foreach (IReadOnlyList<string> lines in pages)
+      {
+        using (MemoryStream page = new(Page(lines)))
+        using (PdfDocument onePage = PdfReader.Open(page, PdfDocumentOpenMode.Import))
+        {
+          document.AddPage(onePage.Pages[0]);
+        }
+      }
+
+      document.Save(output);
+      return output.ToArray();
+    }
   }
 
   /// <summary>A white page with a few specks of dust and no text.</summary>

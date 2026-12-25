@@ -23,9 +23,11 @@ namespace Scrinium.Infrastructure.Extraction.Tika;
 /// </para>
 /// <para>
 /// Each request is sent once (<see cref="HttpResilience.DisableRetry"/>); the ingestion stage's own retry is enough.
+/// Only a 429 (every Tika fork is busy, nothing was parsed) is sent again after its <c>Retry-After</c>; when Tika stays
+/// full, <see cref="ExtractorBusyException"/> tells the stage to come back later (ISSUE-18).
 /// Answers: a 200 with exactly one page is read; a 422, or a 200 for bytes Tika doesn't read as a PDF, gives
 /// <c>null</c>; a 404 means the preset is missing (a deployment error) and throws <see cref="HttpRequestException"/>
-/// like a 5xx, so the stage fails visibly instead of storing empty texts; any other 4xx, malformed XML or hOCR, or a page
+/// like a 5xx, so the stage fails visibly instead of storing empty texts; any other 4xx but 429, malformed XML or hOCR, or a page
 /// count other than one throws <see cref="ExtractionFailedException"/>.
 /// </para>
 /// </remarks>
@@ -38,27 +40,31 @@ public sealed partial class TikaOcr : IPageOcr
   public const string OcrPath = "tika/preset/" + Preset + "/xml";
 
   private readonly HttpClient _httpClient;
+  private readonly TimeProvider _timeProvider;
   private readonly ILogger<TikaOcr> _logger;
 
-  public TikaOcr(HttpClient httpClient, ILogger<TikaOcr> logger)
+  public TikaOcr(HttpClient httpClient, TimeProvider timeProvider, ILogger<TikaOcr> logger)
   {
     ArgumentNullException.ThrowIfNull(httpClient);
+    ArgumentNullException.ThrowIfNull(timeProvider);
     ArgumentNullException.ThrowIfNull(logger);
     _httpClient = httpClient;
+    _timeProvider = timeProvider;
     _logger = logger;
   }
 
   /// <inheritdoc/>
   /// <exception cref="ExtractionFailedException">
-  /// Tika refused the request with a 4xx other than 404 and 422, answered with XML or hOCR that can't be read, or found
+  /// Tika refused the request with a 4xx other than 404, 422 and 429, answered with XML or hOCR that can't be read, or found
   /// other than one page.
   /// </exception>
+  /// <exception cref="ExtractorBusyException">Every Tika fork stayed busy (429).</exception>
   /// <exception cref="HttpRequestException">Tika failed (5xx), lacks the preset (404) or couldn't be reached.</exception>
   public async Task<OcrPage?> RecognizeAsync(Stream page, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(page);
 
-    TikaAnswer answer = await TikaRequest.SendAsync(_httpClient, OcrPath, page, new MediaTypeHeaderValue(ContentTypes.Pdf), "text/xml", ct);
+    TikaAnswer answer = await TikaRequest.SendAsync(_httpClient, OcrPath, page, new MediaTypeHeaderValue(ContentTypes.Pdf), "text/xml", _timeProvider, ct);
     if (answer.Status == HttpStatusCode.OK)
     {
       return ReadPage(answer.Body);
