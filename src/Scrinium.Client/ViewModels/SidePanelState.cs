@@ -10,9 +10,6 @@ namespace Scrinium.Client.ViewModels;
 /// </summary>
 public sealed partial class SidePanelState : ObservableObject
 {
-  // The panel was docked when docking became impossible, or was pinned since: it comes back when docking is possible again.
-  private bool _dockAgain;
-
   /// <summary><c>true</c> when the person wants the panel docked while it is open. Hiding the panel keeps the pin.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(IsDocked), nameof(IsFlyout), nameof(DocksWhenOpen))]
@@ -23,41 +20,11 @@ public sealed partial class SidePanelState : ObservableObject
   [NotifyPropertyChangedFor(nameof(IsDocked), nameof(IsFlyout))]
   public partial bool IsOpen { get; set; }
 
-  /// <summary>
-  /// <c>false</c> while there is no room to dock (the narrow search, UI-19): the panel then only opens as a flyout.
-  /// Losing the room closes the panel; getting it back opens it again when it was docked before and is still pinned.
-  /// </summary>
-  public bool CanDock
-  {
-    get;
-    set
-    {
-      if (field == value)
-      {
-        return;
-      }
+  /// <summary><c>false</c> for a panel that is always a flyout: the search filters (UI-44). It can't be pinned.</summary>
+  public bool CanDock { get; init; } = true;
 
-      bool dockAgain = value ? _dockAgain && IsPinned : IsDocked;
-      _dockAgain = !value && dockAgain;
-      if (!value)
-      {
-        IsOpen = false;
-      }
-
-      field = value;
-      OnPropertyChanged();
-      OnPropertyChanged(nameof(DocksWhenOpen));
-      OnPropertyChanged(nameof(IsDocked));
-      OnPropertyChanged(nameof(IsFlyout));
-      if (value && dockAgain)
-      {
-        IsOpen = true;
-      }
-    }
-  } = true;
-
-  /// <summary><c>true</c> when the panel belongs in the layout, open or not: it is pinned and there is room.</summary>
-  public bool DocksWhenOpen => IsPinned && CanDock;
+  /// <summary><c>true</c> when the panel belongs in the layout, open or not: it is pinned.</summary>
+  public bool DocksWhenOpen => IsPinned;
 
   /// <summary><c>true</c> while the panel is open in the layout, beside the content.</summary>
   public bool IsDocked => IsOpen && DocksWhenOpen;
@@ -73,6 +40,11 @@ public sealed partial class SidePanelState : ObservableObject
   [RelayCommand]
   public void TogglePin()
   {
+    if (!CanDock)
+    {
+      return;
+    }
+
     if (IsPinned)
     {
       IsPinned = false;
@@ -85,19 +57,20 @@ public sealed partial class SidePanelState : ObservableObject
 
   /// <summary>
   /// Takes over a pin made elsewhere: the saved one at the start, another document's, or a reset. A pinned panel is
-  /// docked open (once there is room), an unpinned one is closed.
+  /// docked open, an unpinned one is closed.
   /// </summary>
   /// <param name="pinned">Whether the panel is pinned.</param>
   public void Restore(bool pinned)
   {
-    if (!pinned)
+    bool docks = pinned && CanDock;
+    if (!docks)
     {
+      // Closed first, so that a docked panel doesn't become a flyout for a moment.
       IsOpen = false;
     }
 
-    IsPinned = pinned;
-    _dockAgain = pinned && !CanDock;
-    if (pinned && CanDock)
+    IsPinned = docks;
+    if (docks)
     {
       IsOpen = true;
     }

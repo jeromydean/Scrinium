@@ -6,8 +6,8 @@ using Scrinium.Client.ViewModels;
 namespace Scrinium.Desktop.Docking;
 
 /// <summary>
-/// The search tab (DOCK-1): the dock's first document, which can't be closed, dragged or floated. Its
-/// title follows the search (<see cref="SearchViewModel.TabTitle"/>, e.g. <c>"harbor street" · 1,284</c>).
+/// The search tab (DOCK-1): the dock's first document, which can't be closed, dragged or floated.
+/// Its tab is never drawn (UI-44, <see cref="TabVisibility"/>): the rail's Search shows it. Its title follows the search (<see cref="SearchViewModel.TabTitle"/>, e.g. <c>"harbor street" · 1,284</c>).
 /// </summary>
 public sealed class SearchDocument : Document, IDockableView
 {

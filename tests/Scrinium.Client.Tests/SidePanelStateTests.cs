@@ -83,55 +83,17 @@ public sealed class SidePanelStateTests
     Assert.False(_panel.IsPinned);
   }
 
+  // UI-44: the filters.
   [Fact]
-  public void CanDock_OffAndOnWhileDocked_ClosesThenDocksAgain()
+  public void TogglePin_PanelThatCantDock_StaysAFlyoutAndUnpinned()
   {
-    _panel.TogglePin();
+    SidePanelState panel = new() { CanDock = false };
+    panel.Toggle();
 
-    _panel.CanDock = false;
-    Assert.False(_panel.IsOpen);
-    Assert.True(_panel.IsPinned);
+    panel.TogglePin();
 
-    _panel.CanDock = true;
-    Assert.True(_panel.IsDocked);
-  }
-
-  [Fact]
-  public void CanDock_OffAndOnWhileHidden_StaysHidden()
-  {
-    _panel.TogglePin();
-    _panel.Toggle();
-
-    _panel.CanDock = false;
-    _panel.CanDock = true;
-
-    Assert.False(_panel.IsOpen);
-  }
-
-  [Fact]
-  public void CanDock_OffAndOnWhileAFlyoutWasOpen_StaysClosed()
-  {
-    _panel.Toggle();
-
-    _panel.CanDock = false;
-    Assert.False(_panel.IsOpen);
-
-    _panel.CanDock = true;
-    Assert.False(_panel.IsOpen);
-  }
-
-  [Fact]
-  public void Toggle_PinnedWithoutRoom_OpensAFlyoutThatCanBeDismissed()
-  {
-    _panel.TogglePin();
-    _panel.CanDock = false;
-
-    _panel.Toggle();
-    Assert.True(_panel.IsFlyout);
-
-    Assert.True(_panel.Dismiss());
-    _panel.CanDock = true;
-    Assert.True(_panel.IsDocked);
+    Assert.True(panel.IsFlyout);
+    Assert.False(panel.IsPinned);
   }
 
   [Theory]
@@ -149,15 +111,14 @@ public sealed class SidePanelStateTests
   }
 
   [Fact]
-  public void Restore_PinnedWithoutRoom_DocksOnceThereIsRoom()
+  public void Restore_PinnedPanelThatCantDock_StaysClosedAndUnpinned()
   {
-    _panel.CanDock = false;
+    SidePanelState panel = new() { CanDock = false };
 
-    _panel.Restore(true);
-    Assert.False(_panel.IsOpen);
+    panel.Restore(true);
 
-    _panel.CanDock = true;
-    Assert.True(_panel.IsDocked);
+    Assert.False(panel.IsOpen);
+    Assert.False(panel.IsPinned);
   }
 
   [Fact]

@@ -95,14 +95,12 @@ public sealed partial class MainWindowTests
     }
   }
 
-  [AvaloniaTheory]
-  [InlineData(false)]
-  [InlineData(true)]
-  public async Task ResultLimitHint_MinimumWidth_DoesNotRunUnderTheSortControls(bool pinFilters)
+  [AvaloniaFact]
+  public async Task ResultLimitHint_MinimumWidth_DoesNotRunUnderTheSortControls()
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 48_210, count: SearchViewModel.MaxResults);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: pinFilters);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
       window.Width = window.MinWidth;
@@ -117,7 +115,7 @@ public sealed partial class MainWindowTests
         Assert.True(AreaOf(text, window).Right <= tools.Left, name + " runs under the view and sort controls.");
       }
 
-      ViewCapture.SavePng(window, "result-limit-1100" + (pinFilters ? "-filters" : string.Empty));
+      ViewCapture.SavePng(window, "result-limit-1100");
     }
     finally
     {

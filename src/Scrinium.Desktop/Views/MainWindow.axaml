@@ -7,6 +7,7 @@
         xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
         xmlns:vm="using:Scrinium.Client.ViewModels"
         xmlns:views="using:Scrinium.Desktop.Views"
+        xmlns:search="using:Scrinium.Desktop.Views.Search"
         xmlns:shell="using:Scrinium.Desktop.Views.Shell"
         xmlns:dock="using:Dock.Avalonia.Controls"
         xmlns:processing="using:Scrinium.Desktop.Views.Processing"
@@ -46,12 +47,27 @@
         </StackPanel>
       </Border>
 
-      <Panel>
-        <!-- The search tab and the document tabs; the code-behind gives it its factory and layout. -->
+      <Panel x:Name="ContentArea">
+        <!-- The search (its tab is never drawn, UI-44) and the document tabs; the code-behind gives it its factory and layout. -->
         <dock:DockControl x:Name="DocumentDock" InitializeLayout="False" InitializeFactory="True" IsVisible="{Binding IsDockShown}" />
         <processing:ProcessingView x:Name="ProcessingArea" IsVisible="{Binding IsProcessingShown}" />
         <settings:SettingsView x:Name="SettingsArea" DataContext="{Binding Settings}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSettingsShown, FallbackValue=False}" />
         <preferences:PreferencesView x:Name="PreferencesArea" DataContext="{Binding Preferences}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsPreferencesShown, FallbackValue=False}" />
+
+        <!-- UI-44: the filters, over everything under the top bar; nothing below moves. A popup, because the preview's page
+             is a native web view, which covers anything drawn in the window. The bottom padding holds the shadow. -->
+        <Popup x:Name="FilterFlyout"
+               PlacementTarget="{Binding #ContentArea}"
+               Placement="AnchorAndGravity"
+               PlacementAnchor="TopLeft"
+               PlacementGravity="BottomRight"
+               PlacementConstraintAdjustment="None">
+          <Border x:Name="FilterFlyoutArea" Padding="0,0,0,20">
+            <Border BoxShadow="0 4 16 0 #33000000">
+              <search:FilterPanel x:Name="FilterPanelArea" />
+            </Border>
+          </Border>
+        </Popup>
       </Panel>
     </DockPanel>
 

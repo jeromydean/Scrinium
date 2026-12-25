@@ -13,7 +13,7 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// UI-17 (with UI-10 and UI-15): on the real server, an upload-date chip and its removal search at once,
 /// the sort box re-sorts, a click on a row opens the preview with the real page PDF, the preview flips
 /// pages and opens the viewer at the page it shows, and the search help opens. UI-27: at the window's minimum
-/// width the preview gives way while the filter panel is docked, and the results column keeps 480 px either way.
+/// width the results column keeps 480 px beside the preview, with the filters open over it or not (UI-44).
 /// UI-43: Refresh runs the search again and keeps the document selected.
 /// </summary>
 public sealed class SearchScreenCheck : ILiveCheck
@@ -36,7 +36,7 @@ public sealed class SearchScreenCheck : ILiveCheck
 
     // An upload-date chip searches at once; the upload is from today.
     // The chips sit below the filter panel's fold since file types became one column (POC-6).
-    session.PinFilters();
+    session.OpenFilters();
     Control todayChip = session.Find<Control>("UploadedTodayChip");
     todayChip.BringIntoView();
     Dispatcher.UIThread.RunJobs();
@@ -46,6 +46,7 @@ public sealed class SearchScreenCheck : ILiveCheck
     LiveSession.Expect(search.FilterChips.Count == 1, $"The results header shows one filter chip (got {search.FilterChips.Count}).");
     session.Note("Chip: " + search.FilterChips[0].Text);
 
+    session.CloseFilters();
     session.Click(ChipRemoveButton(session, search.FilterChips[0]));
     await FiltersAppliedAsync(session, ct);
     LiveSession.Expect(search.FilterChips.Count == 0, "Removing the chip clears its filter.");

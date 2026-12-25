@@ -27,7 +27,7 @@ public sealed partial class MainWindowTests
   [InlineData("ExportResultsButton", nameof(PlannedFeatures.ExportResults))]
   public async Task PlannedPart_SignedIn_IsDisabledWithItsToolTipAndName(string name, string feature)
   {
-    (MainWindow window, MainWindowViewModel viewModel) = Show(NoResults(), SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(NoResults(), SignedInFlow(), openFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -84,7 +84,7 @@ public sealed partial class MainWindowTests
   public async Task PlannedSection_SignedIn_ShowsHeadingPlanTagAndDescriptionOnly(string name, string feature)
   {
     PlannedFeature expected = Feature(feature);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(NoResults(), SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(NoResults(), SignedInFlow(), openFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -110,13 +110,16 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
     AnswerSearches(apiClient, total: 1, count: 1);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), options: options, pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), options: options);
     try
     {
       await OpenDocumentAsync(window, viewModel, bundleId);
       Assert.Equal(!hidePlanned, Find<Control>(window, "DownloadButton").IsVisible);
       viewModel.Documents.ActivateSearch();
       await WaitForAsync(() => viewModel.Search.Results.Count == 1 && IsShown(window, "ResultsPanel"));
+
+      viewModel.Search.Filters.Panel.IsOpen = true;
+      Dispatcher.UIThread.RunJobs();
 
       Control[] planned =
       [
@@ -175,7 +178,7 @@ public sealed partial class MainWindowTests
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 1);
 
-      // At the minimum width the preview has room while the filter panel isn't docked (UI-27, UI-38).
+      // At the minimum width the preview has room beside the results (UI-27).
       Click(window, ResultRow(window, 0));
       await WaitForAsync(() => viewModel.Search.Preview.IsOpen && !viewModel.Search.Preview.IsLoading);
 

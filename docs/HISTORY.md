@@ -2,9 +2,15 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-25: UI-44 filters as an overlay from the top, no Search tab
+
+Spec `docs/tasks/UI-44.md`. Passed the Definition of done; no container tests, because nothing on the server changed. The UI live check passed all 32 checks, which also covers UI-43's extended `search-screen`, and the agent looked at the screenshots of the filters. The user tried the app, also maximized on a second screen. The real-window checks and Linux were not run.
+
+- [x] **UI-44** ([spec](tasks/UI-44.md)) The filters drop from under the top bar over the whole window beside the rail, in 1 to 4 columns, and move nothing. They have no pin (this replaces UI-38 for the filters) and close on Escape, the Filters button, the rail's Search or a click elsewhere. The Filters button's arrow shows whether they are open. The Search tab is never drawn: the tab strip lists documents only and is gone while none is open. The saved preference `filterPanelPinned` is gone.
+
 ## 2026-12-25: UI-43 Refresh button in the results header
 
-No spec: a small change the user asked for directly. Passed the Definition of done; no container tests, because nothing on the server changed. The agent looked at headless screenshots at 1440 and 1100 px. The live check `search-screen` was extended for this but not run, because the dev stack was down.
+No spec: a small change the user asked for directly. Passed the Definition of done; no container tests, because nothing on the server changed. The agent looked at headless screenshots at 1440 and 1100 px. The live check `search-screen` was extended for this and passed later the same day, with UI-44.
 
 - [x] **UI-43** A Refresh button before the view buttons, or F5 while the search tab is active, runs the shown search again: its query, not text typed since, with the panel's filters and the current sort. The selected document stays selected when it is on the first page of the new answer; ticked results are cleared, as with every search (UI-26). It also retries a failed search, and is disabled until a search was sent.
 

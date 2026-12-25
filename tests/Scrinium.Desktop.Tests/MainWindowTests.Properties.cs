@@ -28,7 +28,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 2, count: 2);
     AnswerLists(apiClient);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, openFilters: true);
     try
     {
       await SignInWithListsAsync(viewModel);
@@ -57,7 +57,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 2, count: 2);
     AnswerLists(apiClient);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, openFilters: true);
     try
     {
       await SignInWithListsAsync(viewModel);
@@ -85,7 +85,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
     AnswerLists(apiClient);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), openFilters: true);
     try
     {
       await SignInWithListsAsync(viewModel);
@@ -106,7 +106,7 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), openFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -127,7 +127,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerLists(apiClient);
     AnswerSearchWith(apiClient, PropertiesHit(10423, "Office lease", ContractType, FinanceTag), PropertiesHit(10431, null, null));
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
       await SignInWithListsAsync(viewModel);
@@ -142,6 +142,7 @@ public sealed partial class MainWindowTests
       apiClient.Verify(
         c => c.SearchAsync("lease", It.Is<SearchFilters>(f => f.TagIds.SequenceEqual(new[] { FinanceTag.Id })), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()),
         Times.Once);
+      Click(window, Find<Control>(window, "FiltersButton"));
       Assert.True(TagToggle(window, "Finance").IsChecked);
       Assert.False(IsDocumentShown(viewModel));
     }
@@ -161,7 +162,7 @@ public sealed partial class MainWindowTests
       PropertiesHit(10423, "Office lease, 14 Harbor Street", ContractType, FinanceTag, LegalTag),
       PropertiesHit(10431, "December rent", InvoiceType, FinanceTag),
       PropertiesHit(10440, null, null));
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), openFilters: true);
     try
     {
       await SignInWithListsAsync(viewModel);
@@ -169,6 +170,8 @@ public sealed partial class MainWindowTests
       await viewModel.Search.SearchCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 3);
       Click(window, TagToggle(window, "Finance"));
+      ViewCapture.SavePng(window, "search-properties-filters");
+      Click(window, Find<Control>(window, "FiltersButton"));
       Click(window, ResultRow(window, 0));
       await WaitForAsync(() => !viewModel.Search.Preview.IsLoading);
       Dispatcher.UIThread.RunJobs();

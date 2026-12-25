@@ -1,11 +1,11 @@
-<!-- UI-17: the search area, as in design/ui-revamp/02-search-*.png: the filter panel on the left, the
-     results header (count, sort, filter chips) and result rows in the middle, and the preview of the
+<!-- UI-17: the search area, as in design/ui-revamp/02-search-*.png: the results
+     header (count, sort, filter chips) and result rows in the middle, and the preview of the
      selected result on the right. Its data context is the main window's view model. UI-18: the header
      shows the matching pages and the search time, and each row its matching pages as links. UI-28: the
      table and grid views, save search and export are planned parts. UI-26 (POC-5): a check box on each row
      (Shift+click a range, Space toggles the focused row) and the selection bar with bulk Tag and Set type.
-     UI-19: narrower than 640 px (beside a document), the preview stays closed and the filter panel
-     moves into an overlay over the results, opened by the Filters button. UI-30: the results show as a list, a
+     UI-19: narrower than 640 px (beside a document), the preview stays closed. UI-44: the filters are an
+     overlay of the main window (MainWindow.axaml), not part of this screen. UI-30: the results show as a list, a
      table (ResultsTable, sortable column headers) or a grid (ResultsGrid, a virtualizing tile panel); three
      ListBoxes over the same results, one visible at a time. The sort is a field plus a direction button. -->
 <UserControl xmlns="https://github.com/avaloniaui"
@@ -109,7 +109,6 @@
   </UserControl.Styles>
   <Panel>
     <DockPanel x:Name="SearchLayout">
-      <search:FilterPanel x:Name="FilterPanelArea" DockPanel.Dock="Left" />
       <search:PreviewPane x:Name="PreviewArea" DockPanel.Dock="Right" />
 
       <DockPanel x:Name="ResultsCard" Container.Name="ResultsCard" Container.Sizing="Width">
@@ -868,11 +867,5 @@
         </Panel>
       </DockPanel>
     </DockPanel>
-    <!-- UI-38: the filter panel while it isn't pinned, or the search is narrow (UI-19), over the results; the code-behind
-         moves it here. -->
-    <Border x:Name="FilterFlyoutHost"
-            HorizontalAlignment="Left"
-            IsVisible="False"
-            BoxShadow="4 0 16 0 #33000000" />
   </Panel>
 </UserControl>

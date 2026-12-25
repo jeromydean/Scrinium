@@ -26,7 +26,7 @@ public sealed class PlannedCheck : ILiveCheck
     ExpectPlanned(session.Find<Control>("RailHome"), PlannedFeatures.Home);
     ExpectPlanned(session.Find<Control>("SearchScopeButton"), PlannedFeatures.SearchScope);
     ExpectPlanned(session.Find<Control>("NotificationsButton"), PlannedFeatures.Notifications);
-    session.PinFilters();
+    session.OpenFilters();
     ExpectPlanned(session.Find<Control>("PlannedSavedSearches"), PlannedFeatures.SavedSearches);
     // PREF-1 moved Settings' Personal entries to the Preferences screen, which every user reaches from the rail.
     session.Click(session.Find<Button>("RailPreferences"));

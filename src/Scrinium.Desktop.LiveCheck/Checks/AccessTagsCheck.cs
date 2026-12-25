@@ -231,7 +231,7 @@ public sealed class AccessTagsCheck : ILiveCheck
     SearchFiltersViewModel filters = session.ViewModel.Search.Filters;
     await session.WaitForAsync(() => filters.HasRoutedTags, "the user's lists to have an Access tag routed to engineering", ct);
     await session.SearchForAsync(upload, ct);
-    session.PinFilters();
+    session.OpenFilters();
     ToggleSwitch routed = session.Find<ToggleSwitch>("RoutedToMeToggle");
     LiveSession.Expect(routed.IsEffectivelyEnabled, "Routed to me is enabled.");
     session.Click(routed);
@@ -240,6 +240,7 @@ public sealed class AccessTagsCheck : ILiveCheck
       "Routed to me to find the document",
       ct);
     session.SaveScreenshot("access-tags-routed-to-me");
+    session.CloseFilters();
 
     await session.OpenAsync(upload, ct);
     DocumentPropertiesViewModel properties = session.ActiveDocument.Inspector.Properties;

@@ -201,7 +201,7 @@ public sealed partial class MainWindowTests
       floating.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
       await WaitForAsync(() => viewModel.Documents.IsSearchActive);
 
-      Assert.True(SearchTabItem(window).IsActive);
+      Assert.True(IsShown(window, "ResultsPanel"));
       Assert.Single(viewModel.Documents.Documents);
       await WaitForAsync(() => window.IsActive);
     }
@@ -369,21 +369,18 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task NarrowSearch_FiltersButton_OpensThePanelOverTheResultsAndWideAgainRestoresIt()
+  public async Task NarrowSearch_FiltersButton_OpensThePanelOverBothPanes()
   {
     Mock<IScriniumApiClient> apiClient = new();
     List<Guid> bundles = AnswerBundles(apiClient, 10423);
     AnswerSearchWith(apiClient, new SearchHit(bundles[0], bundles[0], 1, 10423));
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      Assert.True(viewModel.Search.Filters.Panel.IsDocked);
-
       await viewModel.Documents.OpenAsync(bundles[0], bundles[0], null, DocumentPlacement.Beside);
       viewModel.Documents.ActivateSearch();
       await WaitForAsync(() => viewModel.IsSearchNarrow && IsShown(window, "ResultsList"));
-      Assert.False(viewModel.Search.Filters.Panel.IsOpen);
       Assert.False(IsShown(window, "FiltersPanel"));
 
       Click(window, Find<ToggleButton>(window, "FiltersButton"));
@@ -391,8 +388,11 @@ public sealed partial class MainWindowTests
 
       Control panel = Find<Control>(window, "FiltersPanel");
       ListBox results = Find<ListBox>(window, "ResultsList");
-      Assert.True(results.Bounds.Width > panel.Bounds.Width, "The results keep their width under the panel.");
-      Assert.Equal(LeftOf(window, Find<Control>(window, "SearchArea")), LeftOf(window, panel));
+      Control area = Find<Control>(window, "ContentArea");
+      Assert.True(panel.Bounds.Width > results.Bounds.Width, "The panel lies over the document beside the search too.");
+      Assert.Equal(area.Bounds.Width, panel.Bounds.Width);
+      Assert.Equal(LeftOf(window, area), LeftOf(window, panel));
+      Assert.Equal(TopOf(window, area), TopOf(window, panel));
       string path = ViewCapture.SavePng(window, "side-by-side-narrow-filters");
       Assert.True(new FileInfo(path).Length > 0);
 
@@ -400,7 +400,6 @@ public sealed partial class MainWindowTests
       Click(window, CloseButton(TabItem(window, viewModel.Documents.Documents[0])));
       await WaitForAsync(() => !viewModel.IsSearchNarrow);
 
-      Assert.True(viewModel.Search.Filters.Panel.IsDocked);
       Assert.True(Find<Control>(window, "PreviewArea").IsVisible);
     }
     finally
@@ -479,28 +478,7 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => viewModel.Documents.Documents.Count == 1);
       Assert.Same(first, viewModel.Documents.Documents[0]);
       Assert.Empty(FloatingWindows(window));
-      Assert.Equal(2, TabItems(window).Count);
-    }
-    finally
-    {
-      window.Close();
-    }
-  }
-
-  [AvaloniaFact]
-  public async Task TabMenu_OnTheSearchTab_DoesNotOpen()
-  {
-    Mock<IScriniumApiClient> apiClient = new();
-    List<Guid> bundles = AnswerBundles(apiClient, 10423);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
-    try
-    {
-      await OpenDocumentAsync(window, viewModel, bundles[0]);
-      DocumentTabStripItem search = SearchTabItem(window);
-
-      RightClick(window, search);
-
-      Assert.False(search.DocumentContextMenu?.IsOpen ?? false);
+      Assert.Single(TabItems(window));
     }
     finally
     {

@@ -17,8 +17,8 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// PREF-1: the Preferences screen and the top bar's theme switch, kept in the run's own preferences file (never the
 /// user's). Uploads two documents whose titles sort the other way round from their upload order, picks Dark on the
 /// screen and flips back to light with the toggle, sets the default sort to Title and the default zoom to Fit page,
-/// pins the filter panel and the inspector (UI-38), then opens a second window on the same file and checks that it
-/// starts light, sorted by Title A to Z, with the filter panel docked, and opens a document at Fit page with the
+/// pins the inspector (UI-38), then opens a second window on the same file and checks that it
+/// starts light, sorted by Title A to Z, and opens a document at Fit page with the
 /// inspector docked. The first window stays open for the checks after this one; the preferences are reset at the end.
 /// </summary>
 public sealed class PreferencesCheck : ILiveCheck
@@ -43,7 +43,7 @@ public sealed class PreferencesCheck : ILiveCheck
     session.Window.RequestedThemeVariant = null;
     preferences.Update(_ => LocalPreferences.Default);
     Dispatcher.UIThread.RunJobs();
-    LiveSession.Expect(!viewModel.Search.Filters.Panel.IsPinned && !viewModel.Search.Filters.Panel.IsOpen, "The defaults unpin and close the filter panel.");
+    LiveSession.Expect(!viewModel.Search.Filters.Panel.IsOpen, "The filter panel starts closed.");
     try
     {
       List<string> runIds = [];
@@ -92,10 +92,6 @@ public sealed class PreferencesCheck : ILiveCheck
       LiveSession.Expect(ResultViewsCheck.StartsInOrder(titles, [TitleWords[1], TitleWords[0]]), "The results are in title order (apricot before kiwi), not upload order.");
 
       // UI-38: the pins are what is kept.
-      session.Click(session.Find<ToggleButton>("FiltersButton"));
-      LiveSession.Expect(search.Filters.Panel.IsFlyout, "The Filters button opens the filter panel over the results.");
-      session.Click(session.Find<Button>("FilterPinButton"));
-      LiveSession.Expect(search.Filters.Panel.IsDocked, "The pin docks the filter panel.");
       session.DoubleClick(session.Find<ListBox>("ResultsList").ContainerFromIndex(0) ?? throw new LiveCheckFailedException("The first result row is not shown."));
       await session.WaitForAsync(() => viewModel.Documents.ActiveDocument is { IsLoading: false }, "the first result's document to open", ct);
       LiveSession.Expect(session.ActiveDocument.Zoom == ZoomOption.FitPage, "A document opened now starts at Fit page.");
@@ -104,7 +100,7 @@ public sealed class PreferencesCheck : ILiveCheck
       session.Click(session.Find<Button>("DetailsPinButton"));
       LiveSession.Expect(session.ActiveDocument.DetailsPanel.IsDocked, "The pin docks the inspector.");
       await preferences.PendingSave;
-      LiveSession.Expect(preferences.Current is { FilterPanelPinned: true, InspectorPinned: true, PageStripPinned: true, Theme: ThemePreference.Light }, "The three pins and the light theme are kept.");
+      LiveSession.Expect(preferences.Current is { InspectorPinned: true, PageStripPinned: true, Theme: ThemePreference.Light }, "The two pins and the light theme are kept.");
 
       await ExpectNewWindowStartsWithThemAsync(session, newClient, search.Results[0], ct);
     }
@@ -146,7 +142,6 @@ public sealed class PreferencesCheck : ILiveCheck
       {
         Dispatcher.UIThread.RunJobs();
         LiveSession.Expect(window.ActualThemeVariant == ThemeVariant.Light, "The new window starts light, the theme kept on this machine.");
-        LiveSession.Expect(viewModel.Search.Filters.Panel.IsDocked, "The new window's pinned filter panel starts docked.");
         LiveSession.Expect(viewModel.Search.CurrentSort == SearchSort.TitleAscending, "The new window starts sorted by Title, A to Z.");
 
         // Signed out: the run's refresh token is the first window's, so a second client can't sign in with it. A
@@ -158,7 +153,7 @@ public sealed class PreferencesCheck : ILiveCheck
         LiveSession.Expect(document.DetailsPanel.IsDocked && document.PagesPanel.IsDocked, "A document in the new window opens with the pinned inspector and pages docked.");
         Dispatcher.UIThread.RunJobs();
         ct.ThrowIfCancellationRequested();
-        session.Note("New window: light, Title A to Z, filters docked, Fit page, inspector docked.");
+        session.Note("New window: light, Title A to Z, Fit page, inspector docked.");
       }
       finally
       {

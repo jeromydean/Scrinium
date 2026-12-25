@@ -274,7 +274,7 @@ public sealed class LiveSession
   public DocumentViewModel ActiveDocument =>
     ViewModel.Documents.ActiveDocument ?? throw new LiveCheckFailedException("No document tab is active.");
 
-  /// <summary>Closes the document tabs, empties the results and the filters, and puts the pins back to a first start's (UI-38: only Pages is pinned, so the filters are closed), so the next check starts the same way.</summary>
+  /// <summary>Closes the document tabs, empties the results and the filters, and puts the pins back to a first start's (UI-38: only Pages is pinned), so the next check starts the same way.</summary>
   public void Reset()
   {
     ViewModel.Documents.CloseAll();
@@ -282,7 +282,6 @@ public sealed class LiveSession
     ViewModel.Search.Filters.Clear();
     ViewModel.PreferencesService.Update(p => p with
     {
-      FilterPanelPinned = LocalPreferences.Default.FilterPanelPinned,
       InspectorPinned = LocalPreferences.Default.InspectorPinned,
       PageStripPinned = LocalPreferences.Default.PageStripPinned,
     });
@@ -290,8 +289,19 @@ public sealed class LiveSession
     Dispatcher.UIThread.RunJobs();
   }
 
-  /// <summary>Docks the filter panel (UI-38), for a check that uses the filters and the results in turn. <see cref="Reset"/> undoes it.</summary>
-  public void PinFilters() => Pin(ViewModel.Search.Filters.Panel);
+  /// <summary>Opens the filters over the window (UI-44) with a click on their button; they stay open until a click elsewhere.</summary>
+  public void OpenFilters() => ToggleFilters(open: true);
+
+  /// <summary>Closes the filters with a click on their button, for a check that goes on to the results under them.</summary>
+  public void CloseFilters() => ToggleFilters(open: false);
+
+  private void ToggleFilters(bool open)
+  {
+    if (ViewModel.Search.Filters.Panel.IsOpen != open)
+    {
+      Click(Find<Control>("FiltersButton"));
+    }
+  }
 
   /// <summary>Docks the active document's Details (UI-38), for a check that uses the inspector and the page in turn. <see cref="Reset"/> undoes it.</summary>
   /// <exception cref="LiveCheckFailedException">The search tab is active.</exception>

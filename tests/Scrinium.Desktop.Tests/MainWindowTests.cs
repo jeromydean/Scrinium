@@ -559,22 +559,28 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task FiltersButton_ClickedTwice_HidesThenShowsThePinnedPanel()
+  public async Task FiltersButton_ClickedTwice_OpensThenClosesThePanelAndTurnsItsArrow()
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      Assert.True(Find<Border>(window, "FiltersPanel").IsVisible);
+      ToggleButton button = Find<ToggleButton>(window, "FiltersButton");
+      Assert.False(IsShown(window, "FiltersPanel"));
+      Assert.True(Find<Control>(window, "DropDownClosedIcon").IsVisible);
+      Assert.False(Find<Control>(window, "DropDownOpenIcon").IsVisible);
 
-      Click(window, Find<ToggleButton>(window, "FiltersButton"));
-      Assert.False(Find<Border>(window, "FiltersPanel").IsVisible);
+      Click(window, button);
+      Assert.True(IsShown(window, "FiltersPanel"));
+      Assert.False(Find<Control>(window, "DropDownClosedIcon").IsVisible);
+      Assert.True(Find<Control>(window, "DropDownOpenIcon").IsVisible);
 
-      Click(window, Find<ToggleButton>(window, "FiltersButton"));
-      Assert.True(Find<Border>(window, "FiltersPanel").IsVisible);
-      Assert.Equal("Filters", Find<ToggleButton>(window, "FiltersButton").Content);
+      Click(window, button);
+      Assert.False(IsShown(window, "FiltersPanel"));
+      Assert.True(Find<Control>(window, "DropDownClosedIcon").IsVisible);
+      Assert.Equal("Filters", button.Content);
     }
     finally
     {
@@ -587,7 +593,7 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), openFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -619,7 +625,7 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), openFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -645,7 +651,7 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 0, count: 0);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), openFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -687,7 +693,7 @@ public sealed partial class MainWindowTests
     apiClient.Setup(c => c.UploadAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<UploadChoice>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UploadAccepted(Guid.NewGuid(), Guid.NewGuid(), 1));
     Mock<IFilePicker> picker = new();
     picker.Setup(p => p.PickFilesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([UploadSource("Scan-0001.png")]);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object, pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), picker.Object, openFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -1336,7 +1342,7 @@ public sealed partial class MainWindowTests
       string signedOut = ViewCapture.SavePng(window, "main-window-dark-signed-out");
 
       await viewModel.SignInCommand.ExecuteAsync(null);
-      viewModel.Search.Filters.Panel.TogglePin();
+      viewModel.Search.Filters.Panel.IsOpen = true;
       await WaitForAsync(() => viewModel.Search.Results.Count == 2 && viewModel.Search.Results.All(r => r.Image is not null));
       string results = ViewCapture.SavePng(window, "main-window-dark-search-results");
 
@@ -1761,9 +1767,9 @@ public sealed partial class MainWindowTests
     LocalPreferencesService? preferences = null,
     ITokenClient? tokenClient = null,
     TimeProvider? accountClock = null,
-    bool pinFilters = false)
+    bool openFilters = false)
   {
-    LocalPreferencesService prefs = preferences ?? TestPreferences.Service(new LocalPreferences(resultView, FilterPanelPinned: pinFilters));
+    LocalPreferencesService prefs = preferences ?? TestPreferences.Service(new LocalPreferences(resultView));
     AuthenticationService authentication = new(
       signInFlow ?? new Mock<ISignInFlow>().Object,
       new InMemoryTokenStore(TimeProvider.System),
@@ -1797,6 +1803,7 @@ public sealed partial class MainWindowTests
     // WebView2 can't start on the headless platform's thread; the page areas show a placeholder.
     window.PageWebViewFactory = () => null;
     window.Show();
+    viewModel.Search.Filters.Panel.IsOpen = openFilters;
     Dispatcher.UIThread.RunJobs();
     return (window, viewModel);
   }

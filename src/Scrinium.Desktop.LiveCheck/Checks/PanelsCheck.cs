@@ -8,14 +8,14 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
 /// UI-38: the search filters, Pages and Details against the running stack. Each opens over the content, which keeps its
-/// size, closes on a click elsewhere, and docks beside the content when pinned; screenshots of each as flyout and docked.
+/// size, closes on a click elsewhere, and Pages and Details dock when pinned; a screenshot of each state.
 /// The page itself is drawn by a web view: <see cref="PanelsWebViewCheck"/> looks at the flyouts over the real one.
 /// </summary>
 public sealed class PanelsCheck : ILiveCheck
 {
   public string Name => "panels";
 
-  public string Description => "the filters, Pages and Details open over the content, close on a click elsewhere and on Escape, and dock when pinned; screenshots of each as flyout and docked";
+  public string Description => "the filters, Pages and Details open over the content, close on a click elsewhere and on Escape, and Pages and Details dock when pinned; a screenshot of each state";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -39,14 +39,17 @@ public sealed class PanelsCheck : ILiveCheck
     await session.SearchForUploadAsync(ct);
     ListBox results = session.Find<ListBox>("ResultsList");
     double width = results.Bounds.Width;
-    LiveSession.Expect(!filters.IsOpen && !filters.IsPinned, "The filters start closed and unpinned.");
+    LiveSession.Expect(!filters.IsOpen, "The filters start closed.");
 
     session.Click(session.Find<ToggleButton>("FiltersButton"));
     LiveSession.Expect(filters.IsFlyout, "The Filters button opens the panel over the results.");
     LiveSession.Expect(Same(results.Bounds.Width, width), $"The results keep their width ({width} px, now {results.Bounds.Width}).");
+    Control panel = session.Find<Control>("FiltersPanel");
+    Control area = session.Find<Control>("ContentArea");
+    LiveSession.Expect(Same(panel.Bounds.Width, area.Bounds.Width), $"The filters are as wide as the area under the top bar ({area.Bounds.Width} px, now {panel.Bounds.Width}).");
     session.SaveScreenshot("panels-filters-flyout");
 
-    session.Click(session.Find<RadioButton>("ListViewButton"));
+    session.Click(session.Find<TextBox>("SearchBox"));
     LiveSession.Expect(!filters.IsOpen, "A click elsewhere closes the filters.");
 
     session.Click(session.Find<Button>("RailSearch"));
@@ -54,13 +57,9 @@ public sealed class PanelsCheck : ILiveCheck
     session.PressKey(Key.Escape, PhysicalKey.Escape);
     LiveSession.Expect(!filters.IsOpen && search.Results.Count == 1, "Escape closes the filters and nothing else.");
 
-    session.Click(session.Find<ToggleButton>("FiltersButton"));
-    session.Click(session.Find<Button>("FilterPinButton"));
-    LiveSession.Expect(filters.IsDocked, "The pin docks the filters.");
-    LiveSession.Expect(results.Bounds.Width < width, $"Docked, the results are narrower ({width} px, now {results.Bounds.Width}).");
-    session.SaveScreenshot("panels-filters-docked");
-    session.Click(session.Find<RadioButton>("ListViewButton"));
-    LiveSession.Expect(filters.IsDocked, "Docked filters stay on a click elsewhere.");
+    session.OpenFilters();
+    session.CloseFilters();
+    LiveSession.Expect(!filters.IsOpen, "The Filters button closes the filters.");
   }
 
   private static async Task DocumentAsync(LiveSession session, CancellationToken ct)

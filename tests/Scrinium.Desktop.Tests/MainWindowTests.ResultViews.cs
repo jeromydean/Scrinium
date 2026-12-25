@@ -58,17 +58,16 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task ResultViewButtons_MinimumWidthWithFilters_StayOnScreen()
+  public async Task ResultViewButtons_MinimumWidth_StayOnScreen()
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 3, count: 3);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
       window.Width = 1100;
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 3);
-      Assert.True(viewModel.Search.Filters.Panel.IsDocked);
 
       foreach (string name in new[] { "ListViewButton", "TableViewButton", "GridViewButton", "SortBox" })
       {
@@ -180,18 +179,22 @@ public sealed partial class MainWindowTests
       Assert.Equal("Alex Morgan", ((TextBlock)Named(row, "TableAuthorCell")).Text);
       Assert.Equal("Contract", ((TextBlock)Named(row, "TableDocumentTypeCell")).Text);
 
-      // At the window's minimum width with the filter panel docked, Author gives way.
-      viewModel.Search.Filters.Panel.TogglePin();
+      // The filters take no width (UI-44), so at the window's minimum width every column stays.
       window.Width = 1100;
       Dispatcher.UIThread.RunJobs();
-      Assert.False(Find<Control>(window, "SortByAuthorHeader").IsEffectivelyVisible);
-      Assert.False(Named(row, "TableAuthorCell").IsEffectivelyVisible);
-      Assert.True(Find<Control>(window, "DocumentTypeHeader").IsEffectivelyVisible);
+      Assert.True(Find<Control>(window, "SortByAuthorHeader").IsEffectivelyVisible);
 
-      // With the preview open beside the table, Document type gives way too.
-      viewModel.Search.Filters.Panel.Toggle();
+      // With the preview open beside the table, Author gives way.
+      window.Width = 1250;
       Click(window, Named(row, "TableTitle"));
       await WaitForAsync(() => viewModel.Search.Preview.IsOpen && !viewModel.Search.Preview.IsLoading);
+      Assert.False(Find<Control>(window, "SortByAuthorHeader").IsEffectivelyVisible);
+      Assert.False(Named(ResultIn(window, "ResultsTable", 0), "TableAuthorCell").IsEffectivelyVisible);
+      Assert.True(Find<Control>(window, "DocumentTypeHeader").IsEffectivelyVisible);
+
+      // At the minimum width, Document type gives way too.
+      window.Width = 1100;
+      Dispatcher.UIThread.RunJobs();
       Assert.False(Find<Control>(window, "DocumentTypeHeader").IsEffectivelyVisible);
       Assert.False(Named(ResultIn(window, "ResultsTable", 0), "TableDocumentTypeCell").IsEffectivelyVisible);
       Assert.True(Find<Control>(window, "SortByPagesHeader").IsEffectivelyVisible);
@@ -379,7 +382,6 @@ public sealed partial class MainWindowTests
 
       window.RequestedThemeVariant = ThemeVariant.Light;
       Click(window, Find<RadioButton>(window, "TableViewButton"));
-      viewModel.Search.Filters.Panel.TogglePin();
       window.Width = 1100;
       Dispatcher.UIThread.RunJobs();
       paths.Add(ViewCapture.SavePng(window, "result-views-table-1100"));

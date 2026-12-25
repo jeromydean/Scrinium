@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
-using Avalonia.Threading;
 using Moq;
 using Scrinium.Client;
 using Scrinium.Client.ViewModels;
@@ -12,56 +11,32 @@ namespace Scrinium.Desktop.Tests;
 // UI-27: the results column keeps at least 480 px; the preview gives way when it would not.
 public sealed partial class MainWindowTests
 {
-  [AvaloniaFact]
-  public async Task ResultsColumn_MinimumWidthWithFilters_PreviewGivesWayUntilTheFiltersClose()
+  [AvaloniaTheory]
+  [InlineData(1100)]
+  [InlineData(1440)]
+  public async Task ResultsColumn_FiltersOpenedOverIt_KeepsItsWidthAndThePreview(double windowWidth)
   {
     Mock<IScriniumApiClient> apiClient = new();
     (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
     AnswerSearchWith(apiClient, FactsHit(10423, 1, "Invoice.pdf", null) with { BundleId = bundleId, SheetId = bundleId });
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      window.Width = 1100;
+      window.Width = windowWidth;
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 1);
-      Assert.True(viewModel.Search.Filters.Panel.IsDocked);
-
       Click(window, ResultRow(window, 0));
-      Dispatcher.UIThread.RunJobs();
+      await WaitForAsync(() => viewModel.Search.Preview.IsOpen && !viewModel.Search.Preview.IsLoading);
 
-      Assert.True(viewModel.IsPreviewCrowded);
-      Assert.False(viewModel.Search.Preview.IsOpen);
-      Assert.True(Find<Control>(window, "ResultsCard").Bounds.Width >= SearchView.MinResultsWidth);
+      double width = Find<Control>(window, "ResultsCard").Bounds.Width;
+      Assert.True(width >= SearchView.MinResultsWidth);
 
       Click(window, Find<Button>(window, "FiltersButton"));
-      await WaitForAsync(() => viewModel.Search.Preview.IsOpen && !viewModel.Search.Preview.IsLoading);
 
+      Assert.True(IsShown(window, "FiltersPanel"));
+      Assert.Equal(width, Find<Control>(window, "ResultsCard").Bounds.Width);
       Assert.False(viewModel.IsPreviewCrowded);
-      Assert.True(Find<Control>(window, "ResultsCard").Bounds.Width >= SearchView.MinResultsWidth);
-    }
-    finally
-    {
-      window.Close();
-    }
-  }
-
-  [AvaloniaFact]
-  public async Task ResultsColumn_WideWindowWithFilters_KeepsThePreview()
-  {
-    Mock<IScriniumApiClient> apiClient = new();
-    (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
-    AnswerSearchWith(apiClient, FactsHit(10423, 1, "Invoice.pdf", null) with { BundleId = bundleId, SheetId = bundleId });
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), pinFilters: true);
-    try
-    {
-      await viewModel.SignInCommand.ExecuteAsync(null);
-      await WaitForAsync(() => viewModel.Search.Results.Count == 1);
-
-      Click(window, ResultRow(window, 0));
-      await WaitForAsync(() => viewModel.Search.Preview.IsOpen && !viewModel.Search.Preview.IsLoading);
-
-      Assert.False(viewModel.IsPreviewCrowded);
-      Assert.True(Find<Control>(window, "ResultsCard").Bounds.Width >= SearchView.MinResultsWidth);
+      Assert.True(viewModel.Search.Preview.IsOpen);
     }
     finally
     {
@@ -70,15 +45,20 @@ public sealed partial class MainWindowTests
   }
 
   [Theory]
-  [InlineData(0, true, false)]
-  [InlineData(1024, true, true)]
-  [InlineData(1139, true, true)]
-  [InlineData(1140, true, false)]
-  [InlineData(1024, false, false)]
-  [InlineData(879, false, true)]
-  [InlineData(880, false, false)]
-  public void IsPreviewCrowded_WidthAndFilters_IsTrueWhenTheResultsWouldGetUnder480(double width, bool filtersOpen, bool expected)
+  [InlineData(0, false)]
+  [InlineData(879, true)]
+  [InlineData(880, false)]
+  [InlineData(1024, false)]
+  public void IsPreviewCrowded_Width_IsTrueWhenTheResultsWouldGetUnder480(double width, bool expected)
   {
-    Assert.Equal(expected, SearchView.IsPreviewCrowded(width, filtersOpen));
+    Assert.Equal(expected, SearchView.IsPreviewCrowded(width));
+  }
+
+  [Theory]
+  [InlineData(0, double.PositiveInfinity)]
+  [InlineData(1000, 700)]
+  public void FiltersMaxHeight_AreaHeight_LeavesSomeResultsInView(double areaHeight, double expected)
+  {
+    Assert.Equal(expected, MainWindow.FiltersMaxHeight(areaHeight));
   }
 }

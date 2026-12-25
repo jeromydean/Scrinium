@@ -13,7 +13,6 @@ namespace Scrinium.Client.Preferences;
 /// <param name="DefaultSortField">What the search is sorted by when the app starts and after signing in.</param>
 /// <param name="DefaultSortDescending">The default sort's direction; always <c>false</c> for relevance.</param>
 /// <param name="DefaultZoom">The zoom documents opened next start at.</param>
-/// <param name="FilterPanelPinned">Whether the search's filter panel is pinned (docked beside the results).</param>
 /// <param name="InspectorPinned">Whether documents' Details panel (the inspector) is pinned.</param>
 /// <param name="PageStripPinned">Whether documents' Pages panel (the page strip) is pinned.</param>
 public sealed record LocalPreferences(
@@ -22,7 +21,6 @@ public sealed record LocalPreferences(
   SearchSortField DefaultSortField = SearchSortField.Relevance,
   bool DefaultSortDescending = false,
   ViewerZoom DefaultZoom = ViewerZoom.FitWidth,
-  bool FilterPanelPinned = false,
   bool InspectorPinned = false,
   bool PageStripPinned = true)
 {

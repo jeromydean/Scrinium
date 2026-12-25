@@ -63,11 +63,11 @@ public sealed class ResultRowCheck : ILiveCheck
       "The row's accessible name is built from the facts.");
     session.SaveScreenshot("result-row");
 
-    // UI-17: file types and dates apply at once. UI-38: the filter panel is closed on a first start; pinned, it stays open.
+    // UI-17: file types and dates apply at once. UI-38: the filter panel is closed on a first start; open, it stays so while its filters are used (UI-44).
     // PDF and "uploaded from yesterday" (the desktop sends its time zone, so these are local days, SEARCH-6) keep the row.
     LiveSession.Expect(!search.Filters.Panel.IsOpen, "The filter panel is closed at the start.");
-    session.PinFilters();
-    LiveSession.Expect(session.Find<Border>("FiltersPanel").IsVisible, "The pinned filter panel is open.");
+    session.OpenFilters();
+    LiveSession.Expect(session.Find<Border>("FiltersPanel").IsVisible, "The filter panel is open.");
     session.Click(FileTypeCheckBox(session, "PDF"));
     session.Find<CalendarDatePicker>("FilterUploadedFrom").SelectedDate = now.Date.AddDays(-1);
     await FiltersAppliedAsync(session, ct);

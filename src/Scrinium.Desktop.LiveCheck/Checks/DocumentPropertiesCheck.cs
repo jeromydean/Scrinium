@@ -263,11 +263,12 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
     await admin.WaitForAsync(() => !search.IsSearching && search.Results.Count == 3, "all three documents with the tag", ct);
     LiveSession.Expect(uploads.All(u => search.Results.Any(r => r.BundleId == u.BundleId)), "The three results are the run's uploads.");
 
-    admin.PinFilters();
+    admin.OpenFilters();
     admin.Click(FilterCheckBox(admin, "No type"));
     await admin.WaitForAsync(() => !search.IsSearching && search.Results.Count == 0, "no document with the tag and no type", ct);
     admin.Click(FilterCheckBox(admin, "No type"));
     await admin.WaitForAsync(() => !search.IsSearching && search.Results.Count == 3, "the three documents again", ct);
+    admin.CloseFilters();
   }
 
   // Bulk Tag removes the tag from the three, Undo puts it back.

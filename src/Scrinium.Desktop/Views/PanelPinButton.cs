@@ -10,7 +10,7 @@ namespace Scrinium.Desktop.Views;
 
 /// <summary>
 /// The pin at a side panel's top right (UI-38): pins the panel, so it stays open beside the content, or unpins it. Its
-/// icon, tooltip and accessible name follow the panel. It is hidden while the panel can't dock (the narrow search).
+/// icon, tooltip and accessible name follow the panel.
 /// </summary>
 public sealed class PanelPinButton : Button
 {
@@ -75,6 +75,5 @@ public sealed class PanelPinButton : Button
     _icon.Kind = pinned ? MaterialIconKind.Pin : MaterialIconKind.PinOutline;
     ToolTip.SetTip(this, text);
     AutomationProperties.SetName(this, text);
-    IsVisible = Panel?.CanDock != false;
   }
 }

@@ -104,7 +104,6 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     };
 
     // Before the subscription: a pinned panel that is open from the start asks for no lists; signing in loads them.
-    Filters.Panel.Restore(preferences.Current.FilterPanelPinned);
     Filters.Panel.PropertyChanged += OnFiltersPanelChanged;
     Thumbnails = new ResultThumbnailLoader(apiClient);
     Preview = new PreviewViewModel(apiClient, timeProvider);

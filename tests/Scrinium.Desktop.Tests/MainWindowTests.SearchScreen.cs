@@ -28,7 +28,7 @@ public sealed partial class MainWindowTests
     FakeTimeProvider clock = LocalClock();
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 2, count: 2);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, openFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
@@ -56,7 +56,7 @@ public sealed partial class MainWindowTests
     FakeTimeProvider clock = LocalClock();
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 2, count: 2);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, openFilters: true);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);

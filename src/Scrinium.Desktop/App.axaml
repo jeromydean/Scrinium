@@ -33,9 +33,19 @@
     <!-- Required: without it a MaterialIcon has no template and draws nothing. -->
     <mi:MaterialIconStyles />
     <StyleInclude Source="avares://Scrinium.Desktop/Styles/Controls.axaml" />
-    <!-- UI-14: a document tab's tooltip is its full title (the tab shows "10423 · Lease agreement"). The search tab has none. -->
+    <!-- UI-14: a document tab's tooltip is its full title (the tab shows "10423 · Lease agreement"). -->
     <Style Selector="DocumentTabStripItem">
       <Setter Property="ToolTip.Tip" Value="{ReflectionBinding FullTitle}" />
+      <!-- UI-44: the search has no tab, and the strip goes while no document is in it. -->
+      <Setter Property="IsVisible" Value="{ReflectionBinding Converter={x:Static docking:TabVisibility.Tab}}" />
+    </Style>
+    <Style Selector="DocumentTabStrip">
+      <Setter Property="IsVisible">
+        <MultiBinding Converter="{x:Static docking:TabVisibility.Strip}">
+          <ReflectionBinding Path="Items" RelativeSource="{RelativeSource Self}" />
+          <ReflectionBinding Path="ItemCount" RelativeSource="{RelativeSource Self}" />
+        </MultiBinding>
+      </Setter>
     </Style>
   </Application.Styles>
 </Application>

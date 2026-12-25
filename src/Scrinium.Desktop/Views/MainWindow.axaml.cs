@@ -66,6 +66,7 @@ public sealed partial class MainWindow : Window
     // Bubble: Escape closes a flyout (UI-38) unless the focused control had its own use for the key.
     AddHandler(KeyDownEvent, OnUnhandledKeyDown, RoutingStrategies.Bubble);
     TrackPointer(this);
+    ContentArea.SizeChanged += (_, _) => UpdateFilterFlyoutSize();
   }
 
   /// <summary>
@@ -161,12 +162,15 @@ public sealed partial class MainWindow : Window
       FollowTheme(viewModel.PreferencesService);
       BuildDock(viewModel);
     }
+
+    FollowFilters(ViewModel);
   }
 
   protected override void OnClosed(EventArgs e)
   {
     TearDownDock();
     StopFollowingTheme();
+    FollowFilters(null);
     base.OnClosed(e);
   }
 
@@ -251,7 +255,7 @@ public sealed partial class MainWindow : Window
       return;
     }
 
-    if (_searchView.CloseFilterFlyout())
+    if (CloseFilterFlyout())
     {
       e.Handled = true;
     }

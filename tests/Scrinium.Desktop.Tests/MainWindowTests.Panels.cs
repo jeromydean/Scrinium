@@ -17,7 +17,7 @@ using Scrinium.Desktop.Views;
 
 namespace Scrinium.Desktop.Tests;
 
-// UI-38: the filters, Pages and Details as flyouts over the content, and pinned beside it.
+// UI-38: the filters, Pages and Details as flyouts over the content; Pages and Details also pinned beside it (UI-44).
 public sealed partial class MainWindowTests
 {
   [AvaloniaFact]
@@ -29,14 +29,18 @@ public sealed partial class MainWindowTests
     try
     {
       await SearchAsync(viewModel);
-      double width = Find<ListBox>(window, "ResultsList").Bounds.Width;
+      ListBox results = Find<ListBox>(window, "ResultsList");
+      Rect area = results.Bounds;
+      double top = TopOf(window, results);
       Assert.False(IsShown(window, "FiltersPanel"), "The filters start closed.");
 
       Click(window, Find<ToggleButton>(window, "FiltersButton"));
 
       Assert.True(IsShown(window, "FiltersPanel"));
       Assert.True(viewModel.Search.Filters.Panel.IsFlyout);
-      Assert.Equal(width, Find<ListBox>(window, "ResultsList").Bounds.Width);
+      Assert.Equal(area, results.Bounds);
+      Assert.Equal(top, TopOf(window, results));
+      Assert.Equal(TopOf(window, Find<Control>(window, "ContentArea")), TopOf(window, Find<Control>(window, "FiltersPanel")));
       Assert.True(Find<Control>(window, "FilterPanelArea").IsKeyboardFocusWithin, "Opening the flyout moves the focus into it.");
 
       List<CheckBox> boxes = FileTypeBoxes(window);
@@ -53,8 +57,11 @@ public sealed partial class MainWindowTests
     }
   }
 
-  [AvaloniaFact]
-  public async Task FiltersFlyout_ResultClicked_ClosesAndSelectsThatResult()
+  // Avalonia limits a popup without a width of its own to the main screen's width.
+  [AvaloniaTheory]
+  [InlineData(1100)]
+  [InlineData(1920)]
+  public async Task FiltersFlyout_WindowResized_ThePopupItselfIsAsWideAsTheContent(double windowWidth)
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 3, count: 3);
@@ -64,11 +71,39 @@ public sealed partial class MainWindowTests
       await SearchAsync(viewModel);
       Click(window, Find<ToggleButton>(window, "FiltersButton"));
 
-      ClickRightPart(window, ResultRow(window, 1));
+      window.Width = windowWidth;
+      Dispatcher.UIThread.RunJobs();
+
+      Popup popup = window.FindControl<Popup>("FilterFlyout") ?? throw new InvalidOperationException("No popup.");
+      Assert.True(popup.IsOpen);
+      Assert.Equal(Find<Control>(window, "ContentArea").Bounds.Width, popup.Width);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task FiltersFlyout_ResultClicked_ClosesAndSelectsThatResult()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 30, count: 30);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await SearchAsync(viewModel, 30);
+      Click(window, Find<ToggleButton>(window, "FiltersButton"));
+
+      // The first row that starts below the panel.
+      Control panel = Find<Control>(window, "FiltersPanel");
+      double bottom = TopOf(window, panel) + panel.Bounds.Height;
+      int below = Enumerable.Range(0, 30).First(i => TopOf(window, ResultRow(window, i)) >= bottom);
+      ClickRightPart(window, ResultRow(window, below));
 
       Assert.False(viewModel.Search.Filters.Panel.IsOpen);
       Assert.False(IsShown(window, "FiltersPanel"));
-      Assert.Same(viewModel.Search.Results[1], viewModel.Search.SelectedResult);
+      Assert.Same(viewModel.Search.Results[below], viewModel.Search.SelectedResult);
     }
     finally
     {
@@ -150,36 +185,26 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task FiltersPin_PinnedAndUnpinned_DocksBesideTheResultsThenLiesOverThem()
+  public async Task Screenshot_FiltersFromTheTop_SavesLightAndDarkPngs()
   {
     Mock<IScriniumApiClient> apiClient = new();
-    AnswerSearches(apiClient, total: 3, count: 3);
+    AnswerSearches(apiClient, total: 30, count: 30);
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
-      await SearchAsync(viewModel);
-      ListBox results = Find<ListBox>(window, "ResultsList");
-      double width = results.Bounds.Width;
+      await SearchAsync(viewModel, 30);
       Click(window, Find<ToggleButton>(window, "FiltersButton"));
-      CheckBox firstType = FileTypeBoxes(window)[0];
-      Click(window, firstType);
 
-      Click(window, Find<PanelPinButton>(window, "FilterPinButton"));
+      const string name = "filters-top-flyout";
+      string light = ViewCapture.SavePng(window, name + "-light");
+      window.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+      Dispatcher.UIThread.RunJobs();
+      string dark = ViewCapture.SavePng(window, name + "-dark");
+      window.Width = 1100;
+      Dispatcher.UIThread.RunJobs();
+      string small = ViewCapture.SavePng(window, name + "-1100");
 
-      Assert.True(viewModel.Search.Filters.Panel.IsDocked);
-      Assert.True(results.Bounds.Width < width, "Docked, the panel takes room from the results.");
-      Assert.Equal(PanelPinButton.UnpinText, ToolTip.GetTip(Find<PanelPinButton>(window, "FilterPinButton")));
-      ClickRightPart(window, ResultRow(window, 0));
-      Assert.True(IsShown(window, "FiltersPanel"), "A docked panel stays on a click elsewhere.");
-      PressKey(window, Key.Escape, PhysicalKey.Escape);
-      Assert.True(IsShown(window, "FiltersPanel"), "Escape doesn't close a docked panel.");
-
-      Click(window, Find<PanelPinButton>(window, "FilterPinButton"));
-
-      Assert.True(viewModel.Search.Filters.Panel.IsFlyout);
-      Assert.Equal(width, results.Bounds.Width);
-      Assert.True(FileTypeBoxes(window)[0].IsChecked, "The panel keeps its content when it moves.");
-      Assert.Equal(PanelPinButton.PinText, ToolTip.GetTip(Find<PanelPinButton>(window, "FilterPinButton")));
+      Assert.All([light, dark, small], path => Assert.True(new FileInfo(path).Length > 0));
     }
     finally
     {
@@ -678,12 +703,12 @@ public sealed partial class MainWindowTests
     return box;
   }
 
-  private static async Task SearchAsync(MainWindowViewModel viewModel)
+  private static async Task SearchAsync(MainWindowViewModel viewModel, int count = 3)
   {
     await viewModel.SignInCommand.ExecuteAsync(null);
     viewModel.Search.Query = "lease";
     await viewModel.Search.SearchCommand.ExecuteAsync(null);
-    await WaitForAsync(() => viewModel.Search.Results.Count == 3);
+    await WaitForAsync(() => viewModel.Search.Results.Count == count);
   }
 
   private static List<PdfPageView> ShownPages(Window window)

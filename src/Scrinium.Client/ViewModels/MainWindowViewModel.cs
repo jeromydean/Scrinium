@@ -90,28 +90,23 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Settings.ProcessingRequested += OnSettingsProcessingRequested;
     Documents.PagePressed += (_, _) => Search.Filters.Panel.Dismiss();
     Search.Filters.Panel.PropertyChanged += OnFilterPanelChanged;
-    preferences.Changed += OnPreferencesChanged;
     Account.ProfileLoaded += (_, profile) => Profile = profile;
     RefreshSignedIn();
   }
 
   /// <summary>
-  /// <c>true</c> while the search screen is too narrow for its filter panel and preview, e.g. beside a
+  /// <c>true</c> while the search screen is too narrow for its preview, e.g. beside a
   /// document (UI-19; set by the view). The preview then stays closed, and while the main window has
   /// a beside pane, a selected result is shown there instead (<see cref="DocumentWorkspaceViewModel.PreviewAsync"/>).
   /// </summary>
   [ObservableProperty]
   public partial bool IsSearchNarrow { get; set; }
 
-  partial void OnIsSearchNarrowChanged(bool value)
-  {
-    Search.Filters.Panel.CanDock = !value;
-    UpdatePreviewSuppressed();
-  }
+  partial void OnIsSearchNarrowChanged(bool value) => UpdatePreviewSuppressed();
 
   /// <summary>
   /// <c>true</c> while the preview would leave the results column too narrow (UI-27; set by the view): the
-  /// preview then stays closed. At the window's minimum width that is so while the filter panel is docked.
+  /// preview then stays closed.
   /// </summary>
   [ObservableProperty]
   public partial bool IsPreviewCrowded { get; set; }
@@ -543,8 +538,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
   }
 
   /// <summary>
-  /// The rail's Search: goes to the search; when the search is already shown, it opens the filter panel or closes its
-  /// flyout (UI-38). It never hides a docked panel.
+  /// The rail's Search: goes to the search; when the search is already shown, it opens or closes the filter
+  /// overlay (UI-38, UI-44).
   /// </summary>
   [RelayCommand]
   private void SearchOrFilters()
@@ -553,7 +548,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
       ShowSearch();
     }
-    else if (CanUseDocuments && !Search.Filters.Panel.IsDocked)
+    else if (CanUseDocuments)
     {
       Search.Filters.Panel.Toggle();
     }
@@ -730,22 +725,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     _ = Documents.OpenAsync(entry.BundleId, entry.BundleId);
   }
 
-  // The pin is kept, not whether the panel is open (UI-38).
+  // Opened from a document or another screen: the results it filters come into view under it (UI-44).
   private void OnFilterPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
   {
-    if (e.PropertyName == nameof(SidePanelState.IsPinned))
+    if (e.PropertyName == nameof(SidePanelState.IsOpen) && Search.Filters.Panel.IsOpen && !IsRailSearchActive)
     {
-      bool pinned = Search.Filters.Panel.IsPinned;
-      _preferences.Update(p => p with { FilterPanelPinned = pinned });
-    }
-  }
-
-  // Reset to defaults on the Preferences screen resets the pin too; the person's own pin is already as saved.
-  private void OnPreferencesChanged(object? sender, LocalPreferencesChangedEventArgs e)
-  {
-    if (e.Current.FilterPanelPinned != Search.Filters.Panel.IsPinned)
-    {
-      Search.Filters.Panel.Restore(e.Current.FilterPanelPinned);
+      ShowSearch();
     }
   }
 

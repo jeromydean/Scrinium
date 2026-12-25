@@ -22,7 +22,7 @@ namespace Scrinium.Desktop.Tests;
 public sealed partial class MainWindowTests
 {
   [AvaloniaFact]
-  public async Task Dock_SignedIn_TheSearchIsTheOnlyTabAndShowsTheAnsweredQuery()
+  public async Task Dock_SignedIn_ShowsTheSearchWithoutATabStrip()
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 3, count: 3);
@@ -30,15 +30,15 @@ public sealed partial class MainWindowTests
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      DocumentTabStripItem search = SearchTabItem(window);
-      Assert.Single(TabItems(window));
-      Assert.True(search.IsActive);
-      Assert.Contains("Search", TextsIn(search));
+      Assert.Empty(TabItems(window));
+      Assert.False(IsTabStripShown(window));
+      // Only the dock's 1 px border is above the search.
+      Assert.Equal(TopOf(window, Find<Control>(window, "DocumentDock")) + 1, TopOf(window, Find<Control>(window, "SearchArea")));
 
       viewModel.Search.Query = "invoice";
       await viewModel.Search.SearchCommand.ExecuteAsync(null);
 
-      Assert.Contains("\"invoice\" · 3", TextsIn(SearchTabItem(window)));
+      Assert.False(IsTabStripShown(window));
       Assert.True(Find<DockPanel>(window, "ResultsPanel").IsEffectivelyVisible);
     }
     finally
@@ -48,7 +48,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task Tabs_ThreeDocumentsOpened_ShowInOpenOrderAfterTheSearchAndTheLastIsActive()
+  public async Task Tabs_ThreeDocumentsOpened_ShowInOpenOrderWithoutTheSearchAndTheLastIsActive()
   {
     Mock<IScriniumApiClient> apiClient = new();
     List<Guid> bundles = AnswerBundles(apiClient, 10423, 10431, 10440);
@@ -61,10 +61,8 @@ public sealed partial class MainWindowTests
       }
 
       List<DocumentTabStripItem> tabs = TabItems(window);
-      Assert.Equal(4, tabs.Count);
-      Assert.IsType<SearchDocument>(tabs[0].DataContext);
-      Assert.Equal(["Document 10423", "Document 10431", "Document 10440"], tabs.Skip(1).Select(t => ((DocumentTab)t.DataContext!).Title));
-      Assert.True(tabs[3].IsActive);
+      Assert.Equal(["Document 10423", "Document 10431", "Document 10440"], tabs.Select(t => ((DocumentTab)t.DataContext!).Title));
+      Assert.True(tabs[2].IsActive);
       Assert.Equal(PdfOf(bundles[2]), Find<PdfPageView>(window, "PageView").Pdf);
     }
     finally
@@ -86,7 +84,7 @@ public sealed partial class MainWindowTests
 
       await OpenDocumentAsync(window, viewModel, bundles[0]);
 
-      Assert.Equal(3, TabItems(window).Count);
+      Assert.Equal(2, TabItems(window).Count);
       Assert.Equal(bundles[0], Active(viewModel).BundleId);
       Assert.True(TabItem(window, Active(viewModel)).IsActive);
     }
@@ -115,12 +113,14 @@ public sealed partial class MainWindowTests
       Assert.Equal(PdfOf(bundles[0]), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.True(Find<DockPanel>(window, "ViewerPanel").IsFocused);
 
-      Click(window, SearchTabItem(window));
+      Click(window, Find<Button>(window, "RailSearch"));
       await WaitForAsync(() => IsShown(window, "ResultsPanel"));
 
       Assert.True(viewModel.Documents.IsSearchActive);
       Assert.False(IsShown(window, "ViewerPanel"));
       Assert.Equal(2, viewModel.Documents.Documents.Count);
+      Assert.Equal(2, TabItems(window).Count);
+      Assert.DoesNotContain(TabItems(window), t => t.IsSelected);
     }
     finally
     {
@@ -145,7 +145,7 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => viewModel.Documents.Documents.Count == 1);
 
       Assert.Same(first, viewModel.Documents.ActiveDocument);
-      Assert.Equal(2, TabItems(window).Count);
+      Assert.Single(TabItems(window));
       Assert.True(TabItem(window, first).IsActive);
       await WaitForAsync(() => IsShown(window, "ViewerPanel"));
       Assert.Equal(PdfOf(bundles[0]), Find<PdfPageView>(window, "PageView").Pdf);
@@ -203,18 +203,19 @@ public sealed partial class MainWindowTests
       PressCtrl(window, Key.W, PhysicalKey.W);
       await WaitForAsync(() => viewModel.Documents.Documents.Count == 1 && IsShown(window, "ViewerPanel"));
       Assert.Equal(bundles[0], Active(viewModel).BundleId);
-      Assert.Equal(2, TabItems(window).Count);
+      Assert.Single(TabItems(window));
 
       PressCtrl(window, Key.W, PhysicalKey.W);
       await WaitForAsync(() => viewModel.Documents.Documents.Count == 0);
 
       Assert.True(viewModel.Documents.IsSearchActive);
-      Assert.Single(TabItems(window));
+      Assert.Empty(TabItems(window));
       await WaitForAsync(() => IsShown(window, "ResultsPanel"));
 
-      // With only the search tab, Ctrl+W closes nothing.
+      // With only the search, there is no tab strip, and Ctrl+W closes nothing.
+      Assert.False(IsTabStripShown(window));
       PressCtrl(window, Key.W, PhysicalKey.W);
-      Assert.Single(TabItems(window));
+      Assert.True(IsShown(window, "ResultsPanel"));
     }
     finally
     {
@@ -235,7 +236,7 @@ public sealed partial class MainWindowTests
 
       PressCtrl(window, Key.Tab, PhysicalKey.Tab);
       Assert.True(viewModel.Documents.IsSearchActive);
-      Assert.True(SearchTabItem(window).IsActive);
+      Assert.True(IsShown(window, "ResultsPanel"));
 
       PressCtrl(window, Key.Tab, PhysicalKey.Tab);
       Assert.Equal(bundles[0], Active(viewModel).BundleId);
@@ -284,7 +285,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task SearchTab_ClickedOrDragged_HasNoCloseButtonAndStaysPut()
+  public async Task Search_DocumentOpen_HasNoTabAndCantBeClosedOrMoved()
   {
     Mock<IScriniumApiClient> apiClient = new();
     List<Guid> bundles = AnswerBundles(apiClient, 10423);
@@ -293,17 +294,11 @@ public sealed partial class MainWindowTests
     {
       await OpenDocumentAsync(window, viewModel, bundles[0]);
       ScriniumDockFactory factory = window.DockFactory ?? throw new InvalidOperationException("No dock.");
-      DocumentTabStripItem search = SearchTabItem(window);
       Assert.False(factory.Search.CanClose);
       Assert.False(factory.Search.CanDrag);
       Assert.False(factory.Search.CanFloat);
-      Assert.DoesNotContain(search.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible);
-
-      DragTo(window, search, RightEdgeOf(window, DocumentArea(window)));
-
       Assert.Same(factory.Documents, factory.Search.Owner);
-      Assert.Single(DocumentAreas(window));
-      Assert.Equal(2, TabItems(window).Count);
+      Assert.IsType<DocumentTab>(Assert.Single(TabItems(window)).DataContext);
     }
     finally
     {
@@ -346,7 +341,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task SignOut_DocumentsOpen_LeavesOnlyTheSearchTab()
+  public async Task SignOut_DocumentsOpen_LeavesOnlyTheSearch()
   {
     Mock<IScriniumApiClient> apiClient = new();
     List<Guid> bundles = AnswerBundles(apiClient, 10423, 10431);
@@ -360,7 +355,8 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => !viewModel.IsSignedIn);
 
       Assert.Empty(viewModel.Documents.Documents);
-      Assert.Single(TabItems(window));
+      Assert.Empty(TabItems(window));
+      Assert.False(IsTabStripShown(window));
       await WaitForAsync(() => IsShown(window, "ResultsPanel"));
     }
     finally
@@ -433,14 +429,20 @@ public sealed partial class MainWindowTests
   private static List<DocumentTabStripItem> TabItems(Window window)
   {
     Dispatcher.UIThread.RunJobs();
-    return [.. window.GetVisualDescendants().OfType<DocumentTabStripItem>()];
+    return [.. window.GetVisualDescendants().OfType<DocumentTabStripItem>().Where(t => t.IsEffectivelyVisible)];
   }
 
   private static DocumentTabStripItem TabItem(Window window, DocumentViewModel document) =>
     TabItems(window).Single(t => t.DataContext is DocumentTab tab && ReferenceEquals(tab.Document, document));
 
-  private static DocumentTabStripItem SearchTabItem(Window window) =>
-    TabItems(window).Single(t => t.DataContext is SearchDocument);
+  private static bool IsTabStripShown(Window window)
+  {
+    Dispatcher.UIThread.RunJobs();
+    return window.GetVisualDescendants().OfType<DocumentTabStrip>().Any(t => t.IsEffectivelyVisible && t.Bounds.Height > 0);
+  }
+
+  private static double TopOf(Window window, Control control) =>
+    control.TranslatePoint(new Point(0, 0), window)?.Y ?? throw new InvalidOperationException("The control is not in the window.");
 
   private static Button CloseButton(DocumentTabStripItem tab) =>
     tab.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible);

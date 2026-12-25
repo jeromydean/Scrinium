@@ -240,6 +240,22 @@
     </Setter>
   </Style>
 
+  <!-- UI-44: a withIcon toggle that opens something below it: an arrow after its text, up while it is open. -->
+  <Style Selector="ToggleButton.withIcon.dropDown">
+    <Setter Property="ContentTemplate">
+      <DataTemplate x:DataType="x:String">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <mi:MaterialIcon Kind="{Binding $parent[ContentControl].(views:ButtonIcon.Kind)}" Width="16" Height="16" />
+          <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+          <Panel>
+            <mi:MaterialIcon x:Name="DropDownClosedIcon" Kind="ChevronDown" Width="14" Height="14" IsVisible="{Binding !$parent[ToggleButton].IsChecked}" />
+            <mi:MaterialIcon x:Name="DropDownOpenIcon" Kind="ChevronUp" Width="14" Height="14" IsVisible="{Binding $parent[ToggleButton].IsChecked}" />
+          </Panel>
+        </StackPanel>
+      </DataTemplate>
+    </Setter>
+  </Style>
+
   <!-- An icon-only button; it carries a tooltip and an accessible name instead of text. -->
   <Style Selector="Button.iconOnly, ToggleButton.iconOnly">
     <Setter Property="Padding" Value="8" />

@@ -114,7 +114,7 @@
         <ToggleButton x:Name="FiltersButton"
                       Grid.Column="2"
                       Margin="8,0,0,0"
-                      Classes="outline withIcon"
+                      Classes="outline withIcon dropDown"
                       views:ButtonIcon.Kind="FilterVariant"
                       Content="{Binding Search.Filters.Label}"
                       IsChecked="{Binding Search.Filters.Panel.IsOpen}"

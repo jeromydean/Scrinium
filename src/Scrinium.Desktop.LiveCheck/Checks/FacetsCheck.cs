@@ -98,13 +98,13 @@ public sealed class FacetsCheck : ILiveCheck
     // The lists were loaded at sign-in, before the run's tag and type existed.
     await search.Lists.LoadAsync(ct);
     admin.Reset();
-    admin.PinFilters();
     admin.ViewModel.Documents.ActivateSearch();
     TextBox box = admin.Find<TextBox>("SearchBox");
     admin.Click(box);
     box.Clear();
     admin.PressKey(Key.Enter, PhysicalKey.Enter);
     await WaitForCountsAsync(admin, () => true, "the blank search's counts", ct);
+    admin.OpenFilters();
     ShowAllTypes(admin, "FileTypesShowAllButton", filters.HasMoreFileTypes, () => filters.FileTypeOptions.Count);
     ShowAllTypes(admin, "DocumentTypesShowAllButton", filters.HasMoreDocumentTypes, () => filters.DocumentTypeOptions.Count);
     LiveSession.Expect(filters.DocumentTypeOptions.Any(o => o.Name == typeName), "The run's type is listed under Show all.");

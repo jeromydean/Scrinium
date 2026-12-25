@@ -40,7 +40,7 @@ public sealed partial class MainWindowTests
   {
     FakeTimeProvider clock = LocalClock();
     AnswerSearches(apiClient, total: 2, count: 2);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, pinFilters: true);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock, openFilters: true);
     await SignInWithListsAsync(viewModel);
     await WaitForAsync(() => viewModel.Search.HasAnswered);
     await viewModel.Search.PendingFacets;
