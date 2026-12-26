@@ -356,7 +356,8 @@ public sealed class SampleSeederTests : IDisposable
   {
     await RunAsync(new SeedOptions { SpreadDays = 0, Count = Count });
 
-    IEnumerable<string> expected = [.. SampleLabels.TypeNames, .. SampleLabels.Tags.Select(t => t.Name), "finance", "Finance review", "engineering", "Engineering review"];
+    IEnumerable<string> expected = [.. SampleLabels.TypeNames, .. SampleLabels.Tags.Select(t => t.Name), "finance", "Finance review", "engineering", "Engineering review",
+      "legal", "Contract review", "clinical", "Clinical review", "claims", "Claims processing", "auditors", "External audit"];
     Assert.Equal(expected, _api.Created);
     Assert.Equal(SampleLabels.AccessTags.Count, _api.AccessTagBodies.Count);
     using (JsonDocument body = JsonDocument.Parse(_api.AccessTagBodies[0]))
@@ -364,6 +365,29 @@ public sealed class SampleSeederTests : IDisposable
       JsonElement grant = Assert.Single(body.RootElement.GetProperty("grants").EnumerateArray().ToList());
       Assert.Equal("write", grant.GetProperty("level").GetString());
       Assert.Equal(grant.GetProperty("groupId").GetGuid(), Assert.Single(body.RootElement.GetProperty("removedBy").EnumerateArray().ToList()).GetGuid());
+    }
+  }
+
+  [Fact]
+  public async Task RunAsync_AccessTags_SendEveryGrantAndDelegation()
+  {
+    Dictionary<string, Guid> groups = SampleGroups.All.ToDictionary(g => g.Name, g => _api.AddGroup(g.Name));
+
+    await RunAsync(new SeedOptions { SpreadDays = 0, Count = Count });
+
+    Assert.Equal(SampleLabels.AccessTags.Count, _api.AccessTagBodies.Count);
+    foreach ((SampleAccessTag wanted, string sent) in SampleLabels.AccessTags.Zip(_api.AccessTagBodies))
+    {
+      using (JsonDocument body = JsonDocument.Parse(sent))
+      {
+        JsonElement root = body.RootElement;
+        Assert.Equal(wanted.Name, root.GetProperty("name").GetString());
+        Assert.Equal(
+          wanted.Grants.Select(g => (groups[g.Group.Name], (string?)g.Level, g.KeepReadAfterHandOff)),
+          root.GetProperty("grants").EnumerateArray().Select(g => (g.GetProperty("groupId").GetGuid(), g.GetProperty("level").GetString(), g.GetProperty("keepReadAfterHandOff").GetBoolean())));
+        Assert.Equal(wanted.AddedBy.Select(g => groups[g.Name]), root.GetProperty("addedBy").EnumerateArray().Select(g => g.GetGuid()));
+        Assert.Equal(wanted.RemovedBy.Select(g => groups[g.Name]), root.GetProperty("removedBy").EnumerateArray().Select(g => g.GetGuid()));
+      }
     }
   }
 
@@ -382,7 +406,10 @@ public sealed class SampleSeederTests : IDisposable
       _api.AddTag(tag.Name, "tag");
     }
 
-    _api.AddTag("Engineering review", "access");
+    foreach (SampleAccessTag tag in SampleLabels.AccessTags.Where(t => t.Name != "Finance review"))
+    {
+      _api.AddTag(tag.Name, "access");
+    }
 
     Assert.Equal(0, await RunAsync(new SeedOptions { SpreadDays = 0, Count = Count }));
 

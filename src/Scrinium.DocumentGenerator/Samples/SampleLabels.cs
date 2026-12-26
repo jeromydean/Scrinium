@@ -17,14 +17,18 @@ public static class SampleLabels
   private const double UntypedShare = 0.10;
   private const double TaggedShare = 0.60;
   private const double SecondTagShare = 0.35;
-  private const double RoutedShare = 0.15;
+  private const double RoutedShare = 0.55;
+  private const double AuditShare = 0.25;
+  private const string Read = "read";
+  private const string Write = "write";
 
   // How many of the tagged invoices say whether they are paid.
   private const double PaymentTagShare = 0.70;
 
   /// <summary>Every document type's name.</summary>
   public static IReadOnlyList<string> TypeNames { get; } =
-    [InvoiceType, "Order", "Contract", "Correspondence", "Report", "Form", "Minutes and notes", "Policy"];
+    [InvoiceType, "Order", "Contract", "Correspondence", "Report", "Form", "Minutes and notes", "Policy",
+      "Specification", "Price list", "Clinical note", "Test result", "Prescription", "Claim"];
 
   /// <summary>Every Tag.</summary>
   public static IReadOnlyList<SampleTag> Tags { get; } =
@@ -33,11 +37,25 @@ public static class SampleLabels
     new(Unpaid, "orange"), new("Confidential", "pink"), new("2026 review", "blue"), new("Follow-up", "amber"),
   ];
 
-  /// <summary>Every Access tag.</summary>
+  /// <summary>
+  /// Every Access tag. Each goes only on kinds its groups work with. A kind has at most one review tag, and the audit tag
+  /// may come on top. Together they show each thing an Access tag can do: Write and Read grants, two groups on one tag,
+  /// Read kept after a hand-off, a group that may add a tag, and a tag only people with Manage may remove.
+  /// </summary>
   public static IReadOnlyList<SampleAccessTag> AccessTags { get; } =
   [
-    new("Finance review", "teal", "finance", "0b1c4d2e-0000-4000-8000-000000000a04"),
-    new("Engineering review", "indigo", "engineering", "0b1c4d2e-0000-4000-8000-000000000a03"),
+    new("Finance review", "teal", [new(SampleGroups.Finance, Write)], [], [SampleGroups.Finance],
+      [SampleKind.Invoice, SampleKind.PurchaseOrder], RoutedShare),
+    new("Engineering review", "indigo", [new(SampleGroups.Engineering, Write)], [], [SampleGroups.Engineering],
+      [SampleKind.TechnicalSpecification, SampleKind.InspectionReport], RoutedShare),
+    new("Contract review", "purple", [new(SampleGroups.Legal, Write), new(SampleGroups.Finance, Read)], [], [SampleGroups.Legal],
+      [SampleKind.ServiceAgreement], RoutedShare),
+    new("Clinical review", "green", [new(SampleGroups.Clinical, Write, KeepReadAfterHandOff: true)], [], [SampleGroups.Clinical],
+      [SampleKind.VisitNote, SampleKind.LabResults, SampleKind.ImagingReport, SampleKind.DischargeSummary], RoutedShare),
+    new("Claims processing", "orange", [new(SampleGroups.Claims, Write)], [SampleGroups.Clinical], [SampleGroups.Claims],
+      [SampleKind.InsuranceClaim], RoutedShare),
+    new("External audit", "slate", [new(SampleGroups.Auditors, Read)], [], [],
+      [SampleKind.Invoice, SampleKind.ServiceAgreement, SampleKind.Policy], AuditShare),
   ];
 
   private static readonly string[] GeneralTags = [.. Tags.Select(t => t.Name).Where(name => name is not (Paid or Unpaid))];
@@ -62,7 +80,7 @@ public static class SampleLabels
       tags.AddRange(faker.PickSome(GeneralTags, count - tags.Count));
     }
 
-    string[] accessTags = faker.Chance(RoutedShare) ? [faker.Pick(AccessTags).Name] : [];
+    string[] accessTags = [.. AccessTags.Where(t => t.Kinds.Contains(document.Kind) && faker.Chance(t.Share)).Select(t => t.Name)];
     return new SampleLabelSet(type, tags, accessTags);
   }
 
@@ -74,11 +92,16 @@ public static class SampleLabels
     SampleKind.PurchaseOrder or SampleKind.DeliveryNote => "Order",
     SampleKind.ServiceAgreement => "Contract",
     SampleKind.Letter or SampleKind.ReferralLetter => "Correspondence",
-    SampleKind.StatusReport or SampleKind.InspectionReport or SampleKind.TechnicalSpecification
-      or SampleKind.ImagingReport or SampleKind.DischargeSummary or SampleKind.LabResults => "Report",
-    SampleKind.IntakeForm or SampleKind.InsuranceClaim or SampleKind.Prescription => "Form",
-    SampleKind.MeetingMinutes or SampleKind.WorkLog or SampleKind.VisitNote => "Minutes and notes",
-    SampleKind.Policy or SampleKind.PriceList => "Policy",
+    SampleKind.StatusReport or SampleKind.InspectionReport => "Report",
+    SampleKind.IntakeForm => "Form",
+    SampleKind.MeetingMinutes or SampleKind.WorkLog => "Minutes and notes",
+    SampleKind.Policy => "Policy",
+    SampleKind.TechnicalSpecification => "Specification",
+    SampleKind.PriceList => "Price list",
+    SampleKind.VisitNote or SampleKind.DischargeSummary => "Clinical note",
+    SampleKind.LabResults or SampleKind.ImagingReport => "Test result",
+    SampleKind.Prescription => "Prescription",
+    SampleKind.InsuranceClaim => "Claim",
     _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown sample kind."),
   };
 }

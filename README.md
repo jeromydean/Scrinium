@@ -39,7 +39,7 @@ dotnet test                    # unit and integration tests (no containers neede
 .\docker\down.ps1              # stop (-Volumes wipes data)
 ```
 
-The main dev users are `user` / `password` and `admin` / `password` (`admin` also sees the Settings pages). Three more, for trying out Access tags, are listed in [docker/README.md](docker/README.md).
+The main dev users are `user` / `password` and `admin` / `password` (`admin` also sees the Settings pages). Eight more, for trying out Access tags, are listed in [docker/README.md](docker/README.md).
 
 To check the running system end to end, start the API, the Worker and the processing worker against the stack, then run the smoke test and the desktop UI live check:
 

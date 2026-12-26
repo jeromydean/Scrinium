@@ -24,6 +24,22 @@
     {
       "id": "0b1c4d2e-0000-4000-8000-000000000a04",
       "name": "finance"
+    },
+    {
+      "id": "0b1c4d2e-0000-4000-8000-000000000a05",
+      "name": "legal"
+    },
+    {
+      "id": "0b1c4d2e-0000-4000-8000-000000000a06",
+      "name": "clinical"
+    },
+    {
+      "id": "0b1c4d2e-0000-4000-8000-000000000a07",
+      "name": "claims"
+    },
+    {
+      "id": "0b1c4d2e-0000-4000-8000-000000000a08",
+      "name": "auditors"
     }
   ],
   "users": [
@@ -100,6 +116,97 @@
       ],
       "groups": [
         "/finance"
+      ]
+    },
+    {
+      "username": "lawyer",
+      "enabled": true,
+      "email": "lawyer@example.com",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Lawyer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/legal"
+      ]
+    },
+    {
+      "username": "clinician",
+      "enabled": true,
+      "email": "clinician@example.com",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Clinician",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/clinical"
+      ]
+    },
+    {
+      "username": "claims",
+      "enabled": true,
+      "email": "claims@example.com",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Claims",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/claims"
+      ]
+    },
+    {
+      "username": "auditor",
+      "enabled": true,
+      "email": "auditor@example.com",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Auditor",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/auditors"
+      ]
+    },
+    {
+      "username": "manager",
+      "enabled": true,
+      "email": "manager@example.com",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Manager",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/finance",
+        "/legal"
       ]
     },
     {

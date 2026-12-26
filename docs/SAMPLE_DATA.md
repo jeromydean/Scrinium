@@ -36,19 +36,35 @@ Only loading adds these; an export doesn't have them. They come from the seed to
 labels. The script creates the lists it needs, as `admin`, and changes nothing that exists. A name that is archived, or
 that belongs to the other kind of tag, is reported and left out.
 
-- **Document types:** Invoice, Order, Contract, Correspondence, Report, Form, Minutes and notes, Policy. About 10% of
-  the bundles get none.
+- **Document types:** Invoice, Order, Contract, Correspondence, Report, Form, Minutes and notes, Policy,
+  Specification, Price list, Clinical note, Test result, Prescription, Claim. About 10% of the bundles get none.
 - **Tags**, one or two on about 60% of the bundles: Urgent, Archive copy, Needs signature, Paid, Unpaid, Confidential,
   2026 review, Follow-up. Paid and Unpaid are only on invoices.
-- **Access tags**, one on about 15% of the bundles: "Finance review" gives `finance` Write, "Engineering review" gives
-  `engineering` Write. `scrinium-users` keeps Read, so `user` and `admin` still see everything, while `accountant` and
-  `engineer` see only what was routed to them.
+- **Access tags**, on about 35% of the bundles, chosen by the kind of the bundle's first document (table below).
+  `scrinium-users` keeps Read, so `user` and `admin` still see everything, while the department users see only what was
+  routed to them.
 - **Upload dates**, spread over the last 190 days (`-SpreadDays`, 0 to 730; 0 keeps the real dates): more towards today,
   few on weekends, within working hours. Newest first therefore doesn't follow the document number.
 
 The server alone sets the upload date, and no API can change it. So the seeder changes the dates afterwards in the local
 dev database: the sheets, the upload job and its events, all by the same amount. The search index can't notice that, so
 the seeder then asks for a rebuild of the index and waits for it. Failed uploads keep their real dates.
+
+### Access tags and who sees what
+
+| Access tag | Goes on | Gives | May be removed by |
+|---|---|---|---|
+| Finance review | invoices, purchase orders | `finance` Write | `finance` |
+| Engineering review | specifications, inspection reports | `engineering` Write | `engineering` |
+| Contract review | service agreements | `legal` Write, `finance` Read | `legal` |
+| Clinical review | visit notes, lab results, imaging reports, discharge summaries | `clinical` Write, and Read after the tag is removed | `clinical` |
+| Claims processing | insurance claims | `claims` Write; `clinical` may add the tag | `claims` |
+| External audit | some invoices, service agreements and policies, also beside a review tag | `auditors` Read | only people with Manage |
+
+Sign in as one of these (password `password`) to show the filtering: `accountant` (`finance`), `engineer`
+(`engineering`), `lawyer` (`legal`), `clinician` (`clinical`), `claims` (`claims`), `auditor` (`auditors`), `manager`
+(`finance` and `legal`, so both sets together) and `outsider` (no group, sees nothing). A dev stack from before
+2026-12-26 lacks the newer users: Keycloak imports the realm only on its first start, so reset the stack and load again.
 
 ## Planted search targets
 

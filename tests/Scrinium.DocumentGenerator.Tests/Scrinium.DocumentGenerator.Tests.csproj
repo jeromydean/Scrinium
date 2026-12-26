@@ -22,6 +22,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\..\docker\keycloak\import\scrinium-realm.json" Link="scrinium-realm.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Scrinium.DocumentGenerator\Scrinium.DocumentGenerator.csproj" />
   </ItemGroup>
 

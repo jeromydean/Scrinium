@@ -29,12 +29,24 @@ public sealed class SampleLabelsTests
 
     Assert.InRange(labels.Count(l => l.TypeName is null) / (double)labels.Length, 0.07, 0.13);
     Assert.InRange(labels.Count(l => l.TagNames.Count > 0) / (double)labels.Length, 0.56, 0.64);
-    Assert.InRange(labels.Count(l => l.AccessTagNames.Count > 0) / (double)labels.Length, 0.12, 0.18);
+    Assert.InRange(labels.Count(l => l.AccessTagNames.Count > 0) / (double)labels.Length, 0.30, 0.40);
     Assert.All(labels, l => Assert.InRange(l.TagNames.Count, 0, 2));
-    Assert.All(labels, l => Assert.InRange(l.AccessTagNames.Count, 0, 1));
+    Assert.All(labels, l => Assert.InRange(l.AccessTagNames.Count, 0, 2));
     Assert.Equal(SampleLabels.TypeNames.Order(), labels.Select(l => l.TypeName).OfType<string>().Distinct().Order());
     Assert.Equal(SampleLabels.Tags.Select(t => t.Name).Order(), labels.SelectMany(l => l.TagNames).Distinct().Order());
     Assert.Equal(SampleLabels.AccessTags.Select(t => t.Name).Order(), labels.SelectMany(l => l.AccessTagNames).Distinct().Order());
+  }
+
+  [Fact]
+  public void For_AccessTags_GoOnlyOnTheirKindsWithAtMostOneReviewTag()
+  {
+    foreach (SampleDocument document in Bundles)
+    {
+      IReadOnlyList<string> names = SampleLabels.For(1, document).AccessTagNames;
+
+      Assert.All(names, name => Assert.Contains(document.Kind, SampleLabels.AccessTags.Single(t => t.Name == name).Kinds));
+      Assert.InRange(names.Count(name => name != "External audit"), 0, 1);
+    }
   }
 
   [Fact]

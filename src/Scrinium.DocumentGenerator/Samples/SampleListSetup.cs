@@ -72,24 +72,30 @@ internal sealed class SampleListSetup
 
   private async Task<ListItem> CreateAccessTagAsync(SampleAccessTag wanted, CancellationToken cancellationToken)
   {
-    Guid group = await GroupAsync(wanted, cancellationToken);
+    Dictionary<SampleGroup, Guid> groups = [];
+    foreach (SampleGroup group in wanted.Grants.Select(g => g.Group).Concat(wanted.AddedBy).Concat(wanted.RemovedBy).Distinct())
+    {
+      groups[group] = await GroupAsync(group, cancellationToken);
+    }
+
     object body = new
     {
       name = wanted.Name,
       color = wanted.Color,
-      grants = new[] { new { groupId = group, level = "write" } },
-      removedBy = new[] { group },
+      grants = wanted.Grants.Select(g => new { groupId = groups[g.Group], level = g.Level, keepReadAfterHandOff = g.KeepReadAfterHandOff }).ToList(),
+      addedBy = wanted.AddedBy.Select(g => groups[g]).ToList(),
+      removedBy = wanted.RemovedBy.Select(g => groups[g]).ToList(),
     };
     return await _api.SendAsync<ListItem>(HttpMethod.Post, "api/admin/access-tags", body, cancellationToken);
   }
 
   // The group's principal; registered under its Keycloak id when no member has signed in yet.
-  private async Task<Guid> GroupAsync(SampleAccessTag wanted, CancellationToken cancellationToken)
+  private async Task<Guid> GroupAsync(SampleGroup wanted, CancellationToken cancellationToken)
   {
-    string path = "api/principals?kinds=group&limit=50&query=" + Uri.EscapeDataString(wanted.GroupName);
+    string path = "api/principals?kinds=group&limit=50&query=" + Uri.EscapeDataString(wanted.Name);
     List<PrincipalItem> found = await _api.SendAsync<List<PrincipalItem>>(HttpMethod.Get, path, null, cancellationToken);
-    PrincipalItem? group = found.FirstOrDefault(p => string.Equals(p.DisplayName, wanted.GroupName, StringComparison.OrdinalIgnoreCase));
-    group ??= await _api.SendAsync<PrincipalItem>(HttpMethod.Post, "api/principals/groups", new { groupId = wanted.GroupId, displayName = wanted.GroupName }, cancellationToken);
+    PrincipalItem? group = found.FirstOrDefault(p => string.Equals(p.DisplayName, wanted.Name, StringComparison.OrdinalIgnoreCase));
+    group ??= await _api.SendAsync<PrincipalItem>(HttpMethod.Post, "api/principals/groups", new { groupId = wanted.Id, displayName = wanted.Name }, cancellationToken);
     return group.Id;
   }
 
