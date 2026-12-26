@@ -13,20 +13,32 @@ Scrinium ingests documents, stores each file once in S3-compatible object storag
 **Status:** in active development, and not ready for real documents yet: the audit log, encryption at rest, and deletion and retention are still to be built. Working end to end on the dev stack:
 
 - **Ingestion:** uploads return `202` at once; separate processing workers then convert, split and render, extract, and OCR each file in retryable stages. PDF, JPEG, PNG and multi-page TIFF are split into pages (PDFium, out of process); Office and text formats are converted to PDF through Gotenberg first. Apache Tika reads file metadata and each page's text layer, and pages without usable text are OCR'd with Tesseract, several pages at a time. When a scan is crooked, sideways or faint and reads poorly, OCR tries again on a straightened, cleaned-up copy and keeps the better result; the stored page never changes, and the selectable text and search marks still line up with it. 1D and 2D barcodes are read on every page. Thumbnails are made at upload; previews are rendered on request.
-- **Search:** OpenSearch full-text search over titles and page text, with one hit per bundle, its matching pages and highlighted snippets. A barcode's value, or the beginning of it, finds its page. Filters show live counts (file type, document type, tags, uploader, upload date with a histogram), results sort by seven fields, and "Similar" finds documents like the selected one. Every search is filtered by the caller's user, group and role tokens. The index sits behind an alias, is kept in sync through a transactional outbox, and the Worker can be scaled out.
+- **Search:** OpenSearch full-text search over titles and page text, with one hit per bundle, its matching pages and highlighted snippets. A barcode's value, or the beginning of it, finds its page. Quick filters above the results and a full filter panel show live counts (file type, document type, status, assignee, tags, author, uploader, and dates, with a histogram of upload dates); clicking a value such as a type or an author filters by it. Results sort by nine fields, and "Similar" finds documents like the selected one. Every search is filtered by the caller's user, group and role tokens. The index sits behind an alias, is kept in sync through a transactional outbox, and the Worker can be scaled out.
 - **Document properties:** a title, a document type from a managed list, and tags, set at upload, in the inspector, or (type and tags) on many documents at once. When two people edit the same document, the second is told instead of overwriting the first.
+- **Status, assignee and dates:** each document type picks its statuses from a shared list, and a document can be assigned to a person or group and have a document, due and expiry date. Set them on one document or many at once, and filter for what is assigned to you, overdue or expired.
 - **Access:** users and groups from any configured OIDC provider (Keycloak in the dev stack) become stable internal principals; provider groups map to Scrinium roles (User, Contributor, System administrator, Access administrator, Records manager, Import service), and each bundle has an access list with cumulative levels Read < Write < Delete < Manage. Every outbox event records who did it, with which client, from where and when.
 - **Routing with Access tags:** an Access tag gives chosen groups Read or Write while it is on a document, so one department hands a document to the next by tagging it. Rules on each tag say who may add and remove it, and people see what a tag changes before they apply it.
 - **System health:** admins see whether PostgreSQL, blob storage, OpenSearch, Tika, Gotenberg and Keycloak answer, the running instances, the outbox backlog and dead letters (with retry), the processing queue, stuck jobs and failures, upload and stage-time statistics, search counts and response times, and the search cluster; they can rebuild the search index online and change its settings.
 - **Desktop client:** signs in through Keycloak.
   - *Home:* document counts, a chart of documents added per week, the newest documents and your latest uploads; each opens what it shows.
-  - *Search:* results as a list, table or grid with a preview, and bulk tagging and typing.
+  - *Search:* results as a list, table or grid with a preview, and bulk changes to tags, type, status, assignee and dates. Most of it works from the keyboard, with single-key tagging, typing and status.
   - *Documents:* open in docked tabs, side by side or in their own windows, with a page viewer (thumbnail strip, zoom, rotate, find, OCR text layer) and an inspector (properties, file metadata, page text and barcodes, access list). Panels open when needed and can be pinned.
   - *Processing:* uploads by drag and drop, with stages, failures and Retry, and a timeline.
-  - *Settings and account:* tags, document types, Access tags, System status (with charts) and the search index; personal preferences (theme, default sort, zoom); and "My account" with the user's groups, roles and permissions.
+  - *Settings and account:* tags, document types, statuses, Access tags, System status (with charts) and the search index; personal preferences (theme, default sort, zoom); and "My account" with the user's groups, roles and permissions.
   - Parts that are planned but not built yet are shown disabled, naming their PLAN item.
 
-Still to come, among others: typed fields and records, document versions with moving and merging pages, PDF and original downloads, saved searches, resumable uploads, and the audit, encryption and retention work needed before a real deployment. The full list is in [PLAN.md](PLAN.md).
+## 🔭 What's next
+
+Planned, not built yet. The order can change; [PLAN.md](PLAN.md) has the full list.
+
+- **AI assistants (MCP):** connect an assistant through the [Model Context Protocol](https://modelcontextprotocol.io) and ask "find the Acme contract and tell me the notice period" or "what is assigned to me and due this week?". The first version is read-only and off by default, and an assistant sees only what the signed-in person may see. Uploads and small changes such as tags or status come later; deleting documents and changing access stay out of reach. Scrinium will work fully without it. Draft design: [MCP-1](docs/tasks/MCP-1.md).
+- **Suggestions with review:** titles, types, tags and dates proposed by rules, page text or an assistant, applied only when a person accepts them.
+- **Typed fields and records:** your own fields per document type, and records such as a customer, property or employee that documents link to.
+- **Versions and page editing:** numbered document versions, moving and merging pages, and downloads as PDF or as the original file.
+- **Saved searches:** kept per user, and shown on Home.
+- **Import and automation:** watched folders, scanner drop folders and an email inbox, and workflow rules triggered by metadata changes.
+- **Web client:** Scrinium in the browser; the technology is still open.
+- **Before real documents:** the audit log, encryption at rest, retention and legal hold, and resumable uploads.
 
 ## ⚡ Local development
 
