@@ -182,6 +182,7 @@ Approved by the user on 2026-12-20, for the work these decisions create. Pin eac
 | `PDFtoImage` (brings `SkiaSharp` and `bblanchon.PDFium.*` natives) | MIT (PDFium BSD-3/Apache 2.0) | ING-1 rendering of PDF pages to thumbnails and previews | Processing worker project only (ARCH-3), never the API. |
 | `PDFsharp` | MIT | ING-1 single-page viewing copies and lossless image wrapping; ASM-2 whole-bundle PDFs | Processing worker (and ASM-2's assembler). |
 | `SkiaSharp`, `BitMiracle.LibTiff.NET` | MIT, BSD-3 | ING-1 JPEG/PNG decoding and thumbnails (SkiaSharp); TIFF frames (LibTiff.NET, since Skia can't read TIFF) | Processing worker project only. |
+| `ZXingCpp` (brings the native zxing-cpp) | Apache 2.0 | ING-8 barcode reading | Approved by the user 2026-12-26 after a spike (`docs/benchmarks/ING-8.md`). `Scrinium.Ingestion`, run only in the processing worker's child process. |
 | CycloneDX .NET tool (`CycloneDX`, a dotnet tool) | Apache 2.0 | OPS-2 SBOM per release | Installed as a local tool in `dotnet-tools.json`; pdf.js added as a manual component. |
 | Apache Tika image with Tesseract (container, not a package) | Apache 2.0 | ING-3 OCR of pages without a text layer | The Tika variant that includes Tesseract, with the needed language packs; pinned like the other images. Confirm speed and quality in the ING-3 spike. |
 
