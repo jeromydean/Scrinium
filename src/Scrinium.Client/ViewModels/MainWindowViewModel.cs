@@ -494,6 +494,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
   private Task OpenResultBesideAsync(SearchResultItem? item) =>
     item is null || !IsSignedIn ? Task.CompletedTask : Documents.OpenAsync(item.BundleId, item.SheetId, Search.AnsweredQuery, DocumentPlacement.Beside);
 
+  /// <summary>Opens a search result's bundle in a window of its own (Shift+Enter on a row, UI-31).</summary>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task OpenResultInNewWindowAsync(SearchResultItem? item) =>
+    item is null || !IsSignedIn ? Task.CompletedTask : Documents.OpenAsync(item.BundleId, item.SheetId, Search.AnsweredQuery, DocumentPlacement.NewWindow);
+
   /// <summary>Opens the previewed bundle in a document tab at the page the preview shows, and activates it.</summary>
   [RelayCommand(AllowConcurrentExecutions = true)]
   private Task OpenPreviewAsync() => OpenPreviewAtAsync(DocumentPlacement.Active);

@@ -76,9 +76,13 @@
              Placement="BottomEdgeAlignedLeft"
              IsLightDismissEnabled="True"
              IsOpen="{Binding IsTypePickerOpen, Mode=TwoWay}">
-        <Border Classes="popupCard" Width="240" Padding="6" Background="{DynamicResource ScCardBackgroundBrush}" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="1" CornerRadius="6">
+        <Border x:Name="DocumentTypePicker" Classes="popupCard" Width="240" Padding="6" Background="{DynamicResource ScCardBackgroundBrush}" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="1" CornerRadius="6">
           <StackPanel Spacing="4">
-            <TextBox x:Name="DocumentTypeFilterBox" Text="{Binding TypeFilterText}" PlaceholderText="Find a type" AutomationProperties.Name="Find a document type" />
+            <TextBox x:Name="DocumentTypeFilterBox" Text="{Binding TypeFilterText}" PlaceholderText="Find a type" AutomationProperties.Name="Find a document type">
+              <TextBox.KeyBindings>
+                <KeyBinding Gesture="Enter" Command="{Binding CommitTypeCommand}" />
+              </TextBox.KeyBindings>
+            </TextBox>
             <ScrollViewer MaxHeight="240">
               <ItemsControl x:Name="DocumentTypeChoices" ItemsSource="{Binding TypeChoices}">
                 <ItemsControl.ItemTemplate>

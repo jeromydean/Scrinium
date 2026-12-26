@@ -632,6 +632,10 @@
     if (!e.ctrlKey && !e.altKey && !e.metaKey) {
       if (e.key === "F3") {
         name = e.shiftKey ? "Shift+F3" : "F3";
+      } else if (!e.shiftKey && (e.key === "F6" || e.key === "F7")) {
+        name = e.key;
+      } else if (!e.shiftKey && /^[rty]$/i.test(e.key)) {
+        name = e.key.toUpperCase();
       } else if (!e.shiftKey && navigationKeys.has(e.key)) {
         name = e.key;
       }
@@ -643,8 +647,20 @@
         name = "Control+Minus";
       } else if (e.key === "0") {
         name = "Control+0";
-      } else if (!e.shiftKey && key === "f") {
-        name = "Control+F";
+      } else if (e.key === "Tab") {
+        name = e.shiftKey ? "Control+Shift+Tab" : "Control+Tab";
+      } else if (e.shiftKey && key === "f") {
+        name = "Control+Shift+F";
+      } else if (!e.shiftKey && /^[fgkuw]$/.test(key)) {
+        name = "Control+" + key.toUpperCase();
+      } else if (!e.shiftKey && /^[1-5]$/.test(e.key)) {
+        name = "Control+" + e.key;
+      } else if (e.key === "F4") {
+        name = "Control+F4";
+      } else if (e.key === ",") {
+        name = "Control+Comma";
+      } else if (e.key === "/") {
+        name = "Control+Slash";
       } else if (!e.shiftKey && key === "a") {
         e.preventDefault();
         selectPageText();

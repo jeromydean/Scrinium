@@ -189,7 +189,7 @@ public sealed class DocumentPropertiesAccessTagTests
     await properties.RefreshAddableTagsAsync();
 
     Assert.True(properties.CanAddTag);
-    Assert.Equal("Add a tag", properties.AddTagTooltip);
+    Assert.Equal("Add a tag (T)", properties.AddTagTooltip);
     Assert.Empty(properties.TagPicker.Matches);
     Assert.Equal([Coding], properties.TagPicker.AccessMatches);
     Assert.False(properties.TagPicker.CanCreate);

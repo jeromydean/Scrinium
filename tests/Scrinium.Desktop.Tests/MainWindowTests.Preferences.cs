@@ -28,7 +28,7 @@ public sealed partial class MainWindowTests
       Assert.True(rail.IsEffectivelyVisible);
       Assert.True(rail.IsEffectivelyEnabled);
       Assert.Equal("Preferences", AutomationProperties.GetName(rail));
-      Assert.Equal("Preferences: theme, default sort, viewer", ToolTip.GetTip(rail));
+      Assert.Equal("Preferences: theme, default sort, viewer (Ctrl+comma)", ToolTip.GetTip(rail));
 
       Click(window, rail);
 

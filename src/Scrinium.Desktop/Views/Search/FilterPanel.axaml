@@ -59,6 +59,7 @@
                 Classes="link"
                 Content="Clear all"
                 Command="{Binding Search.ClearFiltersCommand}"
+                ToolTip.Tip="Clear all filters (Ctrl+Shift+X)"
                 AutomationProperties.Name="Clear all filters" />
       </Grid>
 

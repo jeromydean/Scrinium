@@ -178,6 +178,24 @@ public sealed partial class MainWindowTests
     Assert.Contains("F5", listed);
     Assert.Contains("F3, Shift+F3", listed);
     Assert.Contains("Ctrl+0", listed);
+    Assert.Contains("T", listed);
+    Assert.Contains("Y", listed);
+    Assert.Contains("Shift+T", listed);
+    Assert.Contains("Ctrl+Z", listed);
+    Assert.Contains("Shift+Enter", listed);
+    Assert.Contains("Ctrl+A, Ctrl+Shift+A", listed);
+    Assert.Contains("T, Y", listed);
+    Assert.Contains("R", listed);
+    Assert.Contains("F6, F7", listed);
+    Assert.Contains("Ctrl+G", listed);
+    Assert.Contains("Ctrl+1, Ctrl+2, Ctrl+3", listed);
+    Assert.Contains("Ctrl+4, Ctrl+5", listed);
+    Assert.Contains("Ctrl+comma", listed);
+    Assert.Contains("Ctrl+U", listed);
+    Assert.Contains("Ctrl+/", listed);
+    Assert.Contains("Ctrl+Shift+F", listed);
+    Assert.Contains("Ctrl+Shift+X", listed);
+    Assert.Contains("Ctrl+Shift+1, 2, 3", listed);
   }
 
   [AvaloniaFact]

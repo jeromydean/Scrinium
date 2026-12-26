@@ -119,6 +119,7 @@
                       Content="{Binding Search.Filters.Label}"
                       IsChecked="{Binding Search.Filters.Panel.IsOpen}"
                       views:SidePanel.ToggleOf="{Binding Search.Filters.Panel}"
+                      ToolTip.Tip="Filters (Ctrl+Shift+F)"
                       IsEnabled="{Binding CanUseDocuments}" />
       </Grid>
 
@@ -129,6 +130,7 @@
                 views:ButtonIcon.Kind="TrayArrowUp"
                 Content="Upload"
                 Command="{Binding Upload.PickAndUploadCommand}"
+                ToolTip.Tip="Upload files (Ctrl+U)"
                 IsEnabled="{Binding CanUseDocuments}" />
         <Button x:Name="NotificationsButton"
                 Classes="ghost"
@@ -148,7 +150,7 @@
           <mi:MaterialIcon Kind="HelpCircleOutline" />
           <Button.Flyout>
             <MenuFlyout Placement="BottomEdgeAlignedRight">
-              <MenuItem x:Name="HelpShortcutsItem" Header="Keyboard shortcuts" Click="OnShortcutsClick">
+              <MenuItem x:Name="HelpShortcutsItem" Header="Keyboard shortcuts" InputGesture="Ctrl+OemQuestion" Click="OnShortcutsClick">
                 <MenuItem.Icon><mi:MaterialIcon Kind="KeyboardOutline" /></MenuItem.Icon>
               </MenuItem>
               <MenuItem x:Name="HelpSearchSyntaxItem" Header="Search syntax" Click="OnSearchSyntaxClick">
@@ -205,7 +207,7 @@
               <MenuItem x:Name="AccountDetailsItem" Header="My account" Click="OnAccountClick">
                 <MenuItem.Icon><mi:MaterialIcon Kind="AccountOutline" /></MenuItem.Icon>
               </MenuItem>
-              <MenuItem x:Name="AccountPreferencesItem" Header="Preferences" Click="OnPreferencesClick">
+              <MenuItem x:Name="AccountPreferencesItem" Header="Preferences" InputGesture="Ctrl+OemComma" Click="OnPreferencesClick">
                 <MenuItem.Icon><mi:MaterialIcon Kind="AccountCogOutline" /></MenuItem.Icon>
               </MenuItem>
               <Separator />

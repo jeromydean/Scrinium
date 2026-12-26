@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -19,6 +20,8 @@ namespace Scrinium.Desktop.Views.Search;
 /// overlay of the main window (UI-44). A click on a row's check box or Space ticks the row (UI-26), Shift for a range.
 /// UI-30: the list, the table and the grid are three ListBoxes over the same results, with the same handlers; the
 /// keys and opening act on the visible one, and a view change moves the focus and the scroll to the selected result.
+/// UI-31: <see cref="ResultKeys"/> lists the keys. A picker opens at the focused row, or at the selection bar's button while
+/// results are ticked, with the focus in its text box; when it closes, the focus is back on the row.
 /// </summary>
 public sealed partial class SearchView : UserControl
 {
@@ -37,6 +40,13 @@ public sealed partial class SearchView : UserControl
       // Tunnel: the list would otherwise take Enter for itself.
       list.AddHandler(KeyDownEvent, OnResultsKeyDown, RoutingStrategies.Tunnel);
     }
+
+    WatchPicker(RowTagPopup, RowTagPicker.FocusFilter);
+    WatchPicker(BulkTagPopup, BulkTagPicker.FocusFilter);
+    WatchPicker(BulkTypePopup, () => PickerKeys.FocusWhenOpen(BulkTypeFilterBox));
+    WatchPicker(BulkAccessTagNoticePopup, focus: null);
+    PickerKeys.Attach(BulkTypePicker);
+    UpdatePickerTargets();
 
     PreviewArea.PreviewPageView.PagePressed += (_, _) => ViewModel?.DismissFlyouts();
   }
@@ -126,9 +136,70 @@ public sealed partial class SearchView : UserControl
     UpdateNarrow();
   }
 
+  // The row the open picker belongs to (UI-31).
+  private Control? _pickerRow;
+
+  // Focus: gives the picker's text box the focus. Closed, by a key or by choosing an entry, the focus goes back to the results.
+  private void WatchPicker(Popup popup, Action? focus)
+  {
+    popup.Opened += (_, _) => focus?.Invoke();
+    popup.Closed += (_, _) => Dispatcher.UIThread.Post(ReturnToResults, DispatcherPriority.Input);
+    popup.AddHandler(KeyDownEvent, OnPickerKeyDown, RoutingStrategies.Bubble);
+    if (popup.Child is { } content)
+    {
+      content.AddHandler(KeyDownEvent, OnPickerKeyDown, RoutingStrategies.Bubble);
+    }
+  }
+
+  private void OnPickerKeyDown(object? sender, KeyEventArgs e)
+  {
+    if (e.Key != Key.Escape || e.Handled || ViewModel is not { } viewModel)
+    {
+      return;
+    }
+
+    viewModel.Search.Tagging.Close();
+    viewModel.Search.Bulk.IsTagPopupOpen = false;
+    viewModel.Search.Bulk.IsTypePopupOpen = false;
+    e.Handled = true;
+  }
+
+  // Only when the closed picker left the focus nowhere, or on the button it was placed at: a click elsewhere keeps it there.
+  private void ReturnToResults()
+  {
+    if (RowTagPopup.IsOpen || BulkTagPopup.IsOpen || BulkTypePopup.IsOpen || BulkAccessTagNoticePopup.IsOpen
+      || TopLevel.GetTopLevel(this) is not { } topLevel)
+    {
+      return;
+    }
+
+    object? focused = topLevel.FocusManager?.GetFocusedElement();
+    if (focused is null || ReferenceEquals(focused, topLevel) || ReferenceEquals(focused, BulkTagButton) || ReferenceEquals(focused, BulkTypeButton)
+      || focused is Visual { IsEffectivelyVisible: false } || focused is Visual visual && TopLevel.GetTopLevel(visual) is null)
+    {
+      FocusResults();
+    }
+  }
+
+  // Ticked results: at the selection bar's buttons; otherwise at the focused row.
+  private void UpdatePickerTargets()
+  {
+    bool ticked = ViewModel?.Search.HasSelection == true;
+    Control row = _pickerRow is { IsEffectivelyVisible: true } shown ? shown : ActiveResultsList;
+    RowTagPopup.PlacementTarget = row;
+    BulkTypePopup.PlacementTarget = ticked ? BulkTypeButton : row;
+    BulkAccessTagNoticePopup.PlacementTarget = ticked ? BulkTagButton : row;
+  }
+
   // UI-30: the new view shows the selected result, and takes the focus when the old view had it.
   private void OnSearchPropertyChanged(object? sender, PropertyChangedEventArgs e)
   {
+    if (e.PropertyName == nameof(SearchViewModel.HasSelection))
+    {
+      UpdatePickerTargets();
+      return;
+    }
+
     if (e.PropertyName != nameof(SearchViewModel.ResultView))
     {
       return;
@@ -210,6 +281,18 @@ public sealed partial class SearchView : UserControl
     (list.ContainerFromIndex(row) ?? (Control)list).Focus();
   }
 
+  /// <summary>As <see cref="FocusResults"/>, and selects the first result when none is selected, so the result keys have one (UI-31).</summary>
+  public void SelectAndFocusResults()
+  {
+    ListBox list = ActiveResultsList;
+    if (list.SelectedIndex < 0 && list.ItemCount > 0)
+    {
+      list.SelectedIndex = 0;
+    }
+
+    FocusResults();
+  }
+
   private void OnResultsScrolled(object? sender, ScrollChangedEventArgs e)
   {
     if (e.Source is ScrollViewer scroll
@@ -284,32 +367,77 @@ public sealed partial class SearchView : UserControl
   private void OnResultsKeyDown(object? sender, KeyEventArgs e)
   {
     ListBox list = sender as ListBox ?? ActiveResultsList;
-    if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Control
-      && list.SelectedItem is SearchResultItem selected && ViewModel is { } besideViewModel)
+    if (ViewModel is { } viewModel)
     {
-      besideViewModel.OpenResultBesideCommand.Execute(selected);
-      e.Handled = true;
+      e.Handled = Run(ResultKeys.FromKey(e.Key, e.KeyModifiers), viewModel, list) || e.Handled;
     }
-    else if (e.Key == Key.Enter && OpenSelectedResult())
+  }
+
+  // Returns false for a key that is left to the list or the window.
+  private bool Run(ResultKeyAction action, MainWindowViewModel viewModel, ListBox list)
+  {
+    SearchViewModel search = viewModel.Search;
+    SearchResultItem? focused = list.SelectedItem as SearchResultItem;
+    switch (action)
     {
-      e.Handled = true;
+      case ResultKeyAction.Open:
+        return OpenSelectedResult();
+      case ResultKeyAction.OpenBeside when focused is not null:
+        viewModel.OpenResultBesideCommand.Execute(focused);
+        return true;
+      case ResultKeyAction.OpenInNewWindow when focused is not null:
+        viewModel.OpenResultInNewWindowCommand.Execute(focused);
+        return true;
+      case ResultKeyAction.Tick or ResultKeyAction.TickRange when focused is not null:
+        // UI-26: Space ticks the focused row (Shift+Space the range from the last ticked row).
+        search.ToggleSelection(focused, extendRange: action == ResultKeyAction.TickRange);
+        return true;
+      case ResultKeyAction.TickAll:
+        search.SelectAllCommand.Execute(null);
+        return true;
+      case ResultKeyAction.ClearTicks:
+        // With nothing ticked, the last change of one result keeps its Undo.
+        if (search.HasSelection)
+        {
+          search.ClearSelectionCommand.Execute(null);
+        }
+
+        return true;
+      case ResultKeyAction.Tag:
+        PlacePickers(list);
+        search.TagTargetsCommand.Execute(focused);
+        return true;
+      case ResultKeyAction.SetType:
+        PlacePickers(list);
+        search.SetTypeOfTargetsCommand.Execute(focused);
+        return true;
+      case ResultKeyAction.AddLastTag:
+        PlacePickers(list);
+        search.AddLastTagCommand.Execute(focused);
+        return true;
+      case ResultKeyAction.Undo:
+        search.Bulk.UndoCommand.Execute(null);
+        return true;
+      case ResultKeyAction.Dismiss when search.Filters.Panel.Dismiss():
+        return true;
+      case ResultKeyAction.Dismiss when search.Preview.IsOpen:
+        search.ClosePreviewCommand.Execute(null);
+        return true;
+      default:
+        return false;
     }
-    else if (e.Key == Key.Space && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift
-      && list.SelectedItem is SearchResultItem focused && ViewModel is { } selectViewModel)
+  }
+
+  // The pickers open at the focused row, scrolled into view.
+  private void PlacePickers(ListBox list)
+  {
+    if (list.SelectedIndex >= 0)
     {
-      // UI-26: Space ticks the focused row (Shift+Space the range from the last ticked row).
-      selectViewModel.Search.ToggleSelection(focused, e.KeyModifiers == KeyModifiers.Shift);
-      e.Handled = true;
+      list.ScrollIntoView(list.SelectedIndex);
     }
-    else if (e.Key == Key.Escape && ViewModel?.Search.Filters.Panel.Dismiss() == true)
-    {
-      e.Handled = true;
-    }
-    else if (e.Key == Key.Escape && ViewModel is { Search.Preview.IsOpen: true } viewModel)
-    {
-      viewModel.Search.ClosePreviewCommand.Execute(null);
-      e.Handled = true;
-    }
+
+    _pickerRow = list.SelectedIndex >= 0 ? list.ContainerFromIndex(list.SelectedIndex) : null;
+    UpdatePickerTargets();
   }
 
   private bool OpenSelectedResult()

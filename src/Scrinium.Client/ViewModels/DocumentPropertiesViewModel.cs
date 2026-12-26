@@ -55,6 +55,9 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   private PendingConflict? _conflict;
   private bool _disposed;
 
+  // T opened the tag picker (UI-31): it stays open for more tags.
+  private bool _addsSeveralTags;
+
   // How many saves and questions to the server about a change are on their way.
   private int _pendingChanges;
 
@@ -73,7 +76,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     _timeProvider = timeProvider;
     _zone = zone;
     BundleId = bundleId;
-    TagPicker = new TagPickerViewModel(apiClient, tag => AddTagCommand.ExecuteAsync(tag), OnTagCreatedAsync);
+    TagPicker = new TagPickerViewModel(apiClient, tag => AddTagCommand.ExecuteAsync(tag), OnTagCreatedAsync, CommitEmptyTagAsync);
   }
 
   /// <summary>Raised after the user created a tag from "+ Add" (decision 11): the app's tag lists should reload.</summary>
@@ -174,7 +177,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   public bool IsTypePickerEnabled => CanChange && HasDocumentTypes;
 
   /// <summary>The type picker's tooltip: why it's disabled, or what it does.</summary>
-  public string TypePickerTooltip => EditDisabledReason ?? (HasDocumentTypes ? "Choose the document type" : NoTypesReason);
+  public string TypePickerTooltip => EditDisabledReason ?? (HasDocumentTypes ? "Choose the document type (Y)" : NoTypesReason);
 
   /// <summary>The document's tags, by name.</summary>
   public ObservableCollection<PropertyTagItem> Tags { get; } = [];
@@ -207,7 +210,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     Api.AddableTags.NoTags when !_canCreateTag => NoTagsReason,
     Api.AddableTags.NotAllowed => ReadOnlyReason,
     Api.AddableTags.AllApplied when !_canCreateTag => AllAppliedReason,
-    _ => CanEdit || _addable.Count > 0 ? "Add a tag" : ReadOnlyReason,
+    _ => CanEdit || _addable.Count > 0 ? "Add a tag (T)" : ReadOnlyReason,
   };
 
   /// <summary>Whether "Saved · Undo" offers Undo: not after removing an Access tag the user may not add back (POC-5b).</summary>
@@ -406,6 +409,11 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     IsTypePickerOpen = HasDocumentTypes && CanChange;
   }
 
+  /// <summary>Enter in the type picker's text box: saves the first type that matches (UI-31).</summary>
+  [RelayCommand]
+  private Task CommitTypeAsync() =>
+    DocumentTypeChoice.FirstMatch(TypeChoices, TypeFilterText) is { } choice ? SetDocumentTypeAsync(choice) : Task.CompletedTask;
+
   /// <summary>Saves the picked type ("No type" removes it).</summary>
   [RelayCommand]
   private Task SetDocumentTypeAsync(DocumentTypeChoice? choice)
@@ -421,8 +429,15 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
 
   /// <summary>Opens "+ Add": loads the tags the user may add and why there are none.</summary>
   [RelayCommand]
-  private async Task OpenTagPickerAsync()
+  private Task OpenTagPickerAsync() => OpenTagPickerAsync(several: false);
+
+  /// <summary>T: opens "+ Add" and keeps it open for more tags; Enter in the empty box closes it (UI-31).</summary>
+  [RelayCommand]
+  private Task OpenTagPickerForSeveralAsync() => OpenTagPickerAsync(several: true);
+
+  private async Task OpenTagPickerAsync(bool several)
   {
+    _addsSeveralTags = several;
     if (IsLocked)
     {
       return;
@@ -469,7 +484,18 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   [RelayCommand]
   private async Task AddTagAsync(TagSummary? tag)
   {
-    IsTagPickerOpen = false;
+    bool several = _addsSeveralTags && IsTagPickerOpen;
+    if (!several || tag is null or { IsAccess: true })
+    {
+      // The Access tag notice takes the picker's place while it asks.
+      IsTagPickerOpen = false;
+    }
+    else
+    {
+      // The box is ready for the next tag at once.
+      TagPicker.FilterText = string.Empty;
+    }
+
     if (tag is null || IsLocked || Tags.Any(t => t.Id == tag.Id))
     {
       return;
@@ -482,6 +508,22 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     }
 
     await ChangeTagAsync(item, add: true);
+    if (several && tag.IsAccess && !HasError && CanAddTag)
+    {
+      IsTagPickerOpen = true;
+    }
+  }
+
+  // Enter in the empty box: done after T; after a click on "+ Add" it adds the first tag, as before.
+  private Task CommitEmptyTagAsync()
+  {
+    if (!_addsSeveralTags)
+    {
+      return AddTagCommand.ExecuteAsync(TagPicker.Matches.Concat(TagPicker.AccessMatches).FirstOrDefault());
+    }
+
+    IsTagPickerOpen = false;
+    return Task.CompletedTask;
   }
 
   /// <summary>The ✕ on a tag chip: removes the tag; an Access tag first shows what it changes and waits for the user to confirm.</summary>
@@ -579,25 +621,24 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
 
   private void RefreshTypeChoices()
   {
-    string filter = TypeFilterText.Trim();
     TypeChoices.Clear();
-    if (filter.Length == 0 || DocumentTypeChoice.None.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
+    foreach (DocumentTypeChoice choice in DocumentTypeChoice.Matching(_types, TypeFilterText))
     {
-      TypeChoices.Add(DocumentTypeChoice.None);
-    }
-
-    foreach (DocumentTypeSummary type in _types.Where(t => t.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase)))
-    {
-      TypeChoices.Add(new DocumentTypeChoice(type.Id, type.Name));
+      TypeChoices.Add(choice);
     }
   }
 
   // The tags on the document count as known, so their names are never offered for creating.
-  private void RefreshAddableChoices() =>
+  private void RefreshAddableChoices()
+  {
+    // Text typed for the next tag while the last one was saved stays (UI-31).
+    string typed = _addsSeveralTags && IsTagPickerOpen ? TagPicker.FilterText : string.Empty;
     TagPicker.Reset(
       _addable.Where(t => Tags.All(on => on.Id != t.Id)),
       Tags.Select(t => t.Summary),
       _canCreateTag && CanChange);
+    TagPicker.FilterText = typed;
+  }
 
   private Task OnTagCreatedAsync()
   {

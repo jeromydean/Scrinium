@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data;
@@ -28,7 +29,7 @@ namespace Scrinium.Desktop.Views;
 /// code-behind builds the dock and keeps it in step with the open documents
 /// (<see cref="DockWorkspaceSync"/>), turns drops into uploads, shows the drop overlay while files
 /// are dragged over the window, handles the window's keys (Ctrl+K search box, Ctrl+W close,
-/// Ctrl+Tab and Ctrl+Shift+Tab between tabs), moves the keyboard focus to the active tab, and
+/// Ctrl+Tab and Ctrl+Shift+Tab between tabs, and those of <see cref="ShellKeys"/>), moves the keyboard focus to the active tab, and
 /// maximizes the window on screens smaller than its size. Floating document windows (UI-19) get the
 /// app's icon, theme and keys, and a title ending in "· Scrinium"; Escape there (back to the search)
 /// brings this window forward. The person's theme (PREF-1) is applied to the whole application as soon as the view
@@ -55,6 +56,7 @@ public sealed partial class MainWindow : Window
   public MainWindow()
   {
     InitializeComponent();
+    TopBarArea.GoToResults = GoToResults;
     AddHandler(DragDrop.DragEnterEvent, OnDragOver);
     AddHandler(DragDrop.DragOverEvent, OnDragOver);
     AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
@@ -237,10 +239,10 @@ public sealed partial class MainWindow : Window
 
   private void OnWindowKeyDown(object? sender, KeyEventArgs e) => HandleShellKey(e);
 
-  // A floating window's keys: the same as this window's; Ctrl+K brings this window forward first.
+  // A floating window's keys: the same as this window's; Ctrl+K and the keys that show something in this window bring it forward first.
   private void OnFloatingWindowKeyDown(object? sender, KeyEventArgs e)
   {
-    if (IsFocusSearchGesture(e.Key, e.KeyModifiers))
+    if (IsFocusSearchGesture(e.Key, e.KeyModifiers) || ShellKeys.FromKey(e.Key, e.KeyModifiers) != ShellAction.None)
     {
       Activate();
     }
@@ -310,6 +312,12 @@ public sealed partial class MainWindow : Window
       return;
     }
 
+    if (RunShellAction(viewModel, ShellKeys.FromKey(e.Key, e.KeyModifiers)))
+    {
+      e.Handled = true;
+      return;
+    }
+
     switch (TabGestureOf(e.Key, e.KeyModifiers))
     {
       case TabGesture.CloseActive:
@@ -324,6 +332,91 @@ public sealed partial class MainWindow : Window
         viewModel.Documents.ActivatePrevious();
         e.Handled = true;
         break;
+    }
+  }
+
+  // UI-31. A key whose button is disabled or hidden does nothing, and is still taken. Returns false for a key that isn't
+  // one of these, or belongs to the search screen while another one is shown.
+  private bool RunShellAction(MainWindowViewModel viewModel, ShellAction action)
+  {
+    switch (action)
+    {
+      case ShellAction.Home:
+        viewModel.ShowHomeCommand.Execute(null);
+        return true;
+      case ShellAction.Search:
+        viewModel.ShowSearchCommand.Execute(null);
+        return true;
+      case ShellAction.OpenDocuments:
+        if (viewModel.Documents.HasDocuments)
+        {
+          viewModel.ShowOpenDocumentsCommand.Execute(null);
+        }
+
+        return true;
+      case ShellAction.Processing:
+        viewModel.ShowProcessingCommand.Execute(null);
+        return true;
+      case ShellAction.Admin:
+        viewModel.ShowSettingsCommand.Execute(null);
+        return true;
+      case ShellAction.Preferences:
+        viewModel.ShowPreferencesCommand.Execute(null);
+        return true;
+      case ShellAction.Upload:
+        if (viewModel.CanUseDocuments && viewModel.Upload.PickAndUploadCommand.CanExecute(null))
+        {
+          viewModel.Upload.PickAndUploadCommand.Execute(null);
+        }
+
+        return true;
+      case ShellAction.Shortcuts:
+        TopBarArea.ShowKeyboardShortcuts();
+        return true;
+      case ShellAction.Filters:
+        ToggleFiltersByKey(viewModel);
+        return true;
+      case ShellAction.ListView or ShellAction.TableView or ShellAction.GridView or ShellAction.ClearFilters when viewModel.IsRailSearchActive:
+        RunSearchScreenAction(viewModel.Search, action);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  private static void RunSearchScreenAction(SearchViewModel search, ShellAction action)
+  {
+    ICommand? command = action switch
+    {
+      ShellAction.ListView => search.ShowListCommand,
+      ShellAction.TableView => search.ShowTableCommand,
+      ShellAction.GridView => search.ShowGridCommand,
+      ShellAction.ClearFilters => search.ClearFiltersCommand,
+      _ => null,
+    };
+    command?.Execute(null);
+  }
+
+  // UI-31: ↓ in the search box. False while no results are on screen, so the key stays with the box.
+  private bool GoToResults()
+  {
+    if (DataContext is not MainWindowViewModel { IsRailSearchActive: true } viewModel || viewModel.Search.Results.Count == 0)
+    {
+      return false;
+    }
+
+    CloseFilterFlyout();
+    _searchView.SelectAndFocusResults();
+    return true;
+  }
+
+  // As the Filters button, but closing moves the focus to the results, as Escape does.
+  private void ToggleFiltersByKey(MainWindowViewModel viewModel)
+  {
+    if (viewModel.CanUseDocuments && !CloseFilterFlyout())
+    {
+      viewModel.ShowSearchCommand.Execute(null);
+      viewModel.Search.Filters.Panel.IsOpen = true;
     }
   }
 

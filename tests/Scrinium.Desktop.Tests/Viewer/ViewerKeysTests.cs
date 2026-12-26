@@ -17,6 +17,11 @@ public class ViewerKeysTests
   [InlineData(Key.Enter, ViewerKeyAction.None)]
   [InlineData(Key.F3, ViewerKeyAction.FindNext)]
   [InlineData(Key.F, ViewerKeyAction.None)]
+  [InlineData(Key.F6, ViewerKeyAction.TogglePages)]
+  [InlineData(Key.F7, ViewerKeyAction.ToggleDetails)]
+  [InlineData(Key.R, ViewerKeyAction.Rotate)]
+  [InlineData(Key.T, ViewerKeyAction.Tag)]
+  [InlineData(Key.Y, ViewerKeyAction.SetType)]
   public void FromKey_Key_MapsToAction(Key key, ViewerKeyAction expected)
   {
     Assert.Equal(expected, ViewerKeys.FromKey(key));
@@ -37,6 +42,8 @@ public class ViewerKeysTests
   [InlineData(Key.Left, KeyModifiers.Control, ViewerKeyAction.None)]
   [InlineData(Key.Left, KeyModifiers.Shift, ViewerKeyAction.None)]
   [InlineData(Key.F3, KeyModifiers.Alt, ViewerKeyAction.None)]
+  [InlineData(Key.G, KeyModifiers.Control, ViewerKeyAction.FocusPageBox)]
+  [InlineData(Key.T, KeyModifiers.Shift, ViewerKeyAction.None)]
   public void FromKey_KeyWithModifiers_MapsToAction(Key key, KeyModifiers modifiers, ViewerKeyAction expected)
   {
     Assert.Equal(expected, ViewerKeys.FromKey(key, modifiers));
@@ -58,6 +65,12 @@ public class ViewerKeysTests
   [InlineData("Control+WheelDown", ViewerKeyAction.ZoomOut)]
   [InlineData("Control+0", ViewerKeyAction.ResetZoom)]
   [InlineData("Control+F", ViewerKeyAction.FocusFind)]
+  [InlineData("Control+G", ViewerKeyAction.FocusPageBox)]
+  [InlineData("F6", ViewerKeyAction.TogglePages)]
+  [InlineData("F7", ViewerKeyAction.ToggleDetails)]
+  [InlineData("R", ViewerKeyAction.Rotate)]
+  [InlineData("T", ViewerKeyAction.Tag)]
+  [InlineData("Y", ViewerKeyAction.SetType)]
   [InlineData("Control+a", ViewerKeyAction.None)]
   [InlineData("arrowleft", ViewerKeyAction.None)]
   [InlineData("", ViewerKeyAction.None)]
@@ -65,5 +78,18 @@ public class ViewerKeysTests
   public void FromBrowserKey_DomKey_MapsToAction(string? key, ViewerKeyAction expected)
   {
     Assert.Equal(expected, ViewerKeys.FromBrowserKey(key));
+  }
+
+  [Theory]
+  [InlineData(ViewerKeyAction.Next, true)]
+  [InlineData(ViewerKeyAction.Rotate, true)]
+  [InlineData(ViewerKeyAction.Tag, true)]
+  [InlineData(ViewerKeyAction.SetType, true)]
+  [InlineData(ViewerKeyAction.BackToSearch, false)]
+  [InlineData(ViewerKeyAction.FocusPageBox, false)]
+  [InlineData(ViewerKeyAction.ToggleDetails, false)]
+  public void IsTyping_Action_IsWhatATextBoxKeeps(ViewerKeyAction action, bool expected)
+  {
+    Assert.Equal(expected, ViewerKeys.IsTyping(action));
   }
 }

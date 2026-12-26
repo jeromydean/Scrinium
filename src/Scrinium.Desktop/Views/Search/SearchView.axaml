@@ -155,7 +155,7 @@
                                GroupName="ResultView"
                                IsChecked="{Binding Search.IsListView, Mode=OneWay}"
                                Command="{Binding Search.ShowListCommand}"
-                               ToolTip.Tip="List"
+                               ToolTip.Tip="List (Ctrl+Shift+1)"
                                AutomationProperties.Name="List view">
                     <mi:MaterialIcon Kind="ViewAgendaOutline" />
                   </RadioButton>
@@ -164,7 +164,7 @@
                                GroupName="ResultView"
                                IsChecked="{Binding Search.IsTableView, Mode=OneWay}"
                                Command="{Binding Search.ShowTableCommand}"
-                               ToolTip.Tip="Table"
+                               ToolTip.Tip="Table (Ctrl+Shift+2)"
                                AutomationProperties.Name="Table view">
                     <mi:MaterialIcon Kind="TableLarge" />
                   </RadioButton>
@@ -173,7 +173,7 @@
                                GroupName="ResultView"
                                IsChecked="{Binding Search.IsGridView, Mode=OneWay}"
                                Command="{Binding Search.ShowGridCommand}"
-                               ToolTip.Tip="Grid"
+                               ToolTip.Tip="Grid (Ctrl+Shift+3)"
                                AutomationProperties.Name="Grid view">
                     <mi:MaterialIcon Kind="ViewGridOutline" />
                   </RadioButton>
@@ -288,6 +288,7 @@
                           Padding="8,4"
                           Command="{Binding Search.Bulk.OpenTagPopupCommand}"
                           IsEnabled="{Binding !Search.Bulk.IsBusy}"
+                          ToolTip.Tip="Tag the selected documents (T)"
                           AutomationProperties.Name="Tag the selected documents">
                     <StackPanel Orientation="Horizontal" Spacing="5">
                       <mi:MaterialIcon Kind="TagPlusOutline" />
@@ -299,6 +300,7 @@
                           Padding="8,4"
                           Command="{Binding Search.Bulk.OpenTypePopupCommand}"
                           IsEnabled="{Binding !Search.Bulk.IsBusy}"
+                          ToolTip.Tip="Set the type of the selected documents (Y)"
                           AutomationProperties.Name="Set the type of the selected documents">
                     <StackPanel Orientation="Horizontal" Spacing="5">
                       <mi:MaterialIcon Kind="FileTreeOutline" />
@@ -327,6 +329,7 @@
                           Classes="ghost"
                           Padding="8,4"
                           Command="{Binding Search.ClearSelectionCommand}"
+                          ToolTip.Tip="Clear selection (Ctrl+Shift+A)"
                           AutomationProperties.Name="Clear selection">
                     <StackPanel Orientation="Horizontal" Spacing="5">
                       <mi:MaterialIcon Kind="Close" />
@@ -354,6 +357,7 @@
                           Content="Undo"
                           Command="{Binding Search.Bulk.UndoCommand}"
                           IsVisible="{Binding Search.Bulk.CanUndo}"
+                          ToolTip.Tip="Undo the last tag or type change (Ctrl+Z)"
                           AutomationProperties.Name="Undo the bulk change" />
                   <TextBlock x:Name="BulkErrorText" Classes="small error" Text="{Binding Search.Bulk.ErrorText}" IsVisible="{Binding Search.Bulk.HasError}" VerticalAlignment="Center" />
                   <TextBlock x:Name="SelectionNoteText" Classes="small muted" Text="{Binding Search.SelectionNote}" IsVisible="{Binding Search.HasSelectionNote}" VerticalAlignment="Center" />
@@ -408,39 +412,6 @@
                     </StackPanel>
                   </Border>
                 </Popup>
-                <Popup x:Name="BulkAccessTagNoticePopup"
-                       PlacementTarget="{Binding #BulkTagButton}"
-                       Placement="BottomEdgeAlignedLeft"
-                       IsLightDismissEnabled="False"
-                       IsOpen="{Binding Search.Bulk.Notice.IsOpen, Mode=OneWay}">
-                  <views:AccessTagNoticePanel x:Name="BulkAccessTagNotice" DataContext="{Binding Search.Bulk.Notice}" />
-                </Popup>
-                <Popup x:Name="BulkTypePopup"
-                       PlacementTarget="{Binding #BulkTypeButton}"
-                       Placement="BottomEdgeAlignedLeft"
-                       IsLightDismissEnabled="True"
-                       IsOpen="{Binding Search.Bulk.IsTypePopupOpen, Mode=TwoWay}">
-                  <Border Width="240" Padding="6"
-                          Background="{DynamicResource ScCardBackgroundBrush}"
-                          BorderBrush="{DynamicResource ScCardBorderBrush}"
-                          BorderThickness="1" CornerRadius="6">
-                    <ScrollViewer MaxHeight="300">
-                      <ItemsControl x:Name="BulkTypeChoices" ItemsSource="{Binding Search.Bulk.TypeChoices}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="vm:DocumentTypeChoice">
-                            <Button x:Name="BulkTypeChoice"
-                                    Classes="ghost"
-                                    HorizontalAlignment="Stretch"
-                                    HorizontalContentAlignment="Left"
-                                    Content="{Binding Label}"
-                                    Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Search.Bulk.ChooseTypeCommand}"
-                                    CommandParameter="{Binding}" />
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </ScrollViewer>
-                  </Border>
-                </Popup>
                 <Popup x:Name="BulkFailuresPopup"
                        PlacementTarget="{Binding #BulkFailuresButton}"
                        Placement="BottomEdgeAlignedLeft"
@@ -468,6 +439,100 @@
                   </Border>
                 </Popup>
               </StackPanel>
+            </Border>
+            <!-- UI-31: T on one result. The code-behind places this and the two popups below at the row, or at the
+                 selection bar's buttons while results are ticked. -->
+            <Popup x:Name="RowTagPopup"
+                   Placement="BottomEdgeAlignedLeft"
+                   IsLightDismissEnabled="True"
+                   IsOpen="{Binding Search.Tagging.IsOpen, Mode=TwoWay}">
+              <Border Width="280" Padding="6"
+                      Background="{DynamicResource ScCardBackgroundBrush}"
+                      BorderBrush="{DynamicResource ScCardBorderBrush}"
+                      BorderThickness="1" CornerRadius="6">
+                <StackPanel Spacing="6">
+                  <TextBlock x:Name="RowTagHeading" Classes="small muted" Text="{Binding Search.Tagging.Heading}" TextTrimming="CharacterEllipsis" Margin="4,2,4,0" />
+                  <views:TagPickerPanel x:Name="RowTagPicker" DataContext="{Binding Search.Tagging.TagPicker}" />
+                </StackPanel>
+              </Border>
+            </Popup>
+            <Popup x:Name="BulkAccessTagNoticePopup"
+                   Placement="BottomEdgeAlignedLeft"
+                   IsLightDismissEnabled="False"
+                   IsOpen="{Binding Search.Bulk.Notice.IsOpen, Mode=OneWay}">
+              <views:AccessTagNoticePanel x:Name="BulkAccessTagNotice" DataContext="{Binding Search.Bulk.Notice}" />
+            </Popup>
+            <Popup x:Name="BulkTypePopup"
+                   Placement="BottomEdgeAlignedLeft"
+                   IsLightDismissEnabled="True"
+                   IsOpen="{Binding Search.Bulk.IsTypePopupOpen, Mode=TwoWay}">
+              <Border x:Name="BulkTypePicker" Width="240" Padding="6"
+                      Background="{DynamicResource ScCardBackgroundBrush}"
+                      BorderBrush="{DynamicResource ScCardBorderBrush}"
+                      BorderThickness="1" CornerRadius="6">
+                <StackPanel Spacing="4">
+                  <TextBox x:Name="BulkTypeFilterBox" Text="{Binding Search.Bulk.TypeFilterText}" PlaceholderText="Find a type" AutomationProperties.Name="Find a document type">
+                    <TextBox.KeyBindings>
+                      <KeyBinding Gesture="Enter" Command="{Binding Search.Bulk.CommitTypeCommand}" />
+                    </TextBox.KeyBindings>
+                  </TextBox>
+                  <ScrollViewer MaxHeight="300">
+                    <ItemsControl x:Name="BulkTypeChoices" ItemsSource="{Binding Search.Bulk.TypeChoices}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:DocumentTypeChoice">
+                          <Button x:Name="BulkTypeChoice"
+                                  Classes="ghost"
+                                  HorizontalAlignment="Stretch"
+                                  HorizontalContentAlignment="Left"
+                                  Content="{Binding Label}"
+                                  Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Search.Bulk.ChooseTypeCommand}"
+                                  CommandParameter="{Binding}" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </StackPanel>
+              </Border>
+            </Popup>
+            <!-- UI-31: what the last change of one result that isn't ticked did; below the results, so the rows don't move. -->
+            <Border x:Name="RowChangeBar"
+                    DockPanel.Dock="Bottom"
+                    Background="{DynamicResource ScAccentSoftBrush}"
+                    Padding="16,6">
+              <Border.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                  <Binding Path="Search.Bulk.HasOutcome" />
+                  <Binding Path="!Search.HasSelection" />
+                </MultiBinding>
+              </Border.IsVisible>
+              <WrapPanel ItemSpacing="6" LineSpacing="2">
+                <TextBlock x:Name="RowChangeText"
+                           Classes="small"
+                           Text="{Binding Search.Bulk.ResultText}"
+                           IsVisible="{Binding Search.Bulk.HasResult}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center"
+                           AutomationProperties.LiveSetting="Polite" />
+                <TextBlock x:Name="RowChangeReason"
+                           Classes="small muted"
+                           Text="{Binding Search.Bulk.OnlyFailureReason}"
+                           IsVisible="{Binding Search.Bulk.HasFailures}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.LiveSetting="Polite" />
+                <TextBlock x:Name="RowChangeError"
+                           Classes="small error"
+                           Text="{Binding Search.Bulk.ErrorText}"
+                           IsVisible="{Binding Search.Bulk.HasError}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.LiveSetting="Polite" />
+                <Button x:Name="RowChangeUndo"
+                        Classes="link"
+                        Content="Undo"
+                        Command="{Binding Search.Bulk.UndoCommand}"
+                        IsVisible="{Binding Search.Bulk.CanUndo}"
+                        ToolTip.Tip="Undo the last tag or type change (Ctrl+Z)"
+                        AutomationProperties.Name="Undo the last change" />
+              </WrapPanel>
             </Border>
             <!-- UI-35: where the list ends before the last match; below all three views, not an item of them. -->
             <Border x:Name="ResultLimitStrip"

@@ -30,7 +30,7 @@ There is no patch for this slice. Playwright for .NET driving the installed Edge
 
 ## 2. Web wording
 
-- **Keyboard shortcuts.** `KeyboardShortcuts.GroupsFor(bool browser)` replaces the static list. In a browser the tab keys are only "Alt+Page Down", "Alt+Page Up" and "Alt+W". `HelpViewModel` passes `OperatingSystem.IsBrowser()`.
+- **Keyboard shortcuts.** `KeyboardShortcuts.GroupsFor(bool browser)` replaces the static list. In a browser the tab keys are only "Alt+Page Down", "Alt+Page Up" and "Alt+W". `HelpViewModel` passes `OperatingSystem.IsBrowser()`. UI-31 (2026-12-26) added keys a browser may keep for itself, such as Ctrl+1 to Ctrl+5, Ctrl+U, Ctrl+G, F6 and F7: check each one in the browsers and leave out or replace those that never reach the app. Ctrl+W and Ctrl+Tab stay the browser's.
 - **Preferences.** The screen says "Kept on this computer in" and a path. Add `string Location { get; }` to `ILocalPreferencesStore`: the file's full path on the desktop, "this browser" in the browser. `PreferencesViewModel` gives the whole text: "Kept on this computer in <path>" or "Kept in this browser". It no longer reads the path from the options.
 - Look through the app in the browser for other text that names the computer, a window or a file on disk, and fix it the same way.
 

@@ -126,7 +126,7 @@
                   Classes="outline withIcon"
                   views:ButtonIcon.Kind="OpenInNew"
                   Content="New window"
-                  ToolTip.Tip="Open in a window of its own"
+                  ToolTip.Tip="Open in a window of its own (Shift+Enter on a result)"
                   Command="{Binding OpenPreviewInNewWindowCommand}" />
         </StackPanel>
         <StackPanel x:Name="PreviewTabs" Orientation="Horizontal" Spacing="18" Margin="0,10,0,-12">

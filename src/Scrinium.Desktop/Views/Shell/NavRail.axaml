@@ -24,14 +24,14 @@
       <StackPanel DockPanel.Dock="Bottom" Spacing="2">
         <Button x:Name="RailPreferences" Classes="rail" Classes.active="{Binding IsPreferencesShown}"
                 Command="{Binding ShowPreferencesCommand}"
-                ToolTip.Tip="Preferences: theme, default sort, viewer"
+                ToolTip.Tip="Preferences: theme, default sort, viewer (Ctrl+comma)"
                 AutomationProperties.Name="Preferences">
           <StackPanel><mi:MaterialIcon Kind="AccountCogOutline" /><TextBlock x:Name="RailPreferencesLabel" Text="Preferences" /></StackPanel>
         </Button>
         <Button x:Name="RailSettings" Classes="rail" Classes.active="{Binding IsSettingsShown}"
                 Command="{Binding ShowSettingsCommand}"
                 IsVisible="{Binding CanUseAdmin}"
-                ToolTip.Tip="Admin: system status and the search index"
+                ToolTip.Tip="Admin: system status and the search index (Ctrl+5)"
                 AutomationProperties.Name="Admin">
           <StackPanel><mi:MaterialIcon Kind="CogOutline" /><TextBlock Text="Admin" /></StackPanel>
         </Button>
@@ -40,20 +40,20 @@
         <Button x:Name="RailHome" Classes="rail" Classes.active="{Binding IsHomeShown}"
                 Command="{Binding ShowHomeCommand}"
                 IsEnabled="{Binding CanUseDocuments}"
-                ToolTip.Tip="Home: what changed in the documents you can see" ToolTip.ShowOnDisabled="True"
+                ToolTip.Tip="Home: what changed in the documents you can see (Ctrl+1)" ToolTip.ShowOnDisabled="True"
                 AutomationProperties.Name="Home">
           <StackPanel><mi:MaterialIcon Kind="ViewDashboardOutline" /><TextBlock Text="Home" /></StackPanel>
         </Button>
         <Button x:Name="RailSearch" Classes="rail" Classes.active="{Binding IsRailSearchActive}"
                 Command="{Binding SearchOrFiltersCommand}"
                 views:SidePanel.ToggleOf="{Binding Search.Filters.Panel}"
-                ToolTip.Tip="Search; again: the filters" AutomationProperties.Name="Search">
+                ToolTip.Tip="Search (Ctrl+2); again: the filters" AutomationProperties.Name="Search">
           <StackPanel><mi:MaterialIcon Kind="Magnify" /><TextBlock Text="Search" /></StackPanel>
         </Button>
         <Button x:Name="RailOpen" Classes="rail" Classes.active="{Binding IsRailOpenActive}"
                 Command="{Binding ShowOpenDocumentsCommand}"
                 IsEnabled="{Binding Documents.HasDocuments}"
-                ToolTip.Tip="Open documents" ToolTip.ShowOnDisabled="True"
+                ToolTip.Tip="Open documents (Ctrl+3)" ToolTip.ShowOnDisabled="True"
                 AutomationProperties.Name="Open documents">
           <Panel>
             <StackPanel><mi:MaterialIcon Kind="FileDocumentMultipleOutline" /><TextBlock Text="Open" /></StackPanel>
@@ -76,7 +76,7 @@
         <Button x:Name="RailProcessing" Classes="rail" Classes.active="{Binding IsProcessingShown}"
                 Command="{Binding ShowProcessingCommand}"
                 IsEnabled="{Binding CanUseDocuments}"
-                ToolTip.Tip="Processing: uploads, their stages and failures" ToolTip.ShowOnDisabled="True"
+                ToolTip.Tip="Processing: uploads, their stages and failures (Ctrl+4)" ToolTip.ShowOnDisabled="True"
                 AutomationProperties.Name="Processing">
           <Panel>
             <StackPanel><mi:MaterialIcon Kind="ProgressClock" /><TextBlock Text="Processing" /></StackPanel>

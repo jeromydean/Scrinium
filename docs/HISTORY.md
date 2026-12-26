@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-26: UI-31 tagging from the keyboard, and more shortcuts
+
+Spec `docs/tasks/UI-31.md`, written together with the code as the user asked. Passed the Definition of done (no container tests: nothing on the server changed) and the full UI live check, 36 of 36, with the new `keyboard` check (screenshots looked at). Keys pressed inside the real web page were not tried by hand; `viewer.js`'s handler was run in Node with simulated key presses.
+
+- [x] **UI-31** ([spec](tasks/UI-31.md)) With a result focused, `T` opens a tag picker at the row that stays open for more tags, `Y` a type picker, `Shift+T` adds the last tag again and `Ctrl+Z` undoes; ticked results are changed together. `↓` in the search box goes to the results. Also new: `Ctrl+A` and `Shift+Enter` in the results; `T`, `Y`, `R`, `F6`, `F7` and `Ctrl+G` in a document; `Ctrl+1` to `Ctrl+5`, `Ctrl+comma`, `Ctrl+U` and `Ctrl+/` anywhere; `Ctrl+Shift+F`, `X`, `1`, `2` and `3` on the search screen. Keys show in tooltips and menus and in Help, Keyboard shortcuts. `Ctrl+K`, `Ctrl+W`, `Ctrl+F4` and `Ctrl+Tab` are now passed on from the page too.
+
 ## 2026-12-26: TEST-11 flaky `document-properties` live check
 
 No spec; the user asked for the fix without the full Definition of done, and for tests of the changed code only. Build of the live check project and its format check passed. `document-properties` passed six of six runs (it failed about half before) and `access-tags`, which used its own copy of the helper, passed once. The full test suite and the other live checks were not run.

@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Scrinium.Client.Inspecting;
 using Scrinium.Client.Viewing;
 using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Viewer;
@@ -22,7 +23,8 @@ namespace Scrinium.Desktop.Views.Documents;
 /// page doesn't exist) and the find box's keys, tells the document which strip entries are on screen
 /// and what the page viewer reported, and keeps the current thumbnail in view. In a narrow pane (side
 /// by side, UI-19) it switches the toolbar to its compact form and opens and closes its find row. It keeps Pages and
-/// Details in the layout while they are pinned and otherwise in popups over the page (UI-38).
+/// Details in the layout while they are pinned and otherwise in popups over the page (UI-38). T and Y open Details with its
+/// tag or type picker, and the app's own keys pressed in the web page are passed to the window (UI-31).
 /// </summary>
 public sealed partial class DocumentTabView : UserControl
 {
@@ -383,8 +385,8 @@ public sealed partial class DocumentTabView : UserControl
   {
     ViewerKeyAction action = ViewerKeys.FromKey(e.Key, e.KeyModifiers);
 
-    // In the page box and the find box, the arrows, Home and End edit the text; Escape leaves the box.
-    if (e.Source is TextBox && action is ViewerKeyAction.Previous or ViewerKeyAction.Next or ViewerKeyAction.First or ViewerKeyAction.Last)
+    // In a text box the arrows, Home, End and letters edit the text; Escape leaves the box.
+    if (e.Source is TextBox && ViewerKeys.IsTyping(action))
     {
       return;
     }
@@ -520,20 +522,59 @@ public sealed partial class DocumentTabView : UserControl
 
   private void OnPageKeyPressed(object? sender, PageKeyEventArgs e)
   {
-    Run(ViewerKeys.FromBrowserKey(e.Key));
+    if (ShellKeys.FromBrowserKey(e.Key) is not { } gesture)
+    {
+      Run(ViewerKeys.FromBrowserKey(e.Key));
+      return;
+    }
+
+    // One of the app's keys (UI-31): the window handles it as if it was pressed here. The page gives up Windows' keyboard
+    // focus first, or typing would go on in the page.
+    ViewerPanel.Focus();
+    NativeKeyboard.TakeFromPage(ViewerPanel);
+    ViewerPanel.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Source = ViewerPanel, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers });
   }
 
-  // A picker over the Details flyout: Escape only closes the picker. Docked, Escape works as it always did.
+  // T and Y (UI-31): Details at its Details tab, then the picker, whose button must be laid out before the picker opens at it.
+  private void OpenDetailsPicker(ICommand open)
+  {
+    if (_document is not { } document)
+    {
+      return;
+    }
+
+    document.Inspector.SelectTabCommand.Execute(InspectorTab.Details);
+    document.DetailsPanel.IsOpen = true;
+    Dispatcher.UIThread.Post(() => open.Execute(null), DispatcherPriority.Input);
+  }
+
+  /// <summary>Puts the keyboard focus in the page box with its number selected (Ctrl+G, UI-31).</summary>
+  public void FocusPageBox()
+  {
+    PageBox.Focus();
+    PageBox.SelectAll();
+    NativeKeyboard.TakeFromPage(PageBox);
+  }
+
+  // A picker opened from Details: Escape only closes the picker.
   private bool CloseDetailsPicker()
   {
-    if (_document is not { DetailsPanel.IsFlyout: true, Inspector.Properties: { } properties } || !(properties.IsTypePickerOpen || properties.IsTagPickerOpen))
+    if (_document is not { DetailsPanel.IsOpen: true, Inspector.Properties: { } properties } || !(properties.IsTypePickerOpen || properties.IsTagPickerOpen))
     {
       return false;
     }
 
     properties.IsTypePickerOpen = false;
     properties.IsTagPickerOpen = false;
-    Inspector.Focus();
+    if (_document.DetailsPanel.IsFlyout)
+    {
+      Inspector.Focus();
+    }
+    else
+    {
+      FocusViewer();
+    }
+
     return true;
   }
 
@@ -548,6 +589,17 @@ public sealed partial class DocumentTabView : UserControl
 
     FocusViewer();
     return true;
+  }
+
+  // F7 (UI-31): closing Details by key gives the focus back to the page, so its keys go on working.
+  private void ToggleDetails(DocumentViewModel document)
+  {
+    bool hadFocus = Inspector.IsKeyboardFocusWithin;
+    document.DetailsPanel.Toggle();
+    if (hadFocus && !document.DetailsPanel.IsOpen)
+    {
+      FocusViewer();
+    }
   }
 
   private bool Run(ViewerKeyAction action)
@@ -574,6 +626,25 @@ public sealed partial class DocumentTabView : UserControl
       return true;
     }
 
+    switch (action)
+    {
+      case ViewerKeyAction.FocusPageBox:
+        FocusPageBox();
+        return true;
+      case ViewerKeyAction.TogglePages:
+        _document.PagesPanel.Toggle();
+        return true;
+      case ViewerKeyAction.ToggleDetails:
+        ToggleDetails(_document);
+        return true;
+      case ViewerKeyAction.Tag:
+        OpenDetailsPicker(_document.Inspector.Properties.OpenTagPickerForSeveralCommand);
+        return true;
+      case ViewerKeyAction.SetType:
+        OpenDetailsPicker(_document.Inspector.Properties.OpenTypePickerCommand);
+        return true;
+    }
+
     ICommand? command = action switch
     {
       ViewerKeyAction.Previous => _document.PreviousCommand,
@@ -585,6 +656,7 @@ public sealed partial class DocumentTabView : UserControl
       ViewerKeyAction.ZoomIn => _document.ZoomInCommand,
       ViewerKeyAction.ZoomOut => _document.ZoomOutCommand,
       ViewerKeyAction.ResetZoom => _document.ResetZoomCommand,
+      ViewerKeyAction.Rotate => _document.RotateCommand,
       _ => null,
     };
     if (command is null)

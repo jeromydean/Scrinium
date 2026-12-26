@@ -38,4 +38,22 @@ public enum ViewerKeyAction
 
   /// <summary>Back to Fit width.</summary>
   ResetZoom,
+
+  /// <summary>Rotate a quarter turn (UI-31).</summary>
+  Rotate,
+
+  /// <summary>Put the keyboard focus in the page box (UI-31).</summary>
+  FocusPageBox,
+
+  /// <summary>Show or hide the page strip (UI-31).</summary>
+  TogglePages,
+
+  /// <summary>Show or hide Details (UI-31).</summary>
+  ToggleDetails,
+
+  /// <summary>Tag the document (UI-31).</summary>
+  Tag,
+
+  /// <summary>Set the document's type (UI-31).</summary>
+  SetType,
 }

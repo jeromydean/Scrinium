@@ -110,6 +110,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Preview.TagFilterRequested += (_, tag) => _ = FilterByTagCommand.ExecuteAsync(tag);
     Preview.TagCreated += (_, _) => _ = Lists.LoadAsync();
     Bulk = new BulkEditViewModel(apiClient, lists, () => SelectedItems);
+    Tagging = new ResultTaggingViewModel(apiClient, lists, Bulk);
     ApplyDefaultSort();
     Results.CollectionChanged += (_, _) => NotifyResultState();
     Filters.AppliesAtOnceChanged += OnFiltersAppliesAtOnce;
@@ -213,6 +214,9 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   /// <summary>The selection bar's Tag and Set type (POC-5).</summary>
   public BulkEditViewModel Bulk { get; }
 
+  /// <summary>The tag picker of one result (T, UI-31).</summary>
+  public ResultTaggingViewModel Tagging { get; }
+
   /// <summary>The ticked results (UI-26), in list order.</summary>
   public IReadOnlyList<SearchResultItem> SelectedItems => Results.Where(r => r.IsSelected).ToList();
 
@@ -292,6 +296,49 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     }
   }
 
+  /// <summary>
+  /// Ticks every loaded result (Ctrl+A, UI-31): from the first, up to <see cref="MaxSelection"/>, with
+  /// <see cref="SelectionLimitMessage"/> when there are more.
+  /// </summary>
+  [RelayCommand]
+  private void SelectAll()
+  {
+    if (Results.Count == 0)
+    {
+      return;
+    }
+
+    for (int i = 0; i < Results.Count; i++)
+    {
+      Results[i].IsSelected = i < MaxSelection;
+    }
+
+    _selectionAnchor = Results[0];
+    SelectionCount = Math.Min(Results.Count, MaxSelection);
+    SelectionNote = Results.Count > MaxSelection ? SelectionLimitMessage : null;
+  }
+
+  /// <summary>The results the keys act on (UI-31): the ticked ones, or the focused one when none is ticked.</summary>
+  /// <param name="focused">The focused result, or <c>null</c>.</param>
+  public IReadOnlyList<SearchResultItem> TargetsOf(SearchResultItem? focused) =>
+    HasSelection ? SelectedItems : focused is null ? [] : [focused];
+
+  /// <summary>T: opens the bulk Tag list for the ticked results, or the tag picker of the focused one (UI-31).</summary>
+  /// <param name="focused">The focused result.</param>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task TagTargetsAsync(SearchResultItem? focused) =>
+    HasSelection ? Bulk.OpenTagPopupCommand.ExecuteAsync(null) : Tagging.OpenCommand.ExecuteAsync(focused);
+
+  /// <summary>Y: opens the type list for the ticked results, or for the focused one (UI-31).</summary>
+  /// <param name="focused">The focused result.</param>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task SetTypeOfTargetsAsync(SearchResultItem? focused) => Bulk.OpenTypePopupForAsync(TargetsOf(focused));
+
+  /// <summary>Shift+T: adds the last used tag to the ticked results, or to the focused one (UI-31).</summary>
+  /// <param name="focused">The focused result.</param>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task AddLastTagAsync(SearchResultItem? focused) => Bulk.AddLastTagAsync(TargetsOf(focused));
+
   /// <summary>Clear selection: unticks every result.</summary>
   [RelayCommand]
   private void ClearSelection()
@@ -304,6 +351,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     _selectionAnchor = null;
     SelectionCount = 0;
     SelectionNote = null;
+    Tagging.Close();
     Bulk.Reset();
   }
 

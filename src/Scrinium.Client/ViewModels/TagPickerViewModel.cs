@@ -25,6 +25,7 @@ public sealed partial class TagPickerViewModel : ObservableObject
   private readonly IScriniumApiClient _apiClient;
   private readonly Func<TagSummary, Task> _picked;
   private readonly Func<Task>? _created;
+  private readonly Func<Task>? _emptyCommit;
   private List<TagSummary> _offered = [];
   private List<TagSummary> _known = [];
 
@@ -32,14 +33,16 @@ public sealed partial class TagPickerViewModel : ObservableObject
   /// <param name="apiClient">Creates tags.</param>
   /// <param name="picked">Called with the tag picked or created.</param>
   /// <param name="created">Called after a new tag was created (e.g. to refresh <see cref="MetadataLists"/>); <c>null</c> for nothing.</param>
+  /// <param name="emptyCommit">What Enter does in an empty text box (UI-31); <c>null</c>: it picks the first match.</param>
   /// <exception cref="ArgumentNullException"><paramref name="apiClient"/> or <paramref name="picked"/> is null.</exception>
-  public TagPickerViewModel(IScriniumApiClient apiClient, Func<TagSummary, Task> picked, Func<Task>? created = null)
+  public TagPickerViewModel(IScriniumApiClient apiClient, Func<TagSummary, Task> picked, Func<Task>? created = null, Func<Task>? emptyCommit = null)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(picked);
     _apiClient = apiClient;
     _picked = picked;
     _created = created;
+    _emptyCommit = emptyCommit;
     NewTagColor = TagPalette.All[0];
   }
 
@@ -139,9 +142,13 @@ public sealed partial class TagPickerViewModel : ObservableObject
   [RelayCommand]
   private Task PickAsync(TagSummary? tag) => tag is null ? Task.CompletedTask : _picked(tag);
 
-  /// <summary>Enter in the text box: picks the first match (a Tag before an Access tag); never creates.</summary>
+  /// <summary>
+  /// Enter in the text box: picks the first match (a Tag before an Access tag); never creates. In an empty box it does
+  /// what the host asked for instead, if anything (UI-31).
+  /// </summary>
   [RelayCommand]
   private Task CommitAsync() =>
+    _emptyCommit is not null && NewTagName.Length == 0 ? _emptyCommit() :
     Matches.Count > 0 ? _picked(Matches[0]) : AccessMatches.Count > 0 ? _picked(AccessMatches[0]) : Task.CompletedTask;
 
   /// <summary>The create entry: shows the colour choice with the least used colour chosen.</summary>

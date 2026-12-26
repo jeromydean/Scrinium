@@ -126,8 +126,16 @@ public sealed partial class TopBar : UserControl
     }
   }
 
+  /// <summary>Asked by ↓ in the search box to move the focus to the results (UI-31); returns <c>false</c> when none are shown.</summary>
+  public Func<bool>? GoToResults { get; set; }
+
   private void OnSearchBoxKeyDown(object? sender, KeyEventArgs e)
   {
+    if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && GoToResults?.Invoke() == true)
+    {
+      e.Handled = true;
+    }
+
     if (e.Key == Key.F1)
     {
       ShowSearchHelp();

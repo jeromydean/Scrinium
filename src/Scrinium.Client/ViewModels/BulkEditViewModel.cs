@@ -11,6 +11,8 @@ namespace Scrinium.Client.ViewModels;
 /// The selection bar's <b>Tag</b> and <b>Set type</b> (POC-5, UI-26) over the selected search results. Each document
 /// is changed on its own by the server, so the result says how many changed and how many couldn't be changed (listed
 /// by title with the reason); Undo reverses exactly what changed. The result rows show the new type and tags at once.
+/// UI-31: tagging and typing one result from the keyboard goes through here too, so the notice, the result line and Undo
+/// are the same. Changes run one after the other, in the order they were asked for.
 /// </summary>
 public sealed partial class BulkEditViewModel : ObservableObject
 {
@@ -22,6 +24,13 @@ public sealed partial class BulkEditViewModel : ObservableObject
   private readonly Func<IReadOnlyList<SearchResultItem>> _selection;
   private List<BulkTagOption> _allOptions = [];
   private Func<Task>? _undo;
+
+  // The rows Set type changes, taken when its list opens.
+  private IReadOnlyList<SearchResultItem> _typeTargets = [];
+  private IReadOnlyList<DocumentTypeSummary> _types = [];
+
+  // The last change asked for; the next one waits for it.
+  private Task _lastChange = Task.CompletedTask;
 
   /// <summary>Creates the bulk actions over <paramref name="selection"/>.</summary>
   /// <param name="apiClient">The API client.</param>
@@ -36,7 +45,7 @@ public sealed partial class BulkEditViewModel : ObservableObject
     _apiClient = apiClient;
     _lists = lists;
     _selection = selection;
-    TagPicker = new TagPickerViewModel(apiClient, MarkAddAsync, () => _lists.LoadAsync());
+    TagPicker = new TagPickerViewModel(apiClient, MarkAddAsync, () => _lists.LoadAsync(), () => ApplyTagsCommand.ExecuteAsync(null));
     TagPicker.FilterChanged += (_, _) => RefreshOptions();
   }
 
@@ -60,7 +69,14 @@ public sealed partial class BulkEditViewModel : ObservableObject
   [ObservableProperty]
   public partial bool IsTypePopupOpen { get; set; }
 
-  /// <summary>Set type's entries: "No type" and the active types.</summary>
+  /// <summary>The text typed to find a type (UI-31).</summary>
+  [ObservableProperty]
+  public partial string TypeFilterText { get; set; } = string.Empty;
+
+  /// <summary>The last tag added from the results since the app started (Shift+T adds it again, UI-31), or <c>null</c>.</summary>
+  public TagSummary? LastTag { get; private set; }
+
+  /// <summary>Set type's entries matching <see cref="TypeFilterText"/>: "No type" and the active types.</summary>
   public ObservableCollection<DocumentTypeChoice> TypeChoices { get; } = [];
 
   /// <summary><c>true</c> while a change or Undo is being sent.</summary>
@@ -69,7 +85,7 @@ public sealed partial class BulkEditViewModel : ObservableObject
 
   /// <summary>What the last change did, e.g. "Tagged 38 documents"; <c>null</c> before one. Announced to screen readers.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(HasResult))]
+  [NotifyPropertyChangedFor(nameof(HasResult), nameof(HasOutcome))]
   public partial string? ResultText { get; private set; }
 
   /// <summary><c>true</c> when <see cref="ResultText"/> is set.</summary>
@@ -94,11 +110,20 @@ public sealed partial class BulkEditViewModel : ObservableObject
 
   /// <summary>Why the last request failed (network, server), or <c>null</c>.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(HasError))]
+  [NotifyPropertyChangedFor(nameof(HasError), nameof(HasOutcome))]
   public partial string? ErrorText { get; private set; }
 
   /// <summary><c>true</c> when <see cref="ErrorText"/> is set.</summary>
   public bool HasError => ErrorText is not null;
+
+  /// <summary><c>true</c> when there is a result or an error to show.</summary>
+  public bool HasOutcome => HasResult || HasError;
+
+  /// <summary>Why the only refused document couldn't be changed (UI-31: a change of one result), or <c>null</c>.</summary>
+  public string? OnlyFailureReason => Failures.Count == 1 ? Failures[0].Reason : null;
+
+  /// <summary>Shown when Shift+T is pressed before any tag was used (UI-31).</summary>
+  public const string NoLastTagText = "No tag used yet. Press T to choose one.";
 
   /// <summary>The result line when no document changed.</summary>
   public const string NothingChangedText = "Nothing changed";
@@ -159,6 +184,50 @@ public sealed partial class BulkEditViewModel : ObservableObject
     IsTagPopupOpen = true;
   }
 
+  /// <summary>Adds one tag to the rows (UI-31), after the changes asked for before it; an Access tag asks first.</summary>
+  /// <param name="rows">The results to change.</param>
+  /// <param name="tag">The tag to add.</param>
+  /// <returns><c>true</c> when the server was asked and answered; <c>false</c> when the user cancelled or the request failed.</returns>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  public async Task<bool> AddTagAsync(IReadOnlyList<SearchResultItem> rows, TagSummary tag)
+  {
+    ArgumentNullException.ThrowIfNull(rows);
+    ArgumentNullException.ThrowIfNull(tag);
+    bool done = false;
+    await InTurnAsync(async () => done = rows.Count > 0 && await ChangeTagsAsync(rows, [tag.Id], [], new Dictionary<Guid, TagSummary> { [tag.Id] = tag }));
+    return done;
+  }
+
+  /// <summary>Adds the last used tag again (Shift+T, UI-31), or says that there is none.</summary>
+  /// <param name="rows">The results to change.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="rows"/> is null.</exception>
+  public Task AddLastTagAsync(IReadOnlyList<SearchResultItem> rows)
+  {
+    ArgumentNullException.ThrowIfNull(rows);
+    return InTurnAsync(async () =>
+    {
+      // Looked at in its turn: the tag picked just before may still be on its way.
+      if (LastTag is not { } tag)
+      {
+        ShowProblem(NoLastTagText);
+      }
+      else if (rows.Count > 0)
+      {
+        await ChangeTagsAsync(rows, [tag.Id], [], new Dictionary<Guid, TagSummary> { [tag.Id] = tag });
+      }
+    });
+  }
+
+  /// <summary>Shows why something asked for from the results can't be done, in place of the last result; Undo stays.</summary>
+  /// <param name="message">The text to show.</param>
+  public void ShowProblem(string message)
+  {
+    ResultText = null;
+    Failures.Clear();
+    NotifyFailures();
+    ErrorText = message;
+  }
+
   /// <summary>Apply in bulk Tag: adds the ticked tags and removes the unticked ones on every selected document.</summary>
   [RelayCommand]
   private async Task ApplyTagsAsync()
@@ -173,17 +242,31 @@ public sealed partial class BulkEditViewModel : ObservableObject
     }
 
     Dictionary<Guid, TagSummary> names = _allOptions.ToDictionary(o => o.Tag.Id, o => o.Tag);
+    await InTurnAsync(() => ChangeTagsAsync(selected, add, remove, names));
+  }
+
+  // One tag change of the rows, with the notice for an Access tag, the result and Undo.
+  private async Task<bool> ChangeTagsAsync(IReadOnlyList<SearchResultItem> selected, List<Guid> add, List<Guid> remove, Dictionary<Guid, TagSummary> names)
+  {
     if (add.Concat(remove).Any(id => names.TryGetValue(id, out TagSummary? tag) && tag.IsAccess) && !await ConfirmAccessChangeAsync(selected, add, remove))
     {
-      return;
+      return false;
     }
 
-    await RunAsync(async () =>
+    return await RunAsync(async () =>
     {
       IReadOnlyList<BulkTagsResult> results = await _apiClient.ChangeTagsAsync(selected.Select(r => r.BundleId).ToList(), add, remove);
       List<BulkTagsResult> changed = results.Where(r => r.Outcome == BulkOutcome.Changed).ToList();
       ApplyTags(selected, changed, names, undo: false);
-      ShowResult(DescribeTagResult(add.Count > 0, remove.Count > 0, changed.Count), selected, results.Select(r => (r.BundleId, r.Outcome, r.Reason)));
+      if (changed.Count > 0 && add.Count > 0 && names.TryGetValue(add[^1], out TagSummary? last))
+      {
+        LastTag = last;
+      }
+
+      string text = OnlyRow(selected) is { } row && changed.Count == 1 && LastTag is { } added
+        ? string.Format(CultureInfo.InvariantCulture, "Added \u201C{0}\u201D to \u201C{1}\u201D", added.Name, row.Title)
+        : DescribeTagResult(add.Count > 0, remove.Count > 0, changed.Count);
+      ShowResult(text, selected, results.Select(r => (r.BundleId, r.Outcome, r.Reason)));
       _undo = changed.Count == 0 ? null : () => UndoTagsAsync(selected, changed, names);
       CanUndo = _undo is not null;
     });
@@ -204,23 +287,42 @@ public sealed partial class BulkEditViewModel : ObservableObject
 
   /// <summary>Set type: opens the list of active types.</summary>
   [RelayCommand]
-  private async Task OpenTypePopupAsync()
+  private Task OpenTypePopupAsync() => OpenTypePopupForAsync(_selection());
+
+  /// <summary>Opens the list of active types for these rows (UI-31: one result that isn't ticked).</summary>
+  /// <param name="rows">The results to change.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="rows"/> is null.</exception>
+  public async Task OpenTypePopupForAsync(IReadOnlyList<SearchResultItem> rows)
   {
-    if (_selection().Count == 0)
+    ArgumentNullException.ThrowIfNull(rows);
+    if (rows.Count == 0)
     {
       return;
     }
 
     await _lists.RefreshAsync();
-    TypeChoices.Clear();
-    TypeChoices.Add(DocumentTypeChoice.None);
-    foreach (DocumentTypeSummary type in _lists.ActiveDocumentTypes)
-    {
-      TypeChoices.Add(new DocumentTypeChoice(type.Id, type.Name));
-    }
-
+    _typeTargets = rows;
+    _types = [.. _lists.ActiveDocumentTypes];
+    TypeFilterText = string.Empty;
+    RefreshTypeChoices();
     IsTagPopupOpen = false;
     IsTypePopupOpen = true;
+  }
+
+  /// <summary>Enter in Set type's text box: sets the first type that matches (UI-31).</summary>
+  [RelayCommand]
+  private Task CommitTypeAsync() =>
+    DocumentTypeChoice.FirstMatch(TypeChoices, TypeFilterText) is { } choice ? ChooseTypeAsync(choice) : Task.CompletedTask;
+
+  partial void OnTypeFilterTextChanged(string value) => RefreshTypeChoices();
+
+  private void RefreshTypeChoices()
+  {
+    TypeChoices.Clear();
+    foreach (DocumentTypeChoice choice in DocumentTypeChoice.Matching(_types, TypeFilterText))
+    {
+      TypeChoices.Add(choice);
+    }
   }
 
   /// <summary>Sets the chosen type ("No type" clears it) on every selected document.</summary>
@@ -228,13 +330,13 @@ public sealed partial class BulkEditViewModel : ObservableObject
   private async Task ChooseTypeAsync(DocumentTypeChoice? choice)
   {
     IsTypePopupOpen = false;
-    IReadOnlyList<SearchResultItem> selected = _selection();
+    IReadOnlyList<SearchResultItem> selected = _typeTargets;
     if (choice is null || selected.Count == 0)
     {
       return;
     }
 
-    await RunAsync(async () =>
+    await InTurnAsync(() => RunAsync(async () =>
     {
       IReadOnlyList<BulkTypeResult> results = await _apiClient.SetDocumentTypeAsync(selected.Select(r => r.BundleId).ToList(), choice.Id);
       List<BulkTypeResult> changed = results.Where(r => r.Outcome == BulkOutcome.Changed).ToList();
@@ -244,15 +346,20 @@ public sealed partial class BulkEditViewModel : ObservableObject
         row.ApplyProperties(type, HitTags(row));
       }
 
-      ShowResult(DescribeTypeResult(choice.Id is null, changed.Count), selected, results.Select(r => (r.BundleId, r.Outcome, r.Reason)));
+      string text = OnlyRow(selected) is { } only && changed.Count == 1
+        ? string.Format(CultureInfo.InvariantCulture, choice.Id is null ? "Cleared the type of \u201C{0}\u201D" : "Set the type of \u201C{0}\u201D to {1}", only.Title, choice.Name)
+        : DescribeTypeResult(choice.Id is null, changed.Count);
+      ShowResult(text, selected, results.Select(r => (r.BundleId, r.Outcome, r.Reason)));
       _undo = changed.Count == 0 ? null : () => UndoTypeAsync(selected, changed);
       CanUndo = _undo is not null;
-    });
+    }));
   }
 
   /// <summary>Undo: reverses exactly what the last change changed.</summary>
   [RelayCommand]
-  private async Task UndoAsync()
+  private Task UndoAsync() => InTurnAsync(UndoLastAsync);
+
+  private async Task UndoLastAsync()
   {
     Func<Task>? undo = _undo;
     if (undo is null)
@@ -268,6 +375,11 @@ public sealed partial class BulkEditViewModel : ObservableObject
   /// <summary>"2 couldn't be changed": opens the list of those documents.</summary>
   [RelayCommand]
   private void ShowFailures() => IsFailureListOpen = HasFailures;
+
+  // The one result changed without ticking it (UI-31), or null for a change of ticked results. Its result line names it, so
+  // screen readers announce each of several changes in a row.
+  private static SearchResultItem? OnlyRow(IReadOnlyList<SearchResultItem> rows) =>
+    rows is [{ IsSelected: false } row] ? row : null;
 
   private static string Documents(int count) =>
     count == 1 ? "1 document" : string.Format(CultureInfo.InvariantCulture, "{0:N0} documents", count);
@@ -359,19 +471,37 @@ public sealed partial class BulkEditViewModel : ObservableObject
   {
     OnPropertyChanged(nameof(HasFailures));
     OnPropertyChanged(nameof(FailureText));
+    OnPropertyChanged(nameof(OnlyFailureReason));
   }
 
-  private async Task RunAsync(Func<Task> action)
+  // Runs a change once the ones asked for before it are done.
+  private Task InTurnAsync(Func<Task> change)
+  {
+    _lastChange = AfterAsync(_lastChange, change);
+    return _lastChange;
+  }
+
+  private static async Task AfterAsync(Task previous, Func<Task> change)
+  {
+    // An unexpected failure was already thrown to whoever asked for that change.
+    await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+    await change();
+  }
+
+  // Returns false when the server couldn't be asked; the error is shown then.
+  private async Task<bool> RunAsync(Func<Task> action)
   {
     IsBusy = true;
     ErrorText = null;
     try
     {
       await action();
+      return true;
     }
     catch (ScriniumApiException ex)
     {
       ErrorText = ex.Message;
+      return false;
     }
     finally
     {

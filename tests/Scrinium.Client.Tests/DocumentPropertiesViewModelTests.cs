@@ -356,7 +356,7 @@ public sealed class DocumentPropertiesViewModelTests
     properties.TagPicker.FilterText = "Intake";
 
     Assert.True(properties.CanAddTag);
-    Assert.Equal("Add a tag", properties.AddTagTooltip);
+    Assert.Equal("Add a tag (T)", properties.AddTagTooltip);
     Assert.True(properties.IsTagPickerOpen);
     Assert.Empty(properties.TagPicker.Matches);
     Assert.True(properties.TagPicker.IsCreateOffered);
@@ -606,6 +606,56 @@ public sealed class DocumentPropertiesViewModelTests
     Assert.Throws<ArgumentNullException>(() => new DocumentPropertiesViewModel(null!, BundleId, TimeProvider.System, TimeZoneInfo.Utc)); // null! tests the guard.
     Assert.Throws<ArgumentNullException>(() => new DocumentPropertiesViewModel(_api.Object, BundleId, null!, TimeZoneInfo.Utc)); // null! tests the guard.
     Assert.Throws<ArgumentNullException>(() => new DocumentPropertiesViewModel(_api.Object, BundleId, TimeProvider.System, null!)); // null! tests the guard.
+  }
+
+  [Fact]
+  public async Task OpenTagPickerForSeveral_TagPicked_StaysOpenUntilEnterInTheEmptyBox()
+  {
+    DocumentPropertiesViewModel properties = Create(Details("Lease"));
+    AnswerAddable([Finance, Legal], null);
+    await properties.OpenTagPickerForSeveralCommand.ExecuteAsync(null);
+    properties.TagPicker.FilterText = "fin";
+
+    await properties.TagPicker.CommitCommand.ExecuteAsync(null);
+
+    Assert.True(properties.IsTagPickerOpen);
+    Assert.Equal(string.Empty, properties.TagPicker.FilterText);
+    Assert.Equal(["Legal"], properties.TagPicker.Matches.Select(t => t.Name));
+    await properties.TagPicker.CommitCommand.ExecuteAsync(null);
+    Assert.False(properties.IsTagPickerOpen);
+    Assert.Equal(["Finance"], properties.Tags.Select(t => t.Name));
+  }
+
+  [Fact]
+  public async Task OpenTagPicker_EnterInTheEmptyBox_AddsTheFirstTagAndCloses()
+  {
+    DocumentPropertiesViewModel properties = Create(Details("Lease"));
+    AnswerAddable([Finance, Legal], null);
+    await properties.OpenTagPickerCommand.ExecuteAsync(null);
+
+    await properties.TagPicker.CommitCommand.ExecuteAsync(null);
+
+    Assert.False(properties.IsTagPickerOpen);
+    Assert.Equal(["Finance"], properties.Tags.Select(t => t.Name));
+  }
+
+  [Fact]
+  public async Task CommitType_TypedText_SavesTheFirstMatchAndNothingWhenEmpty()
+  {
+    DocumentPropertiesViewModel properties = Create(Details("Lease"));
+    AnswerDetails(Details("Lease"));
+    AnswerTypes(new DocumentTypeSummary(Contract.Id, "Contract", null, false), new DocumentTypeSummary(Invoice.Id, "Invoice", null, false));
+    AnswerSave(1, Props(2, null, Invoice));
+    await properties.OpenTypePickerCommand.ExecuteAsync(null);
+
+    await properties.CommitTypeCommand.ExecuteAsync(null);
+    VerifyNoSave();
+    Assert.True(properties.IsTypePickerOpen);
+    properties.TypeFilterText = "inv";
+    await properties.CommitTypeCommand.ExecuteAsync(null);
+
+    Assert.False(properties.IsTypePickerOpen);
+    Assert.Equal("Invoice", properties.DocumentTypeText);
   }
 
   private DocumentPropertiesViewModel Create(BundleDetails details)
