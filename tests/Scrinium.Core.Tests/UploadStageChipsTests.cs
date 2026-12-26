@@ -9,17 +9,18 @@ public class UploadStageChipsTests
 {
   // One letter per chip after Received: p(ending) a(ctive) d(one) f(ailed) s(kipped).
   [Theory]
-  [InlineData(IngestionStage.Split, null, true, ContentTypes.Pdf, false, "d apppp")]
-  [InlineData(IngestionStage.Ocr, null, true, ContentTypes.Pdf, false, "d ddapp")]
-  [InlineData(IngestionStage.Convert, null, true, ContentTypes.Docx, false, "d appppp")]
-  [InlineData(IngestionStage.Extract, null, true, ContentTypes.Docx, false, "d ddappp")]
-  [InlineData(IngestionStage.Done, null, true, ContentTypes.Pdf, false, "d dddda")]
-  [InlineData(IngestionStage.Done, null, true, ContentTypes.Pdf, true, "d ddddd")]
-  [InlineData(IngestionStage.Failed, IngestionStage.Split, true, ContentTypes.Pdf, false, "d fpppp")]
-  [InlineData(IngestionStage.Failed, IngestionStage.Attach, true, ContentTypes.Pdf, false, "d dddfp")]
-  [InlineData(IngestionStage.Attach, null, false, ContentTypes.Pdf, false, "d sssap")]
-  [InlineData(IngestionStage.Done, null, false, ContentTypes.Docx, true, "d ssssdd")]
-  [InlineData(IngestionStage.Failed, null, true, ContentTypes.Pdf, false, "d dddfp")]
+  [InlineData(IngestionStage.Split, null, true, ContentTypes.Pdf, false, "d appppp")]
+  [InlineData(IngestionStage.Barcodes, null, true, ContentTypes.Pdf, false, "d ddappp")]
+  [InlineData(IngestionStage.Ocr, null, true, ContentTypes.Pdf, false, "d dddapp")]
+  [InlineData(IngestionStage.Convert, null, true, ContentTypes.Docx, false, "d apppppp")]
+  [InlineData(IngestionStage.Extract, null, true, ContentTypes.Docx, false, "d ddapppp")]
+  [InlineData(IngestionStage.Done, null, true, ContentTypes.Pdf, false, "d ddddda")]
+  [InlineData(IngestionStage.Done, null, true, ContentTypes.Pdf, true, "d dddddd")]
+  [InlineData(IngestionStage.Failed, IngestionStage.Split, true, ContentTypes.Pdf, false, "d fppppp")]
+  [InlineData(IngestionStage.Failed, IngestionStage.Attach, true, ContentTypes.Pdf, false, "d ddddfp")]
+  [InlineData(IngestionStage.Attach, null, false, ContentTypes.Pdf, false, "d ssssap")]
+  [InlineData(IngestionStage.Done, null, false, ContentTypes.Docx, true, "d sssssdd")]
+  [InlineData(IngestionStage.Failed, null, true, ContentTypes.Pdf, false, "d ddddfp")]
   public void For_StageAndFile_GivesEachChipsState(IngestionStage stage, IngestionStage? failedStage, bool owns, string contentType, bool indexed, string expected)
   {
     IReadOnlyList<UploadStageChip> chips = UploadStageChips.For(stage, failedStage, owns, contentType, indexed);
@@ -32,7 +33,7 @@ public class UploadStageChipsTests
   {
     IReadOnlyList<UploadStageChip> chips = UploadStageChips.For(IngestionStage.Convert, null, true, ContentTypes.Docx, false);
 
-    Assert.Equal(["Received", "Convert", "Split", "Text", "OCR", "Attach", "Indexed"], chips.Select(c => c.Name));
+    Assert.Equal(["Received", "Convert", "Split", "Text", "Barcodes", "OCR", "Attach", "Indexed"], chips.Select(c => c.Name));
   }
 
   [Fact]
@@ -40,7 +41,7 @@ public class UploadStageChipsTests
   {
     IReadOnlyList<UploadStageChip> chips = UploadStageChips.For(IngestionStage.Split, null, true, ContentTypes.Pdf, false);
 
-    Assert.Equal(["Received", "Split", "Text", "OCR", "Attach", "Indexed"], chips.Select(c => c.Name));
+    Assert.Equal(["Received", "Split", "Text", "Barcodes", "OCR", "Attach", "Indexed"], chips.Select(c => c.Name));
   }
 
   [Fact]
@@ -48,7 +49,7 @@ public class UploadStageChipsTests
   {
     IngestionJob job = IngestionJob.Create(NewId(), NewId(), NewId(), false, ContentTypes.Pdf, DateTimeOffset.UnixEpoch, TestPrincipals.Alice);
 
-    Assert.Equal("d sssap", Letters(UploadStageChips.For(job, ContentTypes.Pdf, indexed: false)));
+    Assert.Equal("d ssssap", Letters(UploadStageChips.For(job, ContentTypes.Pdf, indexed: false)));
   }
 
   [Fact]

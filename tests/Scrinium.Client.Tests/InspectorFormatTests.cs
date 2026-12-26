@@ -169,4 +169,26 @@ public sealed class InspectorFormatTests
   {
     Assert.Equal("Lease.pdf · 2.4 MB", InspectorFormat.FileLine(new BundleFile(Guid.NewGuid(), "Lease.pdf", "application/pdf", 2_516_582, 3)));
   }
+
+  [Theory]
+  [InlineData("code128", "Code 128")]
+  [InlineData("qr", "QR code")]
+  [InlineData("future_code", "future_code")]
+  public void BarcodeType_Name_IsReadableOrShownAsItIs(string type, string expected)
+  {
+    Assert.Equal(expected, InspectorFormat.BarcodeType(type));
+  }
+
+  [Fact]
+  public void BarcodeType_EveryTypeOfTheApi_HasAReadableName()
+  {
+    // The client doesn't share the server's enum, so the names are kept in step here.
+    Assert.All(ApiBarcodeTypes, type => Assert.NotEqual(type, InspectorFormat.BarcodeType(type)));
+  }
+
+  private static readonly string[] ApiBarcodeTypes =
+  [
+    "code128", "code39", "code93", "codabar", "ean13", "ean8", "upc_a", "upc_e", "data_bar", "itf14", "itf", "qr", "micro_qr",
+    "rectangular_micro_qr", "data_matrix", "pdf417", "micro_pdf417", "aztec", "maxi_code",
+  ];
 }

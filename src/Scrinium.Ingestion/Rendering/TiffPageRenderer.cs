@@ -75,13 +75,30 @@ public sealed class TiffPageRenderer : IPageSource
   }
 
   /// <inheritdoc />
+  public GrayImage RenderForOcr(int sourceIndex)
+  {
+    using (SKBitmap bitmap = DecodeForDisplay(sourceIndex))
+    {
+      return GrayRendition.Create(bitmap, SKEncodedOrigin.TopLeft, SizeOf(sourceIndex));
+    }
+  }
+
+  /// <inheritdoc />
+  public PageSize SizeOf(int sourceIndex)
+  {
+    ArgumentOutOfRangeException.ThrowIfNegative(sourceIndex);
+    ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(sourceIndex, PageCount);
+    Frame frame = _frames[sourceIndex];
+    return new PageSize(RenderLimits.ToPoints(frame.Width, frame.DpiX), RenderLimits.ToPoints(frame.Height, frame.DpiY));
+  }
+
+  /// <inheritdoc />
   public byte[] CreatePagePdf(int sourceIndex)
   {
     Frame frame = Select(sourceIndex);
     PdfImage image = frame.IsBilevel ? Bilevel(frame) : Color(frame);
-    double width = RenderLimits.ToPoints(frame.Width, frame.DpiX);
-    double height = RenderLimits.ToPoints(frame.Height, frame.DpiY);
-    return PdfImagePage.Create(image, width, height);
+    PageSize size = SizeOf(sourceIndex);
+    return PdfImagePage.Create(image, size.WidthPoints, size.HeightPoints);
   }
 
   /// <inheritdoc />

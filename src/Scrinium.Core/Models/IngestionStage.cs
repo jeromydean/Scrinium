@@ -15,6 +15,9 @@ public enum IngestionStage
   /// <summary>Extract the file's metadata and the text layer of each page (ING-5).</summary>
   Extract,
 
+  /// <summary>Read the barcodes on the pages (ING-8).</summary>
+  Barcodes,
+
   /// <summary>Read the pages without a usable text layer by OCR, then mark the file ready (ING-3).</summary>
   Ocr,
 

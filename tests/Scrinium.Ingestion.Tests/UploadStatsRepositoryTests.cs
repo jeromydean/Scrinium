@@ -41,7 +41,7 @@ public sealed class UploadStatsRepositoryTests : IDisposable
     // 22:00 on 22 December in New York, although 23 December in UTC.
     await FailAsync();
     _time.Advance(TimeSpan.FromHours(6));
-    await FinishAsync(IngestionStage.Split, IngestionStage.Extract, IngestionStage.Ocr, IngestionStage.Attach);
+    await FinishAsync(IngestionStage.Split, IngestionStage.Extract, IngestionStage.Barcodes, IngestionStage.Ocr, IngestionStage.Attach);
     await FailAsync();
     await AddAsync();
 

@@ -18,12 +18,12 @@ public static class SampleWriter
     ArgumentNullException.ThrowIfNull(document);
     if (document.Scanned)
     {
-      return SampleScanner.Scan(SyntheticPdf.CreateTextDocument(TextPages(document, keepHeadings: true), null), document.Format);
+      return SampleScanner.Scan(SyntheticPdf.CreateTextDocument(TextPages(document, keepHeadings: true), null, Barcodes(document)), document.Format);
     }
 
     return document.Format switch
     {
-      SampleFormat.Pdf => SyntheticPdf.CreateTextDocument(TextPages(document, keepHeadings: true), document.Info),
+      SampleFormat.Pdf => SyntheticPdf.CreateTextDocument(TextPages(document, keepHeadings: true), document.Info, Barcodes(document)),
       SampleFormat.Docx => SyntheticOfficeFiles.Docx(TextPages(document, keepHeadings: false), document.Info),
       SampleFormat.Odt => SyntheticOfficeFiles.Odt(TextPages(document, keepHeadings: false), document.Info),
       SampleFormat.Rtf => SyntheticOfficeFiles.Rtf([.. TextPages(document, keepHeadings: false).SelectMany(page => page)]),
@@ -67,6 +67,8 @@ public static class SampleWriter
 
     return pages;
   }
+
+  private static List<SyntheticPdfBarcode> Barcodes(SampleDocument document) => document.Barcode is { } barcode ? [barcode.Place()] : [];
 
   private static string PlainText(SampleDocument document)
   {

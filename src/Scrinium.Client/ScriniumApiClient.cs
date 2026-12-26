@@ -383,7 +383,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   public Task<SheetText> GetSheetTextAsync(Guid sheetId, CancellationToken ct = default) =>
     GetJsonAsync<SheetText>(
       SheetsPath + Uri.EscapeDataString(sheetId.ToString()) + "/text",
-      t => t.Source is not null,
+      t => t.Source is not null && t.Barcodes is not null && t.Barcodes.All(b => b is { Type: not null, Value: not null }),
       ct);
 
   public Task<IndexStatus> GetIndexStatusAsync(CancellationToken ct = default) =>

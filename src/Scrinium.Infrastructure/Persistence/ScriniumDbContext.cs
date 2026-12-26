@@ -16,6 +16,7 @@ public class ScriniumDbContext : DbContext
   public DbSet<Sheet> Sheets => Set<Sheet>();
   public DbSet<SourceFile> SourceFiles => Set<SourceFile>();
   public DbSet<PageText> PageTexts => Set<PageText>();
+  public DbSet<PageBarcode> PageBarcodes => Set<PageBarcode>();
   public DbSet<SourceFileMetadata> SourceFileMetadata => Set<SourceFileMetadata>();
   public DbSet<Tag> Tags => Set<Tag>();
   public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
@@ -109,6 +110,17 @@ public class ScriniumDbContext : DbContext
       entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.SourceFileId).OnDelete(DeleteBehavior.Cascade);
     });
 
+    modelBuilder.Entity<PageBarcode>(entity =>
+    {
+      // Keyed by the page, like its text; a page can have several, also the same value twice (ING-8).
+      entity.HasKey(e => new { e.SourceFileId, e.SourceIndex, e.Ordinal });
+      entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.Type).HasConversion<string>().HasMaxLength(StateNameLength);
+      entity.Property(e => e.Value).IsRequired().HasMaxLength(PageBarcode.MaxValueLength);
+      entity.Ignore(e => e.Corners);
+      entity.HasOne<SourceFile>().WithMany().HasForeignKey(e => e.SourceFileId).OnDelete(DeleteBehavior.Cascade);
+    });
+
     modelBuilder.Entity<SourceFileMetadata>(entity =>
     {
       // Key/value rows; a key may repeat, so the position is part of the key.
@@ -157,9 +169,10 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.SourceFileId).HasConversion(id => id.Value, value => new Identity(value));
       entity.Property(e => e.UploadedBy).HasConversion(id => id.Value, value => new Identity(value));
 
-      // The page's text and its source are loaded from the PageTexts table by the repository.
+      // The page's text, its source and the page's barcodes are loaded from their own tables by the repository.
       entity.Ignore(e => e.PageText);
       entity.Ignore(e => e.PageTextSource);
+      entity.Ignore(e => e.Barcodes);
 
       // A bundle cannot be deleted while it has sheets.
       entity.HasOne<Bundle>().WithMany().HasForeignKey(e => e.BundleId).OnDelete(DeleteBehavior.Restrict);

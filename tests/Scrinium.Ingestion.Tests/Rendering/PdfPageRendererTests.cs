@@ -174,4 +174,17 @@ public class PdfPageRendererTests
       Assert.Throws<ArgumentOutOfRangeException>(() => renderer.CreatePagePdf(1));
     }
   }
+
+  [Fact]
+  public void RenderForOcr_RotatedPage_IsLandscapeAsShown()
+  {
+    using (PdfPageRenderer renderer = PdfPageRenderer.Open(TestFiles.RotatedPdf(90)))
+    {
+      PageSize size = renderer.SizeOf(0);
+      GrayImage image = renderer.RenderForOcr(0);
+
+      Assert.Equal((SyntheticPdf.PageHeight, SyntheticPdf.PageWidth), ((int)Math.Round(size.WidthPoints), (int)Math.Round(size.HeightPoints)));
+      Assert.True(image.Width > image.Height);
+    }
+  }
 }

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Models;
 using Scrinium.Ingestion.Rendering;
 
 namespace Scrinium.Ingestion;
@@ -19,8 +20,9 @@ namespace Scrinium.Ingestion;
 /// <remarks>
 /// It also makes the straightened copies OCR reads (ING-10), because that renders an untrusted page with PDFium too.
 /// Such a copy is an extra: when it can't be made, that is logged and the page keeps what OCR read without it.
+/// It reads barcodes (ING-8) the same way, with ZXingCpp on the rendered page.
 /// </remarks>
-public sealed partial class OutOfProcessDocumentSplitter : IDocumentSplitter, IPageStraightener
+public sealed partial class OutOfProcessDocumentSplitter : IDocumentSplitter, IPageStraightener, IPageBarcodeReader
 {
   /// <summary>The source file's name in the work directory.</summary>
   public const string SourceFileName = "source";
@@ -100,6 +102,37 @@ public sealed partial class OutOfProcessDocumentSplitter : IDocumentSplitter, IP
       catch (Exception ex) when (ex is RenderFailedException or IngestionRejectedException)
       {
         LogStraightenFailed(_logger, ex);
+        return null;
+      }
+    }
+  }
+
+  /// <inheritdoc />
+  public async Task<IReadOnlyList<FoundBarcode>?> ReadAsync(Stream source, IReadOnlyList<int> sourceIndexes, IReadOnlyCollection<BarcodeType> types, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(source);
+    ArgumentNullException.ThrowIfNull(sourceIndexes);
+    ArgumentNullException.ThrowIfNull(types);
+    if (sourceIndexes.Count == 0 || types.Count == 0)
+    {
+      return [];
+    }
+
+    using (TemporaryDirectory work = TemporaryDirectory.Create(_logger))
+    {
+      try
+      {
+        (RenderManifest manifest, _) = await RunJobAsync(work, source, "barcodes", path => RenderJob.ForBarcodes(path, sourceIndexes, types), ct);
+        IReadOnlyList<RenderedBarcode> barcodes = manifest.Barcodes ?? throw new RenderFailedException("The renderer's manifest has no barcode list.");
+
+        // No value in the message: it may hold a person's number.
+        return barcodes
+          .Select(b => b?.ToFound(sourceIndexes, types) ?? throw new RenderFailedException("The renderer's manifest has a barcode that doesn't fit the request."))
+          .ToList();
+      }
+      catch (Exception ex) when (ex is RenderFailedException or IngestionRejectedException)
+      {
+        LogBarcodesFailed(_logger, ex, sourceIndexes.Count);
         return null;
       }
     }
@@ -238,6 +271,9 @@ public sealed partial class OutOfProcessDocumentSplitter : IDocumentSplitter, IP
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "A page could not be straightened for OCR; it keeps what OCR read without that")]
   private static partial void LogStraightenFailed(ILogger logger, Exception exception);
+
+  [LoggerMessage(Level = LogLevel.Warning, Message = "The barcodes on {PageCount} pages could not be read")]
+  private static partial void LogBarcodesFailed(ILogger logger, Exception exception, int pageCount);
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "The renderer took longer than {Timeout}; it was killed")]
   private static partial void LogRenderTimedOut(ILogger logger, TimeSpan timeout);

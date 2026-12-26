@@ -130,4 +130,31 @@ public class TiffPageRendererTests
 
     Assert.Contains("30,000 pixels", ex.Message, StringComparison.Ordinal);
   }
+
+  [Fact]
+  public void RenderForOcr_FaxWithTwoResolutions_HasThePagesShape()
+  {
+    // A fax: 200 × 100 dpi, so 400 × 200 px are a page of 2 × 2 inches.
+    byte[] tiff = TestFiles.Tiff(new TestFiles.TiffFrame(400, 200, Bilevel: true, Dpi: 200, DpiY: 100));
+
+    using (TiffPageRenderer renderer = TiffPageRenderer.Open(tiff))
+    {
+      PageSize size = renderer.SizeOf(0);
+      GrayImage image = renderer.RenderForOcr(0);
+
+      Assert.Equal((144.0, 144.0), (Math.Round(size.WidthPoints, 1), Math.Round(size.HeightPoints, 1)));
+      Assert.Equal(image.Width, image.Height);
+      Assert.Equal(image.Width / 50.8, size.PixelsPerMillimeter(image), 2);
+    }
+  }
+
+  [Fact]
+  public void SizeOf_PageThatDoesNotExist_ThrowsArgumentOutOfRange()
+  {
+    using (TiffPageRenderer renderer = TiffPageRenderer.Open(TestFiles.Tiff(new TestFiles.TiffFrame(64, 64, Bilevel: true))))
+    {
+      Assert.Throws<ArgumentOutOfRangeException>(() => renderer.SizeOf(1));
+      Assert.Throws<ArgumentOutOfRangeException>(() => renderer.SizeOf(-1));
+    }
+  }
 }

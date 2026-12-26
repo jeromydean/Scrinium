@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Models;
 using Scrinium.Ingestion;
 using Scrinium.Ingestion.Rendering;
 
@@ -51,6 +52,18 @@ public sealed class RealRenderProcessTests : IDisposable
     Assert.NotNull(copy);
     Assert.Equal(0, copy.SkewDegrees, 0.3);
     Assert.Equal("%PDF"u8.ToArray(), copy.Pdf[..4]);
+  }
+
+  [Fact]
+  public async Task ReadAsync_SyntheticPdf_ReadsItsBarcodeInTheChildProcess()
+  {
+    SyntheticPdfBarcode barcode = new(1, SyntheticBarcode.Create(BarcodeType.Code128, "INV-2736"), 80, 200, 1.2);
+    byte[] pdf = SyntheticPdf.CreateTextDocument([["Synthetic page one"], ["Synthetic page two"]], null, [barcode]);
+
+    IReadOnlyList<FoundBarcode>? found = await CreateSplitter().ReadAsync(new MemoryStream(pdf), [0, 1], BarcodeTypes.Default, TestContext.Current.CancellationToken);
+
+    Assert.NotNull(found);
+    Assert.Equal((1, BarcodeType.Code128, "INV-2736"), (Assert.Single(found).SourceIndex, found[0].Type, found[0].Value));
   }
 
   [Fact]

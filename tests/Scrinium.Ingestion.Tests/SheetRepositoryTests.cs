@@ -425,4 +425,30 @@ public sealed class SheetRepositoryTests : IDisposable
     _database.Context.PageTexts.Add(PageText.Create(_sourceFile.Id, sourceIndex, text, source));
     await _database.Context.SaveChangesAsync();
   }
+
+  [Fact]
+  public async Task Loads_PageWithBarcodes_SetThemInOrderOnItsSheetOnly()
+  {
+    // ING-8: by id for the inspector, by ids and by bundle for the search index.
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    Bundle bundle = await AddBundleAsync();
+    Sheet first = await AddSheetAsync(bundle, 1024, sourceIndex: 0);
+    Sheet second = await AddSheetAsync(bundle, 2048, sourceIndex: 1);
+    BarcodeCorners corners = new BarcodeCorners(new(0.1, 0.1), new(0.3, 0.1), new(0.3, 0.2), new(0.1, 0.2));
+    _database.Context.PageBarcodes.AddRange(
+      PageBarcode.Create(_sourceFile.Id, 1, 1, BarcodeType.Qr, "second", corners),
+      PageBarcode.Create(_sourceFile.Id, 1, 0, BarcodeType.Code128, "first", corners));
+    await _database.Context.SaveChangesAsync(ct);
+    _database.Context.ChangeTracker.Clear();
+
+    Sheet? byId = await _repository.GetByIdAsync(second.Id, ct);
+    IReadOnlyList<Sheet> byIds = await _repository.GetByIdsAsync([first.Id, second.Id], ct);
+    IReadOnlyList<Sheet> byBundle = await _repository.GetByBundleAsync(bundle.Id, ct);
+
+    Assert.All(
+      [byId, byIds.Single(s => s.Id == second.Id), byBundle.Single(s => s.Id == second.Id)],
+      s => Assert.Equal([(BarcodeType.Code128, "first", corners), (BarcodeType.Qr, "second", corners)], (s?.Barcodes ?? []).Select(b => (b.Type, b.Value, b.Corners))));
+    Assert.Empty(byIds.Single(s => s.Id == first.Id).Barcodes);
+    Assert.Empty(byBundle.Single(s => s.Id == first.Id).Barcodes);
+  }
 }

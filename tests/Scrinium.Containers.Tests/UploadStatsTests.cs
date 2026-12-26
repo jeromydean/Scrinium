@@ -37,7 +37,7 @@ public sealed class UploadStatsTests
       SourceFile file = await AddFileAsync(context);
       await RunAsync(jobs, file, time, fail: true);
       time.SetUtcNow(new DateTimeOffset(2026, 6, 1, 15, 0, 0, TimeSpan.Zero));
-      await RunAsync(jobs, file, time, fail: false, IngestionStage.Split, IngestionStage.Extract, IngestionStage.Ocr, IngestionStage.Attach);
+      await RunAsync(jobs, file, time, fail: false, IngestionStage.Split, IngestionStage.Extract, IngestionStage.Barcodes, IngestionStage.Ocr, IngestionStage.Attach);
       await RunAsync(jobs, file, time, fail: true);
 
       // Still running: deferred far ahead, so no later claim takes it.

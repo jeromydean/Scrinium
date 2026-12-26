@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Models;
 using Scrinium.Ingestion.Rendering;
 
 namespace Scrinium.Ingestion.Tests.Rendering;
@@ -227,6 +228,70 @@ public class OutOfProcessDocumentSplitterTests
     }
   }
 
+  [Fact]
+  public async Task ReadAsync_PagesWithBarcodes_ReturnsThemAndDeletesTheWorkDirectory()
+  {
+    ScriptedRenderRunner runner = new();
+    byte[] pdf = BarcodePages.Pdf(2, BarcodePages.Place(BarcodeType.Qr, "ONE", 0), BarcodePages.Place(BarcodeType.Code128, "TWO", 1));
+
+    IReadOnlyList<FoundBarcode>? found = await ReadBarcodesAsync(runner, pdf, [0, 1]);
+
+    Assert.NotNull(found);
+    Assert.Equal([(0, BarcodeType.Qr, "ONE"), (1, BarcodeType.Code128, "TWO")], found.Select(b => (b.SourceIndex, b.Type, b.Value)));
+    Assert.All(found, b => Assert.True(b.Corners.IsWithinPage()));
+    Assert.False(Directory.Exists(Assert.Single(runner.OutputDirectories)));
+  }
+
+  [Fact]
+  public async Task ReadAsync_NoPagesAskedFor_StartsNoProcess()
+  {
+    ScriptedRenderRunner runner = new();
+
+    Assert.Equal([], await ReadBarcodesAsync(runner, TestFiles.Pdf(1), []));
+    Assert.Empty(runner.OutputDirectories);
+  }
+
+  [Fact]
+  public async Task ReadAsync_RendererCrashes_ReturnsNullAndDeletesTheWorkDirectory()
+  {
+    ScriptedRenderRunner runner = new((_, _, _) => Task.FromResult(new RenderProcessResult(-1073741819, "access violation")));
+
+    Assert.Null(await ReadBarcodesAsync(runner, TestFiles.Pdf(1), [0]));
+    Assert.False(Directory.Exists(Assert.Single(runner.OutputDirectories)));
+  }
+
+  [Fact]
+  public async Task ReadAsync_Rejected_ReturnsNull()
+  {
+    Assert.Null(await ReadBarcodesAsync(new ScriptedRenderRunner(), "not a document"u8.ToArray(), [0]));
+  }
+
+  public static TheoryData<int, string, string, double[]> UntrustedBarcodes => new()
+  {
+    { 1, "Qr", "A", [0, 0, 1, 0, 1, 1, 0, 1] },
+    { 0, "Unknown", "A", [0, 0, 1, 0, 1, 1, 0, 1] },
+    { 0, "MaxiCode", "A", [0, 0, 1, 0, 1, 1, 0, 1] },
+    { 0, "Qr", " ", [0, 0, 1, 0, 1, 1, 0, 1] },
+    { 0, "Qr", "A\0", [0, 0, 1, 0, 1, 1, 0, 1] },
+    { 0, "Qr", "A", [0, 0, 1] },
+    { 0, "Qr", "A", [0, 0, 1.5, 0, 1, 1, 0, 1] },
+  };
+
+  [Theory]
+  [MemberData(nameof(UntrustedBarcodes))]
+  public async Task ReadAsync_ManifestCannotBeTrusted_ReturnsNull(int sourceIndex, string type, string value, double[] corners)
+  {
+    RenderManifest manifest = new(RenderManifest.Rendered, null, 2, [], Barcodes: [new RenderedBarcode(sourceIndex, type, value, corners)]);
+
+    Assert.Null(await ReadBarcodesAsync(ScriptedRenderRunner.Writing(manifest), TestFiles.Pdf(2), [0]));
+  }
+
+  [Fact]
+  public async Task ReadAsync_ManifestWithoutBarcodeList_ReturnsNull()
+  {
+    Assert.Null(await ReadBarcodesAsync(ScriptedRenderRunner.Writing(new RenderManifest(RenderManifest.Rendered, null, 1, [])), TestFiles.Pdf(1), [0]));
+  }
+
   [Theory]
   [InlineData("0-thumbnail.jpg", true)]
   [InlineData("manifest.json", true)]
@@ -247,6 +312,9 @@ public class OutOfProcessDocumentSplitterTests
 
   private Task<StraightenedPage?> StraightenAsync(ScriptedRenderRunner runner, byte[] page) =>
     CreateSplitter(runner).StraightenAsync(new MemoryStream(page), TestContext.Current.CancellationToken);
+
+  private Task<IReadOnlyList<FoundBarcode>?> ReadBarcodesAsync(ScriptedRenderRunner runner, byte[] file, IReadOnlyList<int> pages) =>
+    CreateSplitter(runner).ReadAsync(new MemoryStream(file), pages, BarcodeTypes.Default, TestContext.Current.CancellationToken);
 
   private OutOfProcessDocumentSplitter CreateSplitter(IRenderProcessRunner runner) =>
     new(runner, Options.Create(new RenderProcessOptions { Timeout = Timeout }), _time, NullLogger<OutOfProcessDocumentSplitter>.Instance);

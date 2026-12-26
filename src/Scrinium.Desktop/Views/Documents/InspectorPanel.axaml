@@ -23,6 +23,12 @@
     <Style Selector="Button#CopyPageTextButton.copied">
       <Setter Property="views:ButtonIcon.Kind" Value="Check" />
     </Style>
+    <Style Selector="Button.copyBarcode">
+      <Setter Property="views:ButtonIcon.Kind" Value="ContentCopy" />
+    </Style>
+    <Style Selector="Button.copyBarcode.copied">
+      <Setter Property="views:ButtonIcon.Kind" Value="Check" />
+    </Style>
     <Style Selector="Button.inTab">
       <Setter Property="Padding" Value="8,0,8,8" />
       <Setter Property="MinHeight" Value="0" />
@@ -131,6 +137,36 @@
         </ScrollViewer>
 
         <DockPanel x:Name="InspectorTextPanel" Margin="16,12" IsVisible="{Binding IsTextTabSelected}">
+          <!-- ING-8: the page's barcodes, above its text; nothing for a page without any. -->
+          <StackPanel DockPanel.Dock="Top" x:Name="PageBarcodesSection" Spacing="6" Margin="0,0,0,16" IsVisible="{Binding HasPageBarcodes}">
+            <TextBlock Classes="label" Text="BARCODES" />
+            <ScrollViewer MaxHeight="220" HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl x:Name="PageBarcodesList" ItemsSource="{Binding PageBarcodes}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:PageBarcodeItem">
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                      <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                        <SelectableTextBlock x:Name="BarcodeValueText" Text="{Binding Value}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="BarcodeTypeText" Classes="small muted" Text="{Binding TypeText}" />
+                      </StackPanel>
+                      <Button x:Name="CopyBarcodeButton"
+                              Grid.Column="1"
+                              Classes="outline withIcon copyBarcode"
+                              Classes.copied="{Binding IsCopied}"
+                              MinWidth="100"
+                              VerticalAlignment="Center"
+                              HorizontalContentAlignment="Center"
+                              Content="{Binding CopyText}"
+                              Click="OnCopyBarcodeClick"
+                              ToolTip.Tip="Copy the barcode's value"
+                              AutomationProperties.Name="{Binding CopyAccessibleName}"
+                              AutomationProperties.LiveSetting="Polite" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
           <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
             <TextBlock x:Name="PageTextSourceText" Classes="small muted" Text="{Binding PageTextSource}" VerticalAlignment="Center" />
             <Button x:Name="CopyPageTextButton"

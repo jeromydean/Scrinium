@@ -9,6 +9,7 @@ public class UploadTextTests
   [InlineData("processing", "Convert", false, null, "Converting to PDF")]
   [InlineData("processing", "Split", false, null, "Splitting into pages")]
   [InlineData("processing", "Text", false, null, "Reading the text layer")]
+  [InlineData("processing", "Barcodes", false, null, "Reading barcodes")]
   [InlineData("processing", "OCR", false, null, "Reading text (OCR)")]
   [InlineData("processing", "Attach", false, null, "Adding to the document")]
   [InlineData("processing", null, false, null, UploadText.Waiting)]

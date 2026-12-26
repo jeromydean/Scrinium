@@ -408,4 +408,16 @@ public class BundleReaderTests
     _storage.Setup(s => s.OpenBlobAsync(blobKey, It.IsAny<CancellationToken>())).ReturnsAsync(blob);
     return blob;
   }
+
+  [Fact]
+  public async Task GetSheetTextAsync_PageWithBarcodes_ReturnsThem()
+  {
+    Sheet sheet = SetupSheet(SetupBundle(BundleAcl), 1024);
+    PageBarcode barcode = PageBarcode.Create(sheet.SourceFileId, sheet.SourceIndex, 0, BarcodeType.Code128, "INV-1", new BarcodeCorners(new(0.1, 0.1), new(0.3, 0.1), new(0.3, 0.2), new(0.1, 0.2)));
+    sheet.SetBarcodes([barcode]);
+
+    SheetText? result = await CreateReader().GetSheetTextAsync(sheet.Id, CallerTokens, TestContext.Current.CancellationToken);
+
+    Assert.Same(barcode, Assert.Single(result?.Barcodes ?? []));
+  }
 }

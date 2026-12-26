@@ -340,4 +340,32 @@ public class OpenSearchSheetDocumentTests
 
   private static SheetIndexEntry Entry(Sheet sheet, IReadOnlyList<MetadataEntry> metadata, IReadOnlyList<string>? tokens = null, string fileName = "a.pdf") =>
     new(sheet, 1, SourceFile.CreateOriginal(sheet.SourceFileId, "blob", fileName, "application/pdf", 1, Hash, 1), metadata, tokens ?? []);
+
+  [Fact]
+  public void From_Barcodes_WritesEachValueOnce()
+  {
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, DateTimeOffset.UnixEpoch, TestPrincipals.Alice);
+    BarcodeCorners corners = new BarcodeCorners(new(0.1, 0.1), new(0.3, 0.1), new(0.3, 0.2), new(0.1, 0.2));
+    sheet.SetBarcodes(
+    [
+      PageBarcode.Create(sheet.SourceFileId, 0, 0, BarcodeType.Code128, "INV-1", corners),
+      PageBarcode.Create(sheet.SourceFileId, 0, 1, BarcodeType.Qr, "INV-1", corners),
+      PageBarcode.Create(sheet.SourceFileId, 0, 2, BarcodeType.Qr, "Lot 7", corners),
+    ]);
+
+    object barcodes = OpenSearchSheetDocument.From(EntryOf(sheet))[OpenSearchFields.BarcodesField];
+
+    Assert.Equal(["INV-1", "Lot 7"], Assert.IsAssignableFrom<IEnumerable<string>>(barcodes));
+  }
+
+  [Fact]
+  public void From_NoBarcodes_LeavesThemOut()
+  {
+    Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, DateTimeOffset.UnixEpoch, TestPrincipals.Alice);
+
+    Assert.False(OpenSearchSheetDocument.From(EntryOf(sheet)).ContainsKey(OpenSearchFields.BarcodesField));
+  }
+
+  private static SheetIndexEntry EntryOf(Sheet sheet) =>
+    new(sheet, 1, SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1), [], []);
 }

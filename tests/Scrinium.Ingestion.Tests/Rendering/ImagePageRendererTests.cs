@@ -179,4 +179,17 @@ public class ImagePageRendererTests
       Assert.Throws<ArgumentOutOfRangeException>(() => renderer.CreatePagePdf(1));
     }
   }
+
+  [Fact]
+  public void RenderForOcr_TurnedPhoto_IsUpright()
+  {
+    using (ImagePageRenderer renderer = ImagePageRenderer.Open(TestFiles.TurnedJpeg(TestFiles.Jpeg(400, 200, SKColors.Gray))))
+    {
+      PageSize size = renderer.SizeOf(0);
+      GrayImage image = renderer.RenderForOcr(0);
+
+      Assert.Equal(size.WidthPoints * 2, size.HeightPoints, 3);
+      Assert.Equal(image.Width * 2, image.Height);
+    }
+  }
 }

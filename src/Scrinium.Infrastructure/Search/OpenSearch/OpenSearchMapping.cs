@@ -9,7 +9,7 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// on every write, so a bundle's sheets always share a shard (the collapse and the bundle count need that).
 /// </summary>
 /// <remarks>
-/// The <c>standard</c> and file name fields drop English stop words from query text (but not when
+/// The <c>standard</c>, file name and barcode fields drop English stop words from query text (but not when
 /// indexing). <c>simple_query_string</c> requires every word in at least one field, and
 /// <see cref="PageTextAnalyzer"/> removes "the" from <c>page_text</c>; without the same in the other fields "the invoice" would demand
 /// "the" in a file name or title and miss a page that reads "the invoice". The cost: a stop word alone
@@ -61,6 +61,15 @@ public static class OpenSearchMapping
   /// </summary>
   public const string SortNormalizer = "sort_normalizer";
 
+  /// <summary>
+  /// The analyzer of <see cref="OpenSearchFields.BarcodesField"/>: the whole value as one lowercase token, so only the whole
+  /// value or its beginning matches. A <c>keyword</c> field would do the same, but can't drop stop words from query text (see the remarks).
+  /// </summary>
+  public const string BarcodeAnalyzer = "barcode";
+
+  /// <summary>The query-time analyzer of barcodes: <see cref="BarcodeAnalyzer"/> without a word that is an English stop word.</summary>
+  public const string BarcodeSearchAnalyzer = "barcode_search";
+
   private const string FileNameTokenizer = "filename_tokenizer";
 
   private const string EnglishStopFilter = "english_stop";
@@ -83,6 +92,7 @@ public static class OpenSearchMapping
     new(OpenSearchFields.SourceIndexField, "integer"),
     new(OpenSearchFields.DocNumberField, "long"),
     new(OpenSearchFields.PageTextField, "text", PageTextAnalyzer),
+    new(OpenSearchFields.BarcodesField, "text", BarcodeAnalyzer, BarcodeSearchAnalyzer),
     new(OpenSearchFields.TitleField, "text", PageTextAnalyzer),
     new(OpenSearchFields.SortTitleField, "keyword", Normalizer: SortNormalizer),
     new(OpenSearchFields.SortAuthorField, "keyword", Normalizer: SortNormalizer),
@@ -126,7 +136,7 @@ public static class OpenSearchMapping
     };
   }
 
-  /// <summary>The body that creates the index: shards, replicas, refresh interval, the file name and page text analyzers, the sort normalizer and the mappings.</summary>
+  /// <summary>The body that creates the index: shards, replicas, refresh interval, the file name, page text and barcode analyzers, the sort normalizer and the mappings.</summary>
   /// <param name="shards">Primary shards (fixed at creation).</param>
   /// <param name="replicas">Replicas of each primary.</param>
   /// <param name="refreshInterval">How often new writes become searchable, e.g. <c>1s</c>.</param>
@@ -175,6 +185,18 @@ public static class OpenSearchMapping
               ["type"] = "custom",
               ["tokenizer"] = "standard",
               ["filter"] = new JsonArray(EnglishPossessiveStemmerFilter, "lowercase", PageTextFoldingFilter, EnglishStopFilter, EnglishStemmerFilter),
+            },
+            [BarcodeAnalyzer] = new JsonObject
+            {
+              ["type"] = "custom",
+              ["tokenizer"] = "keyword",
+              ["filter"] = new JsonArray("lowercase"),
+            },
+            [BarcodeSearchAnalyzer] = new JsonObject
+            {
+              ["type"] = "custom",
+              ["tokenizer"] = "keyword",
+              ["filter"] = new JsonArray("lowercase", EnglishStopFilter),
             },
             [StandardSearchAnalyzer] = new JsonObject
             {

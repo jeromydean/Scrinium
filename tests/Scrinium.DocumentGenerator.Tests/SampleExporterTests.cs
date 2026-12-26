@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
+using Scrinium.Core.Ingestion;
 using Scrinium.DocumentGenerator.Samples;
 
 namespace Scrinium.DocumentGenerator.Tests;
@@ -49,6 +51,9 @@ public sealed class SampleExporterTests : IDisposable
       Assert.Equal(document.ContentType, row.ContentType);
       Assert.Equal(document.FileName, row.OriginalFileName);
       Assert.Equal((document.Group, document.GroupPosition, document.PageCount), (row.Group, row.GroupPosition, row.Pages));
+      Assert.Equal(
+        document.Barcode is { } barcode ? (BarcodeTypes.NameOf(barcode.Type), barcode.Value, barcode.Page.ToString(CultureInfo.InvariantCulture)) : ("", "", ""),
+        (row.BarcodeType, row.BarcodeValue, row.BarcodePage));
     }
   }
 

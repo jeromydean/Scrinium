@@ -421,4 +421,24 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     Db.ChangeTracker.Clear();
     return (bundle, sheets);
   }
+
+  [Fact]
+  public async Task PromoteAndMove_PageWithABarcode_KeepsItForTheIndex()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    (Bundle source, List<Sheet> sheets) = await AddBundleAsync(3, "user_alice");
+    (Bundle target, _) = await AddBundleAsync(1, "user_alice");
+    BarcodeCorners corners = new BarcodeCorners(new(0.1, 0.1), new(0.3, 0.1), new(0.3, 0.2), new(0.1, 0.2));
+    Db.PageBarcodes.AddRange(sheets.Take(2).Select(s => PageBarcode.Create(s.SourceFileId, s.SourceIndex, 0, BarcodeType.Qr, "page " + s.SourceIndex, corners)));
+    await Db.SaveChangesAsync(ct);
+
+    Identity promoted = await _service.PromoteAsync(sheets[0].Id, AliceTokens, ct);
+    await _service.MoveToBundleAsync(sheets[1].Id, target.Id, AliceTokens, ct);
+
+    Db.ChangeTracker.Clear();
+    Sheet promotedSheet = Assert.Single(await _sheetRepository.GetByBundleAsync(promoted, ct));
+    Sheet movedSheet = (await _sheetRepository.GetByBundleAsync(target.Id, ct)).Single(s => s.Id == sheets[1].Id);
+    Assert.Equal("page " + sheets[0].SourceIndex, Assert.Single(promotedSheet.Barcodes).Value);
+    Assert.Equal("page " + sheets[1].SourceIndex, Assert.Single(movedSheet.Barcodes).Value);
+  }
 }

@@ -48,6 +48,9 @@ public sealed class SampleFaker
   /// <summary>Seeds how far back a loaded document's upload date lies (UI-23a).</summary>
   public const int UploadDatePurpose = 10;
 
+  /// <summary>Seeds whether a document carries a barcode, and which (ING-8). Its own, so the documents' text doesn't depend on it.</summary>
+  public const int BarcodePurpose = 11;
+
   private static readonly HashSet<string> ReservedLastNames =
     new(SampleVocabulary.CorePatients.Select(p => p.LastName), StringComparer.OrdinalIgnoreCase);
 

@@ -20,6 +20,8 @@
 #   .\docker\seed-sample-data.ps1 -Force                   # ignore the progress file and load the set again
 #   .\docker\seed-sample-data.ps1 -OutputFolder C:\export  # write files, manifest.csv and expected-searches.json
 #
+# About 30% of the background PDFs and scans carry a barcode, picked at random from the seed (ING-8).
+#
 # New documents get types, Tags and Access tags; the lists are created when missing. The upload dates are spread over the
 # last -SpreadDays days. The server alone sets that date, so the tool changes it afterwards in the local dev database
 # (connection from .env) and has the search index rebuilt, because the index learns the change no other way.

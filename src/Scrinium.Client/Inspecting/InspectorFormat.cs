@@ -28,6 +28,30 @@ public static class InspectorFormat
   /// <summary>The date format of the inspector, e.g. "12 Jun 2024, 09:14".</summary>
   public const string DateFormat = "d MMM yyyy, HH:mm";
 
+  // The barcode types by their API names (ING-8).
+  private static readonly Dictionary<string, string> BarcodeTypeNames = new(StringComparer.Ordinal)
+  {
+    ["code128"] = "Code 128",
+    ["code39"] = "Code 39",
+    ["code93"] = "Code 93",
+    ["codabar"] = "Codabar",
+    ["ean13"] = "EAN-13",
+    ["ean8"] = "EAN-8",
+    ["upc_a"] = "UPC-A",
+    ["upc_e"] = "UPC-E",
+    ["data_bar"] = "GS1 DataBar",
+    ["itf14"] = "ITF-14",
+    ["itf"] = "ITF",
+    ["qr"] = "QR code",
+    ["micro_qr"] = "Micro QR code",
+    ["rectangular_micro_qr"] = "rMQR code",
+    ["data_matrix"] = "Data Matrix",
+    ["pdf417"] = "PDF417",
+    ["micro_pdf417"] = "MicroPDF417",
+    ["aztec"] = "Aztec code",
+    ["maxi_code"] = "MaxiCode",
+  };
+
   // The well-known keys (FileMetadataKeys) first, in their order, then other common ones.
   private static readonly (string Key, string Name)[] KnownKeys =
   [
@@ -53,6 +77,14 @@ public static class InspectorFormat
   private static readonly char[] LineBreaks = ['\r', '\n', '\t'];
 
   private static readonly HashSet<string> DateKeys = new(StringComparer.Ordinal) { "created", "modified" };
+
+  /// <summary>Returns a readable name for a barcode type ("data_matrix" → "Data Matrix"); an unknown one is shown as it is.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="type"/> is null.</exception>
+  public static string BarcodeType(string type)
+  {
+    ArgumentNullException.ThrowIfNull(type);
+    return BarcodeTypeNames.GetValueOrDefault(type, type);
+  }
 
   /// <summary>Returns a readable name for a stored key ("creator_app" → "Creator tool"); an unknown key stays as stored.</summary>
   /// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>

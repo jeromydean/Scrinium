@@ -29,6 +29,7 @@ public sealed class UploadTimelineTests : IDisposable
         (IngestionJobEventKind.Received, (IngestionStage?)null, (string?)null),
         (IngestionJobEventKind.StageFinished, IngestionStage.Split, "2 pages"),
         (IngestionJobEventKind.StageFinished, IngestionStage.Extract, "Text layer on 2 of 2 pages"),
+        (IngestionJobEventKind.StageFinished, IngestionStage.Barcodes, "No barcodes found"),
         (IngestionJobEventKind.StageFinished, IngestionStage.Ocr, "No pages needed OCR"),
         (IngestionJobEventKind.StageFinished, IngestionStage.Attach, "2 sheets in document 10423"),
       ],

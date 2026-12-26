@@ -8,7 +8,7 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// <summary>
 /// Maps one sheet's <see cref="SheetIndexEntry"/> to its OpenSearch document, filed under its bundle
 /// (<see cref="OpenSearchDocumentIds.ForSheet(Core.ValueObjects.Identity, Core.ValueObjects.Identity)"/>): the
-/// sheet's own fields, its page text and where it came from, its bundle's id, document number and read
+/// sheet's own fields, its page text and where it came from, its barcodes' values, its bundle's id, document number and read
 /// tokens (<see cref="OpenSearchFields.AccessTokensField"/>, which the access filter matches), its upload
 /// facts, its bundle's title, type, tags and page count, whether it is the bundle's anchor sheet, its original file's name, type, size and metadata,
 /// and the values the sorts use (<c>sort_title</c>, <c>sort_author</c>, <c>file_type</c>, UI-30). Fields
@@ -62,6 +62,11 @@ public static class OpenSearchSheetDocument
       // highlight markers are removed so a snippet's markers can only come from the highlighter.
       document.Add(OpenSearchFields.PageTextField, SearchSnippet.StripMarkers(sheet.PageText));
       document.Add(OpenSearchFields.TextSourceField, TextSourceValue(sheet.PageTextSource));
+    }
+
+    if (sheet.Barcodes.Count > 0)
+    {
+      document.Add(OpenSearchFields.BarcodesField, sheet.Barcodes.Select(b => b.Value).Distinct(StringComparer.Ordinal).ToArray());
     }
 
     if (FileExtension(file.FileName) is string extension)

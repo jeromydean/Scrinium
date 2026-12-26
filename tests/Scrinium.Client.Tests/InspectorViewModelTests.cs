@@ -314,6 +314,23 @@ public sealed class InspectorViewModelTests
   }
 
   [Fact]
+  public async Task ShowPageAsync_PageWithBarcodes_ListsThemAndClearsThemOnAPageWithout()
+  {
+    _api.Setup(a => a.GetSheetTextAsync(FirstSheet, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SheetText(FirstSheet, "First page", SheetText.TextLayerSource) { Barcodes = [new("code128", "INV-1"), new("qr", "https://example.com/1")] });
+    AnswerText(SecondSheet, "Second page", SheetText.TextLayerSource);
+    using InspectorViewModel inspector = await CreateWithTextTabAsync();
+
+    await inspector.ShowPageAsync(FirstSheet);
+    Assert.True(inspector.HasPageBarcodes);
+    Assert.Equal([("Code 128", "INV-1"), ("QR code", "https://example.com/1")], inspector.PageBarcodes.Select(b => (b.TypeText, b.Value)));
+
+    await inspector.ShowPageAsync(SecondSheet);
+    Assert.False(inspector.HasPageBarcodes);
+    Assert.Empty(inspector.PageBarcodes);
+  }
+
+  [Fact]
   public async Task MarkPageTextCopied_CurrentPage_SaysCopiedForTwoSeconds()
   {
     using InspectorViewModel inspector = await CreateWithPageAsync();

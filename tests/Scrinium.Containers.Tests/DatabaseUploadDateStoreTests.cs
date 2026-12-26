@@ -101,7 +101,7 @@ public sealed class DatabaseUploadDateStoreTests
     await jobs.AddAsync(job, Ct);
     Assert.Equal(job.Id, (await jobs.ClaimAsync(Worker, Lease, Ct))?.Id);
     time.Advance(TimeSpan.FromSeconds(10));
-    foreach (IngestionStage stage in new[] { IngestionStage.Split, IngestionStage.Extract, IngestionStage.Ocr, IngestionStage.Attach })
+    foreach (IngestionStage stage in new[] { IngestionStage.Split, IngestionStage.Extract, IngestionStage.Barcodes, IngestionStage.Ocr, IngestionStage.Attach })
     {
       Assert.True(await jobs.AdvanceAsync(job.Id, Worker, stage, null, Lease, Ct));
     }

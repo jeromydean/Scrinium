@@ -77,6 +77,13 @@ Each needle word is on exactly one page of the whole set, at any count.
 Document 100 has the same bytes as document 21 under another name (dedup reuses the stored file; it still gets its own
 bundle). The exact list, with pages, is written as `expected-searches.json` by an export.
 
+About 30% of the background PDFs and scans, picked at random from the seed, carry a barcode at the bottom right of a page
+(mostly page 1; ING-8): Code 128 or Code 39 with the document's reference number, Code 128 with a tracking number
+(`TRK` and 12 digits), a QR code with an `https://example.com/documents/…` address, a Data Matrix with a lot number, or an
+EAN-13 or ITF-14 number. The core documents (1 to 100) and Office and text files have none. The value isn't printed beside
+the code, so a tracking number is found only through its barcode. `manifest.csv` lists every barcode; an earlier export
+gets the new columns, and the changed files, on its next run.
+
 Other good searches: an author name from a document's properties (the author filter), a created-date range such as
 2024-01 to 2024-06, a reference number such as `INV-2025-000015`, or a file type in the type filter.
 
@@ -89,8 +96,8 @@ Other good searches: an author name from a document's properties (the author fil
 - `manifest.csv`: one row per document with `number`, `path`, `original_file_name`, `format`, `content_type`, `bytes`,
   `sha256`, `pages`, `scanned`, `kind`, `industry`, `group` (the bundle group: its first document's number),
   `group_position` (1 creates the bundle), `uploader` (`user` or `admin`), `title`, `author`, `created` (ISO 8601 UTC)
-  and `patient_id`. Import the groups as whatever the other system has (folders, cases) and attribute documents to two
-  users.
+  `patient_id`, `barcode_type`, `barcode_value` and `barcode_page` (empty for a document without a barcode). Import the
+  groups as whatever the other system has (folders, cases) and attribute documents to two users.
 - `expected-searches.json`: each planted target as `{ "query", "kind", "documents", "pages" }`, where `kind` is `word`,
   `phrase`, `accent`, `ocr`, `converted`, `patient` or `code` and `pages` maps a document number to its pages. Score
   the other system's results against it.

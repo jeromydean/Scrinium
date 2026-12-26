@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Scrinium.Core.Ingestion;
+using Scrinium.Core.Models;
+using KnownBarcodeTypes = Scrinium.Core.Ingestion.BarcodeTypes;
 
 namespace Scrinium.Ingestion.Rendering;
 
@@ -15,7 +17,16 @@ namespace Scrinium.Ingestion.Rendering;
 /// <c>true</c> to make a straightened copy of a one-page PDF for OCR (ING-10) instead of renditions. It is not a
 /// <see cref="RenditionKind"/>, because those can be asked for through the API and are stored.
 /// </param>
-public sealed record RenderJob(string SourcePath, string FileName, IReadOnlyList<int>? SourceIndexes, IReadOnlyList<string> Kinds, bool Straighten = false)
+/// <param name="BarcodeTypes">
+/// The barcode types (<see cref="BarcodeType"/> names) to read on the pages (ING-8) instead of making renditions, or <c>null</c>.
+/// </param>
+public sealed record RenderJob(
+  string SourcePath,
+  string FileName,
+  IReadOnlyList<int>? SourceIndexes,
+  IReadOnlyList<string> Kinds,
+  bool Straighten = false,
+  IReadOnlyList<string>? BarcodeTypes = null)
 {
   private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -35,6 +46,36 @@ public sealed record RenderJob(string SourcePath, string FileName, IReadOnlyList
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
     return new RenderJob(sourcePath, string.Empty, null, [], Straighten: true);
+  }
+
+  /// <summary>Makes the job that reads the barcodes on some pages (ING-8).</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="sourceIndexes"/> or <paramref name="types"/> is null.</exception>
+  /// <exception cref="ArgumentException"><paramref name="sourcePath"/> is blank.</exception>
+  public static RenderJob ForBarcodes(string sourcePath, IReadOnlyList<int> sourceIndexes, IReadOnlyCollection<BarcodeType> types)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+    ArgumentNullException.ThrowIfNull(sourceIndexes);
+    ArgumentNullException.ThrowIfNull(types);
+    return new RenderJob(sourcePath, string.Empty, sourceIndexes, [], BarcodeTypes: types.Select(t => t.ToString()).ToList());
+  }
+
+  /// <summary>The barcode types this job reads, or <c>null</c> when it is another job.</summary>
+  /// <exception cref="FormatException">A type is unknown, or the job names no types or no pages, or a negative page.</exception>
+  public IReadOnlyList<BarcodeType>? ToBarcodeTypes()
+  {
+    if (BarcodeTypes is null)
+    {
+      return null;
+    }
+
+    if (BarcodeTypes.Count == 0 || SourceIndexes is not { Count: > 0 } || SourceIndexes.Any(i => i < 0))
+    {
+      throw new FormatException("A barcode request needs types and pages.");
+    }
+
+    return BarcodeTypes
+      .Select(name => KnownBarcodeTypes.TryParse(name, out BarcodeType type) ? type : throw new FormatException($"Unknown barcode type '{name}'."))
+      .ToList();
   }
 
   /// <summary>The request this job describes.</summary>

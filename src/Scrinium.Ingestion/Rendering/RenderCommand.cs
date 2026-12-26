@@ -1,4 +1,5 @@
 using Scrinium.Core.Ingestion;
+using Scrinium.Core.Models;
 
 namespace Scrinium.Ingestion.Rendering;
 
@@ -26,10 +27,12 @@ public static class RenderCommand
 
     RenderJob job;
     RenderRequest? request;
+    IReadOnlyList<BarcodeType>? barcodeTypes;
     try
     {
       job = RenderJob.FromJson(File.ReadAllText(requestPath));
-      request = job.Straighten ? null : job.ToRequest();
+      barcodeTypes = job.ToBarcodeTypes();
+      request = job.Straighten || barcodeTypes is not null ? null : job.ToRequest();
     }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
     {
@@ -41,9 +44,12 @@ public static class RenderCommand
     try
     {
       byte[] source = File.ReadAllBytes(job.SourcePath);
-      RenderManifest manifest = request is null
-        ? PageStraightener.Run(source, outputDirectory)
-        : DocumentRenderer.Render(source, request, outputDirectory);
+      RenderManifest manifest = (barcodeTypes, request) switch
+      {
+        (not null, _) => BarcodeReader.Run(source, job.SourceIndexes ?? [], barcodeTypes),
+        (_, not null) => DocumentRenderer.Render(source, request, outputDirectory),
+        _ => PageStraightener.Run(source, outputDirectory),
+      };
       File.WriteAllText(manifestPath, manifest.ToJson());
       return RenderExitCodes.Rendered;
     }

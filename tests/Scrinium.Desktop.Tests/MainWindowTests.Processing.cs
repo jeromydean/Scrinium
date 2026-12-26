@@ -337,7 +337,7 @@ public sealed partial class MainWindowTests
   // An upload of the user's; stages as the API would show them for a file that needs no conversion.
   private static UploadEntry UploadEntryOf(string fileName, string contentType, string state, string? stage, bool indexed = false)
   {
-    string[] names = ["Received", "Split", "Text", "OCR", "Attach", "Indexed"];
+    string[] names = ["Received", "Split", "Text", "Barcodes", "OCR", "Attach", "Indexed"];
     int at = stage is null ? names.Length : Array.IndexOf(names, stage);
     List<UploadStage> stages = names.Select((n, i) => new UploadStage(n, StageState(i, at, state, indexed))).ToList();
     return new UploadEntry(
@@ -349,7 +349,7 @@ public sealed partial class MainWindowTests
   {
     if (state == UploadEntry.ReadyState)
     {
-      return index < 5 || indexed ? "done" : "active";
+      return index < 6 || indexed ? "done" : "active";
     }
 
     if (index < at)

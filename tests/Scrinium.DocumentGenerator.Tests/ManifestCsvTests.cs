@@ -6,7 +6,7 @@ public sealed class ManifestCsvTests
 {
   private static readonly ManifestRow Row = new(
     7, "files/000001-001000/000007-a.pdf", "a.pdf", "pdf", "application/pdf", 1234, "ab12", 3, false, "Invoice", "business", 7, 1, "user",
-    "Title, with \"quotes\"\nand a line break", "Jane Doe", "2025-01-02T03:04:05Z", string.Empty);
+    "Title, with \"quotes\"\nand a line break", "Jane Doe", "2025-01-02T03:04:05Z", string.Empty, "code128", "INV-2025-000007", "2");
 
   [Fact]
   public void Row_ValueWithCommaQuoteAndNewline_RoundTrips()

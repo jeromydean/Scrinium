@@ -15,23 +15,13 @@ public static class JpegRendition
   {
     ArgumentNullException.ThrowIfNull(image);
 
-    bool swapped = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
-    int shownWidth = swapped ? image.Height : image.Width;
-    int shownHeight = swapped ? image.Width : image.Height;
+    (int shownWidth, int shownHeight) = ShownSize(image, origin);
     (int width, int height) = RenderLimits.Fit(shownWidth, shownHeight, longerSide);
 
     using (SKSurface surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul)))
     {
-      SKCanvas canvas = surface.Canvas;
-      canvas.Clear(SKColors.White);
-      canvas.Scale((float)width / shownWidth, (float)height / shownHeight);
-      canvas.Concat(Orientation(origin, image.Width, image.Height));
-      using (SKPaint paint = new())
-      {
-        canvas.DrawImage(image, 0, 0, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
-      }
-
-      canvas.Flush();
+      DrawUpright(surface.Canvas, image, origin, width, height);
+      surface.Canvas.Flush();
       using (SKImage result = surface.Snapshot())
       using (SKData data = result.Encode(SKEncodedImageFormat.Jpeg, quality))
       {
@@ -48,6 +38,22 @@ public static class JpegRendition
     using (SKImage image = SKImage.FromBitmap(bitmap))
     {
       return Create(image, origin, longerSide, quality);
+    }
+  }
+
+  /// <summary>Draws the image upright on white, scaled to fill <paramref name="width"/> × <paramref name="height"/>.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="canvas"/> or <paramref name="image"/> is null.</exception>
+  public static void DrawUpright(SKCanvas canvas, SKImage image, SKEncodedOrigin origin, int width, int height)
+  {
+    ArgumentNullException.ThrowIfNull(canvas);
+    ArgumentNullException.ThrowIfNull(image);
+    (int shownWidth, int shownHeight) = ShownSize(image, origin);
+    canvas.Clear(SKColors.White);
+    canvas.Scale((float)width / shownWidth, (float)height / shownHeight);
+    canvas.Concat(Orientation(origin, image.Width, image.Height));
+    using (SKPaint paint = new())
+    {
+      canvas.DrawImage(image, 0, 0, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
     }
   }
 
@@ -71,4 +77,9 @@ public static class JpegRendition
       _ => SKMatrix.Identity,
     };
   }
+
+  private static (int Width, int Height) ShownSize(SKImage image, SKEncodedOrigin origin) =>
+    origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom
+      ? (image.Height, image.Width)
+      : (image.Width, image.Height);
 }

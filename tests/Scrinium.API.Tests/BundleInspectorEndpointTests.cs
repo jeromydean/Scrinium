@@ -163,6 +163,28 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
   }
 
   [Fact]
+  public async Task GetSheetText_PageWithABarcode_ReturnsItsTypeValueAndCorners()
+  {
+    Seeded seeded = await SeedAsync(_factory.DevUserId, OwnAcl, []);
+    BarcodeCorners corners = new(new(0.1, 0.2), new(0.3, 0.2), new(0.3, 0.4), new(0.1, 0.4));
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      db.PageBarcodes.Add(PageBarcode.Create(seeded.SourceFileId, 0, 0, BarcodeType.DataMatrix, "Lot|77 A", corners));
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    using JsonDocument body = await GetJsonAsync(TextPath(seeded.SheetIds[0]));
+    using JsonDocument otherPage = await GetJsonAsync(TextPath(seeded.SheetIds[1]));
+
+    JsonElement barcode = Assert.Single(body.RootElement.GetProperty("barcodes").EnumerateArray());
+    Assert.Equal(("data_matrix", "Lot|77 A"), (barcode.GetProperty("type").GetString(), barcode.GetProperty("value").GetString()));
+    Assert.Equal(
+      """{"topLeft":{"x":0.1,"y":0.2},"topRight":{"x":0.3,"y":0.2},"bottomRight":{"x":0.3,"y":0.4},"bottomLeft":{"x":0.1,"y":0.4}}""",
+      barcode.GetProperty("corners").GetRawText());
+    Assert.Empty(otherPage.RootElement.GetProperty("barcodes").EnumerateArray());
+  }
+
+  [Fact]
   public async Task GetSheetText_PageNotExtractedYet_ReturnsPendingWithNullText()
   {
     Seeded seeded = await SeedAsync(_factory.DevUserId, OwnAcl, []);

@@ -105,6 +105,41 @@ public sealed class RealSplitterStorageTests
     Assert.Equal(oneAtATime, fourAtOnce);
   }
 
+  [ContainerFact]
+  public async Task ProcessNextAsync_PdfWithBarcodes_StoresThemWithTheirPageAndDeletesThemWithTheFile()
+  {
+    // ING-8: read by the real render process, stored in PostgreSQL, loaded with the sheet as the index and the API do.
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
+    S3StorageService storage = await _seaweedFs.StorageAsync(ct);
+    string value = "INV-" + Guid.NewGuid().ToString("N")[..12];
+    byte[] pdf = SyntheticPdf.CreateTextDocument(
+      [["Page without a barcode"], ["Page with two"]],
+      null,
+      [
+        new SyntheticPdfBarcode(1, SyntheticBarcode.Create(BarcodeType.Code128, value), 80, 400, 0.9),
+        new SyntheticPdfBarcode(1, SyntheticBarcode.Create(BarcodeType.Qr, "https://example.com/" + value), 80, 200, 2),
+      ]);
+
+    Identity bundleId = await UploadAsync(database, storage, pdf, ct);
+    await ProcessAllAsync(database, storage, ct);
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      IReadOnlyList<Sheet> sheets = await new SheetRepository(context).GetByBundleAsync(bundleId, ct);
+      Assert.Equal(2, sheets.Count);
+      Assert.Empty(sheets[0].Barcodes);
+      Assert.Equal([(BarcodeType.Code128, value), (BarcodeType.Qr, "https://example.com/" + value)], sheets[1].Barcodes.Select(b => (b.Type, b.Value)));
+      Assert.All(sheets[1].Barcodes, b => Assert.True(b.Corners.IsWithinPage()));
+
+      Identity fileId = sheets[0].SourceFileId;
+      await context.Sheets.Where(s => s.SourceFileId == fileId).ExecuteDeleteAsync(ct);
+      await context.IngestionJobs.Where(j => j.SourceFileId == fileId).ExecuteDeleteAsync(ct);
+      await context.SourceFiles.Where(f => f.Id == fileId).ExecuteDeleteAsync(ct);
+      Assert.Empty(await context.PageBarcodes.Where(b => b.SourceFileId == fileId).ToListAsync(ct));
+    }
+  }
+
   private async Task<List<string>> ReadScanAsync(PostgresTestDatabase database, IStorageService storage, byte[] scan, int ocrConcurrency, CancellationToken ct)
   {
     Identity bundleId = await UploadAsync(database, storage, scan, ct);
@@ -188,6 +223,7 @@ public sealed class RealSplitterStorageTests
       new SplitStage(context, storage, sourceFiles, jobs, splitter, new RenditionUploadGate(options), options),
       // Page texts come from Tika, which TikaExtractionTests covers; here they are left out.
       new ExtractStage(context, storage, sourceFiles, jobs, new MockFileMetadataExtractor(), NoPageTexts(), _time, options, NullLogger<ExtractStage>.Instance),
+      new BarcodeStage(context, storage, sourceFiles, jobs, splitter, options, NullLogger<BarcodeStage>.Instance),
       // OCR comes from Tika, which TikaOcrTests covers; here it reads nothing unless the test is about reading pages.
       new OcrStage(context, storage, sourceFiles, jobs, ocr, splitter, splitter, new OcrTextLayerWriter(), new OcrGate(options), _time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, new FixedRequestOrigin(TestActors.System), _time, options),

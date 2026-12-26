@@ -1,4 +1,5 @@
 using Scrinium.Core.Ingestion;
+using Scrinium.Core.Models;
 using Scrinium.Ingestion.Rendering;
 
 namespace Scrinium.Ingestion.Tests.Rendering;
@@ -90,5 +91,27 @@ public class RenderJobTests
   public void ManifestFromJson_Invalid_ThrowsFormatException(string json)
   {
     Assert.Throws<FormatException>(() => RenderManifest.FromJson(json));
+  }
+
+  [Fact]
+  public void ToJsonFromJson_BarcodeJob_KeepsThePagesAndTypes()
+  {
+    RenderJob job = RenderJob.FromJson(RenderJob.ForBarcodes("source", [2, 0], [BarcodeType.Qr, BarcodeType.Code128]).ToJson());
+
+    Assert.Equal([2, 0], job.SourceIndexes);
+    Assert.Equal([BarcodeType.Qr, BarcodeType.Code128], job.ToBarcodeTypes());
+    Assert.Null(RenderJob.For("source", "a.pdf", RenderRequest.AtUpload).ToBarcodeTypes());
+  }
+
+  [Theory]
+  [InlineData("""{"sourcePath":"s","kinds":[],"sourceIndexes":[0],"barcodeTypes":["Ogham"]}""")]
+  [InlineData("""{"sourcePath":"s","kinds":[],"sourceIndexes":[0],"barcodeTypes":[]}""")]
+  [InlineData("""{"sourcePath":"s","kinds":[],"barcodeTypes":["Qr"]}""")]
+  [InlineData("""{"sourcePath":"s","kinds":[],"sourceIndexes":[-1],"barcodeTypes":["Qr"]}""")]
+  public void ToBarcodeTypes_InvalidJob_ThrowsFormatException(string json)
+  {
+    RenderJob job = RenderJob.FromJson(json);
+
+    Assert.Throws<FormatException>(job.ToBarcodeTypes);
   }
 }

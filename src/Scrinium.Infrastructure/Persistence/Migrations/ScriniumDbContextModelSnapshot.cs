@@ -503,6 +503,56 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.ToTable("OutboxMessages");
                 });
 
+            modelBuilder.Entity("Scrinium.Core.Models.PageBarcode", b =>
+                {
+                    b.Property<Guid>("SourceFileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SourceIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer");
+
+                    b.Property<double>("BottomLeftX")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("BottomLeftY")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("BottomRightX")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("BottomRightY")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("TopLeftX")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("TopLeftY")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("TopRightX")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("TopRightY")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)");
+
+                    b.HasKey("SourceFileId", "SourceIndex", "Ordinal");
+
+                    b.ToTable("PageBarcodes");
+                });
+
             modelBuilder.Entity("Scrinium.Core.Models.PageText", b =>
                 {
                     b.Property<Guid>("SourceFileId")
@@ -949,6 +999,15 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.HasOne("Scrinium.Core.Models.OutboxMessage", null)
                         .WithMany("Deliveries")
                         .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.PageBarcode", b =>
+                {
+                    b.HasOne("Scrinium.Core.Models.SourceFile", null)
+                        .WithMany()
+                        .HasForeignKey("SourceFileId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

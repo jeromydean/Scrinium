@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
@@ -136,6 +137,54 @@ public sealed partial class MainWindowTests
     {
       window.Close();
     }
+  }
+
+  [AvaloniaFact]
+  public async Task InspectorTextTab_PageWithBarcodes_ListsThemAboveTheTextWithCopyButtons()
+  {
+    // ING-8. The second value is longer than the panel is wide.
+    Mock<IScriniumApiClient> apiClient = new();
+    (Guid bundleId, _) = AnswerInspector(apiClient);
+    string address = "https://example.com/documents/" + new string('a', 120);
+    apiClient.Setup(c => c.GetSheetTextAsync(bundleId, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SheetText(bundleId, LeaseText, SheetText.TextLayerSource) { Barcodes = [new("code128", "INV-2736-0042"), new("qr", address)] });
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    try
+    {
+      await OpenWithInspectorAsync(window, viewModel, bundleId);
+      Click(window, Find<Button>(window, "InspectorTabText"));
+      await WaitForAsync(() => IsShown(window, "PageBarcodesSection"));
+      Dispatcher.UIThread.RunJobs();
+      IClipboard clipboard = window.Clipboard ?? throw new InvalidOperationException("The headless window has no clipboard.");
+
+      Control section = Find<Control>(window, "PageBarcodesSection");
+      Assert.Equal(["INV-2736-0042", address], Named<SelectableTextBlock>(section, "BarcodeValueText").Select(t => t.Text));
+      Assert.Equal(["Code 128", "QR code"], Named<TextBlock>(section, "BarcodeTypeText").Select(t => t.Text));
+      List<Button> copies = Named<Button>(section, "CopyBarcodeButton");
+      Assert.Equal(["Copy Code 128 INV-2736-0042", "Copy QR code " + address], copies.Select(AutomationProperties.GetName));
+      Assert.All(copies, c => Assert.True(Right(c, window) <= Right(section, window) + 0.5, "The copy button is cut off."));
+      Assert.True(Top(section, window) < Top(Find<Control>(window, "PageTextBlock"), window));
+      ViewCapture.SavePng(window, "inspector-barcodes");
+
+      Click(window, copies[0]);
+      await WaitForAsync(() => copies[0].Content as string == "Copied");
+      Assert.Equal("INV-2736-0042", await clipboard.TryGetTextAsync());
+      Assert.Equal("Barcode copied", AutomationProperties.GetName(copies[0]));
+      Assert.Equal(MaterialIconKind.Check, ButtonIcon.GetKind(copies[0]));
+      Assert.Equal("Copy", copies[1].Content);
+
+      Click(window, Find<Button>(window, "NextPageButton"));
+      await WaitForAsync(() => Find<TextBlock>(window, "PageTextSourceText").Text == "From OCR");
+      Assert.False(IsShown(window, "PageBarcodesSection"));
+    }
+    finally
+    {
+      window.Close();
+    }
+
+    static List<T> Named<T>(Control root, string name) where T : Control => root.GetVisualDescendants().OfType<T>().Where(c => c.Name == name).ToList();
+    static double Top(Control control, Visual root) => control.TranslatePoint(default, root)?.Y ?? double.NaN;
+    static double Right(Control control, Visual root) => control.TranslatePoint(new Point(control.Bounds.Width, 0), root)?.X ?? double.NaN;
   }
 
   [AvaloniaFact]

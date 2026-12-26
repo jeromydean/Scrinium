@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Scrinium.Core.Ingestion;
 
 namespace Scrinium.DocumentGenerator.Samples;
 
@@ -281,7 +282,10 @@ public sealed class SampleExporter
       document.Title,
       document.Info?.Author ?? string.Empty,
       document.Info?.Created?.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", Invariant) ?? string.Empty,
-      document.PatientId ?? string.Empty);
+      document.PatientId ?? string.Empty,
+      document.Barcode is { } barcode ? BarcodeTypes.NameOf(barcode.Type) : string.Empty,
+      document.Barcode?.Value ?? string.Empty,
+      document.Barcode?.Page.ToString(Invariant) ?? string.Empty);
   }
 
   private static string Sha256(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));

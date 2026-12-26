@@ -143,7 +143,7 @@ public sealed class BundleReader : IBundleReader
       return null;
     }
 
-    return new SheetText(sheet.Id, sheet.PageText, sheet.PageTextSource);
+    return new SheetText(sheet.Id, sheet.PageText, sheet.PageTextSource) { Barcodes = sheet.Barcodes };
   }
 
   /// <inheritdoc />

@@ -19,6 +19,9 @@ namespace Scrinium.DocumentGenerator.Samples;
 /// <param name="Author">The author in the file's properties; empty when it has none.</param>
 /// <param name="Created">The creation time in the file's properties (ISO 8601, UTC); empty when it has none.</param>
 /// <param name="PatientId">The synthetic patient id of a medical document; empty otherwise.</param>
+/// <param name="BarcodeType">The type of the barcode on it (ING-8), e.g. <c>code128</c>; empty when it has none.</param>
+/// <param name="BarcodeValue">What the barcode holds; empty when it has none.</param>
+/// <param name="BarcodePage">The page the barcode is on, from 1; empty when it has none.</param>
 public sealed record ManifestRow(
   int Number,
   string Path,
@@ -37,4 +40,7 @@ public sealed record ManifestRow(
   string Title,
   string Author,
   string Created,
-  string PatientId);
+  string PatientId,
+  string BarcodeType,
+  string BarcodeValue,
+  string BarcodePage);

@@ -35,6 +35,7 @@ public static class OpenSearchMainQuery
   [
     OpenSearchFields.TitleField + "^" + TitleBoost.ToString(CultureInfo.InvariantCulture),
     OpenSearchFields.PageTextField,
+    OpenSearchFields.BarcodesField,
     OpenSearchFields.FileNameField,
     OpenSearchFields.FileTitleField,
     OpenSearchFields.FileAuthorField,

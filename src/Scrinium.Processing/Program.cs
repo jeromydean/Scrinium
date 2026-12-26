@@ -103,6 +103,8 @@ public static class Program
     builder.Services.AddScoped<IDocumentSplitter>(sp => sp.GetRequiredService<OutOfProcessDocumentSplitter>());
     // Straightened copies of pages OCR reads poorly (ING-10): PDFium on an uploaded page, so in the child process too.
     builder.Services.AddScoped<IPageStraightener>(sp => sp.GetRequiredService<OutOfProcessDocumentSplitter>());
+    // Barcodes (ING-8): PDFium and ZXingCpp on uploaded pages, so in the child process too.
+    builder.Services.AddScoped<IPageBarcodeReader>(sp => sp.GetRequiredService<OutOfProcessDocumentSplitter>());
     // The invisible OCR text layer in page PDFs (VIEW-2): PDFsharp on the worker's own page PDFs, not untrusted files.
     builder.Services.AddSingleton<IOcrTextLayerWriter, OcrTextLayerWriter>();
     builder.Services.AddSingleton(TimeProvider.System);
@@ -113,6 +115,7 @@ public static class Program
     builder.Services.AddScoped<ConvertStage>();
     builder.Services.AddScoped<SplitStage>();
     builder.Services.AddScoped<ExtractStage>();
+    builder.Services.AddScoped<BarcodeStage>();
     builder.Services.AddScoped<OcrStage>();
     builder.Services.AddScoped<AttachStage>();
     builder.Services.AddScoped<IngestionPipeline>();

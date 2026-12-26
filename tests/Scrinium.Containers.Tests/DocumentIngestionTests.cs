@@ -303,12 +303,23 @@ public sealed class DocumentIngestionTests
       new ConvertStage(context, _storage, sourceFiles, jobs, new PassThroughConversionInputPreparer(), new Mock<IDocumentConverter>(MockBehavior.Strict).Object, ids, options, NullLogger<ConvertStage>.Instance),
       new SplitStage(context, _storage, sourceFiles, jobs, new TwoPageSplitter(), new RenditionUploadGate(options), options),
       new ExtractStage(context, _storage, sourceFiles, jobs, new MockFileMetadataExtractor(), new TwoPageTextExtractor(), _time, options, NullLogger<ExtractStage>.Instance),
+      // Reading barcodes is RealSplitterStorageTests' job; here no page has any.
+      new BarcodeStage(context, _storage, sourceFiles, jobs, NoBarcodes(), options, NullLogger<BarcodeStage>.Instance),
       // OCR is TikaOcrTests' job; here it reads nothing, so a sparse text layer is kept.
       new OcrStage(context, _storage, sourceFiles, jobs, NoOcrText(), new Mock<IPageStraightener>().Object, new TwoPageSplitter(), new OcrTextLayerWriter(), new OcrGate(options), _time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(context, sourceFiles, bundles, sheets, outbox, jobs, ids, new FixedRequestOrigin(TestActors.System), _time, options),
       _time,
       options,
       NullLogger<IngestionPipeline>.Instance);
+  }
+
+  private static IPageBarcodeReader NoBarcodes()
+  {
+    Mock<IPageBarcodeReader> reader = new();
+    reader
+      .Setup(r => r.ReadAsync(It.IsAny<Stream>(), It.IsAny<IReadOnlyList<int>>(), It.IsAny<IReadOnlyCollection<BarcodeType>>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync([]);
+    return reader.Object;
   }
 
   private static IPageOcr NoOcrText()

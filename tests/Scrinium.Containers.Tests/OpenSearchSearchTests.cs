@@ -534,6 +534,38 @@ public sealed class OpenSearchSearchTests
     }
   }
 
+  // ING-8: a barcode is found by its whole value or its beginning, not by a part of it.
+  [ContainerFact]
+  public async Task SearchSheetsAsync_BarcodeValue_FindsThePageByTheWholeValueOrItsBeginning()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      TestBundle page = Page("a page with codes on it");
+      page.Second.SetBarcodes(
+      [
+        Barcode(page.Second, 0, "INV-2736-0042"),
+        Barcode(page.Second, 1, "Lot|77 A"),
+        Barcode(page.Second, 2, "https://example.com/documents/42"),
+      ]);
+      TestBundle other = Page("a page without codes");
+      OpenSearchSearchService service = await IndexAsync(client, ct, page, other);
+
+      foreach (string found in new[] { "INV-2736-0042", "inv-2736-0042", "INV-2736*", "\"Lot|77 A\"", "\"lot|77 a\"", "https://example.com/documents/42", "https://example.com*", "filler INV-2736-0042" })
+      {
+        SheetSearchResult result = await service.SearchSheetsAsync(Request(found), [_token], ct);
+        Assert.Equal([(found, page.Second.Id)], result.Hits.Select(h => (found, h.SheetId)));
+      }
+
+      foreach (string missed in new[] { "2736", "0042", "2736-0042", "documents", "example.com" })
+      {
+        Assert.Equal((missed, 0), (missed, (await service.SearchSheetsAsync(Request(missed), [_token], ct)).Hits.Count));
+      }
+
+      Assert.Empty((await service.SearchSheetsAsync(Request("INV-2736-0042"), [_token + "-nobody"], ct)).Hits);
+    }
+  }
+
   [ContainerFact]
   public async Task SearchSheetsAsync_WordWithoutAccents_FindsTheAccentedPageTextAndMarksItInTheSnippet()
   {
@@ -1047,6 +1079,9 @@ public sealed class OpenSearchSearchTests
 
   private TestBundle Page(string text, string? fileName = null) =>
     TestBundle.Create([_token], text, "filler", PageTextSource.TextLayer, fileName);
+
+  private static PageBarcode Barcode(Sheet sheet, int ordinal, string value) =>
+    PageBarcode.Create(sheet.SourceFileId, sheet.SourceIndex, ordinal, BarcodeType.Code128, value, new BarcodeCorners(new(0.1, 0.1), new(0.4, 0.1), new(0.4, 0.2), new(0.1, 0.2)));
 
   // Indexes the bundles (all readable with this test's token) and waits until search sees them.
   private async Task<OpenSearchSearchService> IndexAsync(HttpClient client, CancellationToken ct, params TestBundle[] bundles)

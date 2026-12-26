@@ -6,7 +6,7 @@ using Scrinium.Core.ValueObjects;
 
 namespace Scrinium.Infrastructure.Persistence.Repositories;
 
-/// <summary>Reads and writes sheets; a sheet's page text comes from the page it shows.</summary>
+/// <summary>Reads and writes sheets; a sheet's page text and barcodes come from the page it shows.</summary>
 public sealed class SheetRepository : ISheetRepository
 {
   private readonly ScriniumDbContext _context;
@@ -30,13 +30,18 @@ public sealed class SheetRepository : ISheetRepository
       return null;
     }
 
-    // The text belongs to the page the sheet shows, not to the sheet.
+    // The text and the barcodes belong to the page the sheet shows, not to the sheet.
     Identity sourceFileId = sheet.SourceFileId;
     int sourceIndex = sheet.SourceIndex;
     PageText? text = await _context.PageTexts
       .AsNoTracking()
       .SingleOrDefaultAsync(t => t.SourceFileId == sourceFileId && t.SourceIndex == sourceIndex, ct);
     sheet.SetPageText(text?.Text, text?.Source);
+    sheet.SetBarcodes(await _context.PageBarcodes
+      .AsNoTracking()
+      .Where(b => b.SourceFileId == sourceFileId && b.SourceIndex == sourceIndex)
+      .OrderBy(b => b.Ordinal)
+      .ToListAsync(ct));
     return sheet;
   }
 
@@ -182,9 +187,19 @@ public sealed class SheetRepository : ISheetRepository
           .FirstOrDefault()))
       .ToListAsync(ct);
 
+    // A second query: few pages have barcodes, and joining them would repeat the page's text for each.
+    List<PageBarcode> barcodes = await _context.PageBarcodes
+      .AsNoTracking()
+      .Where(b => sheets.Any(s => s.SourceFileId == b.SourceFileId && s.SourceIndex == b.SourceIndex))
+      .ToListAsync(ct);
+    ILookup<(Identity SourceFileId, int SourceIndex), PageBarcode> barcodesByPage = barcodes
+      .OrderBy(b => b.Ordinal)
+      .ToLookup(b => (b.SourceFileId, b.SourceIndex));
+
     foreach (SheetWithText row in rows)
     {
       row.Sheet.SetPageText(row.Text, row.Text is null ? null : row.Source);
+      row.Sheet.SetBarcodes(barcodesByPage[(row.Sheet.SourceFileId, row.Sheet.SourceIndex)].ToList());
     }
 
     return rows.Select(r => r.Sheet).ToList();

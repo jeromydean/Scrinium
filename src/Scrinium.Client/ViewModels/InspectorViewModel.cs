@@ -9,7 +9,7 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// The inspector of one document (UI-14): its facts and file metadata (Details), the current page's text
-/// (Text) and who can see it (Access: a summary, and for people with Manage the list, SEC-1). The facts and
+/// and barcodes (Text) and who can see it (Access: a summary, and for people with Manage the list, SEC-1). The facts and
 /// metadata are loaded once per document
 /// (again after a failure); the page text follows the shown page while the Text tab is open, and an answer
 /// for a page no longer shown is dropped.
@@ -150,6 +150,13 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
   /// <summary>The current page's text; empty while none is loaded.</summary>
   [ObservableProperty]
   public partial string PageText { get; private set; } = string.Empty;
+
+  /// <summary>The barcodes on the current page (ING-8), in order; empty while none are loaded.</summary>
+  public ObservableCollection<PageBarcodeItem> PageBarcodes { get; } = [];
+
+  /// <summary><c>true</c> when the current page has barcodes.</summary>
+  [ObservableProperty]
+  public partial bool HasPageBarcodes { get; private set; }
 
   /// <summary>Where the current page's text came from ("From OCR"); empty while none is loaded.</summary>
   [ObservableProperty]
@@ -449,6 +456,17 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
       ? Task.CompletedTask
       : AccessList.LoadAsync();
 
+  private void ShowBarcodes(IReadOnlyList<SheetBarcode> barcodes)
+  {
+    PageBarcodes.Clear();
+    foreach (SheetBarcode barcode in barcodes)
+    {
+      PageBarcodes.Add(new PageBarcodeItem(InspectorFormat.BarcodeType(barcode.Type), barcode.Value, _timeProvider));
+    }
+
+    HasPageBarcodes = PageBarcodes.Count > 0;
+  }
+
   private async Task RefreshPageTextAsync()
   {
     if (_disposed || !IsActive || SelectedTab != InspectorTab.Text || CurrentSheetId is not Guid sheetId || _textSheet == sheetId)
@@ -462,6 +480,7 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     PageText = string.Empty;
     PageTextSource = string.Empty;
     HasPageText = false;
+    ShowBarcodes([]);
     IsPageTextEmpty = false;
     IsPageTextLoading = true;
     try
@@ -478,6 +497,7 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
       PageTextSource = InspectorFormat.TextSource(text?.Source);
       HasPageText = !string.IsNullOrEmpty(value);
       IsPageTextEmpty = value is not null && value.Length == 0;
+      ShowBarcodes(text?.Barcodes ?? []);
     }
     catch (ScriniumApiException ex) when (generation == _textGeneration)
     {

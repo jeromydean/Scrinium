@@ -14,6 +14,7 @@ public static class ManifestCsv
   [
     "number", "path", "original_file_name", "format", "content_type", "bytes", "sha256", "pages", "scanned", "kind",
     "industry", "group", "group_position", "uploader", "title", "author", "created", "patient_id",
+    "barcode_type", "barcode_value", "barcode_page",
   ];
 
   private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -30,6 +31,7 @@ public static class ManifestCsv
       row.Number.ToString(Invariant), row.Path, row.OriginalFileName, row.Format, row.ContentType, row.Bytes.ToString(Invariant),
       row.Sha256, row.Pages.ToString(Invariant), row.Scanned ? "true" : "false", row.Kind, row.Industry, row.Group.ToString(Invariant),
       row.GroupPosition.ToString(Invariant), row.Uploader, row.Title, row.Author, row.Created, row.PatientId,
+      row.BarcodeType, row.BarcodeValue, row.BarcodePage,
     ]);
   }
 
@@ -129,7 +131,7 @@ public static class ManifestCsv
       return false;
     }
 
-    row = new ManifestRow(number, f[1], f[2], f[3], f[4], bytes, f[6], pages, scanned, f[9], f[10], group, position, f[13], f[14], f[15], f[16], f[17]);
+    row = new ManifestRow(number, f[1], f[2], f[3], f[4], bytes, f[6], pages, scanned, f[9], f[10], group, position, f[13], f[14], f[15], f[16], f[17], f[18], f[19], f[20]);
     return true;
   }
 

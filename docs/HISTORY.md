@@ -2,6 +2,13 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-26: ING-8 searchable barcodes, and barcodes in the sample data
+
+Spec `docs/tasks/ING-8.md`, all three slices in one session; the user deferred the Definition of done to the end. Passed the Definition of done, container tests included. The UI live check passed 33 of 34 checks on a stack loaded with the 1,000 sample documents; `document-properties` timed out waiting for the index (TEST-11) and passed when run again. After the last change (the 3-line minimum for 1D codes) `barcodes`, `ocr-search` and `processing` were run again and passed. The agent looked at the `barcodes` screenshots. All 196 sample barcodes were read with the right value and page. The database schema and the index mapping changed, so the dev stack was reset; it held only sample and live-check documents.
+
+- [x] **ING-8** ([spec](tasks/ING-8.md)) The new stage Barcodes, between Extract and Ocr, reads 1D and 2D codes on every page with ZXingCpp in the `render` child process, stores type, value and corners per page (`PageBarcodes`), and never fails an upload. Searching the whole value or its beginning finds the page. The inspector's Text tab lists the page's barcodes, each with a copy button; `GET /api/sheets/{id}/text` returns them with their corners. **Sample data (asked for by the user):** about 30% of the background PDFs and scans carry a barcode, picked at random from the seed. Differences from the spec are in its "As built". No real scan with a barcode has been read yet.
+- [x] **LIC-5** (found in ING-8) The license texts of ZXingCpp, zxing-cpp 3.2.0, libzint 2.16.0 and libzueci were copied from their sources at the pinned commits. Every compiled libzint file is BSD-3-Clause; one drawing function came from Rosetta Code (GNU FDL 1.2), noted in `third-party/README.md`.
+
 ## 2026-12-25: UI-23a Home, and sample data that fills it
 
 Spec `docs/tasks/UI-23a.md`, both slices. Passed the Definition of done, container tests included, and all 33 UI live checks on the seeded stack; the agent compared Home in both themes with the pictures. The dev stack was reset with the user's OK and loaded with the default sample set: 1,000 documents in 4 minutes with two processing slots, none failed, and a second run said "already loaded". A stack loaded before this has no types or spread dates; reset it to get them.

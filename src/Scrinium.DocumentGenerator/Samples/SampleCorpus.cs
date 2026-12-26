@@ -218,7 +218,11 @@ public static class SampleCorpus
       shape.Scanned,
       title,
       context.Patient?.Id,
-      reference);
+      reference)
+    {
+      // Drawn on a PDF page, so only a PDF or a scan can have one; the core stays as designed (ING-8).
+      Barcode = !core && (shape.Scanned || shape.Format == SampleFormat.Pdf) ? SampleBarcode.For(seed, number, reference, pages.Count) : null,
+    };
   }
 
   private static void Plant(List<IReadOnlyList<string>> pages, int number)

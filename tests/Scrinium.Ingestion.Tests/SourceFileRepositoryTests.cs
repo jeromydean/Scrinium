@@ -398,4 +398,36 @@ public sealed class SourceFileRepositoryTests : IDisposable
   }
 
   public void Dispose() => _database.Dispose();
+
+  [Fact]
+  public async Task ReplacePageBarcodesAsync_ReadAgain_ReplacesThatFilesBarcodesOnly()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    SourceFile file = await AddPdfAsync(HashA);
+    SourceFile other = await AddPdfAsync(HashB);
+    await _repository.ReplacePageBarcodesAsync(other.Id, [Barcode(other, "other")], ct);
+    await _repository.ReplacePageBarcodesAsync(file.Id, [Barcode(file, "old"), Barcode(file, "older", ordinal: 1)], ct);
+    _database.Context.ChangeTracker.Clear();
+
+    await _repository.ReplacePageBarcodesAsync(file.Id, [Barcode(file, "new")], ct);
+
+    _database.Context.ChangeTracker.Clear();
+    Assert.Equal(["new", "other"], (await _database.Context.PageBarcodes.ToListAsync(ct)).Select(b => b.Value).Order(StringComparer.Ordinal));
+
+    await _repository.ReplacePageBarcodesAsync(file.Id, [], ct);
+
+    Assert.Equal("other", (await _database.Context.PageBarcodes.AsNoTracking().SingleAsync(ct)).Value);
+  }
+
+  [Fact]
+  public async Task ReplacePageBarcodesAsync_BarcodeOfAnotherFile_ThrowsArgumentException()
+  {
+    SourceFile file = await AddPdfAsync(HashA);
+    SourceFile other = await AddPdfAsync(HashB);
+
+    await Assert.ThrowsAsync<ArgumentException>(() => _repository.ReplacePageBarcodesAsync(file.Id, [Barcode(other, "x")], TestContext.Current.CancellationToken));
+  }
+
+  private static PageBarcode Barcode(SourceFile file, string value, int ordinal = 0) =>
+    PageBarcode.Create(file.Id, 0, ordinal, BarcodeType.Code128, value, new BarcodeCorners(new(0.1, 0.1), new(0.3, 0.1), new(0.3, 0.2), new(0.1, 0.2)));
 }

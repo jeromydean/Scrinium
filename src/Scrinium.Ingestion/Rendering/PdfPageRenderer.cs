@@ -100,16 +100,11 @@ public sealed class PdfPageRenderer : IPageSource
     }
   }
 
-  /// <summary>Renders a page in gray at the size OCR reads it (<see cref="RenderLimits.OcrSize"/>), as the page is shown (ING-10).</summary>
-  /// <param name="sourceIndex">The 0-based page, below <see cref="PageCount"/>.</param>
-  /// <exception cref="IngestionRejectedException">PDFium can't render the page.</exception>
+  /// <inheritdoc />
   public GrayImage RenderForOcr(int sourceIndex)
   {
-    ArgumentOutOfRangeException.ThrowIfNegative(sourceIndex);
-    ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(sourceIndex, PageCount);
-
-    SizeF size = _pageSizes[sourceIndex];
-    (int width, int height) = RenderLimits.OcrSize(Math.Max(size.Width, 1), Math.Max(size.Height, 1));
+    PageSize size = SizeOf(sourceIndex);
+    (int width, int height) = RenderLimits.OcrSize(size.WidthPoints, size.HeightPoints);
     RenderOptions options = new(
       Width: width,
       Height: height,
@@ -122,6 +117,15 @@ public sealed class PdfPageRenderer : IPageSource
     {
       return PageStraightener.FromBitmap(bitmap);
     }
+  }
+
+  /// <inheritdoc />
+  public PageSize SizeOf(int sourceIndex)
+  {
+    ArgumentOutOfRangeException.ThrowIfNegative(sourceIndex);
+    ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(sourceIndex, PageCount);
+    SizeF size = _pageSizes[sourceIndex];
+    return new PageSize(Math.Max(size.Width, 1), Math.Max(size.Height, 1));
   }
 
   /// <inheritdoc />

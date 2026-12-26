@@ -61,13 +61,28 @@ public sealed class ImagePageRenderer : IPageSource
   }
 
   /// <inheritdoc />
+  public GrayImage RenderForOcr(int sourceIndex)
+  {
+    PageSize size = SizeOf(sourceIndex);
+    using (SKBitmap bitmap = Decode(longerSide: null))
+    {
+      return GrayRendition.Create(bitmap, _origin, size);
+    }
+  }
+
+  /// <inheritdoc />
+  public PageSize SizeOf(int sourceIndex)
+  {
+    ArgumentOutOfRangeException.ThrowIfNotEqual(sourceIndex, 0);
+    return SizeOf(ReadHeader());
+  }
+
+  /// <inheritdoc />
   public byte[] CreatePagePdf(int sourceIndex)
   {
     ArgumentOutOfRangeException.ThrowIfNotEqual(sourceIndex, 0);
 
-    ImageHeader header = _format == SKEncodedImageFormat.Jpeg
-      ? ImageHeader.ReadJpeg(_bytes) ?? throw new IngestionRejectedException(RenderLimits.DamagedImageMessage)
-      : ImageHeader.ReadPng(_bytes);
+    ImageHeader header = ReadHeader();
 
     // Decode the whole image once even for a JPEG: a cut-off file is rejected here, not shown half grey.
     PdfImage image;
@@ -83,15 +98,25 @@ public sealed class ImagePageRenderer : IPageSource
       image = Lossless();
     }
 
-    bool swapped = _origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
-    double width = RenderLimits.ToPoints(_info.Width, header.DpiX);
-    double height = RenderLimits.ToPoints(_info.Height, header.DpiY);
-    return PdfImagePage.Create(image, swapped ? height : width, swapped ? width : height, _origin);
+    PageSize size = SizeOf(header);
+    return PdfImagePage.Create(image, size.WidthPoints, size.HeightPoints, _origin);
   }
 
   /// <inheritdoc />
   public void Dispose()
   {
+  }
+
+  private ImageHeader ReadHeader() => _format == SKEncodedImageFormat.Jpeg
+    ? ImageHeader.ReadJpeg(_bytes) ?? throw new IngestionRejectedException(RenderLimits.DamagedImageMessage)
+    : ImageHeader.ReadPng(_bytes);
+
+  private PageSize SizeOf(ImageHeader header)
+  {
+    bool swapped = _origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
+    double width = RenderLimits.ToPoints(_info.Width, header.DpiX);
+    double height = RenderLimits.ToPoints(_info.Height, header.DpiY);
+    return swapped ? new PageSize(height, width) : new PageSize(width, height);
   }
 
   private PdfImage JpegAsItIs(ImageHeader header)

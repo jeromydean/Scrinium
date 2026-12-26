@@ -88,6 +88,18 @@ internal static class TestFiles
     }
   }
 
+  /// <summary>A JPEG that says, in its EXIF data, that it must be turned a quarter turn clockwise to be upright.</summary>
+  public static byte[] TurnedJpeg(byte[] jpeg)
+  {
+    // APP1 right after the start marker: "Exif", then a little-endian TIFF directory with only Orientation (0x0112) = 6.
+    byte[] exif =
+    [
+      0xFF, 0xE1, 0x00, 0x22, .. "Exif\0\0"u8, .. "II*\0"u8, 8, 0, 0, 0,
+      1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    return [.. jpeg[..2], .. exif, .. jpeg[2..]];
+  }
+
   /// <summary>A PNG of one color.</summary>
   public static byte[] Png(int width, int height, SKColor color)
   {
@@ -98,7 +110,7 @@ internal static class TestFiles
   }
 
   /// <summary>The frames of a TIFF: either 1-bit black-and-white or 8-bit RGB.</summary>
-  public sealed record TiffFrame(int Width, int Height, bool Bilevel, float Dpi = 200, SKColor? Color = null);
+  public sealed record TiffFrame(int Width, int Height, bool Bilevel, float Dpi = 200, SKColor? Color = null, float? DpiY = null);
 
   /// <summary>A TIFF with the given frames: 1-bit frames are black with a white left half, RGB frames one color.</summary>
   public static byte[] Tiff(params TiffFrame[] frames)
@@ -114,7 +126,7 @@ internal static class TestFiles
         tiff.SetField(TiffTag.PLANARCONFIG, PlanarConfig.CONTIG);
         tiff.SetField(TiffTag.ROWSPERSTRIP, frame.Height);
         tiff.SetField(TiffTag.XRESOLUTION, frame.Dpi);
-        tiff.SetField(TiffTag.YRESOLUTION, frame.Dpi);
+        tiff.SetField(TiffTag.YRESOLUTION, frame.DpiY ?? frame.Dpi);
         tiff.SetField(TiffTag.RESOLUTIONUNIT, ResUnit.INCH);
         tiff.SetField(TiffTag.SUBFILETYPE, FileType.PAGE);
         if (frame.Bilevel)

@@ -61,6 +61,14 @@ public interface ISourceFileRepository
   /// <exception cref="ArgumentException">A pair belongs to another file.</exception>
   Task ReplaceMetadataAsync(Identity sourceFileId, IReadOnlyCollection<SourceFileMetadata> metadata, CancellationToken ct = default);
 
+  /// <summary>
+  /// Replaces every barcode of a source file with <paramref name="barcodes"/> (ING-8), so a retried stage leaves one set.
+  /// Saves immediately.
+  /// </summary>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  /// <exception cref="ArgumentException">A barcode belongs to another file.</exception>
+  Task ReplacePageBarcodesAsync(Identity sourceFileId, IReadOnlyCollection<PageBarcode> barcodes, CancellationToken ct = default);
+
   /// <summary>Adds the text of some pages. Saves immediately.</summary>
   Task AddPageTextsAsync(IEnumerable<PageText> pageTexts, CancellationToken ct = default);
 

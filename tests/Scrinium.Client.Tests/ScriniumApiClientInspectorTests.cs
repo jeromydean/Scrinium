@@ -124,4 +124,28 @@ public sealed class ScriniumApiClientInspectorTests
 
   private static ScriniumApiClient CreateClient(HttpMessageHandler handler) =>
     new(new HttpClient(handler) { BaseAddress = Api }, new FakeTimeProvider(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero)));
+
+  [Fact]
+  public async Task GetSheetTextAsync_AnswerWithBarcodes_ParsesTypeAndValue()
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler("""
+      {"sheetId":"66666666-6666-6666-6666-666666666666","text":"x","source":"ocr","barcodes":[{"type":"qr","value":"https://example.com/1","corners":{"topLeft":{"x":0,"y":0}}}]}
+      """));
+
+    SheetText result = await client.GetSheetTextAsync(SheetGuid, TestContext.Current.CancellationToken);
+
+    Assert.Equal([new SheetBarcode("qr", "https://example.com/1")], result.Barcodes);
+  }
+
+  [Theory]
+  [InlineData("""null""")]
+  [InlineData("""[null]""")]
+  [InlineData("""[{"type":"qr"}]""")]
+  public async Task GetSheetTextAsync_InvalidBarcodes_ThrowsScriniumApiException(string barcodes)
+  {
+    ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler(
+      """{"sheetId":"66666666-6666-6666-6666-666666666666","text":"x","source":"ocr","barcodes":BARCODES}""".Replace("BARCODES", barcodes, StringComparison.Ordinal)));
+
+    await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetSheetTextAsync(SheetGuid, TestContext.Current.CancellationToken));
+  }
 }

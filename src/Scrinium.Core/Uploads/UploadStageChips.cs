@@ -5,7 +5,7 @@ namespace Scrinium.Core.Uploads;
 
 /// <summary>
 /// The stage chips of an upload row (API-2, decided with the user 2026-12-22): Received · Convert (only for
-/// files that need conversion) · Split · Text · OCR · Attach · Indexed. They follow the pipeline's real
+/// files that need conversion) · Split · Text · Barcodes · OCR · Attach · Indexed. They follow the pipeline's real
 /// stages (<see cref="IngestionStages"/>); Indexed comes from the search index's backlog (<see cref="IndexStatus"/>).
 /// </summary>
 public static class UploadStageChips
@@ -21,6 +21,9 @@ public static class UploadStageChips
 
   /// <summary><see cref="IngestionStage.Extract"/>: metadata and text layers.</summary>
   public const string Text = "Text";
+
+  /// <summary><see cref="IngestionStage.Barcodes"/> (ING-8).</summary>
+  public const string Barcodes = "Barcodes";
 
   /// <summary><see cref="IngestionStage.Ocr"/>.</summary>
   public const string Ocr = "OCR";
@@ -53,7 +56,7 @@ public static class UploadStageChips
   {
     ArgumentNullException.ThrowIfNull(contentType);
 
-    List<IngestionStage> stages = [IngestionStage.Split, IngestionStage.Extract, IngestionStage.Ocr, IngestionStage.Attach];
+    List<IngestionStage> stages = [IngestionStage.Split, IngestionStage.Extract, IngestionStage.Barcodes, IngestionStage.Ocr, IngestionStage.Attach];
     if (ContentTypes.NeedsConversion(contentType))
     {
       stages.Insert(0, IngestionStage.Convert);
@@ -84,6 +87,7 @@ public static class UploadStageChips
     IngestionStage.Convert => Convert,
     IngestionStage.Split => Split,
     IngestionStage.Extract => Text,
+    IngestionStage.Barcodes => Barcodes,
     IngestionStage.Ocr => Ocr,
     IngestionStage.Attach => Attach,
     _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "A finished stage has no chip."),

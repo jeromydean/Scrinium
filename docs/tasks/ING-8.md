@@ -1,6 +1,6 @@
 # ING-8: Searchable barcode values
 
-**PLAN item:** ING-8. **Status:** draft, waiting for the user's review. Measurements behind the numbers: [benchmarks/ING-8.md](../benchmarks/ING-8.md).
+**PLAN item:** ING-8. **Status:** built 2026-12-26. Measurements behind the numbers: [benchmarks/ING-8.md](../benchmarks/ING-8.md).
 
 **Goal:** Searching for the value of a barcode finds the page it is on, and the inspector shows which barcodes a page has.
 
@@ -88,3 +88,15 @@ About 0.3 s a page at 300 DPI on the dev machine: render 0.07, measure the tilt 
 ## Not verified yet
 
 **No real scan with a barcode has been read.** Before ING-14 or ING-15 acts on a value, test real scans (labels, stamps, low toner, handwriting across the code). Tilted pages on a dark background weren't tested either: the tilt is measured on the page without cleaning, so such a page may be read as it is.
+
+## As built (2026-12-26)
+
+- **The index field is `text`, not `keyword`** (changes decision 12). A `keyword` field can't drop stop words, so a query such as "the invoice" had to find "the" as a barcode and found nothing; three existing container tests failed. `barcodes` keeps each value as one lowercase word (`OpenSearchMapping.BarcodeAnalyzer`) and drops stop words from the query. What matches is as specified.
+- **A 1D code needs 3 scan lines** (added; GS1 DataBar excepted). In the sample set, 1 of 3,254 pages gave an EAN-13 number that wasn't there: a text page of a converted DOCX, read by 2 lines. A real code only 1.4 mm high gives 7. All 196 barcodes drawn on the set were read, each on its page and with its value.
+- **UPC codes are stored as printed:** UPC-A with 12 digits and UPC-E with 8. ZXingCpp reports UPC-A as an EAN-13 number with a leading 0.
+- **GS1 codes** have no parentheses around their identifiers; a DataBar value is `01` and the 14-digit number.
+- **A Data Matrix or other code with raw control characters** is reported as binary by the library, so it is left out (decision 10).
+- **Two real labels closer than 8 mm lose one** (decision 8). When one is a 1D and the other a 2D code, the 1D code stays.
+- **Cost:** about 0.18 s a page for PDFs with text and 0.20 s for scans, plus 1 to 3 s for the first, cold child process (80 pages each, 20 per process, Windows dev machine). Less than the 0.3 s expected, so one child process at a time is enough.
+- **ZXingCpp also draws** the synthetic codes of the sample data, the live check and the tests (approved by the user 2026-12-26). The API doesn't run it.
+- **A result row says "Matches on page 2"** for a match in a barcode, without a snippet, because snippets come from the page text only.

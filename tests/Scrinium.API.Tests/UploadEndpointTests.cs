@@ -44,7 +44,7 @@ public sealed class UploadEndpointTests : IClassFixture<ScriniumApiFactory>
     JsonElement item = items[0];
     Assert.Equal(("newer.pdf", "application/pdf", "you", "processing", "Split"), (item.GetProperty("fileName").GetString(), item.GetProperty("contentType").GetString(), item.GetProperty("uploadedBy").GetString(), item.GetProperty("state").GetString(), item.GetProperty("stage").GetString()));
     Assert.Equal(
-      ["Received:done", "Split:active", "Text:pending", "OCR:pending", "Attach:pending", "Indexed:pending"],
+      ["Received:done", "Split:active", "Text:pending", "Barcodes:pending", "OCR:pending", "Attach:pending", "Indexed:pending"],
       item.GetProperty("stages").EnumerateArray().Select(s => s.GetProperty("name").GetString() + ":" + s.GetProperty("state").GetString()));
     Assert.False(item.GetProperty("canRetry").GetBoolean());
     Assert.False(item.GetProperty("converted").GetBoolean());

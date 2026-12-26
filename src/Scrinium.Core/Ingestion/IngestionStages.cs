@@ -45,7 +45,8 @@ public static class IngestionStages
   {
     IngestionStage.Convert => IngestionStage.Split,
     IngestionStage.Split => IngestionStage.Extract,
-    IngestionStage.Extract => IngestionStage.Ocr,
+    IngestionStage.Extract => IngestionStage.Barcodes,
+    IngestionStage.Barcodes => IngestionStage.Ocr,
     IngestionStage.Ocr => IngestionStage.Attach,
     IngestionStage.Attach => IngestionStage.Done,
     _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "A finished stage has no next stage."),

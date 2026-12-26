@@ -85,6 +85,9 @@ Core, Npgsql and Polly. Plus the renderer (ING-1), through `Scrinium.Ingestion`:
 | PDFium (native, `bblanchon.PDFium.Win32`/`.Linux`/`.macOS` and the other platform packages PDFtoImage pulls in) | 147.0.7690 | BSD-3-Clause and Apache-2.0 | `pdfium.txt` |
 | PDFsharp | 6.2.4 | MIT | `pdfsharp.txt` |
 | BitMiracle.LibTiff.NET | 2.4.660 | BSD-3-Clause, plus libtiff's notice | `libtiff-net.txt` |
+| ZXingCpp with the native zxing-cpp 3.2.0 (ING-8) | 0.5.4 | Apache-2.0 | `zxing-cpp.txt` |
+| libzint (inside the native zxing-cpp) | 2.16.0 | BSD-3-Clause; small parts MIT, Apache-2.0, GFDL-1.2 and a BSI notice | `zint.txt` |
+| libzueci, with a UTF-8 decoder (inside the native zxing-cpp) | bundled | BSD-3-Clause, MIT | `libzueci.txt` |
 | SkiaSharp and its native assets (including `SkiaSharp.NativeAssets.Linux.NoDependencies`) | 3.119.4 | MIT, bundled libraries as for Scrinium.Desktop | `skiasharp-harfbuzzsharp.txt`, `skiasharp-harfbuzzsharp-third-party-notices.txt` |
 | System.Security.Cryptography.Pkcs (pinned for PDFsharp, NU1902/NU1903) | 10.0.16 | MIT | `dotnet.txt` |
 | Tesseract's glyphless font (`tessdata/pdf.ttf`, embedded in `Scrinium.Ingestion` and in the page PDFs of OCR'd pages, VIEW-2) | from Tesseract 5.5.0 | Apache-2.0 | `tesseract-glyphless-font.txt` |
@@ -92,7 +95,8 @@ Core, Npgsql and Polly. Plus the renderer (ING-1), through `Scrinium.Ingestion`:
 None of the packages ships a license file, so the texts were written from the
 license each `.nuspec` declares, with its copyright line. The libraries PDFium
 bundles (FreeType, libjpeg-turbo, OpenJPEG, Little CMS, libpng, zlib) still need
-their full notices from the pdfium-binaries release (LIC-4 in PLAN.md).
+their full notices from the pdfium-binaries release (LIC-4 in PLAN.md). The texts of ZXingCpp and
+what it bundles were copied from their sources (LIC-5).
 
 `Scrinium.DocumentGenerator` and `Scrinium.Desktop.LiveCheck` (dev tools, not
 distributed) reference `Scrinium.Ingestion` for `SyntheticPdf` and the D19
@@ -135,9 +139,12 @@ tools); that only matters if we ever ship images ourselves.
 
 ## Findings
 
-- No GPL, LGPL, AGPL or other copyleft license anywhere in the NuGet graph, and no
-  non-commercial or "source available" licenses.
-- The shipped programs contain no copyleft components. pdf.js's release also
+- No package in the NuGet graph has a GPL, LGPL, AGPL or other copyleft license, and none has a
+  non-commercial or "source available" license.
+- The shipped programs contain no copyleft components, with one tiny exception:
+  libzint, inside ZXingCpp's native library, has one circle-drawing function of about
+  20 lines from Rosetta Code (GNU FDL 1.2). It draws MaxiCode symbols, which Scrinium
+  never does. pdf.js's release also
   includes Liberation Sans 1.07.4 (GPL-2.0 with a font exception); we removed
   it (LIC-1) because pdf.js never loads it with our settings (`useSystemFonts`
   on, so only Symbol/ZapfDingbats are fetched; XFA forms off). Don't add it back

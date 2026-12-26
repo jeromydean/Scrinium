@@ -14,6 +14,7 @@ public class OpenSearchMappingTests
     // The mapping is strict: a document field it doesn't list makes OpenSearch reject the document.
     Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, DateTimeOffset.UnixEpoch, TestPrincipals.Alice);
     sheet.SetPageText("text", PageTextSource.Ocr);
+    sheet.SetBarcodes([PageBarcode.Create(sheet.SourceFileId, 0, 0, BarcodeType.Qr, "https://example.com/1", new BarcodeCorners(new(0.1, 0.1), new(0.3, 0.1), new(0.3, 0.2), new(0.1, 0.2)))]);
     SourceFile file = SourceFile.CreateOriginal(sheet.SourceFileId, "blob", "a.pdf", "application/pdf", 1, new string('a', 64), 1);
     List<MetadataEntry> metadata =
     [
@@ -41,6 +42,7 @@ public class OpenSearchMappingTests
   [InlineData(OpenSearchFields.SourceIndexField, "integer", null, null)]
   [InlineData(OpenSearchFields.UploadedAtField, "date", null, null)]
   [InlineData(OpenSearchFields.PageTextField, "text", OpenSearchMapping.PageTextAnalyzer, null)]
+  [InlineData(OpenSearchFields.BarcodesField, "text", OpenSearchMapping.BarcodeAnalyzer, OpenSearchMapping.BarcodeSearchAnalyzer)]
   [InlineData(OpenSearchFields.FileAuthorField, "text", "standard", OpenSearchMapping.StandardSearchAnalyzer)]
   [InlineData(OpenSearchFields.FileNameField, "text", OpenSearchMapping.FileNameAnalyzer, OpenSearchMapping.FileNameSearchAnalyzer)]
   public void Fields_Field_HasItsTypeAndAnalyzers(string name, string type, string? analyzer, string? searchAnalyzer)
@@ -182,5 +184,14 @@ public class OpenSearchMappingTests
     OpenSearchFieldMapping field = new("f", "keyword", Normalizer: OpenSearchMapping.SortNormalizer);
 
     Assert.Equal(expected, field.Matches(Assert.IsType<JsonObject>(JsonNode.Parse(existing))));
+  }
+
+  [Fact]
+  public void BuildCreateIndexBody_BarcodeAnalyzers_KeepTheWholeValueInLowercase()
+  {
+    JsonNode? analyzers = OpenSearchMapping.BuildCreateIndexBody()["settings"]?["analysis"]?["analyzer"];
+
+    Assert.Equal("""{"type":"custom","tokenizer":"keyword","filter":["lowercase"]}""", analyzers?[OpenSearchMapping.BarcodeAnalyzer]?.ToJsonString());
+    Assert.Equal("keyword", analyzers?[OpenSearchMapping.BarcodeSearchAnalyzer]?["tokenizer"]?.GetValue<string>());
   }
 }

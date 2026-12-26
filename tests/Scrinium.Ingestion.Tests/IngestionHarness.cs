@@ -86,6 +86,9 @@ public sealed class IngestionHarness : IDisposable
   /// <summary>The fake page-text extractor the pipeline uses unless another is given.</summary>
   public FakePageTextExtractor PageTexts { get; } = new();
 
+  /// <summary>The fake barcode reader the pipeline uses (ING-8); it finds nothing unless a test adds barcodes.</summary>
+  public FakePageBarcodeReader Barcodes { get; } = new();
+
   /// <summary>The fake OCR the pipeline uses unless another is given.</summary>
   public FakePageOcr Ocr { get; } = new();
 
@@ -109,9 +112,10 @@ public sealed class IngestionHarness : IDisposable
     IPageTextExtractor? pageTextExtractor = null,
     IPageOcr? ocr = null,
     OcrOptions? ocrOptions = null,
-    OcrGate? ocrGate = null)
+    OcrGate? ocrGate = null,
+    BarcodeOptions? barcodeOptions = null)
   {
-    IOptions<ProcessingOptions> options = Options.Create(new ProcessingOptions { MaxAttempts = maxAttempts, Ocr = ocrOptions ?? new OcrOptions() });
+    IOptions<ProcessingOptions> options = Options.Create(new ProcessingOptions { MaxAttempts = maxAttempts, Ocr = ocrOptions ?? new OcrOptions(), Barcodes = barcodeOptions ?? new BarcodeOptions() });
     IDocumentSplitter pageSplitter = splitter ?? Splitter;
     IStorageService blobs = storage ?? Storage;
     SourceFileRepository sourceFiles = new(Db);
@@ -126,6 +130,7 @@ public sealed class IngestionHarness : IDisposable
       new ConvertStage(Db, blobs, sourceFiles, jobs, preparer ?? new PassThroughConversionInputPreparer(), converter ?? Converter, Ids, options, NullLogger<ConvertStage>.Instance),
       new SplitStage(Db, blobs, sourceFiles, jobs, pageSplitter, new RenditionUploadGate(options), options),
       new ExtractStage(Db, blobs, sourceFiles, jobs, extractor ?? new MockFileMetadataExtractor(), pageTextExtractor ?? PageTexts, Time, options, NullLogger<ExtractStage>.Instance),
+      new BarcodeStage(Db, blobs, sourceFiles, jobs, Barcodes, options, NullLogger<BarcodeStage>.Instance),
       new OcrStage(Db, blobs, sourceFiles, jobs, ocr ?? Ocr, Straightener, pageSplitter, LayerWriter, ocrGate ?? new OcrGate(options), Time, options, NullLogger<OcrStage>.Instance),
       new AttachStage(Db, sourceFiles, bundles, sheets, outbox, jobs, Ids, new FixedRequestOrigin(TestActors.System), Time, options),
       Time,

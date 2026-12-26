@@ -43,6 +43,12 @@ public sealed class Sheet
   /// <summary>Where <see cref="PageText"/> came from; <c>null</c> exactly when <see cref="PageText"/> is. Loaded by the repository.</summary>
   public PageTextSource? PageTextSource { get; private set; }
 
+  /// <summary>
+  /// The barcodes on this sheet's page, from <see cref="PageBarcode"/>, in order; empty when it has none or they were not
+  /// read yet. Not stored on the sheet; loaded by the repository.
+  /// </summary>
+  public IReadOnlyList<PageBarcode> Barcodes { get; private set; } = [];
+
   /// <summary>Creates a sheet at <paramref name="position"/> in <paramref name="bundleId"/>.</summary>
   /// <exception cref="ArgumentNullException">An id is null.</exception>
   /// <exception cref="ArgumentOutOfRangeException"><paramref name="position"/> is below 1 or <paramref name="sourceIndex"/> is negative.</exception>
@@ -90,5 +96,13 @@ public sealed class Sheet
 
     PageText = text;
     PageTextSource = source;
+  }
+
+  /// <summary>Sets the barcodes loaded for this sheet's page.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="barcodes"/> is null.</exception>
+  public void SetBarcodes(IReadOnlyList<PageBarcode> barcodes)
+  {
+    ArgumentNullException.ThrowIfNull(barcodes);
+    Barcodes = barcodes;
   }
 }

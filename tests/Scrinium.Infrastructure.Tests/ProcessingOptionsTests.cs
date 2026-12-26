@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Scrinium.Core.Ingestion;
+using Scrinium.Core.Models;
 using Scrinium.Infrastructure.Services.Processing;
 
 namespace Scrinium.Infrastructure.Tests;
@@ -46,6 +48,43 @@ public sealed class ProcessingOptionsTests
       OptionsValidationException ex = Assert.Throws<OptionsValidationException>(() => services.GetRequiredService<IStartupValidator>().Validate());
 
       Assert.Equal($"{key} must be at least 1, but is {value}.", Assert.Single(ex.Failures));
+    }
+  }
+
+  [Fact]
+  public void AddProcessingOptions_BarcodesNotConfigured_ReadsTheDefaultTypes()
+  {
+    using (ServiceProvider services = Services([]))
+    {
+      BarcodeOptions barcodes = services.GetRequiredService<IOptions<ProcessingOptions>>().Value.Barcodes;
+
+      Assert.True(barcodes.Enabled);
+      Assert.Equal(BarcodeTypes.Default, barcodes.TypesToRead());
+    }
+  }
+
+  [Fact]
+  public void AddProcessingOptions_BarcodesConfigured_ReplacesTheDefaultTypes()
+  {
+    using (ServiceProvider services = Services(new() { ["Processing:Barcodes:Enabled"] = "false", ["Processing:Barcodes:Formats:0"] = "itf", ["Processing:Barcodes:Formats:1"] = "Qr" }))
+    {
+      services.GetRequiredService<IStartupValidator>().Validate();
+      BarcodeOptions barcodes = services.GetRequiredService<IOptions<ProcessingOptions>>().Value.Barcodes;
+
+      Assert.False(barcodes.Enabled);
+      Assert.Equal([BarcodeType.Itf, BarcodeType.Qr], barcodes.TypesToRead());
+    }
+  }
+
+  [Fact]
+  public void AddProcessingOptions_UnknownBarcodeType_FailsAtStartupNamingTheSettingAndTheKnownTypes()
+  {
+    using (ServiceProvider services = Services(new() { ["Processing:Barcodes:Formats:0"] = "Qr", ["Processing:Barcodes:Formats:1"] = "Code218" }))
+    {
+      OptionsValidationException ex = Assert.Throws<OptionsValidationException>(() => services.GetRequiredService<IStartupValidator>().Validate());
+
+      string failure = Assert.Single(ex.Failures);
+      Assert.StartsWith("Processing:Barcodes:Formats has the unknown barcode type 'Code218'. Known types: Code128, ", failure, StringComparison.Ordinal);
     }
   }
 

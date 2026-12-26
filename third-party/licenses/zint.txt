@@ -1,0 +1,134 @@
+libzint 2.16.0, the barcode writer inside the native zxing-cpp 3.2.0 library of ZXingCpp 0.5.4
+https://github.com/zint/zint , commit 55541e139e62b9209b71cd9b0ba9010cec28b1d9, folder "backend"
+SPDX-License-Identifier: BSD-3-Clause
+
+Copied 2026-12-26 from the source files at the commit zxing-cpp pins. Every libzint file it compiles is BSD-3-Clause.
+The rest of the Zint project (its command-line and desktop programs) is GPL and is not included.
+
+libzint - the open source barcode library
+Copyright (C) 2007-2025 Robin Stuart <rstuart114@gmail.com>
+Copyright (C) 2006 Kentaro Fukuchi <fukuchi@megaui.net> (qr.h)
+Copyright (C) 2024-2025 Antoine Merino <antoine.merino.dev@gmail.com>
+Portions Copyright (C) 2004 Grandzebu (PDF417)
+Bug Fixes thanks to KL Chin <klchin@users.sourceforge.net> (pdf417.c)
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+3. Neither the name of the project nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+SUCH DAMAGE.
+
+------------------------------------------------------------------------------
+
+Parts of libzint with a notice of their own:
+
+QR Code mode selection (qr.c), MIT:
+
+Copyright (c) Project Nayuki. (MIT License)
+https://www.nayuki.io/page/qr-code-generator-library
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+- The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+------------------------------------------------------------------------------
+
+GS1 DataBar (rss.c):
+
+The functions "dbar_combins" and "dbar_getWidths" are copyright BSI and are
+released with permission under the following terms:
+
+"Copyright subsists in all BSI publications. BSI also holds the copyright, in the
+UK, of the international standardisation bodies. Except as
+permitted under the Copyright, Designs and Patents Act 1988 no extract may be
+reproduced, stored in a retrieval system or transmitted in any form or by any
+means - electronic, photocopying, recording or otherwise - without prior written
+permission from BSI.
+
+"This does not preclude the free use, in the course of implementing the standard,
+of necessary details such as symbols, and size, type or grade designations. If these
+details are to be used for any other purpose than implementation then the prior
+written permission of BSI must be obtained."
+
+The date of publication for these functions is 30 November 2006
+
+------------------------------------------------------------------------------
+
+Font for human-readable text (fonts/normal_woff2.h), Arimo, Apache-2.0 (full text in zxing-cpp.txt):
+
+Copyright 2013 Steve Matteson
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+------------------------------------------------------------------------------
+
+Font for EAN/UPC digits (fonts/upcean_woff2.h):
+
+Adapted from OCR-B font version 0.2 Matthew Skala
+  https://tsukurimashou.osdn.jp/ocr.php.en
+
+Copyright Matthew Skala (2011); based on code by Norbert Schwarz (1986, 2011)
+
+"The version in this package descends from a set of Metafont
+ definitions by Norbert Schwarz of Ruhr-Universitaet Bochum,
+ bearing dates ranging from 1986 to 2010. He originally
+ distributed it under a "non-commercial use only"
+ restriction but has since released it for unrestricted use
+ and distribution. See the README file for more details."
+
+The README states (http://mirrors.ctan.org/fonts/ocr-b.zip)
+
+"As far as the digitization in METAFONT input which I have
+ developed, you may freely use, modify, and/or distribute any of
+ these files or the resulting fonts, without limitation.  A previous
+ release of ocr-b only granted rights for non-commercial use; that
+ restriction is now lifted."
+
+------------------------------------------------------------------------------
+
+GS1 package type check (gs1.c), Apache-2.0 (full text in zxing-cpp.txt):
+
+Adapted from GS1 Syntax Dictionary and Linters
+https://github.com/gs1/gs1-syntax-dictionary/blob/main/src/lint_packagetype.c
+
+------------------------------------------------------------------------------
+
+Drawing of the circles in a MaxiCode (raster.c, function draw_mp_circle):
+
+Taken from https://rosettacode.org/wiki/Bitmap/Midpoint_circle_algorithm#C
+"Content is available under GNU Free Documentation License 1.2 unless otherwise noted."
+https://www.gnu.org/licenses/old-licenses/fdl-1.2.html

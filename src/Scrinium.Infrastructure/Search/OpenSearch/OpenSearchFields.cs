@@ -49,6 +49,13 @@ public static class OpenSearchFields
   /// <summary>The text of a sheet's page (every sheet whose text is known), analyzed as English.</summary>
   public const string PageTextField = "page_text";
 
+  /// <summary>
+  /// The values of the barcodes on the sheet's page (ING-8), each once and without its type; left out when there are none.
+  /// A value matches as a whole or by its beginning (<c>INV-27*</c>), ignoring case, never by a part from its middle: a web
+  /// address in a QR code would otherwise make its words match every page with such a code.
+  /// </summary>
+  public const string BarcodesField = "barcodes";
+
   /// <summary>Where <see cref="PageTextField"/> came from: <see cref="TextSourceTextLayer"/> or <see cref="TextSourceOcr"/> (ING-3).</summary>
   public const string TextSourceField = "text_source";
 

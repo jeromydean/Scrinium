@@ -16,6 +16,15 @@ public interface IPageSource : IDisposable
   /// <param name="jpegQuality">The JPEG quality, 1 to 100.</param>
   IEnumerable<(int SourceIndex, byte[] Jpeg)> RenderImages(IReadOnlyList<int> sourceIndexes, int longerSide, int jpegQuality);
 
+  /// <summary>Renders a page in gray at the size OCR reads it (<see cref="RenderLimits.OcrSize"/>), as the page is shown (ING-10, ING-8).</summary>
+  /// <param name="sourceIndex">The 0-based page, below <see cref="PageCount"/>.</param>
+  /// <exception cref="Core.Ingestion.IngestionRejectedException">The page can't be rendered.</exception>
+  GrayImage RenderForOcr(int sourceIndex);
+
+  /// <summary>Returns the size of the page as it is shown.</summary>
+  /// <param name="sourceIndex">The 0-based page, below <see cref="PageCount"/>.</param>
+  PageSize SizeOf(int sourceIndex);
+
   /// <summary>Returns the page as a single-page PDF: a PDF page cut out, or an image frame wrapped without loss.</summary>
   /// <param name="sourceIndex">The 0-based page, below <see cref="PageCount"/>.</param>
   byte[] CreatePagePdf(int sourceIndex);

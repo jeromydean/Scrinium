@@ -8,7 +8,8 @@ public class IngestionStagesTests
   [Theory]
   [InlineData(IngestionStage.Convert, IngestionStage.Split)]
   [InlineData(IngestionStage.Split, IngestionStage.Extract)]
-  [InlineData(IngestionStage.Extract, IngestionStage.Ocr)]
+  [InlineData(IngestionStage.Extract, IngestionStage.Barcodes)]
+  [InlineData(IngestionStage.Barcodes, IngestionStage.Ocr)]
   [InlineData(IngestionStage.Ocr, IngestionStage.Attach)]
   [InlineData(IngestionStage.Attach, IngestionStage.Done)]
   public void Next_UnfinishedStage_ReturnsTheFollowingStage(IngestionStage stage, IngestionStage expected)

@@ -143,6 +143,20 @@ public sealed class SourceFileRepository : ISourceFileRepository
     await _context.SaveChangesAsync(ct);
   }
 
+  public async Task ReplacePageBarcodesAsync(Identity sourceFileId, IReadOnlyCollection<PageBarcode> barcodes, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sourceFileId);
+    ArgumentNullException.ThrowIfNull(barcodes);
+    if (barcodes.Any(b => b.SourceFileId != sourceFileId))
+    {
+      throw new ArgumentException($"Every barcode must belong to source file {sourceFileId}.", nameof(barcodes));
+    }
+
+    await _context.PageBarcodes.Where(b => b.SourceFileId == sourceFileId).ExecuteDeleteAsync(ct);
+    await _context.PageBarcodes.AddRangeAsync(barcodes, ct);
+    await _context.SaveChangesAsync(ct);
+  }
+
   public async Task AddPageTextsAsync(IEnumerable<PageText> pageTexts, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(pageTexts);

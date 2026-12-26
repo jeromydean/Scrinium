@@ -57,6 +57,7 @@ public static class UploadText
     "Convert" => "Converting to PDF",
     "Split" => "Splitting into pages",
     "Text" => "Reading the text layer",
+    "Barcodes" => "Reading barcodes",
     "OCR" => "Reading text (OCR)",
     "Attach" => "Adding to the document",
     _ => Waiting,

@@ -39,6 +39,9 @@ public sealed record SampleDocument(
   string? PatientId,
   string Reference)
 {
+  /// <summary>The barcode on one of its pages (ING-8), or <c>null</c> for most documents.</summary>
+  public SampleBarcode? Barcode { get; init; }
+
   /// <summary>How many pages the document has.</summary>
   public int PageCount => Pages.Count;
 

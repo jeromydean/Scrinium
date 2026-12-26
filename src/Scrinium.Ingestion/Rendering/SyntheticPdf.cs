@@ -117,15 +117,21 @@ public static class SyntheticPdf
   /// </summary>
   /// <param name="pages">The lines of each page; one entry per page. At most <see cref="TextLinesPerPage"/> lines fit.</param>
   /// <param name="info">The document properties, or <c>null</c> for none.</param>
+  /// <param name="barcodes">Barcodes to draw on the pages (ING-8), or <c>null</c> for none.</param>
   /// <returns>The PDF file's bytes.</returns>
   /// <exception cref="ArgumentNullException"><paramref name="pages"/> or one of its entries is null.</exception>
-  /// <exception cref="ArgumentException"><paramref name="pages"/> is empty.</exception>
-  public static byte[] CreateTextDocument(IReadOnlyList<IReadOnlyList<string>> pages, SyntheticDocumentInfo? info)
+  /// <exception cref="ArgumentException"><paramref name="pages"/> is empty, or a barcode is on a page the document doesn't have.</exception>
+  public static byte[] CreateTextDocument(IReadOnlyList<IReadOnlyList<string>> pages, SyntheticDocumentInfo? info, IReadOnlyList<SyntheticPdfBarcode>? barcodes = null)
   {
     ArgumentNullException.ThrowIfNull(pages);
     if (pages.Count == 0)
     {
       throw new ArgumentException("A document needs at least one page.", nameof(pages));
+    }
+
+    if (barcodes is not null && barcodes.Any(b => b.PageIndex < 0 || b.PageIndex >= pages.Count))
+    {
+      throw new ArgumentException("A barcode is on a page the document doesn't have.", nameof(barcodes));
     }
 
     // 1 catalog, 2 page tree, 3 and 4 fonts, then a page and its content stream per page, then the info.
@@ -142,7 +148,13 @@ public static class SyntheticPdf
     {
       IReadOnlyList<string> lines = pages[i] ?? throw new ArgumentNullException(nameof(pages), "A page's lines can't be null.");
       objects.Add(Invariant($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PageWidth} {PageHeight}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {6 + (2 * i)} 0 R >>"));
-      objects.Add(Stream(TextPage(i, pages.Count, lines)));
+      string content = TextPage(i, pages.Count, lines);
+      foreach (SyntheticPdfBarcode barcode in (barcodes ?? []).Where(b => b.PageIndex == i))
+      {
+        content += "\n" + BarcodeBlock(barcode);
+      }
+
+      objects.Add(Stream(content));
     }
 
     if (info is null)
@@ -219,6 +231,24 @@ public static class SyntheticPdf
 
     content.Append(Invariant($"BT\n/F1 {FooterFontSize} Tf\n{TextMargin} {FooterBaseline} Td\n(Page {index + 1} of {count}) Tj\nET"));
     return content.ToString();
+  }
+
+  // One filled path of rectangles, so no light seams appear between the modules.
+  private static string BarcodeBlock(SyntheticPdfBarcode barcode)
+  {
+    StringBuilder content = new();
+    double rowHeight = barcode.Height / barcode.Barcode.Rows;
+    for (int row = 0; row < barcode.Barcode.Rows; row++)
+    {
+      double y = barcode.Bottom + barcode.Height - ((row + 1) * rowHeight);
+      foreach ((int column, int length) in barcode.Barcode.DarkRuns(row))
+      {
+        double x = barcode.Left + (column * barcode.ModuleSize);
+        content.Append(Invariant($"{x:0.###} {y:0.###} {length * barcode.ModuleSize:0.###} {rowHeight:0.###} re\n"));
+      }
+    }
+
+    return content.Append('f').ToString();
   }
 
   private static string InfoDictionary(SyntheticDocumentInfo info)

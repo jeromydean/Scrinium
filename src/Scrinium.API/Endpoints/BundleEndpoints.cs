@@ -124,7 +124,7 @@ public static class BundleEndpoints
     SheetText? text = await reader.GetSheetTextAsync(Identity.FromGuid(sheetId), tokens, context.RequestAborted);
     return text is null
       ? Results.Problem(SheetNotFoundDetail, statusCode: StatusCodes.Status404NotFound)
-      : Results.Ok(new SheetTextResponse(sheetId, text.Text, PageTextSources.For(text.Source)));
+      : Results.Ok(new SheetTextResponse(sheetId, text.Text, PageTextSources.For(text.Source), text.Barcodes.Select(SheetBarcodeResponse.From).ToList()));
   }
 
   private static BundleDetailsResponse ToResponse(BundleDetails details, Identity callerId, bool manageAny)
