@@ -114,7 +114,7 @@ internal sealed class SeedIndexRebuild
       if (last is not null && _time.GetUtcNow() - lastReport >= SampleSeeder.ReportInterval)
       {
         lastReport = _time.GetUtcNow();
-        await _output.WriteLineAsync("search index: " + last.State + ", " + last.Done.ToString(CultureInfo.InvariantCulture) + "/" + last.Total.ToString(CultureInfo.InvariantCulture) + " pages");
+        await _output.WriteLineAsync("search index: " + last.State + ", " + last.Done.ToString(CultureInfo.InvariantCulture) + "/" + last.Total.ToString(CultureInfo.InvariantCulture) + " sheets");
       }
 
       await Task.Delay(PollInterval, _time, cancellationToken);

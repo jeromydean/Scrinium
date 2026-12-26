@@ -352,6 +352,41 @@ public sealed class SampleSeederTests : IDisposable
   }
 
   [Fact]
+  public async Task RunAsync_Success_ReportsSourceFilesBundlesAndSheets()
+  {
+    long sheets = SampleCorpus.Enumerate(1, Count).Sum(d => (long)d.PageCount);
+
+    await RunAsync(new SeedOptions { SpreadDays = 0, Count = Count });
+
+    Assert.Contains(", " + sheets + " sheets in ", Output, StringComparison.Ordinal);
+    Assert.Matches(@"\d+ source files/min \(\d+ bundles/min, \d+ sheets/min\)", Output);
+    Assert.DoesNotContain("docs/min", Output, StringComparison.Ordinal);
+    Assert.DoesNotContain("pages", Output, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task RunAsync_SlowJobs_ReportsProgressInSourceFiles()
+  {
+    _api.PollsBeforeReady = 40;
+
+    await RunAsync(new SeedOptions { SpreadDays = 0, Count = Count });
+
+    Assert.Contains("source files: uploaded 10/10, ready 0, failed 0, in flight 10, 0 source files/min (0 bundles/min, 0 sheets/min), ETA ?", Output, StringComparison.Ordinal);
+  }
+
+  [Theory]
+  [InlineData(0, "under 1 min")]
+  [InlineData(59, "under 1 min")]
+  [InlineData(60, "1 min")]
+  [InlineData(2799, "46 min")]
+  [InlineData(3600, "1 h 00 min")]
+  [InlineData(90300, "25 h 05 min")]
+  public void DescribeRemaining_AnyTime_NamesItsUnits(int seconds, string expected)
+  {
+    Assert.Equal(expected, SampleSeeder.DescribeRemaining(TimeSpan.FromSeconds(seconds)));
+  }
+
+  [Fact]
   public async Task RunAsync_EmptyLists_CreatesEveryTypeTagAndAccessTagOnce()
   {
     await RunAsync(new SeedOptions { SpreadDays = 0, Count = Count });

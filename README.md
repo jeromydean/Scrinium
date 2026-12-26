@@ -10,6 +10,8 @@
 
 Scrinium ingests documents, stores each file once in S3-compatible object storage (SeaweedFS by default), turns every page into a **Sheet** grouped in a **Bundle**, keeps their metadata and access rules in PostgreSQL, and makes them searchable in OpenSearch. Every search is filtered by the user's identity inside the index, so people only ever find what they are allowed to see.
 
+![Search results in the desktop client: matching pages, highlighted words, and each document's status, tags and due date](docs/images/search.png)
+
 **Status:** in active development, and not ready for real documents yet: the audit log, encryption at rest, and deletion and retention are still to be built. Working end to end on the dev stack:
 
 - **Ingestion:** uploads return `202` at once; separate processing workers then convert, split and render, extract, and OCR each file in retryable stages. PDF, JPEG, PNG and multi-page TIFF are split into pages (PDFium, out of process); Office and text formats are converted to PDF through Gotenberg first. Apache Tika reads file metadata and each page's text layer, and pages without usable text are OCR'd with Tesseract, several pages at a time. When a scan is crooked, sideways or faint and reads poorly, OCR tries again on a straightened, cleaned-up copy and keeps the better result; the stored page never changes, and the selectable text and search marks still line up with it. 1D and 2D barcodes are read on every page. Thumbnails are made at upload; previews are rendered on request.
@@ -26,6 +28,22 @@ Scrinium ingests documents, stores each file once in S3-compatible object storag
   - *Processing:* uploads by drag and drop, with stages, failures and Retry, and a timeline.
   - *Settings and account:* tags, document types, statuses, Access tags, System status (with charts) and the search index; personal preferences (theme, default sort, zoom); and "My account" with the user's groups, roles and permissions.
   - Parts that are planned but not built yet are shown disabled, naming their PLAN item.
+
+## 📸 Screenshots
+
+The desktop client with the synthetic sample documents (`docker/seed-sample-data.ps1`); no real data.
+
+**A document in the viewer,** with the searched word marked and its details beside it:
+
+![A contract open in the viewer, dark theme: page thumbnails, the page with a highlighted word, and the details with status, assignee, tags and dates](docs/images/viewer.png)
+
+**Home,** with documents added per week by type:
+
+![Home: document counts, a stacked chart of documents added per week, the newest documents and the latest uploads](docs/images/home.png)
+
+**Access tags,** showing which group gets access through which tag:
+
+![The Access tags routing map: groups as rows, Access tags as columns, and what each group may do](docs/images/access-tags.png)
 
 ## 🔭 What's next
 

@@ -335,8 +335,20 @@ public sealed class SampleSeeder
   private static string Duration(TimeSpan duration) =>
     ((int)duration.TotalHours).ToString(Invariant) + ":" + duration.Minutes.ToString("D2", Invariant) + ":" + duration.Seconds.ToString("D2", Invariant);
 
-  private static string ShortDuration(TimeSpan duration) =>
-    ((int)duration.TotalHours).ToString(Invariant) + ":" + duration.Minutes.ToString("D2", Invariant);
+  /// <summary>Writes a remaining time with its units, e.g. <c>46 min</c> or <c>1 h 05 min</c>; <c>0:46</c> read as 46 seconds.</summary>
+  /// <param name="duration">The time left.</param>
+  public static string DescribeRemaining(TimeSpan duration)
+  {
+    if (duration < TimeSpan.FromMinutes(1))
+    {
+      return "under 1 min";
+    }
+
+    int hours = (int)duration.TotalHours;
+    return hours == 0
+      ? duration.Minutes.ToString(Invariant) + " min"
+      : hours.ToString(Invariant) + " h " + duration.Minutes.ToString("D2", Invariant) + " min";
+  }
 
   private sealed record UploadAccepted(Guid JobId, Guid BundleId, long DocumentNumber);
 
@@ -351,7 +363,7 @@ public sealed class SampleSeeder
   private sealed record UploadResult(SampleDocument Document, Guid JobId, Guid BundleId, DateTimeOffset? UploadedAt, string? Error);
 
   // Earlier: accepted by a run that was stopped before its date was written; it isn't counted again.
-  private sealed record InFlightJob(int Number, string FileName, int Pages, Guid JobId, SampleUploader Uploader, bool Earlier = false);
+  private sealed record InFlightJob(int Number, int Group, string FileName, int Pages, Guid JobId, SampleUploader Uploader, bool Earlier = false);
 
   // One run's state: the loop that schedules uploads, polls jobs, records progress and reports.
   private sealed class Run
@@ -381,7 +393,8 @@ public sealed class SampleSeeder
     private int _accepted;
     private int _ready;
     private int _failed;
-    private long _readyPages;
+    private long _readySheets;
+    private readonly BundleTally _bundleTally = new();
     private string? _fatal;
     private DateTimeOffset _lastActivity;
     private DateTimeOffset _lastReport;
@@ -415,7 +428,7 @@ public sealed class SampleSeeder
         {
           SampleDocument document = SampleCorpus.Document(options.Seed, pending.Number, options.ScanShare, options.Fast);
           _pendingDates[pending.JobId] = pending;
-          _inFlight.Add(new InFlightJob(pending.Number, document.FileName, document.PageCount, pending.JobId, document.Uploader, Earlier: true));
+          _inFlight.Add(new InFlightJob(pending.Number, document.Group, document.FileName, document.PageCount, pending.JobId, document.Uploader, Earlier: true));
         }
       }
 
@@ -453,6 +466,7 @@ public sealed class SampleSeeder
           }
 
           _highestStarted = Math.Max(_highestStarted, next);
+          _bundleTally.FileStarted(waiting.Group);
           if (_progress is not null)
           {
             _progress = _progress with { Started = _highestStarted };
@@ -558,7 +572,7 @@ public sealed class SampleSeeder
 
       _accepted++;
       _lastActivity = Time.GetUtcNow();
-      _inFlight.Add(new InFlightJob(document.Number, document.FileName, document.PageCount, result.JobId, document.Uploader));
+      _inFlight.Add(new InFlightJob(document.Number, document.Group, document.FileName, document.PageCount, result.JobId, document.Uploader));
       if (document.CreatesBundle)
       {
         _groupBundles[document.Group] = result.BundleId;
@@ -722,7 +736,8 @@ public sealed class SampleSeeder
             if (!job.Earlier)
             {
               _ready++;
-              _readyPages += job.Pages;
+              _readySheets += job.Pages;
+              _bundleTally.FileReady(job.Group);
             }
 
             if (_pendingDates.TryGetValue(job.JobId, out PendingUploadDate? date))
@@ -774,15 +789,20 @@ public sealed class SampleSeeder
       DateTimeOffset now = Time.GetUtcNow();
       _lastReport = now;
       double minutes = Math.Max((now - _started).TotalMinutes, 1.0 / 60);
-      double docsPerMinute = _ready / minutes;
-      double pagesPerMinute = _readyPages / minutes;
+      double filesPerMinute = _ready / minutes;
       int remaining = _options.Count - (_start - 1) - _ready - _failed;
-      string eta = docsPerMinute > 0 ? ShortDuration(TimeSpan.FromMinutes(remaining / docsPerMinute)) : "?";
+      string eta = filesPerMinute > 0 ? DescribeRemaining(TimeSpan.FromMinutes(remaining / filesPerMinute)) : "?";
       await Output.WriteLineAsync(
-        "uploaded " + Text(_start - 1 + _accepted) + "/" + Text(_options.Count)
+        "source files: uploaded " + Text(_start - 1 + _accepted) + "/" + Text(_options.Count)
         + ", ready " + Text(_ready) + ", failed " + Text(_failed) + ", in flight " + Text(_inFlight.Count)
-        + ", " + Text((long)docsPerMinute) + " docs/min (" + Text((long)pagesPerMinute) + " pages/min), ETA " + eta);
+        + ", " + Rates(minutes) + ", ETA " + eta);
     }
+
+    // A bundle counts once all its files are ready, so the rate means finished bundles.
+    private string Rates(double minutes) =>
+      Text((long)(_ready / minutes)) + " source files/min ("
+      + Text((long)(_bundleTally.Finished(allStarted: _highestStarted >= _options.Count) / minutes)) + " bundles/min, "
+      + Text((long)(_readySheets / minutes)) + " sheets/min)";
 
     private async Task SummaryAsync(long? indexed)
     {
@@ -791,8 +811,7 @@ public sealed class SampleSeeder
       await Output.WriteLineAsync(
         "Uploaded " + Text(_accepted) + ", Ready " + Text(_ready) + ", Failed " + Text(_failed)
         + ", Bundles " + Text(_bundles) + ", indexed " + (indexed is { } count ? Text(count - _baseline) : "not checked")
-        + ", " + Text(_readyPages) + " pages in " + Duration(elapsed)
-        + " (" + Text((long)(_ready / minutes)) + " docs/min, " + Text((long)(_readyPages / minutes)) + " pages/min)");
+        + ", " + Text(_readySheets) + " sheets in " + Duration(elapsed) + ", " + Rates(minutes));
       if (_bundlesBefore > 0)
       {
         await Output.WriteLineAsync("Documents 1 to " + Text(_start - 1) + " were loaded by earlier runs.");
