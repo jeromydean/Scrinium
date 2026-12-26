@@ -15,7 +15,7 @@ namespace Scrinium.Infrastructure.Search;
 /// from the current mapping with the chosen shards, no replicas and no refreshes, count the sheets, and move to
 /// building. From then on the indexer writes every change to the target too.</item>
 /// <item>Building: copy the bundles in key order, <see cref="BundlesPerRead"/> at a time, written in chunks of
-/// at most <see cref="SheetsPerChunk"/> sheets under the indexer's own locks, built by the indexer's own
+/// at most <see cref="SheetsPerChunk"/> sheets (and their bundles' entries, SEARCH-24) under the indexer's own locks, built by the indexer's own
 /// <see cref="SheetIndexEntryBuilder"/>; save progress after each chunk.</item>
 /// <item>Finishing: restore the chosen replicas and refresh interval, refresh, wait until the target is as
 /// healthy as the live index, move the alias in one request, delete the old index, and finish as done.</item>
@@ -284,17 +284,19 @@ public sealed partial class SearchIndexRebuildRunner
     return chunks;
   }
 
-  // Writes the chunk's bundles' current sheets to the target under the indexer's locks. Returns the sheets written.
+  // Writes the chunk's bundles' current sheets and entries to the target under the indexer's locks. Returns the sheets written.
   private async Task<int> CopyAsync(IReadOnlyList<Identity> bundleIds, IReadOnlyList<SheetDocumentKey> keys, string target, CancellationToken ct)
   {
     HashSet<Identity> inChunk = bundleIds.ToHashSet();
     List<Identity> sheetIds = keys.Where(k => inChunk.Contains(k.BundleId)).Select(k => k.SheetId).Distinct().ToList();
     await using (await _writeLock.AcquireAsync([.. sheetIds, .. bundleIds], ct))
     {
-      // Read under the locks: a change committed after this reaches the target through the indexer.
-      List<Sheet> sheets = sheetIds.Count == 0
+      // Read under the locks: a change committed after this reaches the target through the indexer. Which sheets the
+      // bundles have is read again too: an entry is written whole, so a sheet that joined since would be missing from it.
+      List<Identity> currentIds = (await _sheets.GetKeysInBundlesAsync(bundleIds, ct)).Select(k => k.SheetId).Distinct().ToList();
+      List<Sheet> sheets = currentIds.Count == 0
         ? []
-        : (await _sheets.GetByIdsAsync(sheetIds, ct)).Where(s => inChunk.Contains(s.BundleId)).ToList();
+        : (await _sheets.GetByIdsAsync(currentIds, ct)).Where(s => inChunk.Contains(s.BundleId)).ToList();
       Dictionary<Identity, Bundle> bundles = (await _bundles.GetByIdsAsync(bundleIds, ct)).ToDictionary(b => b.Id);
       SheetIndexEntries built = await _entryBuilder.BuildAsync(sheets, bundles, ct);
       if (built.Problems.Count > 0)
@@ -305,7 +307,8 @@ public sealed partial class SearchIndexRebuildRunner
 
       if (built.Entries.Count > 0)
       {
-        await _search.UpdateAsync(new SearchIndexBatch([.. built.Entries.Values], [], []), IndexTargets.Only(target), ct);
+        SearchIndexBatch batch = new([.. built.Entries.Values], [], []) { Bundles = BundleIndexEntry.FromSheets(built.Entries.Values) };
+        await _search.UpdateAsync(batch, IndexTargets.Only(target), ct);
       }
 
       return built.Entries.Count;

@@ -260,7 +260,7 @@ public sealed class AccessTagRoutingTests
       Dictionary<Identity, Bundle> bundles = (await new BundleRepository(context).GetByIdsAsync([.. seeded.Select(s => s.Bundle.Id)], Ct)).ToDictionary(b => b.Id);
       SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context), new SheetRepository(context)).BuildAsync([.. sheets], bundles, Ct);
       Assert.Empty(built.Problems);
-      await search.UpdateAsync(new SearchIndexBatch([.. built.Entries.Values], [], []), Ct);
+      await search.UpdateAsync(TestBatches.Of(built.Entries.Values), Ct);
     }
   }
 

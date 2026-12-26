@@ -13,6 +13,8 @@
 #   .\docker\search-benchmark.ps1 -Heap 2g                     # OpenSearch heap (recreates the container, keeps the data)
 #   .\docker\search-benchmark.ps1 -Phase run -- --requests 10 --title "My run"   # extra tool options after --
 #   .\docker\search-benchmark.ps1 -Report docs\benchmarks\x.md  # another report file
+#   .\docker\search-benchmark.ps1 -Sheets 1000000 -Report docs\benchmarks\x.md -- --suite bundles --mean-bundle-size 4
+#                                                              # SEARCH-24: today's index against one with bundle entries
 #   .\docker\search-benchmark.ps1 -Remove                      # delete the container and its volume, nothing else
 #
 # Exits 0 when done, 1 when it failed (including a hit-count mismatch), 2 for bad arguments.

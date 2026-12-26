@@ -15,9 +15,10 @@ public sealed class IndexLoader
   private readonly BenchDocuments _documents;
   private readonly TimeProvider _time;
   private readonly TextWriter _output;
+  private readonly IndexLayout _layout;
 
   /// <summary>Creates the loader.</summary>
-  public IndexLoader(IBenchIndexWriter client, BenchDocuments documents, TimeProvider time, TextWriter output)
+  public IndexLoader(IBenchIndexWriter client, BenchDocuments documents, TimeProvider time, TextWriter output, IndexLayout layout = IndexLayout.Acl)
   {
     ArgumentNullException.ThrowIfNull(client);
     ArgumentNullException.ThrowIfNull(documents);
@@ -27,6 +28,7 @@ public sealed class IndexLoader
     _documents = documents;
     _time = time;
     _output = output;
+    _layout = layout;
   }
 
   /// <summary>Splits the bundles into ranges of about <paramref name="batchSheets"/> sheets each (a bundle is never split).</summary>
@@ -60,7 +62,10 @@ public sealed class IndexLoader
     ArgumentNullException.ThrowIfNull(world);
     ArgumentOutOfRangeException.ThrowIfLessThan(parallelism, 1);
 
-    await _client.IndexAsync(world.Containers.Select(BenchDocuments.ContainerDocument).ToList(), ct);
+    if (_layout == IndexLayout.Acl)
+    {
+      await _client.IndexAsync(world.Containers.Select(BenchDocuments.ContainerDocument).ToList(), ct);
+    }
 
     IReadOnlyList<BundleRange> ranges = Batches(world.Bundles, batchSheets);
     long started = _time.GetTimestamp();
@@ -75,9 +80,7 @@ public sealed class IndexLoader
       List<Dictionary<string, object>> batch = new((int)range.Sheets + range.Count);
       for (int i = range.Start; i < range.Start + range.Count; i++)
       {
-        BenchBundle bundle = world.Bundles[i];
-        batch.Add(_documents.BundleDocument(bundle));
-        batch.AddRange(_documents.SheetsOf(bundle));
+        batch.AddRange(_documents.DocumentsOf(world.Bundles[i], _layout));
       }
 
       await _client.IndexAsync(batch, token);
@@ -94,7 +97,21 @@ public sealed class IndexLoader
 
     _output.WriteLine("Committing…");
     await _client.CommitAsync(ct);
-    return world.Containers.Count + world.Bundles.Count + world.TotalSheets;
+    return DocumentCount(world, _layout);
+  }
+
+  /// <summary>How many documents an index of <paramref name="world"/> with <paramref name="layout"/> holds, without the meta document.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="world"/> is null.</exception>
+  public static long DocumentCount(BenchWorld world, IndexLayout layout)
+  {
+    ArgumentNullException.ThrowIfNull(world);
+    return world.TotalSheets + layout switch
+    {
+      IndexLayout.Acl => world.Containers.Count + world.Bundles.Count,
+      IndexLayout.SheetsOnly => 0,
+      IndexLayout.BundleEntries => world.Bundles.Count,
+      _ => throw new ArgumentOutOfRangeException(nameof(layout), layout, "Unknown index layout."),
+    };
   }
 
   /// <summary>Re-indexes documents in parallel batches of <paramref name="batchSize"/>, then commits.</summary>

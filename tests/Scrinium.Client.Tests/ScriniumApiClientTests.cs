@@ -218,7 +218,7 @@ public class ScriniumApiClientTests
     """;
 
   [Fact]
-  public async Task FindInDocumentAsync_Always_AsksForOneHitWithAThousandPagesFilteredToTheDocument()
+  public async Task FindInDocumentAsync_Always_AsksForOneHitWithAThousandPagesThatHaveEveryWordFilteredToTheDocument()
   {
     RecordingHttpMessageHandler handler = new(EmptyPage);
 
@@ -227,7 +227,7 @@ public class ScriniumApiClientTests
     (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Get, method);
     Assert.Equal(
-      "http://api.test/api/search?q=harbor%20%22main%20st%22&offset=0&limit=1&pages=1000&documentNumber=10423",
+      "http://api.test/api/search?q=harbor%20%22main%20st%22&offset=0&limit=1&pages=1000&scope=page&documentNumber=10423",
       uri.AbsoluteUri);
   }
 
@@ -235,7 +235,7 @@ public class ScriniumApiClientTests
   public async Task FindInDocumentAsync_Answer_ParsesTheMatchingPages()
   {
     const string body = """
-      {"total":1,"offset":0,"limit":1,"matchingPageTotal":2,"tookMs":12,"hits":[
+      {"total":1,"offset":0,"limit":1,"tookMs":12,"hits":[
         {"sheetId":"55555555-5555-5555-5555-555555555555","bundleId":"55555555-5555-5555-5555-555555555555","pageNumber":1,"documentNumber":10423,
          "matchingPages":[{"sheetId":"55555555-5555-5555-5555-555555555555","pageNumber":1},{"sheetId":"66666666-6666-6666-6666-666666666666","pageNumber":2}],
          "matchingPageCount":2}]}
@@ -324,10 +324,10 @@ public class ScriniumApiClientTests
   }
 
   [Fact]
-  public async Task SearchAsync_Answer_ParsesMatchingPagesTheirTotalsAndTook()
+  public async Task SearchAsync_Answer_ParsesMatchingPagesTheirCountsAndTook()
   {
     const string body = """
-      {"total":2,"offset":0,"limit":50,"matchingPageTotal":10000,"matchingPageTotalIsLowerBound":true,"tookMs":213,"hits":[
+      {"total":2,"offset":0,"limit":50,"tookMs":213,"hits":[
         {"sheetId":"11111111-1111-1111-1111-111111111111","bundleId":"22222222-2222-2222-2222-222222222222","pageNumber":2,"documentNumber":7,
          "matchingPages":[{"sheetId":"11111111-1111-1111-1111-111111111111","pageNumber":2},{"sheetId":"33333333-3333-3333-3333-333333333333","pageNumber":5}],
          "matchingPageCount":9},
@@ -338,7 +338,7 @@ public class ScriniumApiClientTests
 
     SearchPage page = await CreateClient(new RecordingHttpMessageHandler(body)).SearchAsync("a", SearchFilters.None, SearchSort.Relevance, 0, 50, TestContext.Current.CancellationToken);
 
-    Assert.Equal((10000L, true, 213L), (page.MatchingPageTotal, page.MatchingPageTotalIsLowerBound, page.TookMs));
+    Assert.Equal(213L, page.TookMs);
     Assert.Collection(
       page.Hits,
       hit =>
@@ -356,11 +356,11 @@ public class ScriniumApiClientTests
   }
 
   [Fact]
-  public async Task SearchAsync_AnswerWithoutMatchingPageFields_LeavesThemUnset()
+  public async Task SearchAsync_AnswerWithoutTook_ReadsZero()
   {
     SearchPage page = await CreateClient(new RecordingHttpMessageHandler(EmptyPage)).SearchAsync("a", SearchFilters.None, SearchSort.Relevance, 0, 50, TestContext.Current.CancellationToken);
 
-    Assert.Equal(((long?)null, false, 0L), (page.MatchingPageTotal, page.MatchingPageTotalIsLowerBound, page.TookMs));
+    Assert.Equal(0L, page.TookMs);
   }
 
   [Fact]

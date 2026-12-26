@@ -248,7 +248,7 @@ public sealed class SearchFacetsEndpointTests : IClassFixture<ScriniumApiFactory
   {
     Assert.Contains("except its", SearchEndpoints.FacetsDescription, StringComparison.Ordinal);
     Assert.Contains("1 to 200", SearchEndpoints.FacetsDescription, StringComparison.Ordinal);
-    Assert.Contains("3,000", SearchEndpoints.FacetsDescription, StringComparison.Ordinal);
+    Assert.Contains("exact number of documents", SearchEndpoints.FacetsDescription, StringComparison.Ordinal);
   }
 
   private List<SheetFacetRequest> SetupFacets(SheetFacetResult result)

@@ -23,6 +23,37 @@ public sealed class BenchDocuments
 
   private const int PositionGap = 1024;
 
+  // The fields only the ACL variants need; production doesn't index them.
+  private static readonly string[] AclOnlyFields =
+  [
+    BenchFields.DocType,
+    BenchFields.ContainerId,
+    BenchFields.SheetTokens,
+    BenchFields.Override,
+    BenchFields.OverrideTokens,
+  ];
+
+  // The sheet fields whose distinct values a bundle entry collects.
+  private static readonly string[] CollectedFields =
+  [
+    OpenSearchFields.UploadedAtField,
+    OpenSearchFields.UploadedByField,
+    OpenSearchFields.FileNameField,
+    OpenSearchFields.FileExtField,
+    OpenSearchFields.ContentTypeField,
+    OpenSearchFields.FileSizeField,
+  ];
+
+  // The bundle's own fields, the same on each of its sheets.
+  private static readonly string[] BundleFields =
+  [
+    OpenSearchFields.BundleIdField,
+    OpenSearchFields.DocNumberField,
+    OpenSearchFields.DocumentTypeField,
+    OpenSearchFields.TagsField,
+    OpenSearchFields.AccessTokensField,
+  ];
+
   private readonly BenchWorld _world;
   private readonly BenchProperties _properties;
 
@@ -43,6 +74,101 @@ public sealed class BenchDocuments
   {
     ArgumentNullException.ThrowIfNull(bundle);
     return SheetsIterator(bundle);
+  }
+
+  /// <summary>
+  /// The documents of <paramref name="bundle"/> in an index with <paramref name="layout"/>: the bundle's own document,
+  /// if the layout has one, then its sheets.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="bundle"/> is null.</exception>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="layout"/> is unknown.</exception>
+  public IReadOnlyList<Dictionary<string, object>> DocumentsOf(BenchBundle bundle, IndexLayout layout)
+  {
+    ArgumentNullException.ThrowIfNull(bundle);
+    switch (layout)
+    {
+      case IndexLayout.Acl:
+        return [BundleDocument(bundle), .. SheetsOf(bundle)];
+      case IndexLayout.SheetsOnly:
+        return ProductionSheets(bundle);
+      case IndexLayout.BundleEntries:
+        List<Dictionary<string, object>> sheets = ProductionSheets(bundle);
+        Dictionary<string, object> entry = EntryFrom(bundle, sheets);
+        foreach (Dictionary<string, object> sheet in sheets)
+        {
+          sheet.Remove(BenchFields.BundleAnchor);
+          sheet.Add(BenchFields.DocType, BenchFields.SheetDocType);
+        }
+
+        return [entry, .. sheets];
+      default:
+        throw new ArgumentOutOfRangeException(nameof(layout), layout, "Unknown index layout.");
+    }
+  }
+
+  /// <summary>
+  /// SEARCH-24's entry of <paramref name="bundle"/>: the bundle's fields, every distinct value of its sheets' fields,
+  /// the text of all pages (one value per page) and the id and position of its first sheet.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="bundle"/> is null.</exception>
+  public Dictionary<string, object> BundleEntry(BenchBundle bundle)
+  {
+    ArgumentNullException.ThrowIfNull(bundle);
+    return EntryFrom(bundle, ProductionSheets(bundle));
+  }
+
+  /// <summary>The text of page <paramref name="page"/> (from 0) of <paramref name="bundle"/>, planted words included.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="bundle"/> is null.</exception>
+  public string PageTextOf(BenchBundle bundle, int page)
+  {
+    ArgumentNullException.ThrowIfNull(bundle);
+    return PlantedPairs.AddTo(PageText(bundle.FirstSheet + page), PlantedPairs.For(_world.Shape, bundle), page);
+  }
+
+  private List<Dictionary<string, object>> ProductionSheets(BenchBundle bundle)
+  {
+    List<Dictionary<string, object>> sheets = [];
+    foreach (Dictionary<string, object> sheet in SheetsIterator(bundle))
+    {
+      sheet.Add(OpenSearchFields.AccessTokensField, sheet[BenchFields.SheetTokens]);
+      foreach (string field in AclOnlyFields)
+      {
+        sheet.Remove(field);
+      }
+
+      sheets.Add(sheet);
+    }
+
+    return sheets;
+  }
+
+  private static Dictionary<string, object> EntryFrom(BenchBundle bundle, List<Dictionary<string, object>> sheets)
+  {
+    Dictionary<string, object> first = sheets[0];
+    Dictionary<string, object> entry = new()
+    {
+      { OpenSearchFields.IdField, bundle.Id.ToString("D") + "!bundle" },
+      { BenchFields.DocType, BenchFields.BundleDocType },
+      { OpenSearchFields.SheetIdField, first[OpenSearchFields.SheetIdField] },
+      { OpenSearchFields.PositionField, first[OpenSearchFields.PositionField] },
+      { BenchFields.BundleText, sheets.Select(s => s[OpenSearchFields.PageTextField]).ToArray() },
+    };
+
+    foreach (string field in BundleFields)
+    {
+      if (first.TryGetValue(field, out object? value))
+      {
+        entry.Add(field, value);
+      }
+    }
+
+    foreach (string field in CollectedFields)
+    {
+      object[] values = sheets.Select(s => s[field]).Distinct().ToArray();
+      entry.Add(field, values.Length == 1 ? values[0] : values);
+    }
+
+    return entry;
   }
 
   private IEnumerable<Dictionary<string, object>> SheetsIterator(BenchBundle bundle)
@@ -81,7 +207,7 @@ public sealed class BenchDocuments
         { OpenSearchFields.FileExtField, extension },
         { OpenSearchFields.ContentTypeField, contentType },
         { OpenSearchFields.FileSizeField, fileSize },
-        { OpenSearchFields.PageTextField, PageText(sheetNumber) },
+        { OpenSearchFields.PageTextField, PageTextOf(bundle, i) },
         { BenchFields.ContainerId, container.Id },
         { BenchFields.SheetTokens, effective },
       };
@@ -96,10 +222,10 @@ public sealed class BenchDocuments
         document.Add(OpenSearchFields.TagsField, tags);
       }
 
-      // The bundle's first sheet is its anchor (POC-6 slice 4), as the attach stage sets it.
+      // The bundle's first sheet is its anchor (POC-6 slice 4), as the attach stage set it before SEARCH-24.
       if (i == 0)
       {
-        document.Add(OpenSearchFields.BundleAnchorField, true);
+        document.Add(BenchFields.BundleAnchor, true);
       }
 
       if (bundle.OverrideTokens is not null)

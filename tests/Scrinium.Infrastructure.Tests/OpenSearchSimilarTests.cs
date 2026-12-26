@@ -28,7 +28,7 @@ public sealed class OpenSearchSimilarTests
     Assert.Equal(1, query?["must"]?["more_like_this"]?["min_doc_freq"]?.GetValue<int>());
     Assert.Equal(1, query?["must"]?["more_like_this"]?["min_term_freq"]?.GetValue<int>());
     Assert.Equal(OpenSearchSearchService.SimilarMaxQueryTerms, query?["must"]?["more_like_this"]?["max_query_terms"]?.GetValue<int>());
-    Assert.Equal("""[{"terms":{"access_tokens":["user_1","group_2"]}}]""", query?["filter"]?.ToJsonString());
+    Assert.Equal("""[{"terms":{"access_tokens":["user_1","group_2"]}},{"term":{"entry_kind":"sheet"}}]""", query?["filter"]?.ToJsonString());
     Assert.Equal("""[{"term":{"bundle_id":"11111111-1111-1111-1111-111111111111"}}]""", query?["must_not"]?.ToJsonString());
   }
 

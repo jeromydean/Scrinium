@@ -35,12 +35,13 @@ public static class SearchEndpoints
   /// <summary>The endpoint's OpenAPI description: what <c>q</c> understands.</summary>
   public const string Description = """
     Searches the bundles the caller may see; one hit per bundle, its best-matching page. `q` is the
-    search box text, matched against the page text, file name and file metadata:
+    search box text, matched against the title, page text, file names and file metadata of the whole bundle:
 
-    - `invoice receipt`: both words (each word may match in any of those fields)
+    - `invoice receipt`: both words, on the same page or on different ones (each word may match in any of
+      those fields). A bundle with all words on one page ranks higher
     - `invoice OR receipt`: either word (only uppercase `OR`, `AND` and `NOT` are operators)
-    - `-draft` or `NOT draft`: leave out documents containing the word
-    - `"due date"`: the exact phrase
+    - `-draft` or `NOT draft`: leave out documents with the word on any page
+    - `"due date"`: the exact phrase, on one page
     - `inv*`: words starting with `inv` (prefixes aren't stemmed)
     - `acme (invoice OR receipt)`: use parentheses to group. Without them the text is read left to
       right: `acme invoice OR receipt` means `(acme invoice) OR receipt`.
@@ -50,20 +51,25 @@ public static class SearchEndpoints
     `a` and lowercase `or`, `and`, `not` are ignored, so they neither narrow a search nor find anything
     on their own. Field syntax (`author:doe`) isn't supported; use the filter parameters. Broken syntax
     (an unclosed quote or parenthesis, an operator with nothing on one side) is read as plain words.
-    At most 500 characters and 64 words. `total` is exact up to about 40,000 bundles and an estimate
-    (within about 1%) above that.
+    At most 500 characters and 64 words. `total` is exact.
 
     `sort` orders the bundles: `relevance` (the default; best match first, or newest uploaded first
     when `q` is blank), `uploaded_desc`, `uploaded_asc`, `doc_number_asc`, `doc_number_desc`,
     `title_asc`, `title_desc`, `author_asc`, `author_desc`, `pages_asc`, `pages_desc`, `file_type_asc`
     or `file_type_desc`. Titles and authors sort ignoring case and accents; an untitled document sorts
     by its file's title or name. Documents without an author or a known file type come last either way.
+    A document of several files sorts by its first file's title, author and type (the first that has one), and by
+    its newest upload (`uploaded_desc`) or oldest (`uploaded_asc`). The filters match the document, so two
+    filters may be met by two of its files.
 
-    `pages` (0 to 1000, default 20) is how many of each bundle's matching pages a hit lists in
-    `matchingPages`, in page order; `matchingPageCount` counts them all, even above that. With a blank
-    `q` every page matches, so only the count is returned; `pages=0` returns neither.
-    `matchingPageTotal` is the number of matching pages (not bundles) across all hits;
-    `matchingPageTotalIsLowerBound` says counting stopped there. `tookMs` is the search's own time.
+    `pages` (0 to 1000, default 20) is how many of each bundle's matching pages, those with any of the
+    words, a hit lists in `matchingPages`, in page order; `matchingPageCount` counts them all, even above
+    that. With a `q` that is blank or only leaves words out every page matches, so only the count is
+    returned; `pages=0` returns neither. A bundle found only by its title, its files or a filter shows its
+    first page, without a snippet or matching pages. `tookMs` is the search's own time.
+
+    `scope=page` wants all words on one page instead, and lists only such pages (finding inside a document);
+    `scope=document` is the default.
 
     `routedToMe=true` keeps only documents carrying an Access tag (active or archived) that one of the
     caller's groups may remove; with no such tag the result is empty.
@@ -82,10 +88,10 @@ public static class SearchEndpoints
 
     `tagLimit` and `uploaderLimit` (1 to 200, default 10) are how many of the most used tags and most
     frequent uploaders are listed; selected values beyond them, and the caller under `uploadedBy`, are
-    listed too. Every count is a number of documents, exact up to 3,000 per option and within about 1%
-    above. The histogram spans `uploadedFrom` to `uploadedTo`, or the last 30 days: a bar per day up to
+    listed too. Every count is an exact number of documents. A document of several files or uploads counts
+    under each of them. The histogram spans `uploadedFrom` to `uploadedTo`, or the last 30 days: a bar per day up to
     62 days, per week (Monday to Sunday) up to 366, otherwise per month, in `tz`'s days. `offset`, `limit`,
-    `sort` and `pages` are accepted and ignored.
+    `sort`, `pages` and `scope` are accepted and ignored.
     """;
 
   /// <summary>The name shown for an uploader id with no principal.</summary>
@@ -124,7 +130,7 @@ public static class SearchEndpoints
       IReadOnlyList<Identity> routed = await accessTags.ListRemovableByAsync(tokens, context.RequestAborted);
       if (routed.Count == 0)
       {
-        return Results.Ok(new SearchResponse(0, request.Offset, request.Limit, [], 0, false, 0));
+        return Results.Ok(new SearchResponse(0, request.Offset, request.Limit, [], 0));
       }
 
       request = request with { Filters = request.Filters with { RoutedTagIds = routed.Select(id => id.Value).ToList() } };
@@ -146,8 +152,6 @@ public static class SearchEndpoints
       request.Offset,
       request.Limit,
       hits,
-      result.MatchingSheetTotal,
-      result.MatchingSheetTotalIsLowerBound,
       result.TookMs));
   }
 

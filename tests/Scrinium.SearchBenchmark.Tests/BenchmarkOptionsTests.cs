@@ -61,7 +61,23 @@ public sealed class BenchmarkOptionsTests
     Assert.Equal(2000, options.Shape.Uploaders);
   }
 
+  [Fact]
+  public void Parse_BundlesSuite_PlantsPairsAndTakesTheLongBundleShare()
+  {
+    BenchmarkOptions bundles = BenchmarkOptions.Parse(["--phase", "all", "--suite", "bundles", "--long-bundle-share", "0.002"], "r.md");
+    BenchmarkOptions acl = BenchmarkOptions.Parse(["--phase", "all"], "r.md");
+
+    Assert.Equal(BenchmarkSuite.Bundles, bundles.Suite);
+    Assert.Equal(BenchmarkOptions.DefaultPlantedShare, bundles.Shape.PlantedShare);
+    Assert.Equal(0.002, bundles.Shape.LongBundleShare);
+    Assert.Equal(BenchmarkSuite.Acl, acl.Suite);
+    Assert.Equal(0, acl.Shape.PlantedShare);
+  }
+
   [Theory]
+  [InlineData("--phase", "run", "--suite", "other")]
+  [InlineData("--phase", "run", "--planted-share", "2")]
+  [InlineData("--phase", "run", "--long-bundle-share", "0.1", "--max-bundle-size", "50")]
   [InlineData("--phase", "run", "--tags", "0")]
   [InlineData("--phase", "run", "--uploaders", "0")]
   [InlineData("--phase", "run", "--document-types", "0")]

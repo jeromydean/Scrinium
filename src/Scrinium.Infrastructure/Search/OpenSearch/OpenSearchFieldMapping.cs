@@ -8,7 +8,8 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// <param name="Analyzer">The analyzer of a <c>text</c> field, or <c>null</c>.</param>
 /// <param name="SearchAnalyzer">The analyzer for query text when it differs from <paramref name="Analyzer"/>, or <c>null</c>.</param>
 /// <param name="Normalizer">The normalizer of a <c>keyword</c> field (e.g. for sorting ignoring case), or <c>null</c>.</param>
-public sealed record OpenSearchFieldMapping(string Name, string Type, string? Analyzer = null, string? SearchAnalyzer = null, string? Normalizer = null)
+/// <param name="PositionIncrementGap">The positions between two values of a <c>text</c> field, or <c>null</c> for OpenSearch's default (100).</param>
+public sealed record OpenSearchFieldMapping(string Name, string Type, string? Analyzer = null, string? SearchAnalyzer = null, string? Normalizer = null, int? PositionIncrementGap = null)
 {
   /// <summary>The field's mapping object, e.g. <c>{"type":"text","analyzer":"english"}</c>.</summary>
   public JsonObject ToJson()
@@ -29,11 +30,16 @@ public sealed record OpenSearchFieldMapping(string Name, string Type, string? An
       json["normalizer"] = Normalizer;
     }
 
+    if (PositionIncrementGap is int gap)
+    {
+      json["position_increment_gap"] = gap;
+    }
+
     return json;
   }
 
   /// <summary>
-  /// Whether an existing field's mapping, as <c>_mapping</c> returns it, has this type, analyzers and normalizer. A
+  /// Whether an existing field's mapping, as <c>_mapping</c> returns it, has this type, analyzers, normalizer and position gap. A
   /// <c>text</c> field without an <c>analyzer</c> uses <c>standard</c>, and without a
   /// <c>search_analyzer</c> its <c>analyzer</c>.
   /// </summary>
@@ -46,6 +52,11 @@ public sealed record OpenSearchFieldMapping(string Name, string Type, string? An
     string? analyzer = existing["analyzer"]?.GetValue<string>() ?? (type == "text" ? "standard" : null);
     string? searchAnalyzer = existing["search_analyzer"]?.GetValue<string>() ?? analyzer;
     string? normalizer = existing["normalizer"]?.GetValue<string>();
-    return type == Type && analyzer == Analyzer && searchAnalyzer == (SearchAnalyzer ?? Analyzer) && normalizer == Normalizer;
+    int? positionGap = existing["position_increment_gap"]?.GetValue<int>();
+    return type == Type
+      && analyzer == Analyzer
+      && searchAnalyzer == (SearchAnalyzer ?? Analyzer)
+      && normalizer == Normalizer
+      && positionGap == PositionIncrementGap;
   }
 }

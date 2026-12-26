@@ -128,10 +128,6 @@ public sealed class AttachStage
         messages.Add(new OutboxMessage(_idGenerator.NewId(), OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(bundle.Id), job.UploadedAt.UtcDateTime, actor, attachedAt));
       }
 
-      // A new bundle's first sheet becomes its anchor (POC-6); appends keep the existing one. Under the lock, so two
-      // first uploads can't both set it. The anchor's SheetIndexed event above indexes it with the flag.
-      bundle.AnchorOn(sheets[0].Id);
-
       await _sheets.AddRangeAsync(sheets, ct);
       await _outbox.AddRangeAsync(messages, ct);
 

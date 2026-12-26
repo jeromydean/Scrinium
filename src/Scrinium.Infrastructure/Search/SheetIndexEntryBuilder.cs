@@ -6,7 +6,7 @@ namespace Scrinium.Infrastructure.Search;
 
 /// <summary>
 /// Builds the search index entries of sheets from what PostgreSQL holds now: each sheet with its bundle's
-/// document number, access tokens, title, document type, tags, anchor sheet and page count, and its original file's name, type, size and metadata (following a
+/// document number, access tokens, title, document type, tags and page count, and its original file's name, type, size and metadata (following a
 /// conversion to its original). The indexer and the rebuild's backfill (ADMIN-1) both use it, so a rebuilt
 /// index holds exactly what the indexer would write. It costs at most four reads (files, missing
 /// originals, metadata, page counts).
@@ -64,7 +64,7 @@ public sealed class SheetIndexEntryBuilder
       List<MetadataEntry> rows = metadata.TryGetValue(original.Id, out IReadOnlyList<SourceFileMetadata>? stored)
         ? stored.Select(r => new MetadataEntry(r.Key, r.Value)).ToList()
         : [];
-      entries[sheet.Id] = new SheetIndexEntry(sheet, bundle.DocumentNumber, original, rows, bundle.AllowedAccessTokens, bundle.Title, bundle.DocumentTypeId, bundle.TagIds, bundle.AnchorSheetId == sheet.Id,
+      entries[sheet.Id] = new SheetIndexEntry(sheet, bundle.DocumentNumber, original, rows, bundle.AllowedAccessTokens, bundle.Title, bundle.DocumentTypeId, bundle.TagIds,
         pageCounts.TryGetValue(sheet.BundleId, out int pageCount) ? pageCount : null);
     }
 

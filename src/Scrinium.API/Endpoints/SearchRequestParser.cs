@@ -8,7 +8,7 @@ namespace Scrinium.API.Endpoints;
 
 /// <summary>
 /// Reads and checks the query parameters of <c>GET /api/search</c>: <c>q</c>, <c>offset</c>,
-/// <c>limit</c>, <c>sort</c>, <c>pages</c>, <c>tz</c> (SEARCH-6, see <see cref="TimeZoneParameter"/>) and the structured
+/// <c>limit</c>, <c>sort</c>, <c>pages</c>, <c>scope</c>, <c>tz</c> (SEARCH-6, see <see cref="TimeZoneParameter"/>) and the structured
 /// filters (including POC-5's repeatable <c>documentType</c>, which also takes <c>none</c>, and <c>tag</c>). Pure: no HTTP, so it's tested directly. Unknown
 /// parameters are ignored; a blank value counts as not given. Pass the parameters with case-insensitive
 /// keys, as ASP.NET Core reads them.
@@ -72,6 +72,15 @@ public static class SearchRequestParser
   /// <summary>The error for a <c>routedToMe</c> that isn't true or false.</summary>
   public const string RoutedToMeError = "routedToMe must be true or false.";
 
+  /// <summary>The <c>scope</c> value of a normal search: the words may be on different pages of a document. The default.</summary>
+  public const string DocumentScope = "document";
+
+  /// <summary>The <c>scope</c> value that wants every word on one page (finding inside an open document).</summary>
+  public const string PageScope = "page";
+
+  /// <summary>The error for an unknown <c>scope</c> value.</summary>
+  public const string ScopeError = "scope must be document or page.";
+
   private const string DateFormat = "yyyy-MM-dd";
 
   /// <summary>The <c>documentType</c> value that matches documents without a type.</summary>
@@ -111,6 +120,13 @@ public static class SearchRequestParser
     if (sortText is not null && !SortValues.TryGetValue(sortText, out sort))
     {
       reader.Fail(SortError);
+    }
+
+    string scope = reader.Single("scope") ?? DocumentScope;
+    bool withinOnePage = string.Equals(scope, PageScope, StringComparison.OrdinalIgnoreCase);
+    if (!withinOnePage && !string.Equals(scope, DocumentScope, StringComparison.OrdinalIgnoreCase))
+    {
+      reader.Fail(ScopeError);
     }
 
     SheetSearchFilters filters = new()
@@ -160,7 +176,7 @@ public static class SearchRequestParser
       return false;
     }
 
-    request = new SheetSearchRequest(q, offset, limit, filters, sort, matchingPages) { TimeZoneId = timeZoneId };
+    request = new SheetSearchRequest(q, offset, limit, filters, sort, matchingPages) { TimeZoneId = timeZoneId, WithinOnePage = withinOnePage };
     return true;
   }
 

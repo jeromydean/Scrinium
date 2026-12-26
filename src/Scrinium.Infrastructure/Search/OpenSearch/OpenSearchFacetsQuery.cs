@@ -6,25 +6,14 @@ using Scrinium.Core.Models;
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
 /// <summary>
-/// Builds and reads the facets request (POC-6, SEARCH-4): a <c>size: 0</c> search whose query is the main query
-/// and the access filter only. Each facet is a <c>filter</c> aggregation holding every request filter except the
+/// Builds and reads the facets request (POC-6, SEARCH-4): a <c>size: 0</c> search of the bundles' entries (SEARCH-24) whose query is
+/// the search's own words and access filter only. Each facet is a <c>filter</c> aggregation holding every request filter except the
 /// facet's own, with its buckets under it, so picking an option keeps the other options' counts in that facet.
-/// Every bucket counts distinct bundles (<c>cardinality</c> on <c>bundle_id</c>, threshold
-/// <see cref="PrecisionThreshold"/>), so a bundle counts once under a value when any of its matching sheets has it.
-/// Tags and uploaders list the top values by matching sheets, plus the selected values (and the caller) beyond them.
+/// There is one entry per bundle, so a bucket's <c>doc_count</c> is its number of bundles; a bundle counts once under each value any
+/// of its files or uploads has. Tags and uploaders list the top values, plus the selected values (and the caller) beyond them.
 /// </summary>
-/// <remarks>
-/// Anchor sheets (slice 4): when <c>q</c> is blank and every clause of a facet's filter is bundle-level
-/// (<see cref="SearchFilterKeys.IsBundleLevel"/>), every sheet of a bundle matches or none does, so the facet counts only
-/// the bundle's anchor sheet (<c>bundle_anchor</c>) with a plain <c>doc_count</c> instead of the <c>cardinality</c>.
-/// That applies to Document type, Tags and Routed to me. File type, Uploaded by and the histogram always count bundles:
-/// their values belong to each sheet's own upload, and a bundle can hold several uploads.
-/// </remarks>
 public static class OpenSearchFacetsQuery
 {
-  /// <summary>The <c>precision_threshold</c> of each option's count: exact up to 3,000 bundles, within about 1% above.</summary>
-  public const int PrecisionThreshold = 3_000;
-
   /// <summary>How many document types are counted: all of them.</summary>
   public const int DocumentTypeSize = 200;
 
@@ -49,7 +38,6 @@ public static class OpenSearchFacetsQuery
   /// <summary>The aggregation of the "Routed to me" count.</summary>
   public const string RoutedToMeAggregation = "routed_to_me";
 
-  private const string Bundles = "bundles";
   private const string Values = "values";
   private const string Missing = "none";
   private const string Top = "top";
@@ -80,43 +68,35 @@ public static class OpenSearchFacetsQuery
 
     IReadOnlyList<(SearchFilterKey Key, JsonObject Clause)> clauses = OpenSearchSearchService.BuildKeyedFilters(request.Filters, request.TimeZoneId);
     SheetSearchFilters filters = request.Filters;
-    bool typeOnAnchors = CountsAnchors(request.Query, clauses, SearchFilterKey.DocumentType);
-    bool tagsOnAnchors = CountsAnchors(request.Query, clauses, SearchFilterKey.Tags);
-
     JsonObject aggregations = new()
     {
-      [DocumentTypesAggregation] = Facet(clauses, SearchFilterKey.DocumentType, null, typeOnAnchors, new JsonObject
+      [DocumentTypesAggregation] = Facet(clauses, SearchFilterKey.DocumentType, null, new JsonObject
       {
-        [Values] = CountedTerms(OpenSearchFields.DocumentTypeField, DocumentTypeSize, typeOnAnchors),
-        [Missing] = Counted(new JsonObject { ["missing"] = new JsonObject { ["field"] = OpenSearchFields.DocumentTypeField } }, typeOnAnchors),
+        [Values] = Terms(OpenSearchFields.DocumentTypeField, DocumentTypeSize),
+        [Missing] = new JsonObject { ["missing"] = new JsonObject { ["field"] = OpenSearchFields.DocumentTypeField } },
       }),
-      [FileTypesAggregation] = Facet(clauses, SearchFilterKey.FileType, null, false, new JsonObject
+      [FileTypesAggregation] = Facet(clauses, SearchFilterKey.FileType, null, new JsonObject
       {
-        [Values] = CountedTerms(OpenSearchFields.ContentTypeField, FileTypeSize, false),
+        [Values] = Terms(OpenSearchFields.ContentTypeField, FileTypeSize),
       }),
-      [TagsAggregation] = Facet(clauses, SearchFilterKey.Tags, null, tagsOnAnchors, TopAndSelected(
+      [TagsAggregation] = Facet(clauses, SearchFilterKey.Tags, null, TopAndSelected(
         OpenSearchFields.TagsField,
         request.TagLimit,
-        filters.TagIds.Select(t => t.ToString()),
-        tagsOnAnchors)),
-      [UploadersAggregation] = Facet(clauses, SearchFilterKey.UploadedBy, null, false, TopAndSelected(
+        filters.TagIds.Select(t => t.ToString()))),
+      [UploadersAggregation] = Facet(clauses, SearchFilterKey.UploadedBy, null, TopAndSelected(
         OpenSearchFields.UploadedByField,
         request.UploaderLimit,
-        request.CallerPrincipalId is null ? filters.UploadedBy : filters.UploadedBy.Append(request.CallerPrincipalId),
-        false)),
+        request.CallerPrincipalId is null ? filters.UploadedBy : filters.UploadedBy.Append(request.CallerPrincipalId))),
       [UploadedAggregation] = Facet(
         clauses,
         SearchFilterKey.Uploaded,
         OpenSearchSearchService.DayRange(OpenSearchFields.UploadedAtField, request.Histogram.From, request.Histogram.To, request.TimeZoneId),
-        false,
         new JsonObject { [Histogram] = DateHistogram(request) }),
     };
 
     if (OpenSearchSearchService.BuildTermsFilter(OpenSearchFields.TagsField, request.RoutedCountTagIds.Select(t => t.ToString())) is JsonObject routed)
     {
-      // Its extra clause is a tags filter, bundle-level like its own.
-      bool routedOnAnchors = CountsAnchors(request.Query, clauses, SearchFilterKey.RoutedToMe);
-      aggregations[RoutedToMeAggregation] = Facet(clauses, SearchFilterKey.RoutedToMe, routed, routedOnAnchors, routedOnAnchors ? new JsonObject() : BundleCount());
+      aggregations[RoutedToMeAggregation] = Facet(clauses, SearchFilterKey.RoutedToMe, routed, new JsonObject());
     }
 
     return new JsonObject
@@ -127,8 +107,8 @@ public static class OpenSearchFacetsQuery
       {
         ["bool"] = new JsonObject
         {
-          ["must"] = OpenSearchMainQuery.Build(request.Query),
-          ["filter"] = new JsonArray(accessFilter),
+          ["must"] = OpenSearchMainQuery.Build(request.Query, OpenSearchFields.BundleTextField),
+          ["filter"] = new JsonArray(accessFilter, OpenSearchBundleQuery.KindFilter(OpenSearchFields.EntryKindBundle)),
         },
       },
       ["aggs"] = aggregations,
@@ -172,16 +152,8 @@ public static class OpenSearchFacetsQuery
     }
   }
 
-  /// <summary>
-  /// Whether the facet whose own filter is <paramref name="own"/> counts anchor sheets: <paramref name="query"/> is blank
-  /// and every other clause is bundle-level, so each bundle matches with all its sheets or none.
-  /// </summary>
-  internal static bool CountsAnchors(string? query, IReadOnlyList<(SearchFilterKey Key, JsonObject Clause)> clauses, SearchFilterKey own) =>
-    string.IsNullOrWhiteSpace(query) && clauses.All(c => c.Key == own || c.Key.IsBundleLevel());
-
-  // A facet: every clause except its own (plus an extra one, e.g. the histogram span, and the anchor term when it
-  // counts anchors), with the facet's buckets under it (no "aggs" when there are none: the filter's doc_count is the count).
-  private static JsonObject Facet(IReadOnlyList<(SearchFilterKey Key, JsonObject Clause)> clauses, SearchFilterKey own, JsonObject? extra, bool onAnchors, JsonObject buckets)
+  // A facet: every clause except its own (plus an extra one, e.g. the histogram span), with the facet's buckets under it (no "aggs" when there are none: the filter's doc_count is the count).
+  private static JsonObject Facet(IReadOnlyList<(SearchFilterKey Key, JsonObject Clause)> clauses, SearchFilterKey own, JsonObject? extra, JsonObject buckets)
   {
     JsonArray kept = new();
     foreach ((SearchFilterKey key, JsonObject clause) in clauses)
@@ -197,11 +169,6 @@ public static class OpenSearchFacetsQuery
       kept.Add(extra);
     }
 
-    if (onAnchors)
-    {
-      kept.Add(new JsonObject { ["term"] = new JsonObject { [OpenSearchFields.BundleAnchorField] = true } });
-    }
-
     JsonObject filter = kept.Count == 0
       ? new JsonObject { ["match_all"] = new JsonObject() }
       : new JsonObject { ["bool"] = new JsonObject { ["filter"] = kept } };
@@ -214,30 +181,16 @@ public static class OpenSearchFacetsQuery
     return facet;
   }
 
-  private static JsonObject CountedTerms(string field, int size, bool onAnchors) =>
-    Counted(new JsonObject { ["terms"] = new JsonObject { ["field"] = field, ["size"] = size } }, onAnchors);
+  private static JsonObject Terms(string field, int size) =>
+    new() { ["terms"] = new JsonObject { ["field"] = field, ["size"] = size } };
 
-  // Adds the bundle count under a bucket aggregation, unless it counts anchor sheets (then doc_count is the count).
-  private static JsonObject Counted(JsonObject aggregation, bool onAnchors)
-  {
-    if (!onAnchors)
-    {
-      aggregation["aggs"] = BundleCount();
-    }
-
-    return aggregation;
-  }
-
-  // The top values by matching sheets (OpenSearch's default order: count, then value), each counted in bundles, and
-  // the given values beyond them in a second terms with "include". Ordering by sheets, not by the bundle count, lets
-  // OpenSearch count bundles only for the top values: at 1M sheets with 5,000 tags and 2,000 uploaders that took the
-  // request from 286 to 134 ms p95 (POC-6 "Decided during build"). A long document weighs more in the choice of the
-  // top values; the counts shown are still bundles.
-  private static JsonObject TopAndSelected(string field, int limit, IEnumerable<string> selected, bool onAnchors)
+  // The most used values (OpenSearch's default order: count, then value), and the given values beyond them in a second terms
+  // with "include".
+  private static JsonObject TopAndSelected(string field, int limit, IEnumerable<string> selected)
   {
     JsonObject buckets = new()
     {
-      [Top] = CountedTerms(field, limit, onAnchors),
+      [Top] = Terms(field, limit),
     };
 
     List<string> values = selected.Where(v => !string.IsNullOrWhiteSpace(v)).Distinct(StringComparer.Ordinal).ToList();
@@ -249,7 +202,7 @@ public static class OpenSearchFacetsQuery
         include.Add(value);
       }
 
-      buckets[Selected] = Counted(new JsonObject { ["terms"] = new JsonObject { ["field"] = field, ["size"] = values.Count, ["include"] = include } }, onAnchors);
+      buckets[Selected] = new JsonObject { ["terms"] = new JsonObject { ["field"] = field, ["size"] = values.Count, ["include"] = include } };
     }
 
     return buckets;
@@ -275,25 +228,22 @@ public static class OpenSearchFacetsQuery
         ["max"] = request.Histogram.To.ToString(DayFormat, CultureInfo.InvariantCulture),
       },
     };
+
+    // An entry has the dates of all its uploads; those outside the span get no bar. The last bound is exclusive.
+    JsonObject hardBounds = new() { ["min"] = request.Histogram.From.ToString(DayFormat, CultureInfo.InvariantCulture) };
+    if (request.Histogram.To < DateOnly.MaxValue)
+    {
+      hardBounds["max"] = request.Histogram.To.AddDays(1).ToString(DayFormat, CultureInfo.InvariantCulture);
+    }
+
+    histogram["hard_bounds"] = hardBounds;
     if (!OpenSearchSearchService.IsUtc(request.TimeZoneId))
     {
       histogram["time_zone"] = request.TimeZoneId;
     }
 
-    return new JsonObject { ["date_histogram"] = histogram, ["aggs"] = BundleCount() };
+    return new JsonObject { ["date_histogram"] = histogram };
   }
-
-  private static JsonObject BundleCount() => new()
-  {
-    [Bundles] = new JsonObject
-    {
-      ["cardinality"] = new JsonObject
-      {
-        ["field"] = OpenSearchFields.BundleIdField,
-        ["precision_threshold"] = PrecisionThreshold,
-      },
-    },
-  };
 
   private static JsonElement? Child(JsonElement element, params string[] path)
   {
@@ -326,7 +276,7 @@ public static class OpenSearchFacetsQuery
     return counts;
   }
 
-  // "buckets": [ { "key": "x", "doc_count": 3, "bundles": { "value": 2 } } ]
+  // "buckets": [ { "key": "x", "doc_count": 3 } ]
   private static List<FacetCount> ReadBuckets(JsonElement? terms)
   {
     List<FacetCount> counts = [];
@@ -366,14 +316,7 @@ public static class OpenSearchFacetsQuery
     return buckets;
   }
 
-  // The bundle count when the bucket has one, otherwise its doc_count (a facet counted on anchor sheets).
-  private static long ReadBundles(JsonElement bucket)
-  {
-    if (bucket.TryGetProperty(Bundles, out JsonElement bundles))
-    {
-      return bundles.TryGetProperty("value", out JsonElement value) && value.ValueKind == JsonValueKind.Number ? value.GetInt64() : 0;
-    }
-
-    return bucket.TryGetProperty("doc_count", out JsonElement count) && count.ValueKind == JsonValueKind.Number ? count.GetInt64() : 0;
-  }
+  // One entry per bundle, so the bucket's doc_count is its number of bundles.
+  private static long ReadBundles(JsonElement bucket) =>
+    bucket.TryGetProperty("doc_count", out JsonElement count) && count.ValueKind == JsonValueKind.Number ? count.GetInt64() : 0;
 }

@@ -172,6 +172,28 @@ public class SearchIndexRebuildRunnerTests
     Assert.Equal(IndexTargets.Only(Target), targets);
     Assert.Equal(first.Concat(second).Select(s => s.Id.Value).Order(), batch.Sheets.Select(e => e.Sheet.Id.Value).Order());
     Assert.All(batch.Sheets, e => Assert.Equal(e.Sheet.BundleId == first[0].BundleId ? 2 : 1, e.PageCount));
+    Assert.Equal(2, batch.Bundles.Count);
+    Assert.Equal(first.Select(s => s.Id), batch.Bundles.Single(b => b.BundleId == first[0].BundleId).Sheets.Select(s => s.Sheet.Id));
+    Assert.Equal(second.Select(s => s.Id), batch.Bundles.Single(b => b.BundleId == second[0].BundleId).Sheets.Select(s => s.Sheet.Id));
+  }
+
+  [Fact]
+  public async Task RunAsync_SheetJoinsBeforeTheLock_IsWrittenAndInTheBundlesEntry()
+  {
+    Sheet first = AddBundleWithSheets(1)[0];
+    Sheet late = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), first.BundleId, 2048, first.SourceFileId, 1, UploadedAt, TestPrincipals.Alice);
+    _writeLock.Setup(l => l.AcquireAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() =>
+      {
+        _sheetRows.Add(late);
+        return new Release(_steps);
+      });
+
+    await RunAsync(NewRow());
+
+    SearchIndexBatch batch = Assert.Single(_writes).Batch;
+    Assert.Equal([first.Id, late.Id], Assert.Single(batch.Bundles).Sheets.Select(s => s.Sheet.Id));
+    Assert.Equal(2, batch.Sheets.Count);
   }
 
   [Fact]

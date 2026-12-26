@@ -1,6 +1,6 @@
 # SEARCH-24: Search and filter whole bundles, not single pages
 
-**PLAN item:** Backlog §1 "Finding documents": SEARCH-24. **Status:** draft: waiting for the user's review. Written 2026-12-26.
+**PLAN item:** SEARCH-24, done 2026-12-26 (`docs/HISTORY.md`). Slice 1: [report](../benchmarks/SEARCH-24.md).
 
 **Goal:** A search finds a document when the bundle as a whole matches the words and filters, wherever in it they are. The result still opens on the best page.
 
@@ -86,4 +86,25 @@ Remove the matching pages total. New live check `bundle-matching`. Update `docs/
 
 ## Decided during build
 
-_Filled in by the implementing session._
+**Slice 1 (2026-12-26).** The user asked to implement the spec as written. The six decisions above only take effect in slices 2 to 4.
+
+- **Result:** speed passed (facets 8 ms, two words 15 ms p95). Size is 1.4 times today's when merged, but 2.8 times right after loading long bundles, above the gate. Report: `docs/benchmarks/SEARCH-24.md`.
+- **Size is reported twice,** as loaded and merged. OpenSearch keeps a temporary copy of every document when a field is left out of `_source`.
+- **A fixed bonus (50) for all words on one page,** instead of a boosted sloppy phrase, whose score fades with distance. 2,000 positions between pages.
+- **A blank search sends one request:** the entry holds the first page's id.
+- **The baseline index holds production's fields only,** without the benchmark's older ACL fields, so the size comparison is fair.
+- **"Two words" is measured twice,** with common words and with planted pairs; the gate takes the slower.
+
+**Slices 2 to 4 (2026-12-26).** The user saw the report and approved building them, which confirmed the six decisions.
+
+- **The dev stack was reset.** The schema (`DropBundleAnchorSheet`) and the index mapping changed.
+- **Gap 2,100, slop 2,000:** query text loses its stop words, so the slop needs some room below the gap.
+- **Title and author sort by the first file that has one,** the file type by the first file.
+- **File facts in a row** (file name, upload date) are the opened page's, except when sorting by title, author, file type or upload date: then they are the values it was sorted by.
+- **A row whose words are only in its title or file name** shows no matching pages; a search without words counts all its pages.
+- **`scope=page`** on `GET /api/search` keeps "every word on one page" for finding in an open document.
+- **The upload histogram has `hard_bounds`:** an entry holds all its upload dates, also those outside the shown span. The upper bound is exclusive, so it is the day after.
+- **System status counts one search** per search, with the time of both requests added up.
+- **The benchmark keeps the requests from before SEARCH-24** (`PreviousRequests`), so its baseline can still be measured.
+- **Finding in a document opened from such a search** can say "No matches" (SEARCH-29).
+- **Not measured:** uploading a 1,000-sheet document rewrites its entry about once per batch of 100 messages, about 10 times.

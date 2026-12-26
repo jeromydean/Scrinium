@@ -2,7 +2,7 @@ namespace Scrinium.SearchBenchmark.Indexing;
 
 /// <summary>
 /// The benchmark-only fields and document kinds, added next to the production mapping. The world still
-/// holds bundle, container and meta documents (from the SEARCH-7 variants); production holds sheets only.
+/// holds bundle, container and meta documents (from the SEARCH-7 variants).
 /// </summary>
 public static class BenchFields
 {
@@ -14,6 +14,12 @@ public static class BenchFields
 
   /// <summary><c>doc_type</c> of a bundle document.</summary>
   public const string BundleDocType = "bundle";
+
+  /// <summary>True on a bundle's first sheet only (POC-6): the facets of before SEARCH-24 counted these with a plain <c>doc_count</c>.</summary>
+  public const string BundleAnchor = "bundle_anchor";
+
+  /// <summary>SEARCH-24: the text of all the bundle's pages, one array value per page, on bundle entries only and not in <c>_source</c>.</summary>
+  public const string BundleText = "bundle_text";
 
   /// <summary>When a bundle was created, on bundle documents only.</summary>
   public const string CreatedAt = "created_at";

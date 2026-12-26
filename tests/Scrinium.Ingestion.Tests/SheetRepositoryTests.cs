@@ -173,6 +173,29 @@ public sealed class SheetRepositoryTests : IDisposable
   }
 
   [Fact]
+  public async Task GetKeysAsync_KnownAndUnknownSheets_ReturnsTheKnownOnesWithTheirBundles()
+  {
+    Bundle bundle = await AddBundleAsync();
+    Bundle other = await AddBundleAsync();
+    Sheet first = await AddSheetAsync(bundle, 1024);
+    await AddSheetAsync(bundle, 2048);
+    Sheet third = await AddSheetAsync(other, 1024);
+
+    IReadOnlyList<SheetDocumentKey> keys = await _repository.GetKeysAsync([first.Id, third.Id, third.Id, Identity.FromGuid(Guid.NewGuid())], TestContext.Current.CancellationToken);
+
+    Assert.Equal(2, keys.Count);
+    Assert.Equal(new HashSet<SheetDocumentKey> { new(bundle.Id, first.Id), new(other.Id, third.Id) }, keys.ToHashSet());
+  }
+
+  [Fact]
+  public async Task GetKeysAsync_NoSheets_ReturnsEmpty()
+  {
+    await AddSheetAsync(await AddBundleAsync(), 1024);
+
+    Assert.Empty(await _repository.GetKeysAsync([], TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
   public async Task GetTextSourcesInBundleAsync_SheetsWithEachSource_ReturnsThemInPositionOrderWithTheirSources()
   {
     Bundle bundle = await AddBundleAsync();

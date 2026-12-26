@@ -13,8 +13,7 @@ using Scrinium.Infrastructure.Search.OpenSearch;
 namespace Scrinium.Containers.Tests;
 
 // OpenSearchIndexInitializer and OpenSearchSearchService's writes on a real node: the
-// strict mapping, the file name analyzer, per-item bulk failures, and how far the cardinality bundle count is
-// off. Each test works on its own index (the class's name plus a suffix).
+// strict mapping, the file name analyzer, per-item bulk failures, and how exact the bundle counts are. Each test works on its own index (the class's name plus a suffix).
 public sealed class OpenSearchIndexTests
 {
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 20, 9, 0, 0, TimeSpan.Zero);
@@ -162,16 +161,17 @@ public sealed class OpenSearchIndexTests
     }
   }
 
-  // How far the cardinality count is off (SEARCH-12a). One sheet per bundle, written as raw bulk documents
-  // with only the fields the search reads, so loading 200,000 bundles stays quick.
+  // The total counts entries, exactly (SEARCH-24); a search within one page still counts bundles with cardinality, and this
+  // is how far that is off (SEARCH-12a). One sheet and one entry per bundle, written as raw bulk documents with only the
+  // fields the search reads, so loading 200,000 bundles stays quick.
   [ContainerFact]
-  public Task SearchSheetsAsync_1000Bundles_TotalIsAlmostExact() => AssertTotalAsync(1_000);
+  public Task SearchSheetsAsync_1000Bundles_TotalIsExactAndTheSheetCountAlmost() => AssertTotalAsync(1_000);
 
   [ContainerFact]
-  public Task SearchSheetsAsync_50000Bundles_TotalIsWithinTheCardinalityError() => AssertTotalAsync(50_000);
+  public Task SearchSheetsAsync_50000Bundles_TotalIsExactAndTheSheetCountWithinTheCardinalityError() => AssertTotalAsync(50_000);
 
   [ContainerFact]
-  public Task SearchSheetsAsync_200000Bundles_TotalIsWithinTheCardinalityError() => AssertTotalAsync(200_000);
+  public Task SearchSheetsAsync_200000Bundles_TotalIsExactAndTheSheetCountWithinTheCardinalityError() => AssertTotalAsync(200_000);
 
   private async Task AssertTotalAsync(int bundles)
   {
@@ -185,7 +185,11 @@ public sealed class OpenSearchIndexTests
       await LoadSheetsAsync(client, index, bundles, token, ct);
       OpenSearchSearchService service = TestSearchService.Create(client, index);
 
-      SheetSearchResult result = await service.SearchSheetsAsync(new SheetSearchRequest(string.Empty, 0, 10, SheetSearchFilters.None), [token], ct);
+      SheetSearchRequest request = new(string.Empty, 0, 10, SheetSearchFilters.None);
+      SheetSearchResult exact = await service.SearchSheetsAsync(request, [token], ct);
+      Assert.Equal((bundles, 10), (exact.Total, exact.Hits.Count));
+
+      SheetSearchResult result = await service.SearchSheetsAsync(request with { WithinOnePage = true }, [token], ct);
 
       double error = (result.Total - bundles) / (double)bundles;
       TestContext.Current.TestOutputHelper?.WriteLine(
@@ -216,15 +220,19 @@ public sealed class OpenSearchIndexTests
       {
         string bundleId = Guid.NewGuid().ToString();
         string sheetId = Guid.NewGuid().ToString();
-        body.Append(JsonSerializer.Serialize(new { index = new Dictionary<string, string> { ["_id"] = bundleId + "!" + sheetId, ["routing"] = bundleId } })).Append('\n');
-        body.Append(JsonSerializer.Serialize(new Dictionary<string, object>
+        foreach ((string id, string kind) in new[] { (bundleId + "!" + sheetId, OpenSearchFields.EntryKindSheet), (bundleId + "!bundle", OpenSearchFields.EntryKindBundle) })
         {
-          [OpenSearchFields.IdField] = bundleId + "!" + sheetId,
-          [OpenSearchFields.SheetIdField] = sheetId,
-          [OpenSearchFields.BundleIdField] = bundleId,
-          [OpenSearchFields.PositionField] = SheetPositions.First,
-          [OpenSearchFields.AccessTokensField] = new[] { token },
-        })).Append('\n');
+          body.Append(JsonSerializer.Serialize(new { index = new Dictionary<string, string> { ["_id"] = id, ["routing"] = bundleId } })).Append('\n');
+          body.Append(JsonSerializer.Serialize(new Dictionary<string, object>
+          {
+            [OpenSearchFields.IdField] = id,
+            [OpenSearchFields.EntryKindField] = kind,
+            [OpenSearchFields.SheetIdField] = sheetId,
+            [OpenSearchFields.BundleIdField] = bundleId,
+            [OpenSearchFields.PositionField] = SheetPositions.First,
+            [OpenSearchFields.AccessTokensField] = new[] { token },
+          })).Append('\n');
+        }
       }
 
       using (StringContent content = new(body.ToString(), Encoding.UTF8, "application/x-ndjson"))

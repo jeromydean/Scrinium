@@ -81,14 +81,14 @@ public sealed class MigrationTests
   }
 
   [ContainerFact]
-  public async Task MigrateAsync_EmptyDatabase_AddsTheNullableAnchorSheetColumnToBundles()
+  public async Task MigrateAsync_EmptyDatabase_BundlesHaveNoAnchorSheetColumn()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;
     PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
 
     object? count = await PostgresScalar.QueryAsync(database, ColumnSql, ct, new NpgsqlParameter("table", "Bundles"), new NpgsqlParameter("column", "AnchorSheetId"));
 
-    Assert.Equal(1L, count);
+    Assert.Equal(0L, count);
   }
 
   [ContainerFact]

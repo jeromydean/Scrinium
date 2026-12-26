@@ -14,7 +14,7 @@ namespace Scrinium.SearchBenchmark.Engines;
 /// OpenSearch under the benchmark (SEARCH-12b): the production mapping (<see cref="OpenSearchMapping"/>)
 /// plus the benchmark fields, one primary shard and no replicas, variant C only. A sheet's
 /// <c>bench_sheet_tokens</c> are also written to the production <c>access_tokens</c>, so each request is
-/// exactly <see cref="OpenSearchSearchService.BuildSearchBody"/>'s, without highlighting.
+/// the one production sent before SEARCH-24 (<see cref="PreviousRequests"/>), without highlighting.
 /// Writes route by bundle; documents without a bundle (containers, the meta document) by their own id.
 /// </summary>
 public sealed class OpenSearchBenchEngine : IBenchEngine
@@ -32,13 +32,15 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
   private readonly string _indexPath;
   private readonly TimeProvider _time;
   private readonly BenchProperties _properties;
+  private readonly IndexLayout _layout;
 
   /// <summary>Creates the engine.</summary>
   /// <param name="httpClient">A client whose base address is the node, ending in <c>/</c>.</param>
   /// <param name="indexName">The benchmark index.</param>
   /// <param name="time">The clock round trips are timed with.</param>
   /// <param name="properties">The generated properties, whose ids the filtered facets request selects.</param>
-  public OpenSearchBenchEngine(HttpClient httpClient, string indexName, TimeProvider time, BenchProperties properties)
+  /// <param name="layout">Which documents the index holds; decides its mapping.</param>
+  public OpenSearchBenchEngine(HttpClient httpClient, string indexName, TimeProvider time, BenchProperties properties, IndexLayout layout = IndexLayout.Acl)
   {
     ArgumentNullException.ThrowIfNull(httpClient);
     ArgumentException.ThrowIfNullOrWhiteSpace(indexName);
@@ -49,6 +51,7 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
     _indexPath = Uri.EscapeDataString(indexName);
     _time = time;
     _properties = properties;
+    _layout = layout;
   }
 
   public string Name => "OpenSearch";
@@ -61,13 +64,17 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
 
   /// <summary>
   /// The body that creates the benchmark index: the production settings and mapping with refresh off
-  /// while loading, plus the benchmark fields.
+  /// while loading, plus the benchmark fields. With <see cref="IndexLayout.BundleEntries"/> also the bundle text:
+  /// analyzed like page text, <see cref="BundleRequests.PageGap"/> positions between two pages, and left out of <c>_source</c>.
   /// </summary>
-  public static JsonObject BuildCreateIndexBody()
+  public static JsonObject BuildCreateIndexBody(IndexLayout layout = IndexLayout.Acl)
   {
     JsonObject body = OpenSearchMapping.BuildCreateIndexBody(shards: 1, replicas: 0, refreshInterval: "-1");
     JsonObject properties = body["mappings"]!["properties"]!.AsObject(); // Always set by BuildCreateIndexBody.
-    // The world's bundle, container and meta documents; production indexes sheets only.
+    // The world's bundle, container and meta documents. The benchmark's own kinds and bundle entries came before
+    // production's (SEARCH-24), so it keeps its own fields for them, and the anchor flag production dropped.
+    body["mappings"]!.AsObject().Remove("_source");
+    properties[BenchFields.BundleAnchor] = new JsonObject { ["type"] = "boolean" };
     properties[BenchFields.DocType] = new JsonObject { ["type"] = "keyword" };
     properties[BenchFields.CreatedAt] = new JsonObject { ["type"] = "date" };
     properties[BenchFields.BundleAccessTokens] = new JsonObject { ["type"] = "keyword" };
@@ -77,6 +84,17 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
     properties[BenchFields.SheetTokens] = new JsonObject { ["type"] = "keyword" };
     properties[BenchFields.ContainerTokens] = new JsonObject { ["type"] = "keyword" };
     properties[BenchFields.Meta] = new JsonObject { ["type"] = "keyword", ["index"] = false, ["doc_values"] = false };
+    if (layout == IndexLayout.BundleEntries)
+    {
+      properties[BenchFields.BundleText] = new JsonObject
+      {
+        ["type"] = "text",
+        ["analyzer"] = OpenSearchMapping.PageTextAnalyzer,
+        ["position_increment_gap"] = BundleRequests.PageGap,
+      };
+      body["mappings"]!["_source"] = new JsonObject { ["excludes"] = new JsonArray(BenchFields.BundleText) }; // Set above.
+    }
+
     return body;
   }
 
@@ -127,8 +145,7 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
     }
 
     int matchingPages = shape.HasMatchingPages() ? RequestShapes.MatchingPagesPerHit : 0;
-    JsonObject body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest(userQuery ?? string.Empty, 0, rows, SheetSearchFilters.None, MatchingPages: matchingPages), tokens)
-      ?? throw new ArgumentException("A generated user has no tokens.", nameof(tokens));
+    JsonObject body = PreviousRequests.BuildSearch(new SheetSearchRequest(userQuery ?? string.Empty, 0, rows, SheetSearchFilters.None, MatchingPages: matchingPages), tokens);
     body.Remove("highlight");
     switch (shape)
     {
@@ -149,7 +166,7 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
     return body;
   }
 
-  /// <summary>The production facets request (POC-6) of a facet kind, built by <see cref="OpenSearchFacetsQuery.Build"/>.</summary>
+  /// <summary>The facets request (POC-6) of a facet kind, sent as <see cref="PreviousRequests.BuildFacets"/> builds it.</summary>
   public static SheetFacetRequest FacetRequest(QueryKind kind, BenchProperties properties)
   {
     ArgumentNullException.ThrowIfNull(properties);
@@ -180,8 +197,7 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
   /// <summary>The facets body of a facet kind for <paramref name="tokens"/>.</summary>
   /// <exception cref="ArgumentException">There are no usable tokens, or the kind isn't a facet kind.</exception>
   public static JsonObject BuildFacetsBody(QueryKind kind, IReadOnlyList<string> tokens, BenchProperties properties) =>
-    OpenSearchFacetsQuery.Build(FacetRequest(kind, properties), tokens)
-      ?? throw new ArgumentException("A generated user has no tokens.", nameof(tokens));
+    PreviousRequests.BuildFacets(FacetRequest(kind, properties), tokens);
 
   /// <summary>
   /// Reads a facets response: <c>took</c>, and as the count the sum of the document type counts ("No type"
@@ -190,7 +206,7 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
   public static SelectResult ParseFacets(string body, double roundTripMs)
   {
     ArgumentNullException.ThrowIfNull(body);
-    SheetFacetResult result = OpenSearchFacetsQuery.Parse(body, HistogramInterval.Day);
+    SheetFacetResult result = PreviousRequests.ParseFacets(body, HistogramInterval.Day);
     return new SelectResult((int)result.TookMs, result.DocumentTypes.Sum(c => c.Count), roundTripMs, []);
   }
 
@@ -217,16 +233,21 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
     }
   }
 
-  public async Task IndexAsync(IReadOnlyCollection<Dictionary<string, object>> documents, CancellationToken ct)
+  public Task IndexAsync(IReadOnlyCollection<Dictionary<string, object>> documents, CancellationToken ct) => IndexTimedAsync(documents, ct);
+
+  /// <summary>Indexes documents like <see cref="IndexAsync"/> and returns OpenSearch's own time (<c>took</c>), in milliseconds.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="documents"/> is null.</exception>
+  public async Task<long> IndexTimedAsync(IReadOnlyCollection<Dictionary<string, object>> documents, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(documents);
     if (documents.Count == 0)
     {
-      return;
+      return 0;
     }
 
     string body = await SendAsync(HttpMethod.Post, _indexPath + "/_bulk", BuildBulkBody(documents), "application/x-ndjson", ct);
     OpenSearchBulk.ThrowIfAnyItemFailed(body);
+    return JsonNode.Parse(body)?["took"]?.GetValue<long>() ?? 0;
   }
 
   public Task CommitAsync(CancellationToken ct) => SendAsync(HttpMethod.Post, _indexPath + "/_refresh", null, null, ct);
@@ -243,7 +264,7 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
       }
     }
 
-    await SendAsync(HttpMethod.Put, _indexPath, BuildCreateIndexBody().ToJsonString(), "application/json", ct);
+    await SendAsync(HttpMethod.Put, _indexPath, BuildCreateIndexBody(_layout).ToJsonString(), "application/json", ct);
   }
 
   public Task FinishLoadAsync(CancellationToken ct)
@@ -266,6 +287,43 @@ public sealed class OpenSearchBenchEngine : IBenchEngine
     string body = await SendAsync(HttpMethod.Post, _indexPath + "/_search", request, "application/json", ct);
     double roundTrip = _time.GetElapsedTime(started).TotalMilliseconds;
     return facets ? ParseFacets(body, roundTrip) : ParseSearch(body, roundTrip, readBundleIds);
+  }
+
+  /// <summary>Sends one <c>_search</c> body and returns the answer's text and the round trip in milliseconds.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="body"/> is null.</exception>
+  public async Task<(string Json, double RoundTripMs)> SendSearchAsync(JsonObject body, CancellationToken ct)
+  {
+    ArgumentNullException.ThrowIfNull(body);
+    string request = body.ToJsonString();
+    long started = _time.GetTimestamp();
+    string json = await SendAsync(HttpMethod.Post, _indexPath + "/_search", request, "application/json", ct);
+    return (json, _time.GetElapsedTime(started).TotalMilliseconds);
+  }
+
+  /// <summary>Flushes, then waits until no merge runs, so the size on disk and the searches after it are settled.</summary>
+  public async Task SettleAsync(CancellationToken ct)
+  {
+    await SendAsync(HttpMethod.Post, _indexPath + "/_flush", null, null, ct);
+    while (true)
+    {
+      string stats = await SendAsync(HttpMethod.Get, _indexPath + "/_stats/merge", null, null, ct);
+      if ((JsonNode.Parse(stats)?["_all"]?["primaries"]?["merges"]?["current"]?.GetValue<long>() ?? 0) == 0)
+      {
+        // Merged-away segments stay on disk, and in the size, until a refresh and a flush let go of them.
+        await CommitAsync(ct);
+        await SendAsync(HttpMethod.Post, _indexPath + "/_flush", null, null, ct);
+        return;
+      }
+
+      await Task.Delay(TimeSpan.FromSeconds(1), _time, ct);
+    }
+  }
+
+  /// <summary>Merges the index into one segment, which drops everything only kept until a merge, then settles.</summary>
+  public async Task MergeToOneSegmentAsync(CancellationToken ct)
+  {
+    await SendAsync(HttpMethod.Post, BenchUrls.Build(_indexPath + "/_forcemerge", BenchUrls.Param("max_num_segments", "1")), null, null, ct);
+    await SettleAsync(ct);
   }
 
   public Task ClearCachesAsync(CancellationToken ct) => SendAsync(HttpMethod.Post, _indexPath + "/_cache/clear", null, null, ct);

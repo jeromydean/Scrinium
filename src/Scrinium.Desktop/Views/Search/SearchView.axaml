@@ -1,7 +1,7 @@
 <!-- UI-17: the search area, as in design/ui-revamp/02-search-*.png: the results
      header (count, sort, filter chips) and result rows in the middle, and the preview of the
      selected result on the right. Its data context is the main window's view model. UI-18: the header
-     shows the matching pages and the search time, and each row its matching pages as links. UI-28: the
+     shows the search time, and each row its matching pages as links. UI-28: the
      table and grid views, save search and export are planned parts. UI-26 (POC-5): a check box on each row
      (Shift+click a range, Space toggles the focused row) and the selection bar with bulk Tag and Set type.
      UI-19: narrower than 640 px (beside a document), the preview stays closed. UI-44: the filters are an
@@ -99,7 +99,7 @@
       </Style>
     </ContainerQuery>
     <ContainerQuery Name="ResultsHeader" Query="max-width:480">
-      <Style Selector="TextBlock#MatchingPagesText">
+      <Style Selector="TextBlock#SearchTimeText">
         <Setter Property="IsVisible" Value="False" />
       </Style>
     </ContainerQuery>
@@ -135,10 +135,10 @@
                            Text="{Binding Search.ResultLimitHint}"
                            IsVisible="{Binding Search.ResultLimitHint, Converter={x:Static ObjectConverters.IsNotNull}}"
                            VerticalAlignment="Center" />
-                <TextBlock x:Name="MatchingPagesText"
+                <TextBlock x:Name="SearchTimeText"
                            Classes="small muted"
-                           Text="{Binding Search.MatchingPagesSummary}"
-                           IsVisible="{Binding Search.MatchingPagesSummary, Converter={x:Static ObjectConverters.IsNotNull}}"
+                           Text="{Binding Search.SearchTimeText}"
+                           IsVisible="{Binding Search.SearchTimeText, Converter={x:Static ObjectConverters.IsNotNull}}"
                            VerticalAlignment="Center" />
               </WrapPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">

@@ -33,13 +33,20 @@ public sealed record BenchmarkOptions(
   /// <summary>The report's title (<c>--title</c>), or <c>null</c> for the engine's default.</summary>
   public string? Title { get; init; }
 
+  /// <summary>What to compare (<c>--suite</c>).</summary>
+  public BenchmarkSuite Suite { get; init; } = BenchmarkSuite.Acl;
+
+  /// <summary>The share of bundles with a planted word pair in the bundles suite when <c>--planted-share</c> isn't given.</summary>
+  public const double DefaultPlantedShare = 0.2;
+
   /// <summary>The usage text printed for bad arguments.</summary>
   public const string Usage =
     "Usage: Scrinium.SearchBenchmark --phase generate|run|all [--opensearch-url <url>]\n"
-    + "         [--index <index name>] [--report <path>] [--title <text>]\n"
+    + "         [--index <index name>] [--report <path>] [--title <text>] [--suite acl|bundles]\n"
     + "  data:  [--sheets N] [--seed N] [--mean-bundle-size X] [--max-bundle-size N] [--containers N] [--users N]\n"
     + "         [--departments N] [--roles N] [--wide-roles N] [--override-share X] [--words-per-page N] [--vocabulary N]\n"
     + "         [--document-types N] [--tags N] [--uploaders N]\n"
+    + "         [--long-bundle-share X] [--planted-share X]\n"
     + "  run:   [--requests N] [--repeats N] [--warmup N] [--load-seconds N] [--load-clients N] [--variants C]\n"
     + "  load:  [--parallelism N] [--batch-sheets N]\n"
     + "Only variant C (tokens on every sheet, what production does) runs. docker/search-benchmark.ps1 starts the container and passes these.";
@@ -63,6 +70,8 @@ public sealed record BenchmarkOptions(
     Uri openSearchUrl = DefaultOpenSearchUrl;
     string? title = null;
     bool variantsGiven = false;
+    BenchmarkSuite suite = BenchmarkSuite.Acl;
+    double? plantedShare = null;
 
     for (int i = 0; i < args.Count; i++)
     {
@@ -91,6 +100,20 @@ public sealed record BenchmarkOptions(
           break;
         case "--opensearch-url":
           openSearchUrl = ParseUrl(name, value);
+          break;
+        case "--suite":
+          suite = value.ToLowerInvariant() switch
+          {
+            "acl" => BenchmarkSuite.Acl,
+            "bundles" => BenchmarkSuite.Bundles,
+            _ => throw new ArgumentException($"--suite must be acl or bundles, not '{value}'."),
+          };
+          break;
+        case "--long-bundle-share":
+          shape = shape with { LongBundleShare = Double(name, value) };
+          break;
+        case "--planted-share":
+          plantedShare = Double(name, value);
           break;
         case "--title":
           title = value;
@@ -198,10 +221,12 @@ public sealed record BenchmarkOptions(
       throw new ArgumentException("--variants: only variant C runs on OpenSearch.");
     }
 
+    shape = shape with { PlantedShare = plantedShare ?? (suite == BenchmarkSuite.Bundles ? DefaultPlantedShare : 0) };
     shape.Validate();
     return new BenchmarkOptions(chosen, openSearchUrl, index, report, shape, settings, parallelism, batchSheets)
     {
       Title = title,
+      Suite = suite,
     };
   }
 

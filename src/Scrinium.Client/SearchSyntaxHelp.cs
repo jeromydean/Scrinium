@@ -11,15 +11,16 @@ public static class SearchSyntaxHelp
 
   /// <summary>The line under the entries: where words match, and the operator rule.</summary>
   public const string Note =
-    "Searches page text, file name, title, author, subject and keywords. A number alone also finds that document number. Operators are uppercase.";
+    "Searches page text, file name, title, author, subject and keywords. Words may be on different pages; a phrase must be on one page. "
+    + "Leaving out a word leaves out every document that has it on any page. A number alone also finds that document number. Operators are uppercase.";
 
   /// <summary>Every entry, in the order the help shows them.</summary>
   public static IReadOnlyList<SearchSyntaxEntry> Entries { get; } =
   [
-    new("All words must match", "harbor street"),
+    new("All words, on any page", "harbor street"),
     new("Either word", "lease OR rental"),
     new("Leave out a word", "-draft  or  NOT draft"),
-    new("Exact phrase", "\"harbor street\""),
+    new("Exact phrase, on one page", "\"harbor street\""),
     new("Starts with", "harb*"),
     new("Group", "(lease OR rental) -draft"),
   ];

@@ -21,7 +21,7 @@ public sealed class DocumentTabsCheck : ILiveCheck
 {
   public string Name => "document-tabs";
 
-  public string Description => "matching pages on the row and the header, a page click opens it with find, Enter and F3 move between matches, strip marks, rail badge";
+  public string Description => "matching pages on the row, only the search time in the header, a page click opens it with find, Enter and F3 move between matches, strip marks, rail badge";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -50,9 +50,9 @@ public sealed class DocumentTabsCheck : ILiveCheck
     LiveSession.Expect(item.BundleId == upload.BundleId, "The result is the upload's bundle.");
     LiveSession.Expect(item.MatchingPages.Select(p => p.PageNumber).SequenceEqual(LiveUpload.FindWordPages), $"The row's matching pages are 1 and 3 (got {string.Join(", ", item.MatchingPages.Select(p => p.PageNumber))}).");
     LiveSession.Expect(item.MatchingPagesText == "Matches on pages 1 and 3", $"The row reads 'Matches on pages 1 and 3' (got '{item.MatchingPagesText}').");
-    string header = session.Find<TextBlock>("MatchingPagesText").Text ?? string.Empty;
+    string header = session.Find<TextBlock>("SearchTimeText").Text ?? string.Empty;
     session.Note("Header: " + header);
-    LiveSession.Expect(header.StartsWith("2 matching pages · ", StringComparison.Ordinal) && header.EndsWith(" s", StringComparison.Ordinal), $"The header reads '2 matching pages · … s' (got '{header}').");
+    LiveSession.Expect(header.Length > 2 && char.IsAsciiDigit(header[0]) && header.EndsWith(" s", StringComparison.Ordinal), $"The header shows only the search time, '0.21 s' (got '{header}').");
 
     Dispatcher.UIThread.RunJobs();
     Control links = session.Find<Control>("ResultMatchingPages");

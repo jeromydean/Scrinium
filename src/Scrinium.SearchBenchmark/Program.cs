@@ -41,6 +41,12 @@ internal static class Program
         BenchWorld world = WorldGenerator.Generate(options.Shape);
         await output.WriteLineAsync($"{world.Bundles.Count:N0} bundles, {world.OverriddenBundleCount:N0} with their own tokens, {world.Containers.Count} containers, {world.Users.Count:N0} users");
 
+        if (options.Suite == BenchmarkSuite.Bundles)
+        {
+          await new BundleSuite(openSearch, world, options, time, output).RunAsync(CancellationToken.None);
+          return BenchmarkExitCodes.Done;
+        }
+
         OpenSearchBenchEngine engine = new(openSearch, options.Index, time, new BenchProperties(world.Shape));
         BenchDocuments documents = new(world);
         IndexLoader loader = new(engine, documents, time, output);
@@ -110,7 +116,7 @@ internal static class Program
     }
 
     IndexStatus status = await client.StatusAsync(CancellationToken.None) ?? throw new InvalidOperationException("The index vanished.");
-    long expected = world.TotalSheets + world.Bundles.Count + world.Containers.Count + 1;
+    long expected = IndexLoader.DocumentCount(world, IndexLayout.Acl) + 1;
     if (status.NumDocs != expected)
     {
       throw new InvalidOperationException($"The index holds {status.NumDocs:N0} documents, expected {expected:N0}. Generate again.");

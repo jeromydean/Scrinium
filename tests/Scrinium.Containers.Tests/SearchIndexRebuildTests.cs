@@ -76,6 +76,8 @@ public sealed class SearchIndexRebuildTests
       Assert.False(await harness.Admin.IndexExistsAsync(oldIndex!, Ct)); // The initializer created it, so it is not null.
       SheetSearchResult found = await SearchUntilAsync(harness.Search, _changedWord, 1);
       Assert.Equal(changed.Sheets[0].Id, Assert.Single(found.Hits).SheetId);
+      // The changed word is on the first page, the other on the second: the new index has the bundle's whole entry.
+      Assert.Equal(changed.Bundle.Id, Assert.Single((await SearchUntilAsync(harness.Search, _changedWord + " " + _word, 1)).Hits).BundleId);
       SearchIndexStats? stats = await harness.Cluster.GetIndexStatsAsync(harness.Alias, Ct);
       Assert.Equal((6L, 3L), (stats?.Sheets, stats?.Bundles));
       SearchIndexSettings? settings = await harness.Admin.GetSettingsAsync(live, Ct);
@@ -260,7 +262,7 @@ public sealed class SearchIndexRebuildTests
       Dictionary<Identity, Bundle> bundles = (await new BundleRepository(context).GetByIdsAsync([bundle.Bundle.Id], Ct)).ToDictionary(b => b.Id);
       SheetIndexEntries built = await new SheetIndexEntryBuilder(new SourceFileRepository(context), new SheetRepository(context)).BuildAsync([.. sheets], bundles, Ct);
       Assert.Empty(built.Problems);
-      await harness.Search.UpdateAsync(new SearchIndexBatch([.. built.Entries.Values], [], []), targets, Ct);
+      await harness.Search.UpdateAsync(TestBatches.Of(built.Entries.Values), targets, Ct);
     }
   }
 

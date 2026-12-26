@@ -1,14 +1,31 @@
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
 /// <summary>
-/// The field names of the sheet documents in the OpenSearch index. Every document is a sheet: there is
-/// no bundle document (SEARCH-14), and each sheet carries what search needs from its bundle (its id,
-/// document number and access tokens).
+/// The field names of the OpenSearch index. It holds two kinds of documents, told apart by
+/// <see cref="EntryKindField"/> (SEARCH-24): one per sheet, which carries what search needs from its bundle (its id,
+/// document number and access tokens), and one entry per bundle, which holds the bundle's fields, every distinct value
+/// of its sheets' and files' fields, and all its page texts (<see cref="BundleTextField"/>).
 /// </summary>
 public static class OpenSearchFields
 {
-  /// <summary>The document id, <c>bundleId!sheetId</c> (see <see cref="OpenSearchDocumentIds"/>).</summary>
+  /// <summary>The document id, <c>bundleId!sheetId</c> or <c>bundleId!bundle</c> (see <see cref="OpenSearchDocumentIds"/>).</summary>
   public const string IdField = "id";
+
+  /// <summary>What a document stands for: <see cref="EntryKindSheet"/> or <see cref="EntryKindBundle"/>. Every request must filter on it.</summary>
+  public const string EntryKindField = "entry_kind";
+
+  /// <summary><see cref="EntryKindField"/> value of a sheet's document.</summary>
+  public const string EntryKindSheet = "sheet";
+
+  /// <summary><see cref="EntryKindField"/> value of a bundle's entry.</summary>
+  public const string EntryKindBundle = "bundle";
+
+  /// <summary>
+  /// The texts of all pages of a bundle, one value per page in page order, on the bundle's entry only; analyzed like
+  /// <see cref="PageTextField"/>. Pages are <see cref="OpenSearchMapping.PageGap"/> positions apart, so a phrase never
+  /// matches across a page break. Left out of the stored <c>_source</c>: snippets come from the sheets.
+  /// </summary>
+  public const string BundleTextField = "bundle_text";
 
   /// <summary>The bundle's document number, copied onto every sheet of the bundle.</summary>
   public const string DocNumberField = "doc_number";
@@ -36,12 +53,6 @@ public static class OpenSearchFields
 
   /// <summary>The bundle's document type id (POC-5); names are resolved by the API, so a rename re-indexes nothing.</summary>
   public const string DocumentTypeField = "document_type";
-
-  /// <summary>
-  /// <c>true</c> on the bundle's anchor sheet only (POC-6, <see cref="Core.Models.Bundle.AnchorSheetId"/>), left out on
-  /// every other sheet. Facets of bundle-level fields count anchor sheets with a plain document count.
-  /// </summary>
-  public const string BundleAnchorField = "bundle_anchor";
 
   /// <summary>The bundle's tag ids (POC-5, several values).</summary>
   public const string TagsField = "tags";

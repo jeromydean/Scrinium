@@ -67,6 +67,27 @@ public sealed class LiveUploadTests
   }
 
   [Fact]
+  public void PageLinesWithSplitWords_RunId_PutsEachWordOnItsOwnPageAndTheRunIdOnEveryPage()
+  {
+    (string first, string second) = LiveUpload.SplitWordsFor(RunId);
+
+    IReadOnlyList<IReadOnlyList<string>> pages = LiveUpload.PageLinesWithSplitWords(RunId);
+
+    Assert.Equal(LiveUpload.PageCount, pages.Count);
+    Assert.Equal([false, true, false], pages.Select(lines => lines.Any(line => line.Contains(first, StringComparison.Ordinal))));
+    Assert.Equal([false, false, true], pages.Select(lines => lines.Any(line => line.Contains(second, StringComparison.Ordinal))));
+    Assert.Equal([2, 3], LiveUpload.SplitWordPages);
+    Assert.All(pages, lines => Assert.Contains(lines, line => line.Contains(RunId, StringComparison.Ordinal)));
+    Assert.DoesNotContain(first, LiveUpload.FileNameFor(RunId), StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void SyntheticPdfWithSplitWords_RunId_IsAPdf()
+  {
+    Assert.Equal("%PDF", Encoding.ASCII.GetString(LiveUpload.SyntheticPdfWithSplitWords(RunId), 0, 4));
+  }
+
+  [Fact]
   public void SyntheticPdfWithFindWord_RunId_IsAPdf()
   {
     byte[] pdf = LiveUpload.SyntheticPdfWithFindWord(RunId);

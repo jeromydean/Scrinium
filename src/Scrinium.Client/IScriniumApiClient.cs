@@ -22,7 +22,7 @@ public interface IScriniumApiClient
   Task<SearchPage> SearchAsync(string query, SearchFilters filters, SearchSort sort, int offset, int limit, CancellationToken ct = default);
 
   /// <summary>
-  /// Returns the pages of one document that match the query (find in the document, UI-18): a search filtered to the
+  /// Returns the pages of one document that match the query, each with every word (find in the document, UI-18): a search filtered to the
   /// document's number that asks for up to <see cref="FindMatchingPagesLimit"/> matching pages. The one hit's
   /// <see cref="SearchHit.MatchingPages"/> lists them in page order; no hit means nothing matched.
   /// </summary>

@@ -5,10 +5,10 @@ using Scrinium.Core.ValueObjects;
 namespace Scrinium.Core.Interfaces;
 
 /// <summary>
-/// Identity-aware search projection. Each bundle has one bundle document holding its document number
-/// and ACL tokens; each sheet has a document with its own fields, its bundle's id and document number,
-/// and its source file's name and metadata. Searches join each sheet to its bundle document, keep only
-/// sheets whose bundle grants one of the caller's tokens, and return one hit per bundle.
+/// Identity-aware search projection. Each sheet has a document with its own fields, its file's and its bundle's, and each
+/// bundle an entry with the fields and page texts of all its sheets (SEARCH-24). Both carry the bundle's ACL tokens, and every
+/// search keeps only documents that grant one of the caller's tokens. Searches and facets run on the entries, so words may be on
+/// different pages, and return one hit per bundle.
 /// </summary>
 public interface ISearchService
 {
@@ -51,8 +51,8 @@ public interface ISearchService
   Task<SheetFacetResult> GetFacetsAsync(SheetFacetRequest request, IEnumerable<string> tokens, CancellationToken ct = default);
 
   /// <summary>
-  /// Writes one batch to the index: indexes its sheets and bundles and deletes its sheet and bundle
-  /// documents. The changes become searchable within about a second, without an explicit commit. Sends
+  /// Writes one batch to the index: indexes its sheets and bundle entries and deletes its sheet documents and bundle
+  /// entries. The changes become searchable within about a second, without an explicit commit. Sends
   /// nothing when the batch is empty.
   /// </summary>
   /// <param name="batch">The batch; no document may be both indexed and deleted.</param>

@@ -162,6 +162,9 @@ public sealed class ScriniumApiClient : IScriniumApiClient
       new("offset", "0"),
       new("limit", "1"),
       new("pages", IScriniumApiClient.FindMatchingPagesLimit.ToString(CultureInfo.InvariantCulture)),
+
+      // Find steps through the pages that have every word, not those with any.
+      new("scope", "page"),
     ];
     AddFilterParameters(parameters, new SearchFilters { DocumentNumbers = [documentNumber] });
     return await SendSearchAsync(parameters, ct);

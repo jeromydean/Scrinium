@@ -56,6 +56,16 @@ public class OpenSearchMainQueryTests
   }
 
   [Fact]
+  public void Build_BundleText_SearchesItInPlaceOfThePageTextAndKeepsTheOtherFields()
+  {
+    JsonNode? fields = OpenSearchMainQuery.Build("acme", OpenSearchFields.BundleTextField)["simple_query_string"]?["fields"];
+
+    Assert.Equal(
+      OpenSearchMainQuery.SearchFields.Select(f => f == OpenSearchFields.PageTextField ? OpenSearchFields.BundleTextField : f),
+      fields?.AsArray().Select(f => f?.GetValue<string>()));
+  }
+
+  [Fact]
   public void SearchFields_Title_ComesFirstBoostedAbovePageText()
   {
     Assert.Equal("title^3", OpenSearchMainQuery.SearchFields[0]);

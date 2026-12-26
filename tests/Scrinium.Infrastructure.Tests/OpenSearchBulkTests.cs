@@ -30,6 +30,36 @@ public class OpenSearchBulkTests
   }
 
   [Fact]
+  public void BuildBody_BundleEntry_IsIndexedUnderItsOwnIdAfterTheSheetRoutedByTheBundle()
+  {
+    (Bundle bundle, SheetIndexEntry sheet) = CreateBundle();
+
+    string[] lines = Lines(OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [], []) { Bundles = BundleIndexEntry.FromSheets([sheet]) }));
+
+    Assert.Equal(4, lines.Length);
+    AssertAction(lines[2], "index", bundle.Id.Value + "!bundle", bundle.Id.Value.ToString());
+    Assert.Contains("\"entry_kind\":\"bundle\"", lines[3], StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void BuildBody_BundleEntryDelete_DeletesItByItsId()
+  {
+    Identity bundle = Identity.FromGuid(Guid.NewGuid());
+
+    string[] lines = Lines(OpenSearchBulk.BuildBody(SearchIndexBatch.Empty with { BundleEntryDeletes = [bundle, bundle] }));
+
+    AssertAction(Assert.Single(lines), "delete", bundle.Value + "!bundle", bundle.Value.ToString());
+  }
+
+  [Fact]
+  public void BuildBody_BundleEntryIndexedAndDeleted_ThrowsArgumentException()
+  {
+    (Bundle bundle, SheetIndexEntry sheet) = CreateBundle();
+
+    Assert.Throws<ArgumentException>(() => OpenSearchBulk.BuildBody(SearchIndexBatch.Empty with { Bundles = BundleIndexEntry.FromSheets([sheet]), BundleEntryDeletes = [bundle.Id] }));
+  }
+
+  [Fact]
   public void BuildBody_Deletes_RouteEachByTheBundleItWasFiledUnderAndDropDuplicatesButLeaveBundleDeletesOut()
   {
     Identity bundle = Identity.FromGuid(Guid.NewGuid());

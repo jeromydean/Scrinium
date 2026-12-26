@@ -10,7 +10,7 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// (<see cref="OpenSearchDocumentIds.ForSheet(Core.ValueObjects.Identity, Core.ValueObjects.Identity)"/>): the
 /// sheet's own fields, its page text and where it came from, its barcodes' values, its bundle's id, document number and read
 /// tokens (<see cref="OpenSearchFields.AccessTokensField"/>, which the access filter matches), its upload
-/// facts, its bundle's title, type, tags and page count, whether it is the bundle's anchor sheet, its original file's name, type, size and metadata,
+/// facts, its bundle's title, type, tags and page count, its original file's name, type, size and metadata,
 /// and the values the sorts use (<c>sort_title</c>, <c>sort_author</c>, <c>file_type</c>, UI-30). Fields
 /// without a value are left out.
 /// </summary>
@@ -37,6 +37,7 @@ public static class OpenSearchSheetDocument
     Dictionary<string, object> document = new()
     {
       { OpenSearchFields.IdField, OpenSearchDocumentIds.ForSheet(sheet.BundleId, sheet.Id) },
+      { OpenSearchFields.EntryKindField, OpenSearchFields.EntryKindSheet },
       { OpenSearchFields.SheetIdField, sheet.Id.Value.ToString() },
       { OpenSearchFields.BundleIdField, sheet.BundleId.Value.ToString() },
       { OpenSearchFields.PositionField, sheet.Position },
@@ -88,12 +89,6 @@ public static class OpenSearchSheetDocument
     if (entry.TagIds is { Count: > 0 } tagIds)
     {
       document.Add(OpenSearchFields.TagsField, tagIds.Select(t => t.Value.ToString()).ToArray());
-    }
-
-    // One sheet per bundle carries the flag (POC-6); the others leave it out.
-    if (entry.IsBundleAnchor)
-    {
-      document.Add(OpenSearchFields.BundleAnchorField, true);
     }
 
     if (entry.PageCount is int pageCount)

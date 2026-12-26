@@ -16,30 +16,26 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The index holds only sheet documents (<see cref="OpenSearchSheetDocument"/>), written with
-/// <c>routing=bundleId</c> so a bundle's sheets share a shard. Access is a <c>terms</c> filter on each
-/// sheet's own <c>access_tokens</c> (D8): a sheet keeps the tokens it was indexed with until it is
-/// indexed again, so an ACL change must re-index the bundle's sheets (a <c>BundleIndexed</c> message).
+/// The index holds one document per sheet (<see cref="OpenSearchSheetDocument"/>) and one entry per bundle
+/// (<see cref="OpenSearchBundleDocument"/>, SEARCH-24), written with <c>routing=bundleId</c>. Access is a <c>terms</c> filter on
+/// each document's own <c>access_tokens</c> (D8): a document keeps the tokens it was indexed with until it is
+/// indexed again, so an ACL change must re-index the bundle (a <c>BundleIndexed</c> message). Every request filters on both the
+/// tokens and the kind of document.
 /// </para>
 /// <para>
-/// One hit per bundle comes from <c>collapse</c> on <c>bundle_id</c>, which keeps each bundle's first
-/// sheet in the sort (<see cref="BuildSort"/>). For relevance that is <c>_score desc, bundle_id asc,
-/// position asc</c>: its best match, the lowest position on a tie. Collapse doesn't change the hit count, so <see cref="SheetSearchResult.Total"/> is a
-/// <c>cardinality</c> aggregation on <c>bundle_id</c>: exact up to about
-/// <see cref="CardinalityPrecisionThreshold"/> bundles, approximate above (decided acceptable).
+/// A search is two requests (<see cref="OpenSearchBundleQuery"/>): one on the entries for the bundles, their order and the exact
+/// total, and, when there are words to find, one on the sheets of the bundles it returned for their best page, snippet and
+/// matching pages. Facets (<see cref="OpenSearchFacetsQuery"/>) count entries.
 /// </para>
 /// <para>
-/// Each bundle's matching sheets (SEARCH-17) come from the collapse's <c>inner_hits</c>
-/// (<see cref="MatchingPagesInnerHits"/>), lowest position first; their <c>hits.total</c> is the bundle's
-/// number of matching sheets. The number of matching sheets across bundles (SEARCH-22) is
-/// <c>track_total_hits</c>, which counts sheets, not bundles. It counts exactly: at 1M sheets that cost
-/// nothing measurable, because the collapse already visits every matching sheet
-/// (<c>docs/benchmarks/search-benchmark.md</c>).
+/// Finding inside a document (<see cref="SheetSearchRequest.WithinOnePage"/>) and "similar" search the sheets alone, where
+/// <c>collapse</c> on <c>bundle_id</c> keeps each bundle's best one and its <c>inner_hits</c>
+/// (<see cref="MatchingPagesInnerHits"/>) list the matching sheets, lowest position first (SEARCH-17).
 /// </para>
 /// </remarks>
 public sealed class OpenSearchSearchService : ISearchService
 {
-  /// <summary>The <c>precision_threshold</c> of the bundle count, OpenSearch's maximum.</summary>
+  /// <summary>The <c>precision_threshold</c> of <see cref="BuildSheetSearchBody"/>'s bundle count, OpenSearch's maximum.</summary>
   public const int CardinalityPrecisionThreshold = 40_000;
 
   /// <summary>How many characters a snippet holds, roughly (the highlight's <c>fragment_size</c>).</summary>
@@ -111,14 +107,43 @@ public sealed class OpenSearchSearchService : ISearchService
     ArgumentOutOfRangeException.ThrowIfLessThan(request.Limit, 1);
     ArgumentOutOfRangeException.ThrowIfNegative(request.MatchingPages);
 
-    JsonObject? body = BuildSearchBody(request, tokens);
+    IReadOnlyList<string> callerTokens = tokens.ToList();
+    SearchQueryTerms terms = SearchQueryTerms.Parse(request.Query);
+    JsonObject? body = request.WithinOnePage
+      ? BuildSheetSearchBody(request, callerTokens)
+      : OpenSearchBundleQuery.BuildEntriesBody(request, terms, callerTokens);
     if (body is null)
     {
       // Fail closed: a caller without tokens can see nothing.
       return SheetSearchResult.Empty;
     }
 
-    return await MeasureAsync(SearchCallKind.Search, body, ParseSearchResponse, r => r.TookMs, ct);
+    return request.WithinOnePage
+      ? await MeasureAsync(SearchCallKind.Search, body, ParseSearchResponse, r => r.TookMs, ct)
+      : await MeasureAsync(SearchCallKind.Search, () => SearchBundlesAsync(request, terms, body, callerTokens, ct), r => r.TookMs, ct);
+  }
+
+  // The entries, then the pages of the bundles found (when there are words to find on them).
+  private async Task<(SheetSearchResult Result, TimeSpan Elapsed)> SearchBundlesAsync(
+    SheetSearchRequest request,
+    SearchQueryTerms terms,
+    JsonObject entriesBody,
+    IReadOnlyList<string> tokens,
+    CancellationToken ct)
+  {
+    (string json, TimeSpan elapsed) = await SendSearchAsync(entriesBody, ct);
+    SheetSearchResult entries = ParseEntriesResponse(json, oldestUpload: request.Sort == SearchSort.UploadedOldest);
+    if (entries.Hits.Count == 0
+      || terms.PageText is null
+      || OpenSearchBundleQuery.BuildPagesBody(terms.PageText, entries.Hits.Select(h => h.BundleId.Value.ToString("D")).ToList(), request.MatchingPages, tokens) is not JsonObject pagesBody)
+    {
+      return (OpenSearchBundleQuery.Merge(request, terms, entries, []), elapsed);
+    }
+
+    (string pagesJson, TimeSpan pagesElapsed) = await SendSearchAsync(pagesBody, ct);
+    SheetSearchResult pages = ParseSearchResponse(pagesJson);
+    SheetSearchResult merged = OpenSearchBundleQuery.Merge(request, terms, entries, pages.Hits);
+    return (merged with { TookMs = entries.TookMs + pages.TookMs }, elapsed + pagesElapsed);
   }
 
   /// <summary>Counts the facets with <see cref="OpenSearchFacetsQuery"/>; no usable token returns no counts without asking the index.</summary>
@@ -137,11 +162,12 @@ public sealed class OpenSearchSearchService : ISearchService
   }
 
   /// <summary>
-  /// Builds the <c>_search</c> body, or <c>null</c> when <paramref name="tokens"/> has no usable token
+  /// Builds the <c>_search</c> body that searches the sheets alone, so every word must be on one page
+  /// (<see cref="SheetSearchRequest.WithinOnePage"/>), or <c>null</c> when <paramref name="tokens"/> has no usable token
   /// (the search must then return nothing).
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="request"/> or <paramref name="tokens"/> is null.</exception>
-  public static JsonObject? BuildSearchBody(SheetSearchRequest request, IEnumerable<string> tokens)
+  public static JsonObject? BuildSheetSearchBody(SheetSearchRequest request, IEnumerable<string> tokens)
   {
     ArgumentNullException.ThrowIfNull(request);
     ArgumentNullException.ThrowIfNull(tokens);
@@ -152,7 +178,7 @@ public sealed class OpenSearchSearchService : ISearchService
       return null;
     }
 
-    JsonArray filters = new(accessFilter);
+    JsonArray filters = new(accessFilter, OpenSearchBundleQuery.KindFilter(OpenSearchFields.EntryKindSheet));
     foreach (JsonObject filter in BuildFilters(request.Filters, request.TimeZoneId))
     {
       filters.Add(filter);
@@ -182,9 +208,10 @@ public sealed class OpenSearchSearchService : ISearchService
       ["query"] = new JsonObject { ["bool"] = main },
       ["collapse"] = collapse,
       ["sort"] = BuildSort(request.Sort, hasQuery),
-      ["_source"] = ToArray(SourceFields),
-      // Counts matching sheets (SEARCH-22); the bundle count comes from the aggregation.
-      ["track_total_hits"] = true,
+      ["_source"] = HitSource(),
+
+      // Hits are sheets; the bundle count comes from the aggregation.
+      ["track_total_hits"] = false,
       ["aggs"] = new JsonObject
       {
         [TotalAggregation] = new JsonObject
@@ -200,24 +227,30 @@ public sealed class OpenSearchSearchService : ISearchService
 
     if (hasQuery)
     {
-      body["highlight"] = new JsonObject
-      {
-        ["pre_tags"] = new JsonArray(SearchSnippet.MatchStart.ToString()),
-        ["post_tags"] = new JsonArray(SearchSnippet.MatchEnd.ToString()),
-        ["fields"] = new JsonObject
-        {
-          [OpenSearchFields.PageTextField] = new JsonObject
-          {
-            ["type"] = "unified",
-            ["number_of_fragments"] = 1,
-            ["fragment_size"] = SnippetSize,
-          },
-        },
-      };
+      body["highlight"] = BuildHighlight();
     }
 
     return body;
   }
+
+  /// <summary>The <c>_source</c> of every hit: what a result row needs.</summary>
+  internal static JsonArray HitSource() => ToArray(SourceFields);
+
+  /// <summary>The <c>highlight</c> that makes a snippet of the page text: one fragment, marked for <see cref="SearchSnippet"/>.</summary>
+  internal static JsonObject BuildHighlight() => new()
+  {
+    ["pre_tags"] = new JsonArray(SearchSnippet.MatchStart.ToString()),
+    ["post_tags"] = new JsonArray(SearchSnippet.MatchEnd.ToString()),
+    ["fields"] = new JsonObject
+    {
+      [OpenSearchFields.PageTextField] = new JsonObject
+      {
+        ["type"] = "unified",
+        ["number_of_fragments"] = 1,
+        ["fragment_size"] = SnippetSize,
+      },
+    },
+  };
 
   public async Task<SheetSearchResult> FindSimilarAsync(SimilarSearchRequest request, IEnumerable<string> tokens, CancellationToken ct = default)
   {
@@ -234,15 +267,26 @@ public sealed class OpenSearchSearchService : ISearchService
     return result with { Total = result.Hits.Count };
   }
 
-  // Sends a _search, parses the answer and records the call (ADMIN-4). Every failure but the caller's own cancellation
-  // is recorded and rethrown.
-  private async Task<T> MeasureAsync<T>(SearchCallKind kind, JsonObject body, Func<string, T> parse, Func<T, long> tookMs, CancellationToken ct)
+  // Sends one _search, parses the answer and records the call.
+  private Task<T> MeasureAsync<T>(SearchCallKind kind, JsonObject body, Func<string, T> parse, Func<T, long> tookMs, CancellationToken ct) =>
+    MeasureAsync(
+      kind,
+      async () =>
+      {
+        (string json, TimeSpan elapsed) = await SendSearchAsync(body, ct);
+        return (parse(json), elapsed);
+      },
+      tookMs,
+      ct);
+
+  // Records what a caller asked for as one call (ADMIN-4), however many requests it took. Every failure but the caller's
+  // own cancellation is recorded and rethrown.
+  private async Task<T> MeasureAsync<T>(SearchCallKind kind, Func<Task<(T Result, TimeSpan Elapsed)>> run, Func<T, long> tookMs, CancellationToken ct)
   {
     long started = _timeProvider.GetTimestamp();
     try
     {
-      (string json, TimeSpan elapsed) = await SendSearchAsync(body, ct);
-      T result = parse(json);
+      (T result, TimeSpan elapsed) = await run();
       _activity.RecordOpenSearch(kind, SearchOutcome.Succeeded, elapsed, tookMs(result));
       return result;
     }
@@ -335,13 +379,13 @@ public sealed class OpenSearchSearchService : ISearchService
               ["max_query_terms"] = SimilarMaxQueryTerms,
             },
           },
-          ["filter"] = new JsonArray(accessFilter),
+          ["filter"] = new JsonArray(accessFilter, OpenSearchBundleQuery.KindFilter(OpenSearchFields.EntryKindSheet)),
           ["must_not"] = new JsonArray(Term(OpenSearchFields.BundleIdField, bundleId)),
         },
       },
       ["collapse"] = new JsonObject { ["field"] = OpenSearchFields.BundleIdField },
       ["sort"] = new JsonArray(Sort("_score", "desc"), Sort(OpenSearchFields.BundleIdField, "asc"), Sort(OpenSearchFields.PositionField, "asc")),
-      ["_source"] = ToArray(SourceFields),
+      ["_source"] = HitSource(),
       ["track_total_hits"] = false,
     };
   }
@@ -435,7 +479,7 @@ public sealed class OpenSearchSearchService : ISearchService
 
     (SearchFilterKey Key, JsonObject? Clause)[] candidates =
     [
-      (SearchFilterKey.DocumentNumber, filters.DocumentNumbers.Count == 0 ? null : Terms(OpenSearchFields.DocNumberField, filters.DocumentNumbers.Distinct().Select(n => JsonValue.Create(n)))),
+      (SearchFilterKey.Other, filters.DocumentNumbers.Count == 0 ? null : Terms(OpenSearchFields.DocNumberField, filters.DocumentNumbers.Distinct().Select(n => JsonValue.Create(n)))),
       (SearchFilterKey.FileType, BuildTermsFilter(OpenSearchFields.ContentTypeField, filters.ContentTypes)),
       (SearchFilterKey.Other, AllWords(OpenSearchFields.FileNameField, filters.FileName)),
       (SearchFilterKey.Other, AllWords(OpenSearchFields.FileAuthorField, filters.Author)),
@@ -485,9 +529,9 @@ public sealed class OpenSearchSearchService : ISearchService
   public Task UpdateAsync(SearchIndexBatch batch, CancellationToken ct = default) => UpdateAsync(batch, IndexTargets.LiveOnly, ct);
 
   /// <summary>
-  /// Writes the batch: one <c>_bulk</c> for the sheet documents to index and delete (on the one index's path, or
+  /// Writes the batch: one <c>_bulk</c> for the sheet documents and bundle entries to index and delete (on the one index's path, or
   /// on the node's <c>_bulk</c> with <c>_index</c> on every action when there are two), then, when bundles were
-  /// deleted, per index a <c>_refresh</c> (so the query sees every sheet written so far) and one
+  /// deleted, per index a <c>_refresh</c> (so the query sees every document written so far) and one
   /// <c>_delete_by_query</c> per bundle on <c>bundle_id</c>, routed to the bundle's shard. Any failure throws.
   /// </summary>
   public async Task UpdateAsync(SearchIndexBatch batch, IndexTargets targets, CancellationToken ct = default)
@@ -547,7 +591,7 @@ public sealed class OpenSearchSearchService : ISearchService
   private string IndexPath(string index) =>
     string.Equals(index, _indexName, StringComparison.Ordinal) ? _indexPath : Uri.EscapeDataString(index) + "/";
 
-  /// <summary>The <c>_delete_by_query</c> URL (relative to the index) that deletes a bundle's sheets.</summary>
+  /// <summary>The <c>_delete_by_query</c> URL (relative to the index) that deletes a bundle's sheets and its entry.</summary>
   /// <exception cref="ArgumentNullException"><paramref name="bundleId"/> is null.</exception>
   public static string BuildDeleteByQueryUrl(Identity bundleId)
   {
@@ -584,8 +628,7 @@ public sealed class OpenSearchSearchService : ISearchService
   }
 
   /// <summary>
-  /// Reads a <c>_search</c> response: the bundle count, the hits with their matching sheets, the number of
-  /// matching sheets (when counted) and <c>took</c>.
+  /// Reads the answer of a request on the sheets: the bundle count, the hits with their matching sheets and <c>took</c>.
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
   /// <exception cref="JsonException"><paramref name="json"/> isn't JSON.</exception>
@@ -597,39 +640,41 @@ public sealed class OpenSearchSearchService : ISearchService
       JsonElement root = doc.RootElement;
       long total = root.TryGetProperty("aggregations", out JsonElement aggregations)
         && aggregations.TryGetProperty(TotalAggregation, out JsonElement bundles)
-        && bundles.TryGetProperty("value", out JsonElement value)
-        && value.ValueKind == JsonValueKind.Number
-          ? value.GetInt64()
-          : 0;
-
-      bool hasHits = root.TryGetProperty("hits", out JsonElement hitsElement);
-      List<SheetSearchHit> hits = hasHits
-        && hitsElement.TryGetProperty("hits", out JsonElement hitArray)
-        && hitArray.ValueKind == JsonValueKind.Array
-          ? hitArray.EnumerateArray().Select(ParseHit).ToList()
-          : [];
-      (long? matchingSheets, bool isLowerBound) = hasHits ? ReadTotal(hitsElement) : (null, false);
-      return new SheetSearchResult(total, hits)
-      {
-        MatchingSheetTotal = matchingSheets,
-        MatchingSheetTotalIsLowerBound = isLowerBound,
-        TookMs = ReadInt64(root, "took") ?? 0,
-      };
+        ? ReadInt64(bundles, "value") ?? 0
+        : 0;
+      return new SheetSearchResult(total, ReadHits(root, oldestUpload: false)) { TookMs = ReadInt64(root, "took") ?? 0 };
     }
   }
 
-  // "total": { "value": 12, "relation": "eq" | "gte" }; missing when track_total_hits is false.
-  private static (long? Value, bool IsLowerBound) ReadTotal(JsonElement hits)
+  /// <summary>
+  /// Reads the answer of <see cref="OpenSearchBundleQuery.BuildEntriesBody"/>: the exact number of bundles (<c>hits.total</c>),
+  /// one hit per entry and <c>took</c>. A field with several values (a bundle of several files) shows its first.
+  /// </summary>
+  /// <param name="json">The response body.</param>
+  /// <param name="oldestUpload"><c>true</c> to show a bundle's oldest upload time, <c>false</c> for its newest.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
+  /// <exception cref="JsonException"><paramref name="json"/> isn't JSON.</exception>
+  public static SheetSearchResult ParseEntriesResponse(string json, bool oldestUpload)
   {
-    if (!hits.TryGetProperty("total", out JsonElement total) || total.ValueKind != JsonValueKind.Object)
+    ArgumentNullException.ThrowIfNull(json);
+    using (JsonDocument doc = JsonDocument.Parse(json))
     {
-      return (null, false);
+      JsonElement root = doc.RootElement;
+      long total = root.TryGetProperty("hits", out JsonElement hits) ? ReadTotal(hits) ?? 0 : 0;
+      return new SheetSearchResult(total, ReadHits(root, oldestUpload)) { TookMs = ReadInt64(root, "took") ?? 0 };
     }
-
-    long? value = ReadInt64(total, "value");
-    bool isLowerBound = value is not null && ReadString(total, "relation") == "gte";
-    return (value, isLowerBound);
   }
+
+  private static List<SheetSearchHit> ReadHits(JsonElement root, bool oldestUpload) =>
+    root.TryGetProperty("hits", out JsonElement hits)
+    && hits.TryGetProperty("hits", out JsonElement array)
+    && array.ValueKind == JsonValueKind.Array
+      ? array.EnumerateArray().Select(h => ParseHit(h, oldestUpload)).ToList()
+      : [];
+
+  // "total": { "value": 12, "relation": "eq" }; missing when track_total_hits is false.
+  private static long? ReadTotal(JsonElement hits) =>
+    hits.TryGetProperty("total", out JsonElement total) && total.ValueKind == JsonValueKind.Object ? ReadInt64(total, "value") : null;
 
   // "inner_hits": { "pages": { "hits": { "total": {...}, "hits": [ { "_source": {...} } ] } } }
   private static (IReadOnlyList<MatchingSheet>? Sheets, long? Count) ReadMatchingSheets(JsonElement hit)
@@ -641,7 +686,7 @@ public sealed class OpenSearchSearchService : ISearchService
       return (null, null);
     }
 
-    (long? count, _) = ReadTotal(pageHits);
+    long? count = ReadTotal(pageHits);
     if (!pageHits.TryGetProperty("hits", out JsonElement array) || array.ValueKind != JsonValueKind.Array || array.GetArrayLength() == 0)
     {
       return (null, count);
@@ -660,13 +705,9 @@ public sealed class OpenSearchSearchService : ISearchService
     return (sheets, count);
   }
 
-  private static SheetSearchHit ParseHit(JsonElement hit)
+  private static SheetSearchHit ParseHit(JsonElement hit, bool oldestUpload)
   {
     JsonElement source = hit.GetProperty("_source");
-    string? uploadedAtText = ReadString(source, OpenSearchFields.UploadedAtField);
-    DateTimeOffset? uploadedAt = DateTimeOffset.TryParse(uploadedAtText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset parsed)
-      ? parsed
-      : null;
     (IReadOnlyList<MatchingSheet>? matchingSheets, long? matchingSheetCount) = ReadMatchingSheets(hit);
 
     return new SheetSearchHit(
@@ -676,7 +717,7 @@ public sealed class OpenSearchSearchService : ISearchService
       ReadInt64(source, OpenSearchFields.DocNumberField),
       ReadString(source, OpenSearchFields.FileNameField),
       ReadString(source, OpenSearchFields.ContentTypeField),
-      uploadedAt,
+      ReadUploadedAt(source, oldestUpload),
       ReadSnippet(hit),
       ReadString(source, OpenSearchFields.FileTitleField),
       ReadString(source, OpenSearchFields.FileAuthorField),
@@ -688,17 +729,46 @@ public sealed class OpenSearchSearchService : ISearchService
       ReadInt64(source, OpenSearchFields.PageCountField) is long pageCount and >= 0 and <= int.MaxValue ? (int)pageCount : null);
   }
 
+  // One time on a sheet; on a bundle's entry one per upload, of which the newest or oldest is shown.
+  private static DateTimeOffset? ReadUploadedAt(JsonElement source, bool oldest)
+  {
+    List<DateTimeOffset> times = [];
+    foreach (JsonElement item in Values(source, OpenSearchFields.UploadedAtField))
+    {
+      if (DateTimeOffset.TryParse(item.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset time))
+      {
+        times.Add(time);
+      }
+    }
+
+    return times.Count == 0 ? null : oldest ? times.Min() : times.Max();
+  }
+
+  // A property's values: the items of an array, one value on its own, nothing when it is missing.
+  private static IEnumerable<JsonElement> Values(JsonElement source, string property)
+  {
+    if (!source.TryGetProperty(property, out JsonElement value))
+    {
+      yield break;
+    }
+
+    if (value.ValueKind != JsonValueKind.Array)
+    {
+      yield return value;
+      yield break;
+    }
+
+    foreach (JsonElement item in value.EnumerateArray())
+    {
+      yield return item;
+    }
+  }
+
   // A keyword field of GUIDs, one value or an array; values that aren't GUIDs are skipped.
   private static List<Identity> ReadIds(JsonElement source, string property)
   {
     List<Identity> ids = [];
-    if (!source.TryGetProperty(property, out JsonElement value))
-    {
-      return ids;
-    }
-
-    IEnumerable<JsonElement> values = value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : [value];
-    foreach (JsonElement item in values)
+    foreach (JsonElement item in Values(source, property))
     {
       if (item.ValueKind == JsonValueKind.String && Guid.TryParse(item.GetString(), out Guid id))
       {
@@ -730,10 +800,9 @@ public sealed class OpenSearchSearchService : ISearchService
     return parts.Count == 0 ? null : parts;
   }
 
+  // The value, or the first of several.
   private static string? ReadString(JsonElement element, string property) =>
-    element.TryGetProperty(property, out JsonElement value) && value.ValueKind != JsonValueKind.Null
-      ? value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString()
-      : null;
+    Values(element, property).Where(v => v.ValueKind != JsonValueKind.Null).Select(v => v.ToString()).FirstOrDefault();
 
   private static long? ReadInt64(JsonElement element, string property) =>
     element.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.Number ? value.GetInt64() : null;

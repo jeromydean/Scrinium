@@ -41,6 +41,12 @@ public static class StableHash
 
     /// <summary>A bundle's production properties (<see cref="BenchProperties"/>).</summary>
     Property = 10,
+
+    /// <summary>A bundle's planted word pair (<see cref="PlantedPairs"/>).</summary>
+    Planted = 11,
+
+    /// <summary>Whether a bundle is very long, and how long.</summary>
+    LongBundle = 12,
   }
 
   /// <summary>One SplitMix64 step.</summary>
@@ -69,6 +75,10 @@ public static class StableHash
   /// <summary>A non-negative <see cref="int"/> seed for <see cref="Random"/>.</summary>
   public static int SeedFor(int seed, Purpose purpose, long index, long subIndex = 0) =>
     (int)(Of(seed, purpose, index, subIndex) & int.MaxValue);
+
+  /// <summary>A uniform draw from 0 (inclusive) to 1 (exclusive).</summary>
+  public static double Draw(int seed, Purpose purpose, long index, long subIndex = 0) =>
+    (Of(seed, purpose, index, subIndex) >> 11) * (1.0 / (1UL << 53));
 
   /// <summary>32 lowercase hex digits.</summary>
   public static string Hex(int seed, Purpose purpose, long index, long subIndex = 0) =>

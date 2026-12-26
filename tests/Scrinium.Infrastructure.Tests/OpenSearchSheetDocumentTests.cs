@@ -20,6 +20,7 @@ public class OpenSearchSheetDocumentTests
     Dictionary<string, object> doc = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 10423, file, [], []));
 
     Assert.Equal(bundleId.Value + "!" + sheet.Id.Value, doc["id"]);
+    Assert.Equal("sheet", doc["entry_kind"]);
     Assert.False(doc.ContainsKey("doc_type"));
     Assert.Equal(sheet.Id.Value.ToString(), doc["sheet_id"]);
     Assert.Equal(bundleId.Value.ToString(), doc["bundle_id"]);
@@ -136,20 +137,6 @@ public class OpenSearchSheetDocumentTests
     Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(CreateSheet(), [new("keyword", "tax"), new("title", "t"), new("keyword", "2024")]));
 
     Assert.Equal(["tax", "2024"], Assert.IsType<string[]>(doc["file_keywords"]));
-  }
-
-  [Theory]
-  [InlineData(true)]
-  [InlineData(false)]
-  public void From_AnchorFlag_WrittenOnlyOnTheAnchorSheet(bool isAnchor)
-  {
-    Dictionary<string, object> doc = OpenSearchSheetDocument.From(Entry(CreateSheet(), []) with { IsBundleAnchor = isAnchor });
-
-    Assert.Equal(isAnchor, doc.ContainsKey("bundle_anchor"));
-    if (isAnchor)
-    {
-      Assert.Equal(true, doc["bundle_anchor"]);
-    }
   }
 
   [Fact]

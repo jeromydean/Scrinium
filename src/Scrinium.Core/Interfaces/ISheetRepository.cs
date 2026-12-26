@@ -27,6 +27,13 @@ public interface ISheetRepository
   Task<IReadOnlyList<SheetDocumentKey>> GetKeysInBundlesAsync(IReadOnlyCollection<Identity> bundleIds, CancellationToken ct = default);
 
   /// <summary>
+  /// Returns the id and current bundle of each of the given sheets, without loading them (the search indexer
+  /// finds the bundles whose entries a sheet's change touches with these). Unknown ids are skipped.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="sheetIds"/> is null.</exception>
+  Task<IReadOnlyList<SheetDocumentKey>> GetKeysAsync(IReadOnlyCollection<Identity> sheetIds, CancellationToken ct = default);
+
+  /// <summary>
   /// Returns each sheet of a bundle, ordered by <see cref="Sheet.Position"/>, as the file it shows and
   /// where its page text came from, without loading the sheets or their texts (UI-14).
   /// </summary>

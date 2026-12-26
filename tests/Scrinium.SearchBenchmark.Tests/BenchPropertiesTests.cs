@@ -1,5 +1,6 @@
 using Scrinium.Infrastructure.Search.OpenSearch;
 using Scrinium.SearchBenchmark.Data;
+using Scrinium.SearchBenchmark.Indexing;
 
 namespace Scrinium.SearchBenchmark.Tests;
 
@@ -96,8 +97,8 @@ public sealed class BenchPropertiesTests
 
     List<Dictionary<string, object>> sheets = new BenchDocuments(world).SheetsOf(bundle).ToList();
 
-    Assert.Equal(true, sheets[0][OpenSearchFields.BundleAnchorField]);
-    Assert.All(sheets.Skip(1), sheet => Assert.False(sheet.ContainsKey(OpenSearchFields.BundleAnchorField)));
+    Assert.Equal(true, sheets[0][BenchFields.BundleAnchor]);
+    Assert.All(sheets.Skip(1), sheet => Assert.False(sheet.ContainsKey(BenchFields.BundleAnchor)));
   }
 
   [Fact]

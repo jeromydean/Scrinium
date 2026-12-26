@@ -63,6 +63,18 @@ public sealed record DataShape
   /// <summary>How many uploaders there are (POC-6; one per bundle, Zipf).</summary>
   public int Uploaders { get; init; } = 500;
 
+  /// <summary>
+  /// The share of very long bundles (SEARCH-24): from <see cref="LongBundleMinimum"/> to <see cref="MaxBundleSize"/>
+  /// sheets, the first of them exactly <see cref="MaxBundleSize"/>. 0 leaves every size as the log-normal draw gives it.
+  /// </summary>
+  public double LongBundleShare { get; init; }
+
+  /// <summary>The share of bundles with a planted word pair (SEARCH-24, <see cref="PlantedPairs"/>); 0 plants none.</summary>
+  public double PlantedShare { get; init; }
+
+  /// <summary>The fewest sheets of a very long bundle.</summary>
+  public const int LongBundleMinimum = 100;
+
   /// <summary>Checks that the values make sense together.</summary>
   /// <exception cref="ArgumentException">A value is out of range; the message names it.</exception>
   public void Validate()
@@ -84,6 +96,9 @@ public sealed record DataShape
     Require(DocumentTypes >= 1, "DocumentTypes must be at least 1.");
     Require(Tags >= 1, "Tags must be at least 1.");
     Require(Uploaders >= 1, "Uploaders must be at least 1.");
+    Require(LongBundleShare is >= 0 and <= 1, "LongBundleShare must be from 0 to 1.");
+    Require(LongBundleShare == 0 || MaxBundleSize >= LongBundleMinimum, $"MaxBundleSize must be at least {LongBundleMinimum} when LongBundleShare is set.");
+    Require(PlantedShare is >= 0 and <= 1, "PlantedShare must be from 0 to 1.");
   }
 
   private static void Require(bool condition, string message)

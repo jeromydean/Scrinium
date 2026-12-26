@@ -52,6 +52,9 @@ public sealed class OpenSearchClusterReader : ISearchClusterReader
     {
       ["size"] = 0,
       ["track_total_hits"] = true,
+
+      // The bundles' own entries (SEARCH-24) aren't sheets.
+      ["query"] = new JsonObject { ["term"] = new JsonObject { [OpenSearchFields.EntryKindField] = OpenSearchFields.EntryKindSheet } },
       ["aggs"] = new JsonObject { [BundlesAggregation] = new JsonObject { ["cardinality"] = new JsonObject { ["field"] = OpenSearchFields.BundleIdField, ["precision_threshold"] = SearchHealth.ExactBundleCountUpTo } } },
     };
     (HttpStatusCode status, string counts) = await OpenSearchHttp.SendAsync(_httpClient, HttpMethod.Post, path + "/_search", countBody, ct, HttpStatusCode.NotFound);

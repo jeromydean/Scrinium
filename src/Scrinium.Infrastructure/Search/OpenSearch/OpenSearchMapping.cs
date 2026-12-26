@@ -4,9 +4,9 @@ using System.Text.Json.Nodes;
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
 /// <summary>
-/// The OpenSearch index's settings and mapping: the fields of <see cref="OpenSearchSheetDocument"/>. The
+/// The OpenSearch index's settings and mapping: the fields of <see cref="OpenSearchSheetDocument"/> and <see cref="OpenSearchBundleDocument"/>. The
 /// mapping is <c>"dynamic": "strict"</c> (an unknown field is an error, not a guess) and requires routing
-/// on every write, so a bundle's sheets always share a shard (the collapse and the bundle count need that).
+/// on every write, so a bundle's sheets and its entry always share a shard (the collapse needs that).
 /// </summary>
 /// <remarks>
 /// The <c>standard</c>, file name and barcode fields drop English stop words from query text (but not when
@@ -38,6 +38,12 @@ public static class OpenSearchMapping
   /// default 100): the API's largest <c>pages</c>, which the viewer asks for to find in a document.
   /// </summary>
   public const int MaxInnerResultWindow = 1000;
+
+  /// <summary>
+  /// The positions between two pages in <see cref="OpenSearchFields.BundleTextField"/> (SEARCH-24): more than
+  /// <see cref="OpenSearchBundleQuery.TogetherSlop"/>, so words on two pages never count as close together.
+  /// </summary>
+  public const int PageGap = 2_100;
 
   /// <summary>The query-time analyzer of the <c>standard</c> fields: <c>standard</c> with English stop words.</summary>
   public const string StandardSearchAnalyzer = "standard_search";
@@ -85,13 +91,14 @@ public static class OpenSearchMapping
   [
     Keyword(OpenSearchFields.IdField),
     Keyword(OpenSearchFields.BundleIdField),
-    new(OpenSearchFields.BundleAnchorField, "boolean"),
+    Keyword(OpenSearchFields.EntryKindField),
     Keyword(OpenSearchFields.SheetIdField),
     new(OpenSearchFields.PositionField, "long"),
     Keyword(OpenSearchFields.SourceFileIdField),
     new(OpenSearchFields.SourceIndexField, "integer"),
     new(OpenSearchFields.DocNumberField, "long"),
     new(OpenSearchFields.PageTextField, "text", PageTextAnalyzer),
+    new(OpenSearchFields.BundleTextField, "text", PageTextAnalyzer, PositionIncrementGap: PageGap),
     new(OpenSearchFields.BarcodesField, "text", BarcodeAnalyzer, BarcodeSearchAnalyzer),
     new(OpenSearchFields.TitleField, "text", PageTextAnalyzer),
     new(OpenSearchFields.SortTitleField, "keyword", Normalizer: SortNormalizer),
@@ -119,7 +126,10 @@ public static class OpenSearchMapping
     StandardText(OpenSearchFields.FileMetaTextField),
   ];
 
-  /// <summary>The <c>mappings</c> object: strict, routing required, every field of <see cref="Fields"/>.</summary>
+  /// <summary>
+  /// The <c>mappings</c> object: strict, routing required, every field of <see cref="Fields"/>, and the bundle text left
+  /// out of <c>_source</c> (it repeats the sheets' page texts, which are stored with the sheets).
+  /// </summary>
   public static JsonObject BuildMappings()
   {
     JsonObject properties = new();
@@ -132,6 +142,7 @@ public static class OpenSearchMapping
     {
       ["dynamic"] = "strict",
       ["_routing"] = new JsonObject { ["required"] = true },
+      ["_source"] = new JsonObject { ["excludes"] = new JsonArray(OpenSearchFields.BundleTextField) },
       ["properties"] = properties,
     };
   }

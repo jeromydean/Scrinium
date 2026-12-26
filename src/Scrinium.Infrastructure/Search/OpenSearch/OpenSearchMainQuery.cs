@@ -30,7 +30,10 @@ public static class OpenSearchMainQuery
   /// </summary>
   public const int TitleMatchBonus = 100;
 
-  /// <summary>The fields a word of the search box text may match; the title is boosted by <see cref="TitleBoost"/>.</summary>
+  /// <summary>
+  /// The fields a word of the search box text may match on a sheet; the title is boosted by <see cref="TitleBoost"/>. On a
+  /// bundle's entry <see cref="OpenSearchFields.BundleTextField"/> takes the place of the page text.
+  /// </summary>
   public static IReadOnlyList<string> SearchFields { get; } =
   [
     OpenSearchFields.TitleField + "^" + TitleBoost.ToString(CultureInfo.InvariantCulture),
@@ -51,8 +54,14 @@ public static class OpenSearchMainQuery
   /// <see cref="long.MaxValue"/>, <c>doc_number</c> is searched too.
   /// </summary>
   /// <param name="userQuery">The text typed in the search box.</param>
-  public static JsonObject Build(string? userQuery)
+  /// <param name="textField">
+  /// Where the pages' words are: <see cref="OpenSearchFields.PageTextField"/> on sheets, <see cref="OpenSearchFields.BundleTextField"/>
+  /// on bundles' entries (SEARCH-24).
+  /// </param>
+  /// <exception cref="ArgumentException"><paramref name="textField"/> is blank.</exception>
+  public static JsonObject Build(string? userQuery, string textField = OpenSearchFields.PageTextField)
   {
+    ArgumentException.ThrowIfNullOrWhiteSpace(textField);
     if (string.IsNullOrWhiteSpace(userQuery))
     {
       return new JsonObject { ["match_all"] = new JsonObject() };
@@ -61,7 +70,7 @@ public static class OpenSearchMainQuery
     JsonArray fields = new();
     foreach (string field in SearchFields)
     {
-      fields.Add(field);
+      fields.Add(field == OpenSearchFields.PageTextField ? textField : field);
     }
 
     if (IsDocumentNumber(userQuery))

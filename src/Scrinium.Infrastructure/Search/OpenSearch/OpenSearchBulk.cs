@@ -15,9 +15,9 @@ public static class OpenSearchBulk
   public const int MaxReportedFailures = 5;
 
   /// <summary>
-  /// Builds the NDJSON body: one <c>index</c> action per sheet document, then one <c>delete</c> per
-  /// removed sheet document, each line serialized by <see cref="JsonSerializer"/> and ending in a newline.
-  /// Returns <c>null</c> when the batch indexes and deletes no sheet document.
+  /// Builds the NDJSON body: one <c>index</c> action per sheet document and bundle entry, then one <c>delete</c> per
+  /// removed one, each line serialized by <see cref="JsonSerializer"/> and ending in a newline.
+  /// Returns <c>null</c> when the batch indexes and deletes no document.
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="batch"/> is null.</exception>
   /// <exception cref="ArgumentException">A document is both indexed and deleted.</exception>
@@ -26,7 +26,7 @@ public static class OpenSearchBulk
   /// <summary>
   /// Builds the NDJSON body for the node's <c>_bulk</c> that writes the batch to every index in
   /// <paramref name="indexes"/> (ADMIN-1: the live alias and a rebuild's target): each action is repeated per
-  /// index with its <c>_index</c>. Returns <c>null</c> when the batch indexes and deletes no sheet document.
+  /// index with its <c>_index</c>. Returns <c>null</c> when the batch indexes and deletes no document.
   /// </summary>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
   /// <exception cref="ArgumentException"><paramref name="indexes"/> is empty or has a blank name, or a document is both indexed and deleted.</exception>
@@ -48,10 +48,12 @@ public static class OpenSearchBulk
     List<(string Id, string Routing, Dictionary<string, object> Document)> documents =
     [
       .. batch.Sheets.Select(e => (OpenSearchDocumentIds.ForSheet(e.Sheet.BundleId, e.Sheet.Id), e.Sheet.BundleId.Value.ToString(), OpenSearchSheetDocument.From(e))),
+      .. batch.Bundles.Select(b => (OpenSearchDocumentIds.ForBundle(b.BundleId), b.BundleId.Value.ToString(), OpenSearchBundleDocument.From(b))),
     ];
     List<(string Id, string Routing)> deletes =
     [
       .. batch.SheetDeletes.Select(k => (OpenSearchDocumentIds.ForSheet(k), k.BundleId.Value.ToString())),
+      .. batch.BundleEntryDeletes.Select(id => (OpenSearchDocumentIds.ForBundle(id), id.Value.ToString())),
     ];
 
     // Indexing and deleting one document in one bulk would depend on the order of the lines.

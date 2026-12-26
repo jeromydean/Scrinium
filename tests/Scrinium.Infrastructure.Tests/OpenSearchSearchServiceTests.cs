@@ -18,12 +18,12 @@ public class OpenSearchSearchServiceTests
   private static readonly DateTimeOffset UploadedAt = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
 
   [Fact]
-  public async Task SearchSheetsAsync_Response_ReadsTheCardinalityTotalHitFieldsAndSnippet()
+  public async Task SearchSheetsAsync_Response_ReadsTheTotalHitFieldsAndSnippet()
   {
     Guid id = Guid.NewGuid();
     Guid bundle = Guid.NewGuid();
     RecordingHttpMessageHandler handler = new($$$$"""
-      {"hits":{"total":null,"hits":[{"_id":"{{{{bundle}}}}!{{{{id}}}}","_source":{"sheet_id":"{{{{id}}}}","bundle_id":"{{{{bundle}}}}","position":2048,"doc_number":10423,
+      {"hits":{"total":{"value":7,"relation":"eq"},"hits":[{"_id":"{{{{bundle}}}}!{{{{id}}}}","_source":{"sheet_id":"{{{{id}}}}","bundle_id":"{{{{bundle}}}}","position":2048,"doc_number":10423,
         "file_name":"Invoice_2024-03.pdf","content_type":"application/pdf","uploaded_at":"2026-12-19T10:00:00.000Z",
         "file_title":"March invoice","file_author":"Alex Morgan"},
         "highlight":{"page_text":["the \uE000invoice\uE001 total"]}}]},
@@ -107,11 +107,11 @@ public class OpenSearchSearchServiceTests
   }
 
   [Fact]
-  public async Task SearchSheetsAsync_Request_PostsToTheIndexSearchWithAccessFilterCollapseSortAndCardinality()
+  public async Task SearchSheetsAsync_WithinOnePage_SendsOneSearchOfTheSheetsWithCollapseSortAndCardinality()
   {
     RecordingHttpMessageHandler handler = new(EmptyResponse);
 
-    await CreateService(handler).SearchSheetsAsync(new SheetSearchRequest("acme", 40, 20, SheetSearchFilters.None), Tokens, TestContext.Current.CancellationToken);
+    await CreateService(handler).SearchSheetsAsync(new SheetSearchRequest("acme", 40, 20, SheetSearchFilters.None) { WithinOnePage = true }, Tokens, TestContext.Current.CancellationToken);
 
     (HttpMethod method, Uri uri, string? body) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Post, method);
@@ -119,22 +119,96 @@ public class OpenSearchSearchServiceTests
     JsonNode json = JsonNode.Parse(body!)!; // The service always sends a body.
     Assert.Equal(40, json["from"]?.GetValue<int>());
     Assert.Equal(20, json["size"]?.GetValue<int>());
-    Assert.Equal("""[{"terms":{"access_tokens":["user_1"]}}]""", json["query"]?["bool"]?["filter"]?.ToJsonString());
+    Assert.Equal("""[{"terms":{"access_tokens":["user_1"]}},{"term":{"entry_kind":"sheet"}}]""", json["query"]?["bool"]?["filter"]?.ToJsonString());
     Assert.Equal("acme", json["query"]?["bool"]?["must"]?["simple_query_string"]?["query"]?.GetValue<string>());
     Assert.Equal("""{"field":"bundle_id"}""", json["collapse"]?.ToJsonString());
     Assert.Equal("""[{"_score":{"order":"desc"}},{"bundle_id":{"order":"asc"}},{"position":{"order":"asc"}}]""", json["sort"]?.ToJsonString());
     Assert.Equal("""{"bundles":{"cardinality":{"field":"bundle_id","precision_threshold":40000}}}""", json["aggs"]?.ToJsonString());
-    Assert.True(json["track_total_hits"]?.GetValue<bool>());
+    Assert.False(json["track_total_hits"]?.GetValue<bool>());
     Assert.Equal(160, json["highlight"]?["fields"]?["page_text"]?["fragment_size"]?.GetValue<int>());
     Assert.Equal("\uE000", json["highlight"]?["pre_tags"]?[0]?.GetValue<string>());
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_Words_SearchesTheEntriesThenThePagesOfTheBundlesFoundAndJoinsThem()
+  {
+    Guid bundle = Guid.NewGuid();
+    Guid other = Guid.NewGuid();
+    Guid first = Guid.NewGuid();
+    Guid best = Guid.NewGuid();
+    RecordingHttpMessageHandler handler = new();
+    handler.ResponseBodies.Enqueue($$$$"""
+      {"took":7,"hits":{"total":{"value":31,"relation":"eq"},"hits":[
+        {"_source":{"sheet_id":"{{{{first}}}}","bundle_id":"{{{{bundle}}}}","position":1024,"doc_number":5}},
+        {"_source":{"sheet_id":"{{{{other}}}}","bundle_id":"{{{{other}}}}","position":1024,"doc_number":6}}]}}
+      """);
+    handler.ResponseBodies.Enqueue($$$$"""
+      {"took":4,"hits":{"hits":[{"_source":{"sheet_id":"{{{{best}}}}","bundle_id":"{{{{bundle}}}}","position":3072}}]}}
+      """);
+
+    SheetSearchResult result = await CreateService(handler).SearchSheetsAsync(Request("acme warranty"), Tokens, TestContext.Current.CancellationToken);
+
+    Assert.Equal((31L, 11L), (result.Total, result.TookMs));
+    Assert.Equal([(new Identity(best), 3072L), (new Identity(other), 1024L)], result.Hits.Select(h => (h.SheetId, h.Position)));
+    Assert.All(handler.Requests, r => Assert.Equal("http://opensearch.test/scrinium/_search", r.Uri.ToString()));
+    List<string?> filters = [.. handler.Requests.Select(r => JsonNode.Parse(r.Body ?? "null")?["query"]?["bool"]?["filter"]?.ToJsonString())];
+    Assert.Equal(
+      [
+        """[{"terms":{"access_tokens":["user_1"]}},{"term":{"entry_kind":"bundle"}}]""",
+        "[{\"terms\":{\"access_tokens\":[\"user_1\"]}},{\"term\":{\"entry_kind\":\"sheet\"}},{\"terms\":{\"bundle_id\":[\"" + bundle + "\",\"" + other + "\"]}}]",
+      ],
+      filters);
+  }
+
+  [Theory]
+  [InlineData("")]
+  [InlineData("-draft")]
+  public async Task SearchSheetsAsync_NothingToFindOnAPage_SendsOnlyTheEntriesRequest(string query)
+  {
+    Guid id = Guid.NewGuid();
+    RecordingHttpMessageHandler handler = new($$$$"""
+      {"hits":{"total":{"value":1},"hits":[{"_source":{"sheet_id":"{{{{id}}}}","bundle_id":"{{{{id}}}}","position":1024,"page_count":3}}]}}
+      """);
+
+    SheetSearchResult result = await CreateService(handler).SearchSheetsAsync(Request(query) with { MatchingPages = 20 }, Tokens, TestContext.Current.CancellationToken);
+
+    Assert.Single(handler.Requests);
+    Assert.Equal(3, Assert.Single(result.Hits).MatchingSheetCount);
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_NoBundleFound_DoesNotAskForPages()
+  {
+    RecordingHttpMessageHandler handler = new(EmptyResponse);
+
+    await CreateService(handler).SearchSheetsAsync(Request("acme"), Tokens, TestContext.Current.CancellationToken);
+
+    Assert.Single(handler.Requests);
+  }
+
+  [Theory]
+  [InlineData(false, "2026-12-19T10:00:00Z")]
+  [InlineData(true, "2026-12-01T10:00:00Z")]
+  public void ParseEntriesResponse_SeveralUploadsAndFiles_ReadsTheNewestOrOldestUploadAndTheFirstFile(bool oldest, string expected)
+  {
+    Guid id = Guid.NewGuid();
+    string json = $$$$"""
+      {"hits":{"total":{"value":1},"hits":[{"_source":{"sheet_id":"{{{{id}}}}","bundle_id":"{{{{id}}}}","position":1,
+        "file_name":["a.pdf","b.pdf"],"uploaded_at":["2026-12-03T10:00:00.000Z","2026-12-19T10:00:00.000Z","2026-12-01T10:00:00.000Z"]}}]}}
+      """;
+
+    SheetSearchHit hit = Assert.Single(OpenSearchSearchService.ParseEntriesResponse(json, oldest).Hits);
+
+    Assert.Equal("a.pdf", hit.FileName);
+    Assert.Equal(DateTimeOffset.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), hit.UploadedAt);
   }
 
   [Theory]
   [InlineData(20)]
   [InlineData(1000)]
-  public void BuildSearchBody_MatchingPagesWithQuery_AddsInnerHitsOfThatSizeSortedByPosition(int pages)
+  public void BuildSheetSearchBody_MatchingPagesWithQuery_AddsInnerHitsOfThatSizeSortedByPosition(int pages)
   {
-    JsonObject? body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest("acme", 0, 20, SheetSearchFilters.None, MatchingPages: pages), Tokens);
+    JsonObject? body = OpenSearchSearchService.BuildSheetSearchBody(new SheetSearchRequest("acme", 0, 20, SheetSearchFilters.None, MatchingPages: pages), Tokens);
 
     Assert.Equal(
       "{\"field\":\"bundle_id\",\"inner_hits\":{\"name\":\"pages\",\"size\":" + pages + ",\"_source\":[\"sheet_id\",\"position\"],\"sort\":[{\"position\":{\"order\":\"asc\"}}]}}",
@@ -142,17 +216,17 @@ public class OpenSearchSearchServiceTests
   }
 
   [Fact]
-  public void BuildSearchBody_NoMatchingPages_CollapsesWithoutInnerHits()
+  public void BuildSheetSearchBody_NoMatchingPages_CollapsesWithoutInnerHits()
   {
-    JsonObject? body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest("acme", 0, 20, SheetSearchFilters.None, MatchingPages: 0), Tokens);
+    JsonObject? body = OpenSearchSearchService.BuildSheetSearchBody(new SheetSearchRequest("acme", 0, 20, SheetSearchFilters.None, MatchingPages: 0), Tokens);
 
     Assert.Equal("""{"field":"bundle_id"}""", body?["collapse"]?.ToJsonString());
   }
 
   [Fact]
-  public void BuildSearchBody_MatchingPagesWithBlankQuery_AsksOnlyForTheCount()
+  public void BuildSheetSearchBody_MatchingPagesWithBlankQuery_AsksOnlyForTheCount()
   {
-    JsonObject? body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest(" ", 0, 20, SheetSearchFilters.None, MatchingPages: 20), Tokens);
+    JsonObject? body = OpenSearchSearchService.BuildSheetSearchBody(new SheetSearchRequest(" ", 0, 20, SheetSearchFilters.None, MatchingPages: 20), Tokens);
 
     Assert.Equal("""{"name":"pages","size":0,"_source":false}""", body?["collapse"]?["inner_hits"]?.ToJsonString());
   }
@@ -221,21 +295,29 @@ public class OpenSearchSearchServiceTests
   }
 
   [Theory]
-  [InlineData("""{"took":213,"hits":{"total":{"value":3912,"relation":"eq"},"hits":[]}}""", 3912L, false, 213L)]
-  [InlineData("""{"took":5,"hits":{"total":{"value":10000,"relation":"gte"},"hits":[]}}""", 10000L, true, 5L)]
-  [InlineData("""{"took":0,"hits":{"hits":[]}}""", null, false, 0L)]
-  [InlineData("""{"hits":{"total":null,"hits":[]}}""", null, false, 0L)]
-  public void ParseSearchResponse_TotalAndTook_ReadsMatchingSheetTotalItsRelationAndTook(string json, long? total, bool isLowerBound, long took)
+  [InlineData("""{"took":213,"hits":{"hits":[]},"aggregations":{"bundles":{"value":9}}}""", 9L, 213L)]
+  [InlineData("""{"hits":{"hits":[]}}""", 0L, 0L)]
+  public void ParseSearchResponse_TotalAndTook_ReadsTheBundleCountAndTook(string json, long total, long took)
   {
     SheetSearchResult result = OpenSearchSearchService.ParseSearchResponse(json);
 
-    Assert.Equal((total, isLowerBound, took), (result.MatchingSheetTotal, result.MatchingSheetTotalIsLowerBound, result.TookMs));
+    Assert.Equal((total, took), (result.Total, result.TookMs));
+  }
+
+  [Theory]
+  [InlineData("""{"took":213,"hits":{"total":{"value":3912,"relation":"eq"},"hits":[]}}""", 3912L, 213L)]
+  [InlineData("""{"hits":{"total":null,"hits":[]}}""", 0L, 0L)]
+  public void ParseEntriesResponse_TotalAndTook_ReadsTheHitTotalAndTook(string json, long total, long took)
+  {
+    SheetSearchResult result = OpenSearchSearchService.ParseEntriesResponse(json, oldestUpload: false);
+
+    Assert.Equal((total, took), (result.Total, result.TookMs));
   }
 
   [Fact]
-  public void BuildSearchBody_Always_AsksForTheHitFieldsIncludingTitleAndAuthor()
+  public void BuildSheetSearchBody_Always_AsksForTheHitFieldsIncludingTitleAndAuthor()
   {
-    JsonObject? body = OpenSearchSearchService.BuildSearchBody(Request("x"), Tokens);
+    JsonObject? body = OpenSearchSearchService.BuildSheetSearchBody(Request("x"), Tokens);
 
     Assert.NotNull(body);
     Assert.Equal(
@@ -266,9 +348,9 @@ public class OpenSearchSearchServiceTests
   }
 
   [Fact]
-  public void BuildSearchBody_SortAndBlankQuery_UsesTheSortClauses()
+  public void BuildSheetSearchBody_SortAndBlankQuery_UsesTheSortClauses()
   {
-    JsonObject? body = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest(" ", 0, 20, SheetSearchFilters.None, SearchSort.DocumentNumberAscending), Tokens);
+    JsonObject? body = OpenSearchSearchService.BuildSheetSearchBody(new SheetSearchRequest(" ", 0, 20, SheetSearchFilters.None, SearchSort.DocumentNumberAscending), Tokens);
 
     Assert.Equal(OpenSearchSearchService.BuildSort(SearchSort.DocumentNumberAscending, false).ToJsonString(), body?["sort"]?.ToJsonString());
   }
@@ -280,9 +362,9 @@ public class OpenSearchSearchServiceTests
   }
 
   [Fact]
-  public void BuildSearchBody_BlankQuery_MatchesAllWithoutHighlight()
+  public void BuildSheetSearchBody_BlankQuery_MatchesAllWithoutHighlight()
   {
-    JsonObject? body = OpenSearchSearchService.BuildSearchBody(Request("  "), Tokens);
+    JsonObject? body = OpenSearchSearchService.BuildSheetSearchBody(Request("  "), Tokens);
 
     Assert.NotNull(body);
     Assert.Equal("""{"match_all":{}}""", body["query"]?["bool"]?["must"]?.ToJsonString());
@@ -291,18 +373,18 @@ public class OpenSearchSearchServiceTests
   }
 
   [Fact]
-  public void BuildSearchBody_Query_AddsTheTitleBonusAsShould()
+  public void BuildSheetSearchBody_Query_AddsTheTitleBonusAsShould()
   {
-    JsonObject? body = OpenSearchSearchService.BuildSearchBody(Request("acme OR beta"), Tokens);
+    JsonObject? body = OpenSearchSearchService.BuildSheetSearchBody(Request("acme OR beta"), Tokens);
 
     Assert.NotNull(body);
     Assert.Equal(OpenSearchMainQuery.BuildTitleBonus("acme OR beta")?.ToJsonString(), body["query"]?["bool"]?["should"]?[0]?.ToJsonString());
   }
 
   [Fact]
-  public void BuildSearchBody_DuplicateAndBlankTokens_SendsEachUsableTokenOnce()
+  public void BuildSheetSearchBody_DuplicateAndBlankTokens_SendsEachUsableTokenOnce()
   {
-    JsonObject? body = OpenSearchSearchService.BuildSearchBody(Request("x"), ["user_1", " ", "user_1", "dept_a"]);
+    JsonObject? body = OpenSearchSearchService.BuildSheetSearchBody(Request("x"), ["user_1", " ", "user_1", "dept_a"]);
 
     Assert.Equal("""{"terms":{"access_tokens":["user_1","dept_a"]}}""", body?["query"]?["bool"]?["filter"]?[0]?.ToJsonString());
   }
@@ -354,16 +436,16 @@ public class OpenSearchSearchServiceTests
   }
 
   [Fact]
-  public void BuildSearchBody_TimeZone_SentOnTheUploadedAndCreatedRanges()
+  public void BuildSheetSearchBody_TimeZone_SentOnTheUploadedAndCreatedRanges()
   {
     SheetSearchFilters filters = new() { CreatedFrom = new DateOnly(2024, 1, 1), UploadedTo = new DateOnly(2026, 12, 2) };
     SheetSearchRequest request = new(string.Empty, 0, 10, filters) { TimeZoneId = "Europe/Berlin" };
 
-    JsonObject? body = OpenSearchSearchService.BuildSearchBody(request, Tokens);
+    JsonObject? body = OpenSearchSearchService.BuildSheetSearchBody(request, Tokens);
 
     JsonArray? clauses = body?["query"]?["bool"]?["filter"]?.AsArray();
-    Assert.Equal("""{"range":{"file_created":{"format":"strict_date","time_zone":"Europe/Berlin","gte":"2024-01-01"}}}""", clauses?[1]?.ToJsonString());
-    Assert.Equal("""{"range":{"uploaded_at":{"format":"strict_date","time_zone":"Europe/Berlin","lte":"2026-12-02||/d"}}}""", clauses?[2]?.ToJsonString());
+    Assert.Equal("""{"range":{"file_created":{"format":"strict_date","time_zone":"Europe/Berlin","gte":"2024-01-01"}}}""", clauses?[2]?.ToJsonString());
+    Assert.Equal("""{"range":{"uploaded_at":{"format":"strict_date","time_zone":"Europe/Berlin","lte":"2026-12-02||/d"}}}""", clauses?[3]?.ToJsonString());
   }
 
   [Theory]
@@ -611,6 +693,19 @@ public class OpenSearchSearchServiceTests
       Assert.Throws<ArgumentNullException>(() => new OpenSearchSearchService(client, "scrinium", null!, TimeProvider.System));
       Assert.Throws<ArgumentNullException>(() => new OpenSearchSearchService(client, "scrinium", activity, null!));
     }
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_TwoRequests_AreRecordedAsOneSearchWithTheTimesAddedUp()
+  {
+    Guid id = Guid.NewGuid();
+    string json = $$$$"""{"took":12,"hits":{"total":{"value":1},"hits":[{"_source":{"sheet_id":"{{{{id}}}}","bundle_id":"{{{{id}}}}","position":1}}]}}""";
+
+    (SearchGroupTotals searches, _) = await RecordAsync(
+      () => new HttpResponseMessage { Content = new StringContent(json) },
+      service => CallAsync(service, SearchCallKind.Search, Tokens, TestContext.Current.CancellationToken));
+
+    Assert.Equal(new SearchGroupTotals(SearchLayerTotals.Zero, new SearchLayerTotals(1, 0, 60), 24), searches);
   }
 
   // ADMIN-4: what each call records in SearchActivity.

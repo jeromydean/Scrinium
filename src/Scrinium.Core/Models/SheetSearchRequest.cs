@@ -1,7 +1,7 @@
 namespace Scrinium.Core.Models;
 
 /// <summary>One search: the user's words, the page of bundles wanted and the structured filters.</summary>
-/// <param name="Query">The user's words; all must match. Blank matches every visible bundle.</param>
+/// <param name="Query">The user's words; all must match, on any pages of a bundle (see <see cref="WithinOnePage"/>), a quoted phrase on one page. Blank matches every visible bundle.</param>
 /// <param name="Offset">How many bundles to skip (0 or more).</param>
 /// <param name="Limit">The most bundles to return (1 or more).</param>
 /// <param name="Filters">The structured filters.</param>
@@ -14,4 +14,10 @@ public sealed record SheetSearchRequest(string Query, int Offset, int Limit, She
 {
   /// <summary>The IANA time zone the day filters use (SEARCH-6), e.g. <c>Europe/Berlin</c>; <c>UTC</c> by default.</summary>
   public string TimeZoneId { get; init; } = "UTC";
+
+  /// <summary>
+  /// <c>true</c> when one page must have all the words: finding inside an open document. Matching pages are then the pages with
+  /// all of them, not those with any.
+  /// </summary>
+  public bool WithinOnePage { get; init; }
 }

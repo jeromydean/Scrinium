@@ -10,11 +10,7 @@ public class OpenSearchFacetsQueryTests
   private static readonly Guid TypeA = Guid.Parse("0193f000-0000-7000-8000-00000000000a");
   private static readonly Guid TagA = Guid.Parse("0193f000-0000-7000-8000-0000000000a1");
   private static readonly Guid Routed = Guid.Parse("0193f000-0000-7000-8000-0000000000b1");
-  // Words in q: every facet counts bundles with cardinality (a blank q with bundle-level filters counts anchor sheets instead).
   private const string Words = "invoice";
-  private const string AnchorTerm = """{"term":{"bundle_anchor":true}}""";
-  private static readonly string[] AnchorFacets = [OpenSearchFacetsQuery.DocumentTypesAggregation, OpenSearchFacetsQuery.TagsAggregation, OpenSearchFacetsQuery.RoutedToMeAggregation];
-  private static readonly string[] BundleFacets = [OpenSearchFacetsQuery.FileTypesAggregation, OpenSearchFacetsQuery.UploadersAggregation, OpenSearchFacetsQuery.UploadedAggregation];
   private static readonly UploadHistogramSpan Span = new(new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 30), HistogramInterval.Day);
 
   // Every facet's filter: one clause per facet, plus the file name (not a facet).
@@ -59,14 +55,14 @@ public class OpenSearchFacetsQueryTests
   }
 
   [Fact]
-  public void Build_Body_SizeZeroWithTheMainQueryAndAccessFilterOnly()
+  public void Build_Body_SizeZeroWithTheMainQueryAndTheAccessAndEntryKindFiltersOnly()
   {
     JsonObject body = Build(Request(AllFilters, query: "invoice"));
 
     Assert.Equal(0, body["size"]?.GetValue<int>());
     Assert.False(body["track_total_hits"]?.GetValue<bool>());
     Assert.NotNull(body["query"]?["bool"]?["must"]?["simple_query_string"]);
-    Assert.Equal("""[{"terms":{"access_tokens":["user_1"]}}]""", body["query"]?["bool"]?["filter"]?.ToJsonString());
+    Assert.Equal("""[{"terms":{"access_tokens":["user_1"]}},{"term":{"entry_kind":"bundle"}}]""", body["query"]?["bool"]?["filter"]?.ToJsonString());
     Assert.Null(body["collapse"]);
   }
 
@@ -133,7 +129,6 @@ public class OpenSearchFacetsQueryTests
 
     Assert.Equal("""{"field":"document_type","size":200}""", aggs?["values"]?["terms"]?.ToJsonString());
     Assert.Equal("""{"field":"document_type"}""", aggs?["none"]?["missing"]?.ToJsonString());
-    Assert.NotNull(aggs?["none"]?["aggs"]?["bundles"]);
   }
 
   [Fact]
@@ -162,7 +157,7 @@ public class OpenSearchFacetsQueryTests
     List<string> clauses = FilterClauses(body, OpenSearchFacetsQuery.RoutedToMeAggregation);
 
     Assert.Equal(["{\"terms\":{\"tags\":[\"" + TagA + "\"]}}", "{\"terms\":{\"tags\":[\"" + Routed + "\"]}}"], clauses);
-    Assert.NotNull(body["aggs"]?[OpenSearchFacetsQuery.RoutedToMeAggregation]?["aggs"]?["bundles"]);
+    Assert.Null(body["aggs"]?[OpenSearchFacetsQuery.RoutedToMeAggregation]?["aggs"]);
   }
 
   [Fact]
@@ -176,12 +171,11 @@ public class OpenSearchFacetsQueryTests
   }
 
   [Fact]
-  public void Build_TagsWithWords_TopNBySheetsWithTheLimitCountedInBundles()
+  public void Build_TagsWithWords_TopNWithTheLimit()
   {
     JsonNode? top = Build(Request(query: Words, tagLimit: 7))["aggs"]?[OpenSearchFacetsQuery.TagsAggregation]?["aggs"]?["top"];
 
     Assert.Equal("""{"field":"tags","size":7}""", top?["terms"]?.ToJsonString());
-    Assert.NotNull(top?["aggs"]?["bundles"]?["cardinality"]);
     Assert.Null(Build(Request())["aggs"]?[OpenSearchFacetsQuery.TagsAggregation]?["aggs"]?["selected"]);
   }
 
@@ -222,7 +216,8 @@ public class OpenSearchFacetsQueryTests
 
     Assert.Equal(
       "{\"field\":\"uploaded_at\",\"calendar_interval\":\"" + expected + "\",\"format\":\"yyyy-MM-dd\",\"min_doc_count\":0,"
-        + "\"extended_bounds\":{\"min\":\"2026-12-01\",\"max\":\"2026-12-30\"},\"time_zone\":\"Europe/Berlin\"}",
+        + "\"extended_bounds\":{\"min\":\"2026-12-01\",\"max\":\"2026-12-30\"},"
+        + "\"hard_bounds\":{\"min\":\"2026-12-01\",\"max\":\"2026-12-31\"},\"time_zone\":\"Europe/Berlin\"}",
       histogram?["date_histogram"]?.ToJsonString());
     Assert.Contains("\"time_zone\":\"Europe/Berlin\"", FilterClauses(Build(request), OpenSearchFacetsQuery.UploadedAggregation)[0], StringComparison.Ordinal);
   }
@@ -235,84 +230,34 @@ public class OpenSearchFacetsQueryTests
     Assert.Null(histogram?["time_zone"]);
   }
 
-  [Fact]
-  public void Build_EveryCount_CardinalityWithThreshold3000()
-  {
-    string json = Build(Request(new SheetSearchFilters { TagIds = [TagA] }, routedCount: [Routed])).ToJsonString();
-
-    Assert.Contains("""{"cardinality":{"field":"bundle_id","precision_threshold":3000}}""", json, StringComparison.Ordinal);
-    Assert.DoesNotContain("40000", json, StringComparison.Ordinal);
-  }
-
-  [Fact]
-  public void Build_BlankQueryNoFilters_TypeTagsAndRoutedCountAnchorsTheOthersBundles()
-  {
-    JsonObject body = Build(Request(routedCount: [Routed]));
-    JsonNode? aggs = body["aggs"];
-
-    // Document type, tags and routed: the anchor term in the filter, no cardinality under them.
-    Assert.Equal([AnchorTerm], FilterClauses(body, OpenSearchFacetsQuery.DocumentTypesAggregation));
-    Assert.Equal([AnchorTerm], FilterClauses(body, OpenSearchFacetsQuery.TagsAggregation));
-    Assert.Equal(AnchorTerm, FilterClauses(body, OpenSearchFacetsQuery.RoutedToMeAggregation)[^1]);
-    Assert.All(AnchorFacets, facet => Assert.DoesNotContain("cardinality", aggs?[facet]?.ToJsonString(), StringComparison.Ordinal));
-    Assert.Null(aggs?[OpenSearchFacetsQuery.RoutedToMeAggregation]?["aggs"]);
-    Assert.Equal("""{"terms":{"field":"tags","size":10}}""", aggs?[OpenSearchFacetsQuery.TagsAggregation]?["aggs"]?["top"]?.ToJsonString());
-
-    // File type, uploaders and the histogram keep counting bundles, without the anchor term.
-    Assert.All(BundleFacets, facet =>
-    {
-      Assert.Contains("cardinality", aggs?[facet]?.ToJsonString(), StringComparison.Ordinal);
-      Assert.DoesNotContain("bundle_anchor", aggs?[facet]?.ToJsonString(), StringComparison.Ordinal);
-    });
-  }
-
-  [Fact]
-  public void Build_BlankQueryNoFilters_NoTypeAndSelectedTagsCountAnchors()
-  {
-    JsonNode? aggs = Build(Request(new SheetSearchFilters { TagIds = [TagA] }))["aggs"];
-
-    Assert.Equal("""{"missing":{"field":"document_type"}}""", aggs?[OpenSearchFacetsQuery.DocumentTypesAggregation]?["aggs"]?["none"]?.ToJsonString());
-    Assert.Null(aggs?[OpenSearchFacetsQuery.TagsAggregation]?["aggs"]?["selected"]?["aggs"]);
-    Assert.NotNull(aggs?[OpenSearchFacetsQuery.TagsAggregation]?["aggs"]?["selected"]?["terms"]?["include"]);
-  }
-
-  [Fact]
-  public void Build_SelectedTypeAndDocumentNumber_TagsStillOnAnchors()
-  {
-    JsonObject body = Build(Request(new SheetSearchFilters { DocumentTypeIds = [TypeA], IncludeUntyped = true, DocumentNumbers = [42] }));
-
-    List<string> clauses = FilterClauses(body, OpenSearchFacetsQuery.TagsAggregation);
-
-    Assert.Equal(AnchorTerm, clauses[^1]);
-    Assert.True(HasField(clauses, "document_type"));
-    Assert.True(HasField(clauses, "doc_number"));
-    Assert.DoesNotContain("cardinality", body["aggs"]?[OpenSearchFacetsQuery.TagsAggregation]?.ToJsonString(), StringComparison.Ordinal);
-  }
-
-  public static TheoryData<string, SheetSearchFilters, string> FallbackCases => new()
-  {
-    { "content type", new SheetSearchFilters { ContentTypes = ["application/pdf"] }, string.Empty },
-    { "uploader", new SheetSearchFilters { UploadedBy = ["p-1"] }, string.Empty },
-    { "uploaded range", new SheetSearchFilters { UploadedFrom = new DateOnly(2026, 12, 1) }, string.Empty },
-    { "file name", new SheetSearchFilters { FileName = "invoice" }, string.Empty },
-    { "author", new SheetSearchFilters { Author = "Lee" }, string.Empty },
-    { "created date", new SheetSearchFilters { CreatedTo = new DateOnly(2026, 12, 1) }, string.Empty },
-    { "file metadata", new SheetSearchFilters { FileMeta = [new MetadataEntry("title", "x")] }, string.Empty },
-    { "words in q", SheetSearchFilters.None, Words },
-  };
-
   [Theory]
-  [MemberData(nameof(FallbackCases))]
-  public void Build_SheetLevelFilterOrWords_TypeTagsAndRoutedCountBundles(string scenario, SheetSearchFilters filters, string query)
+  [InlineData("")]
+  [InlineData(Words)]
+  public void Build_AnyQuery_CountsEntriesWithoutCardinality(string query)
   {
-    JsonObject body = Build(Request(filters, query: query, routedCount: [Routed]));
+    string json = Build(Request(AllFilters, query: query, routedCount: [Routed])).ToJsonString();
 
-    foreach (string facet in AnchorFacets)
-    {
-      string json = body["aggs"]?[facet]?.ToJsonString() ?? string.Empty;
-      Assert.True(json.Contains("cardinality", StringComparison.Ordinal), $"{scenario}: {facet} has no cardinality");
-      Assert.False(json.Contains("bundle_anchor", StringComparison.Ordinal), $"{scenario}: {facet} counts anchors");
-    }
+    Assert.DoesNotContain("cardinality", json, StringComparison.Ordinal);
+    Assert.DoesNotContain("\"sheet\"", json, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void Build_Words_SearchesTheBundleTextInsteadOfThePageText()
+  {
+    string? fields = Build(Request(query: Words))["query"]?["bool"]?["must"]?["simple_query_string"]?["fields"]?.ToJsonString();
+
+    Assert.Contains("\"bundle_text\"", fields, StringComparison.Ordinal);
+    Assert.DoesNotContain("page_text", fields, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void Build_SpanEndingOnTheLastDay_LeavesTheHardUpperBoundOut()
+  {
+    SheetFacetRequest request = Request() with { Histogram = new UploadHistogramSpan(new DateOnly(9999, 12, 1), DateOnly.MaxValue, HistogramInterval.Day) };
+
+    JsonNode? histogram = Build(request)["aggs"]?[OpenSearchFacetsQuery.UploadedAggregation]?["aggs"]?["histogram"]?["date_histogram"];
+
+    Assert.Equal("""{"min":"9999-12-01"}""", histogram?["hard_bounds"]?.ToJsonString());
   }
 
   [Theory]
@@ -328,13 +273,13 @@ public class OpenSearchFacetsQueryTests
   {
     const string json = """
       {"took":17,"aggregations":{
-        "document_types":{"doc_count":9,"values":{"buckets":[{"key":"t1","doc_count":5,"bundles":{"value":3}}]},"none":{"doc_count":2,"bundles":{"value":2}}},
-        "file_types":{"doc_count":9,"values":{"buckets":[{"key":"application/pdf","doc_count":9,"bundles":{"value":5}}]}},
-        "tags":{"doc_count":9,"top":{"buckets":[{"key":"g1","doc_count":4,"bundles":{"value":4}},{"key":"g2","doc_count":2,"bundles":{"value":1}}]},
-                "selected":{"buckets":[{"key":"g2","doc_count":2,"bundles":{"value":1}},{"key":"g9","doc_count":1,"bundles":{"value":1}}]}},
-        "uploaders":{"doc_count":9,"top":{"buckets":[{"key":"p1","doc_count":9,"bundles":{"value":5}}]},"selected":{"buckets":[]}},
-        "routed_to_me":{"doc_count":3,"bundles":{"value":2}},
-        "uploaded":{"doc_count":9,"histogram":{"buckets":[{"key_as_string":"2026-12-01","key":1,"doc_count":0,"bundles":{"value":0}},{"key_as_string":"2026-12-02","key":2,"doc_count":9,"bundles":{"value":5}}]}}
+        "document_types":{"doc_count":9,"values":{"buckets":[{"key":"t1","doc_count":3}]},"none":{"doc_count":2}},
+        "file_types":{"doc_count":9,"values":{"buckets":[{"key":"application/pdf","doc_count":5}]}},
+        "tags":{"doc_count":9,"top":{"buckets":[{"key":"g1","doc_count":4},{"key":"g2","doc_count":1}]},
+                "selected":{"buckets":[{"key":"g2","doc_count":1},{"key":"g9","doc_count":1}]}},
+        "uploaders":{"doc_count":9,"top":{"buckets":[{"key":"p1","doc_count":5}]},"selected":{"buckets":[]}},
+        "routed_to_me":{"doc_count":2},
+        "uploaded":{"doc_count":9,"histogram":{"buckets":[{"key_as_string":"2026-12-01","key":1,"doc_count":0},{"key_as_string":"2026-12-02","key":2,"doc_count":5}]}}
       }}
       """;
 
@@ -348,24 +293,6 @@ public class OpenSearchFacetsQueryTests
     Assert.Equal(HistogramInterval.Day, result.Uploaded.Interval);
     Assert.Equal([new HistogramBucket(new DateOnly(2026, 12, 1), 0), new HistogramBucket(new DateOnly(2026, 12, 2), 5)], result.Uploaded.Buckets);
     Assert.Equal(17, result.TookMs);
-  }
-
-  [Fact]
-  public void Parse_AnchorCounts_ReadsDocCountWhenThereIsNoBundleCount()
-  {
-    const string json = """
-      {"took":2,"aggregations":{
-        "document_types":{"doc_count":9,"values":{"buckets":[{"key":"t1","doc_count":5}]},"none":{"doc_count":2}},
-        "tags":{"doc_count":9,"top":{"buckets":[{"key":"g1","doc_count":4}]},"selected":{"buckets":[{"key":"g9","doc_count":1}]}},
-        "routed_to_me":{"doc_count":3}
-      }}
-      """;
-
-    SheetFacetResult result = OpenSearchFacetsQuery.Parse(json, HistogramInterval.Day);
-
-    Assert.Equal([new FacetCount("t1", 5), new FacetCount(null, 2)], result.DocumentTypes);
-    Assert.Equal([new FacetCount("g1", 4), new FacetCount("g9", 1)], result.Tags);
-    Assert.Equal(3, result.RoutedToMe);
   }
 
   [Fact]
@@ -411,7 +338,7 @@ public class OpenSearchFacetsQueryTests
   [Fact]
   public async Task GetFacetsAsync_Tokens_PostsTheBodyToSearchAndReadsIt()
   {
-    RecordingHttpMessageHandler handler = new("""{"took":4,"aggregations":{"file_types":{"values":{"buckets":[{"key":"image/png","bundles":{"value":2}}]}}}}""");
+    RecordingHttpMessageHandler handler = new("""{"took":4,"aggregations":{"file_types":{"values":{"buckets":[{"key":"image/png","doc_count":2}]}}}}""");
     using (HttpClient client = new(handler) { BaseAddress = new Uri("http://opensearch.test/") })
     {
       OpenSearchSearchService service = TestSearchService.Create(client, "scrinium");

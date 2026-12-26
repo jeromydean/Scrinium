@@ -343,7 +343,7 @@ public sealed partial class MainWindowTests
       Flyout flyout = Assert.IsType<Flyout>(help.Flyout);
       Assert.True(flyout.IsOpen);
       StackPanel content = Assert.IsType<StackPanel>(flyout.Content);
-      Assert.Contains("Exact phrase", TextsIn(content));
+      Assert.Contains("Exact phrase, on one page", TextsIn(content));
       Assert.Contains(SearchSyntaxHelp.Note, TextsIn(content));
       Assert.Equal(SearchSyntaxHelp.ToolTip, ToolTip.GetTip(Find<TextBox>(window, "SearchBox")));
       flyout.Hide();

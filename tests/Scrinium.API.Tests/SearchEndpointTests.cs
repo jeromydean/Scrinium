@@ -171,7 +171,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
-  public async Task Search_MatchingSheets_ReturnsTheirPageNumbersInPageOrderWithCountTotalAndTook()
+  public async Task Search_MatchingSheets_ReturnsTheirPageNumbersInPageOrderWithCountAndTook()
   {
     // Sparse positions: 9000 is page 3.
     (Identity bundleId, Identity[] sheets) = await SeedBundleAsync(_factory.DevUserToken, 1024, 2048, 9000);
@@ -182,8 +182,6 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
         MatchingSheetCount: 25),
     ])
     {
-      MatchingSheetTotal = 3912,
-      MatchingSheetTotalIsLowerBound = false,
       TookMs = 213,
     };
     SetupSearch(result);
@@ -194,8 +192,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     using (JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
     {
       JsonElement root = body.RootElement;
-      Assert.Equal(3912, root.GetProperty("matchingPageTotal").GetInt64());
-      Assert.False(root.GetProperty("matchingPageTotalIsLowerBound").GetBoolean());
+      Assert.False(root.TryGetProperty("matchingPageTotal", out _));
       Assert.Equal(213, root.GetProperty("tookMs").GetInt64());
       JsonElement hit = Assert.Single(root.GetProperty("hits").EnumerateArray().ToList());
       Assert.Equal(25, hit.GetProperty("matchingPageCount").GetInt64());
@@ -241,7 +238,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
-  public async Task Search_HitWithoutMatchingSheets_ReturnsNullPagesAndCountAndNoTotal()
+  public async Task Search_HitWithoutMatchingSheets_ReturnsNullPagesAndCount()
   {
     (Identity bundleId, Identity[] sheets) = await SeedBundleAsync(_factory.DevUserToken, 1024);
     SetupSearch(new SheetSearchResult(1, [new SheetSearchHit(sheets[0], bundleId, 1024, 1)]));
@@ -251,8 +248,6 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     using (JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
     {
       JsonElement root = body.RootElement;
-      Assert.Equal(JsonValueKind.Null, root.GetProperty("matchingPageTotal").ValueKind);
-      Assert.False(root.GetProperty("matchingPageTotalIsLowerBound").GetBoolean());
       Assert.Equal(0, root.GetProperty("tookMs").GetInt64());
       JsonElement hit = Assert.Single(root.GetProperty("hits").EnumerateArray().ToList());
       Assert.Equal(JsonValueKind.Null, hit.GetProperty("matchingPages").ValueKind);
@@ -261,24 +256,12 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
   }
 
   [Fact]
-  public async Task Search_LowerBoundTotal_IsReturnedAsSuch()
-  {
-    SetupSearch(new SheetSearchResult(0, []) { MatchingSheetTotal = 10000, MatchingSheetTotalIsLowerBound = true });
-
-    HttpResponseMessage response = await GetAsync(SearchPath + "?q=a", DevUserToken());
-
-    using (JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
-    {
-      Assert.Equal(10000, body.RootElement.GetProperty("matchingPageTotal").GetInt64());
-      Assert.True(body.RootElement.GetProperty("matchingPageTotalIsLowerBound").GetBoolean());
-    }
-  }
-
-  [Fact]
-  public void Description_Always_ExplainsPagesAndTheMatchingPageFields()
+  public void Description_Always_ExplainsPagesScopeAndThatWordsMayBeOnDifferentPages()
   {
     Assert.Contains("`pages` (0 to 1000, default 20)", SearchEndpoints.Description, StringComparison.Ordinal);
-    Assert.Contains("matchingPageTotal", SearchEndpoints.Description, StringComparison.Ordinal);
+    Assert.Contains("matchingPageCount", SearchEndpoints.Description, StringComparison.Ordinal);
+    Assert.Contains("both words, on the same page or on different ones", SearchEndpoints.Description, StringComparison.Ordinal);
+    Assert.Contains("`scope=page`", SearchEndpoints.Description, StringComparison.Ordinal);
   }
 
   private async Task<JsonElement> SingleHitAsync(string pathAndQuery)

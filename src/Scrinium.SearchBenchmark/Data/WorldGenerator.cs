@@ -102,11 +102,20 @@ public static class WorldGenerator
     double mu = Math.Log(shape.MeanBundleSize) - (BundleSizeSigma * BundleSizeSigma / 2);
     List<BenchBundle> bundles = new((int)Math.Min(int.MaxValue, (shape.Sheets / shape.MeanBundleSize) + 16));
     long sheets = 0;
+    bool anyLong = false;
     while (sheets < shape.Sheets)
     {
       int index = bundles.Count;
       double normal = Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble());
       int size = (int)Math.Clamp(Math.Round(Math.Exp(mu + (BundleSizeSigma * normal))), 1, shape.MaxBundleSize);
+      if (StableHash.Draw(shape.Seed, StableHash.Purpose.LongBundle, index) < shape.LongBundleShare)
+      {
+        // Drawn from the hash, not from random, so the other bundles stay the same with or without long ones.
+        double length = StableHash.Draw(shape.Seed, StableHash.Purpose.LongBundle, index, 1);
+        size = anyLong ? DataShape.LongBundleMinimum + (int)(length * (shape.MaxBundleSize - DataShape.LongBundleMinimum + 1)) : shape.MaxBundleSize;
+        anyLong = true;
+      }
+
       size = (int)Math.Min(size, shape.Sheets - sheets);
 
       int found = Array.BinarySearch(containerCumulative, random.NextDouble());

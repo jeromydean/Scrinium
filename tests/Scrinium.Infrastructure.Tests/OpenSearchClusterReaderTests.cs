@@ -32,7 +32,7 @@ public class OpenSearchClusterReaderTests
   }
 
   [Fact]
-  public async Task GetIndexStatsAsync_Index_ReadsSheetsBundlesAndSize()
+  public async Task GetIndexStatsAsync_Index_CountsSheetsWithoutEntriesBundlesAndSize()
   {
     RecordingHttpMessageHandler handler = new();
     handler.ResponseBodies.Enqueue("""{"hits":{"total":{"value":120}},"aggregations":{"bundles":{"value":7}}}""");
@@ -41,6 +41,7 @@ public class OpenSearchClusterReaderTests
     SearchIndexStats? stats = await new OpenSearchClusterReader(new HttpClient(handler) { BaseAddress = Node }, "scrinium").GetIndexStatsAsync("scrinium-1", TestContext.Current.CancellationToken);
 
     Assert.Equal(new SearchIndexStats(120, 7, 4096), stats);
+    Assert.Contains("""{"term":{"entry_kind":"sheet"}}""", handler.Requests[0].Body, StringComparison.Ordinal);
   }
 
   [Fact]

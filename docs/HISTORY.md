@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-26: SEARCH-24 search whole documents instead of single pages
+
+Spec `docs/tasks/SEARCH-24.md`. Slice 1 was the benchmark; the user saw its report and approved slices 2 to 4. Passed the Definition of done, container tests included. The full UI live check passed 34 of 35 checks, the new `bundle-matching` among them (screenshots looked at); `document-properties` failed as described in TEST-11 and passed in one of four reruns. The database schema and the index mapping changed, so the dev stack was reset; it holds only live-check documents.
+
+- [x] **SEARCH-24** ([spec](tasks/SEARCH-24.md)) The search index has one more entry per bundle, with the text and values of all its pages and files. Words on different pages find the document, a quoted phrase must be on one page, documents with all words on one page come first, and `-word` leaves out documents with it on any page. Filters may be met by different files of a document. Totals and filter counts are exact at any size. The results header no longer shows a total of matching pages; each row lists the pages with any of the words. POC-6's anchor sheet is gone. Accepted cost: an index 1.4 times its former size when merged, up to 2.8 times right after loading long documents (`docs/benchmarks/SEARCH-24.md`). Follow-up: SEARCH-29.
+
 ## 2026-12-26: ING-8 searchable barcodes, and barcodes in the sample data
 
 Spec `docs/tasks/ING-8.md`, all three slices in one session; the user deferred the Definition of done to the end. Passed the Definition of done, container tests included. The UI live check passed 33 of 34 checks on a stack loaded with the 1,000 sample documents; `document-properties` timed out waiting for the index (TEST-11) and passed when run again. After the last change (the 3-line minimum for 1D codes) `barcodes`, `ocr-search` and `processing` were run again and passed. The agent looked at the `barcodes` screenshots. All 196 sample barcodes were read with the right value and page. The database schema and the index mapping changed, so the dev stack was reset; it held only sample and live-check documents.

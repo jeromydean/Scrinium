@@ -374,38 +374,19 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   public string? ResultLimitMessage => _hasResults ? DescribeResultLimitReached(Results.Count, Total) : null;
 
   /// <summary>
-  /// "3,912 matching pages · 0.21 s" (UI-18); <c>null</c> until a search has answered, and for a
-  /// blank query (it lists every document, so every page "matches"). See <see cref="DescribeMatchingPages"/>.
+  /// How long the search took, "0.21 s" (UI-18); <c>null</c> until a search has answered, and for a blank query. See
+  /// <see cref="DescribeSearchTime"/>.
   /// </summary>
   [ObservableProperty]
-  public partial string? MatchingPagesSummary { get; private set; }
+  public partial string? SearchTimeText { get; private set; }
 
   /// <summary>The query of the shown answer (a document opened from it starts find with it); empty while none has answered.</summary>
   public string AnsweredQuery => _hasResults ? _currentQuery : string.Empty;
 
-  /// <summary>
-  /// Returns the results header's second part: "3,912 matching pages · 0.21 s", "1 matching page · 0.05 s",
-  /// or "more than 10,000 matching pages · 0.21 s" when the count is a lower bound; only the time when
-  /// the count is unknown.
-  /// </summary>
-  /// <param name="matchingPages">How many pages match, or <c>null</c> when unknown.</param>
-  /// <param name="isLowerBound"><c>true</c> when more pages match than <paramref name="matchingPages"/>.</param>
+  /// <summary>Returns the results header's second part: how long the search took, "0.21 s".</summary>
   /// <param name="tookMs">How long the search took, in milliseconds.</param>
-  public static string DescribeMatchingPages(long? matchingPages, bool isLowerBound, long tookMs)
-  {
-    string took = string.Format(CultureInfo.InvariantCulture, "{0:0.00} s", Math.Max(tookMs, 0) / 1000.0);
-    if (matchingPages is not long count)
-    {
-      return took;
-    }
-
-    string pages = isLowerBound
-      ? string.Format(CultureInfo.InvariantCulture, "more than {0:N0} matching pages", count)
-      : count == 1
-        ? "1 matching page"
-        : string.Format(CultureInfo.InvariantCulture, "{0:N0} matching pages", count);
-    return pages + " · " + took;
-  }
+  public static string DescribeSearchTime(long tookMs) =>
+    string.Format(CultureInfo.InvariantCulture, "{0:0.00} s", Math.Max(tookMs, 0) / 1000.0);
 
   /// <summary><c>true</c> once a search has answered and the list shows its results.</summary>
   public bool HasAnswered => _hasResults;
@@ -522,7 +503,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     _hasResults = false;
     SetHasSearched(false);
     Total = 0;
-    MatchingPagesSummary = null;
+    SearchTimeText = null;
     SearchError = null;
     IsSearching = false;
     IsLoadingMore = false;
@@ -807,7 +788,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Results.Clear();
     _hasResults = false;
     Total = 0;
-    MatchingPagesSummary = null;
+    SearchTimeText = null;
     SearchError = null;
     IsLoadingMore = false;
     IsSearching = true;
@@ -821,9 +802,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
       }
 
       Append(page);
-      MatchingPagesSummary = _currentQuery.Length == 0
-        ? null
-        : DescribeMatchingPages(page.MatchingPageTotal, page.MatchingPageTotalIsLowerBound, page.TookMs);
+      SearchTimeText = _currentQuery.Length == 0 ? null : DescribeSearchTime(page.TookMs);
       IsSearching = false;
       if (keepSelected is Guid bundleId)
       {

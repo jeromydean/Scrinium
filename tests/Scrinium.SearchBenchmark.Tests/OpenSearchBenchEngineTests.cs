@@ -82,13 +82,13 @@ public sealed class OpenSearchBenchEngineTests
   }
 
   [Fact]
-  public void BuildSearchBody_Production_IsWhatTheSearchServiceSends()
+  public void BuildSearchBody_Production_IsThePreviousSearchWithoutHighlighting()
   {
     JsonObject body = OpenSearchBenchEngine.BuildSearchBody(QueryKind.CommonWord, "alpha", Tokens, 50, RequestShape.Production);
-    JsonObject? production = OpenSearchSearchService.BuildSearchBody(new SheetSearchRequest("alpha", 0, 50, SheetSearchFilters.None, MatchingPages: RequestShapes.MatchingPagesPerHit), Tokens);
-    production?.Remove("highlight");
+    JsonObject production = PreviousRequests.BuildSearch(new SheetSearchRequest("alpha", 0, 50, SheetSearchFilters.None, MatchingPages: RequestShapes.MatchingPagesPerHit), Tokens);
+    production.Remove("highlight");
 
-    Assert.Equal(production?.ToJsonString(), body.ToJsonString());
+    Assert.Equal(production.ToJsonString(), body.ToJsonString());
   }
 
   [Fact]
@@ -104,16 +104,16 @@ public sealed class OpenSearchBenchEngineTests
   }
 
   [Fact]
-  public void BuildFacetsBody_Facet_IsTheProductionBodyWithoutFilters()
+  public void BuildFacetsBody_Facet_IsThePreviousFacetsWithoutFilters()
   {
     BenchProperties properties = new(TestWorlds.SmallShape);
 
     JsonObject body = OpenSearchBenchEngine.BuildFacetsBody(QueryKind.Facet, Tokens, properties);
-    JsonObject? production = OpenSearchFacetsQuery.Build(
+    JsonObject expected = PreviousRequests.BuildFacets(
       new SheetFacetRequest(string.Empty, SheetSearchFilters.None, "UTC", new UploadHistogramSpan(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), HistogramInterval.Day), 10, 10, null),
       Tokens);
 
-    Assert.Equal(production?.ToJsonString(), body.ToJsonString());
+    Assert.Equal(expected.ToJsonString(), body.ToJsonString());
   }
 
   [Fact]

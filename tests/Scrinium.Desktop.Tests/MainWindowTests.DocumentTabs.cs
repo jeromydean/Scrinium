@@ -297,14 +297,14 @@ public sealed partial class MainWindowTests
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
       apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-        .ReturnsAsync(new SearchPage(1, 0, 50, [hit], MatchingPageTotal: 3912, TookMs: 210));
+        .ReturnsAsync(new SearchPage(1, 0, 50, [hit], TookMs: 210));
       viewModel.Search.Query = "harbor";
       await viewModel.Search.SearchCommand.ExecuteAsync(null);
       await WaitForAsync(() => IsShown(window, "ResultMatchingPages"));
 
       Control row = Find<Control>(window, "ResultMatchingPages");
       Assert.Equal("Matches on pages 3, 7, 9 and 4 more", string.Concat(TextsIn(row)));
-      Assert.Equal("3,912 matching pages · 0.21 s", Find<TextBlock>(window, "MatchingPagesText").Text);
+      Assert.Equal("0.21 s", Find<TextBlock>(window, "SearchTimeText").Text);
       Button seven = row.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "7"));
       Assert.Equal("Open page 7", AutomationProperties.GetName(seven));
       Click(window, seven);
@@ -331,7 +331,7 @@ public sealed partial class MainWindowTests
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 1);
 
-      Assert.False(IsShown(window, "MatchingPagesText"));
+      Assert.False(IsShown(window, "SearchTimeText"));
     }
     finally
     {
@@ -356,7 +356,7 @@ public sealed partial class MainWindowTests
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
       apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-        .ReturnsAsync(new SearchPage(1, 0, 50, [hit], MatchingPageTotal: 2, TookMs: 20));
+        .ReturnsAsync(new SearchPage(1, 0, 50, [hit], TookMs: 20));
       viewModel.Search.Query = "harbor";
       await viewModel.Search.SearchCommand.ExecuteAsync(null);
       viewModel.Search.SelectedResult = viewModel.Search.Results[0];

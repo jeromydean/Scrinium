@@ -18,17 +18,22 @@ namespace Scrinium.Worker.Handlers;
 /// <para>
 /// A sheet is indexed under its current bundle with its own fields, its bundle's document number and
 /// access tokens, and its original file's name, type, size and metadata (following a conversion to its
-/// original). The index has no bundle document: a bundle event (<c>BundleIndexed</c>, sent when a bundle
+/// original). A bundle event (<c>BundleIndexed</c>, sent when a bundle
 /// is created, changes its ACL or document number, or is merged) re-indexes every current sheet of the
 /// bundle, so their copies of its tokens and number stay current; a bundle that no longer exists has all
 /// its sheets deleted from the index. A sheet event names the bundle the sheet's document may be filed
 /// under; when the sheet has left that bundle (or is gone), that document is deleted.
 /// </para>
 /// <para>
-/// The batch's sheets and bundles are locked (<see cref="IIndexWriteLock"/>) from before their state is
-/// read until the index update returns, so two Workers can't write one entity's old state over its new
-/// state. A batch costs at most eight reads (the bundles' sheet ids, sheets, bundles, files, missing
-/// originals, metadata, the bundles' page counts, the active rebuild).
+/// Each bundle also has its own entry (SEARCH-24), which holds the texts and values of all its sheets. Any event that
+/// touches a bundle (its own, or one of a sheet that is in it, was in it or left it) rewrites that entry whole from
+/// PostgreSQL; a bundle without sheets loses it. A sheet whose file is missing is left out of the entry.
+/// </para>
+/// <para>
+/// The batch's sheets, their bundles and the named bundles are locked (<see cref="IIndexWriteLock"/>) from before their
+/// state is read until the index update returns, so two Workers can't write one entity's old state over its new
+/// state. A batch costs at most ten reads (the sheets' bundles, the named bundles' sheet ids, then under the lock the
+/// bundles' sheet ids, sheets, bundles, files, missing originals, metadata, the bundles' page counts, the active rebuild).
 /// </para>
 /// <para>
 /// During a search index rebuild (ADMIN-1) every write also goes to the rebuild's target from the moment it is
@@ -84,7 +89,8 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
   /// <remarks>
   /// A message fails on its own when its payload is invalid, when its sheet's source file (or the original
   /// it was converted from) is missing, or when the index rejects its sheet or bundle. If the index rejects
-  /// the batch, each sheet and bundle is sent again on its own, so one bad document doesn't fail the others.
+  /// the batch, each sheet and bundle is sent again on its own, so one bad document doesn't fail the others. A
+  /// bundle's entry is sent on its own too; when it is rejected, every message of the batch that touched the bundle fails.
   /// </remarks>
   public async Task<IReadOnlyList<DeliveryOutcome>> HandleBatchAsync(IReadOnlyList<OutboxMessage> messages, CancellationToken ct)
   {
@@ -146,39 +152,41 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
   {
     List<Identity> sheetIds = sheetEvents.Select(e => e.SheetId).Distinct().ToList();
 
-    // The sheets of the named bundles, as they are before the lock. A sheet that joins one later sends
-    // its own event; one that leaves is indexed under the bundle it is in once loaded.
-    Dictionary<Identity, List<Identity>> bundleSheetIds = bundleIds.ToDictionary(id => id, _ => new List<Identity>());
-    if (bundleIds.Count > 0)
+    // Every bundle whose entry this batch may change: the named ones, those the sheets were filed under, and those they are in now.
+    HashSet<Identity> entryBundleIds = [.. bundleIds, .. sheetEvents.Select(e => e.BundleId)];
+    if (sheetIds.Count > 0)
     {
-      foreach (SheetDocumentKey key in await _sheetRepository.GetKeysInBundlesAsync(bundleIds, ct))
-      {
-        if (bundleSheetIds.TryGetValue(key.BundleId, out List<Identity>? ids))
-        {
-          ids.Add(key.SheetId);
-        }
-      }
+      entryBundleIds.UnionWith((await _sheetRepository.GetKeysAsync(sheetIds, ct)).Select(k => k.BundleId));
     }
 
-    List<Identity> allSheetIds = sheetIds.Concat(bundleSheetIds.Values.SelectMany(ids => ids)).Distinct().ToList();
-    List<Identity> lockKeys = [.. allSheetIds, .. bundleIds];
+    // The sheets whose documents this batch may write: the named ones and those of the named bundles, as they are before
+    // the lock. A sheet that joins a bundle later sends its own event.
+    HashSet<Identity> lockedSheetIds = [.. sheetIds];
+    if (bundleIds.Count > 0)
+    {
+      lockedSheetIds.UnionWith((await _sheetRepository.GetKeysInBundlesAsync(bundleIds, ct)).Select(k => k.SheetId));
+    }
 
     // Hold the keys from before the state is read until the index has it.
-    await using (await _writeLock.AcquireAsync(lockKeys, ct))
+    await using (await _writeLock.AcquireAsync([.. lockedSheetIds, .. entryBundleIds], ct))
     {
       Dictionary<Identity, string> errors = new();
+
+      // An entry is written whole, so the bundles' sheets are read again under the lock: a sheet that joined since the
+      // read above would be missing from the entry, and its own event may already have been handled.
+      IReadOnlyList<SheetDocumentKey> currentKeys = await _sheetRepository.GetKeysInBundlesAsync(entryBundleIds, ct);
+      List<Identity> allSheetIds = sheetIds.Concat(currentKeys.Select(k => k.SheetId)).Distinct().ToList();
       Dictionary<Identity, Sheet> sheets = allSheetIds.Count == 0
         ? new()
         : (await _sheetRepository.GetByIdsAsync(allSheetIds, ct)).ToDictionary(s => s.Id);
 
-      // A sheet's document number and access tokens are its bundle's: load those bundles with the ones the batch names.
-      List<Identity> neededBundleIds = bundleIds.Concat(sheets.Values.Select(s => s.BundleId)).Distinct().ToList();
-      Dictionary<Identity, Bundle> bundles = neededBundleIds.Count == 0
-        ? new()
-        : (await _bundleRepository.GetByIdsAsync(neededBundleIds, ct)).ToDictionary(b => b.Id);
+      // A sheet's document number and access tokens are its bundle's: load those bundles with the ones the batch touches.
+      List<Identity> neededBundleIds = entryBundleIds.Concat(sheets.Values.Select(s => s.BundleId)).Distinct().ToList();
+      Dictionary<Identity, Bundle> bundles = (await _bundleRepository.GetByIdsAsync(neededBundleIds, ct)).ToDictionary(b => b.Id);
 
       // Entries of every loaded sheet; problems with a sheet's file or bundle are charged to the event that wanted it.
       SheetIndexEntries built = await _entryBuilder.BuildAsync(sheets.Values.ToList(), bundles, ct);
+      ILookup<Identity, Sheet> sheetsInBundle = sheets.Values.ToLookup(s => s.BundleId);
 
       List<IndexPart> parts = [];
       foreach (Identity sheetId in sheetIds)
@@ -199,7 +207,7 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
           continue;
         }
 
-        parts.Add(new IndexPart(sheetId, new SearchIndexBatch(entry is null ? [] : [entry], stale, [])));
+        parts.Add(new IndexPart([sheetId], new SearchIndexBatch(entry is null ? [] : [entry], stale, [])));
       }
 
       HashSet<Identity> ownEvents = sheetIds.ToHashSet();
@@ -207,41 +215,65 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
       {
         if (!bundles.ContainsKey(bundleId))
         {
-          // A deleted bundle takes every sheet still filed under it out of the index.
-          parts.Add(new IndexPart(bundleId, new SearchIndexBatch([], [], [bundleId])));
+          // A deleted bundle takes its entry and every sheet still filed under it out of the index.
+          parts.Add(new IndexPart([bundleId], new SearchIndexBatch([], [], [bundleId])));
           continue;
         }
 
-        // Its sheets that are still in it and have no event of their own in this batch.
+        // Its sheets that have no event of their own in this batch.
         List<SheetIndexEntry> entries = [];
-        foreach (Identity sheetId in bundleSheetIds[bundleId].Where(id => !ownEvents.Contains(id)))
+        foreach (Sheet sheet in sheetsInBundle[bundleId].Where(s => !ownEvents.Contains(s.Id) && lockedSheetIds.Contains(s.Id)))
         {
-          if (!sheets.TryGetValue(sheetId, out Sheet? sheet) || sheet.BundleId != bundleId)
-          {
-            continue;
-          }
-
-          if (built.Entries.TryGetValue(sheetId, out SheetIndexEntry? entry))
+          if (built.Entries.TryGetValue(sheet.Id, out SheetIndexEntry? entry))
           {
             entries.Add(entry);
           }
           else
           {
-            errors[bundleId] = built.Problems[sheetId];
+            errors[bundleId] = built.Problems[sheet.Id];
           }
         }
 
         if (!errors.ContainsKey(bundleId))
         {
-          parts.Add(new IndexPart(bundleId, new SearchIndexBatch(entries, [], [])));
+          parts.Add(new IndexPart([bundleId], new SearchIndexBatch(entries, [], [])));
+        }
+      }
+
+      foreach (Identity bundleId in entryBundleIds)
+      {
+        // The messages that wait for this entry: the bundle's own and those of sheets that are or were in it.
+        List<Identity> owners = sheetEvents
+          .Where(e => e.BundleId == bundleId || sheets.GetValueOrDefault(e.SheetId)?.BundleId == bundleId)
+          .Select(e => e.SheetId)
+          .Append(bundleId)
+          .Where(id => (ownEvents.Contains(id) || bundleIds.Contains(id)) && !errors.ContainsKey(id))
+          .Distinct()
+          .ToList();
+        if (owners.Count > 0 && BuildEntryBatch(bundleId, bundles.ContainsKey(bundleId), bundleIds.Contains(bundleId), sheetsInBundle[bundleId], built) is SearchIndexBatch batch)
+        {
+          parts.Add(new IndexPart(owners, batch));
         }
       }
 
       await UpdateAsync(parts, errors, ct);
-      int written = parts.Count(p => !errors.ContainsKey(p.EntityId));
-      LogBatchIndexed(_logger, written, errors.Count);
+      LogBatchIndexed(_logger, sheetIds.Count + bundleIds.Count - errors.Count, errors.Count);
       return errors;
     }
+  }
+
+  // What happens to one bundle's entry, or null when nothing should.
+  private static SearchIndexBatch? BuildEntryBatch(Identity bundleId, bool exists, bool isNamed, IEnumerable<Sheet> sheets, SheetIndexEntries built)
+  {
+    List<Sheet> current = sheets.ToList();
+    if (!exists || current.Count == 0)
+    {
+      // A deleted bundle that has its own event already takes its entry with it.
+      return !exists && isNamed ? null : SearchIndexBatch.Empty with { BundleEntryDeletes = [bundleId] };
+    }
+
+    IReadOnlyList<BundleIndexEntry> entries = BundleIndexEntry.FromSheets(current.Select(s => built.Entries.GetValueOrDefault(s.Id)).OfType<SheetIndexEntry>());
+    return entries.Count == 0 ? null : SearchIndexBatch.Empty with { Bundles = entries };
   }
 
   // Sends every part as one update. If the index rejects it, sends each part on its own and records only
@@ -262,7 +294,7 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
       // The mapping went out of date after the gate let this batch through, and no rebuild is building yet.
       foreach (IndexPart part in writing)
       {
-        errors[part.EntityId] = "The search index mapping is out of date; the change waits for a rebuild.";
+        Charge(part, "The search index mapping is out of date; the change waits for a rebuild.", errors);
       }
 
       return;
@@ -275,9 +307,10 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
     }
     catch (Exception ex) when (!ct.IsCancellationRequested)
     {
-      if (writing.Count == 1)
+      if (writing.SelectMany(p => p.EntityIds).Distinct().Count() == 1)
       {
-        errors[writing[0].EntityId] = ex.Message;
+        // Everything belongs to one sheet or bundle: sending it in parts can't save another one.
+        Charge(writing[0], ex.Message, errors);
         return;
       }
 
@@ -293,8 +326,17 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
       catch (Exception ex) when (!ct.IsCancellationRequested)
       {
         // The dispatcher logs each failed message with its consumer and attempt.
-        errors[part.EntityId] = ex.Message;
+        Charge(part, ex.Message, errors);
       }
+    }
+  }
+
+  // Fails every message that waits for this part; the first error of each is kept.
+  private static void Charge(IndexPart part, string errorMessage, Dictionary<Identity, string> errors)
+  {
+    foreach (Identity entityId in part.EntityIds)
+    {
+      errors.TryAdd(entityId, errorMessage);
     }
   }
 
@@ -302,10 +344,14 @@ public sealed partial class SearchIndexConsumer : IOutboxConsumer
     new(
       parts.SelectMany(p => p.Batch.Sheets).ToList(),
       parts.SelectMany(p => p.Batch.SheetDeletes).ToList(),
-      parts.SelectMany(p => p.Batch.BundleDeletes).ToList());
+      parts.SelectMany(p => p.Batch.BundleDeletes).ToList())
+    {
+      Bundles = parts.SelectMany(p => p.Batch.Bundles).ToList(),
+      BundleEntryDeletes = parts.SelectMany(p => p.Batch.BundleEntryDeletes).ToList(),
+    };
 
-  /// <summary>What one sheet or bundle of the batch writes to the index.</summary>
-  private sealed record IndexPart(Identity EntityId, SearchIndexBatch Batch);
+  /// <summary>One piece of the batch's writes and the sheets and bundles whose messages fail when it does.</summary>
+  private sealed record IndexPart(IReadOnlyList<Identity> EntityIds, SearchIndexBatch Batch);
 
   [LoggerMessage(Level = LogLevel.Information, Message = "Indexed {Written} sheets and bundles ({Failed} failed)")]
   private static partial void LogBatchIndexed(ILogger logger, int written, int failed);

@@ -109,7 +109,7 @@ public sealed class OpenSearchSimilarTests
 
   private async Task IndexAsync(HttpClient client, OpenSearchSearchService service, CancellationToken ct, params Indexed[] bundles)
   {
-    await service.UpdateAsync(new SearchIndexBatch([.. bundles.SelectMany(b => b.Entries)], [], []), ct);
+    await service.UpdateAsync(TestBatches.Of(bundles.SelectMany(b => b.Entries)), ct);
     using (HttpResponseMessage response = await client.PostAsync(Uri.EscapeDataString(_index) + "/_refresh", null, ct))
     {
       response.EnsureSuccessStatusCode();

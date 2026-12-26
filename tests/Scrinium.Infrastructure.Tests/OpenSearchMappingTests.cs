@@ -9,7 +9,7 @@ namespace Scrinium.Infrastructure.Tests;
 public class OpenSearchMappingTests
 {
   [Fact]
-  public void Fields_EveryFieldOfAFullSheetDocument_IsMappedOnce()
+  public void Fields_EveryFieldOfAFullSheetDocumentAndItsBundlesEntry_IsMappedOnce()
   {
     // The mapping is strict: a document field it doesn't list makes OpenSearch reject the document.
     Sheet sheet = Sheet.Create(Identity.FromGuid(Guid.NewGuid()), Identity.FromGuid(Guid.NewGuid()), 1024, Identity.FromGuid(Guid.NewGuid()), 0, DateTimeOffset.UnixEpoch, TestPrincipals.Alice);
@@ -27,18 +27,19 @@ public class OpenSearchMappingTests
       new(FileMetadataKeys.CreatorApp, "app"),
     ];
 
-    Dictionary<string, object> document = OpenSearchSheetDocument.From(new SheetIndexEntry(sheet, 1, file, metadata, ["user:alice"], "Signed lease", Identity.FromGuid(Guid.NewGuid()), [Identity.FromGuid(Guid.NewGuid())], IsBundleAnchor: true, PageCount: 3));
+    SheetIndexEntry entry = new(sheet, 1, file, metadata, ["user:alice"], "Signed lease", Identity.FromGuid(Guid.NewGuid()), [Identity.FromGuid(Guid.NewGuid())], PageCount: 3);
+    HashSet<string> written = [.. OpenSearchSheetDocument.From(entry).Keys, .. OpenSearchBundleDocument.From(new BundleIndexEntry(sheet.BundleId, [entry])).Keys];
 
     List<string> mapped = OpenSearchMapping.Fields.Select(f => f.Name).ToList();
     Assert.Equal(mapped.Count, mapped.Distinct().Count());
-    Assert.All(document.Keys, key => Assert.Contains(key, mapped));
-    Assert.Equal(mapped.Order(StringComparer.Ordinal), document.Keys.Order(StringComparer.Ordinal));
+    Assert.All(written, key => Assert.Contains(key, mapped));
+    Assert.Equal(mapped.Order(StringComparer.Ordinal), written.Order(StringComparer.Ordinal));
   }
 
   [Theory]
   [InlineData(OpenSearchFields.BundleIdField, "keyword", null, null)]
   [InlineData(OpenSearchFields.PositionField, "long", null, null)]
-  [InlineData(OpenSearchFields.BundleAnchorField, "boolean", null, null)]
+  [InlineData(OpenSearchFields.EntryKindField, "keyword", null, null)]
   [InlineData(OpenSearchFields.SourceIndexField, "integer", null, null)]
   [InlineData(OpenSearchFields.UploadedAtField, "date", null, null)]
   [InlineData(OpenSearchFields.PageTextField, "text", OpenSearchMapping.PageTextAnalyzer, null)]
@@ -48,6 +49,26 @@ public class OpenSearchMappingTests
   public void Fields_Field_HasItsTypeAndAnalyzers(string name, string type, string? analyzer, string? searchAnalyzer)
   {
     Assert.Equal(new OpenSearchFieldMapping(name, type, analyzer, searchAnalyzer), OpenSearchMapping.Fields.Single(f => f.Name == name));
+  }
+
+  [Fact]
+  public void Fields_BundleText_IsPageTextAnalyzedWithAGapBetweenPagesWiderThanTheSlop()
+  {
+    OpenSearchFieldMapping text = OpenSearchMapping.Fields.Single(f => f.Name == OpenSearchFields.BundleTextField);
+
+    Assert.Equal("""{"type":"text","analyzer":"page_text_english","position_increment_gap":2100}""", text.ToJson().ToJsonString());
+    Assert.True(OpenSearchMapping.PageGap > OpenSearchBundleQuery.TogetherSlop);
+  }
+
+  [Theory]
+  [InlineData("""{"type":"text","analyzer":"page_text_english","position_increment_gap":2100}""", true)]
+  [InlineData("""{"type":"text","analyzer":"page_text_english","position_increment_gap":100}""", false)]
+  [InlineData("""{"type":"text","analyzer":"page_text_english"}""", false)]
+  public void Matches_ExistingMapping_ComparesThePositionGap(string existing, bool expected)
+  {
+    OpenSearchFieldMapping field = OpenSearchMapping.Fields.Single(f => f.Name == OpenSearchFields.BundleTextField);
+
+    Assert.Equal(expected, field.Matches(Assert.IsType<JsonObject>(JsonNode.Parse(existing))));
   }
 
   [Fact]
@@ -100,12 +121,13 @@ public class OpenSearchMappingTests
   }
 
   [Fact]
-  public void BuildMappings_Always_IsStrictAndRequiresRouting()
+  public void BuildMappings_Always_IsStrictRequiresRoutingAndLeavesTheBundleTextOutOfSource()
   {
     JsonObject mappings = OpenSearchMapping.BuildMappings();
 
     Assert.Equal("strict", mappings["dynamic"]?.GetValue<string>());
     Assert.True(mappings["_routing"]?["required"]?.GetValue<bool>());
+    Assert.Equal("""{"excludes":["bundle_text"]}""", mappings["_source"]?.ToJsonString());
     Assert.Equal("""{"type":"text","analyzer":"page_text_english"}""", mappings["properties"]?[OpenSearchFields.PageTextField]?.ToJsonString());
   }
 

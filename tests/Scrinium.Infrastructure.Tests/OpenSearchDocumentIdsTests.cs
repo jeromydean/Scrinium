@@ -22,9 +22,16 @@ public class OpenSearchDocumentIdsTests
   }
 
   [Fact]
+  public void ForBundle_Id_IsTheBundleIdAndAFixedSuffix()
+  {
+    Assert.Equal("11111111-2222-3333-4444-555555555555!bundle", OpenSearchDocumentIds.ForBundle(BundleId));
+  }
+
+  [Fact]
   public void ForSheet_NullId_ThrowsArgumentNullException()
   {
     // null! deliberately violates the contract to test the guard clause.
     Assert.Throws<ArgumentNullException>(() => OpenSearchDocumentIds.ForSheet(BundleId, null!));
+    Assert.Throws<ArgumentNullException>(() => OpenSearchDocumentIds.ForBundle(null!));
   }
 }

@@ -122,6 +122,37 @@ public sealed record LiveUpload(Guid BundleId, long DocumentNumber, string RunId
       ])
       .ToList();
 
+  /// <summary>The pages (1-based) of <see cref="SyntheticPdfWithSplitWords"/> that hold one of <see cref="SplitWordsFor"/>.</summary>
+  public static readonly IReadOnlyList<int> SplitWordPages = [2, 3];
+
+  /// <summary>
+  /// The two words <see cref="SyntheticPdfWithSplitWords"/> puts on different pages (SEARCH-24), the first on page 2 and the second on
+  /// page 3: the run id behind a prefix, so neither is in the file name or on page 1.
+  /// </summary>
+  public static (string First, string Second) SplitWordsFor(string runId) => ("splitone" + runId, "splittwo" + runId);
+
+  /// <summary>Like <see cref="SyntheticPdf"/>, but pages 2 and 3 each hold one of <see cref="SplitWordsFor"/>, so no page has both.</summary>
+  public static byte[] SyntheticPdfWithSplitWords(string runId) =>
+    Ingestion.Rendering.SyntheticPdf.CreateDocument(PageLinesWithSplitWords(runId));
+
+  /// <summary>The text lines of each page of <see cref="SyntheticPdfWithSplitWords"/>.</summary>
+  public static IReadOnlyList<IReadOnlyList<string>> PageLinesWithSplitWords(string runId)
+  {
+    (string first, string second) = SplitWordsFor(runId);
+    return Enumerable.Range(1, PageCount)
+      .Select(page => (IReadOnlyList<string>)
+      [
+        string.Format(CultureInfo.InvariantCulture, "Scrinium UI live check {0}", runId),
+        page switch
+        {
+          2 => string.Format(CultureInfo.InvariantCulture, "The word {0} is only here", first),
+          3 => string.Format(CultureInfo.InvariantCulture, "The word {0} is only here", second),
+          _ => string.Format(CultureInfo.InvariantCulture, "Synthetic page {0}", page),
+        },
+      ])
+      .ToList();
+  }
+
   /// <summary>
   /// Uploads the run's PDF, waits until the processing worker reports it <see cref="UploadProcessingState.Ready"/>, reads its
   /// document number and how many sheets it became, and waits until a search for the run id finds the bundle (the Worker has

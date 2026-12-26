@@ -30,6 +30,26 @@ public sealed class SearchRequestParserTests
     Assert.Empty(filters.TagIds);
   }
 
+  [Theory]
+  [InlineData(null, false)]
+  [InlineData("document", false)]
+  [InlineData("page", true)]
+  public void TryParse_Scope_SaysWhetherEveryWordMustBeOnOnePage(string? scope, bool expected)
+  {
+    SheetSearchRequest request = scope is null ? Parse([]) : Parse([("scope", scope)]);
+
+    Assert.Equal(expected, request.WithinOnePage);
+  }
+
+  [Fact]
+  public void TryParse_UnknownScope_IsAnError()
+  {
+    Dictionary<string, StringValues> query = new(StringComparer.OrdinalIgnoreCase) { ["scope"] = "sheet" };
+
+    Assert.False(SearchRequestParser.TryParse(query, out _, out string? errorMessage));
+    Assert.Equal(SearchRequestParser.ScopeError, errorMessage);
+  }
+
   [Fact]
   public void TryParse_DocumentTypesAndTags_ReadsEveryRepeatedId()
   {
