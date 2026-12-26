@@ -1,6 +1,12 @@
 # SEARCH-23: Tag filter modes (Any / All), excluded tags and "No tags"
 
-**PLAN item:** Backlog §1 "Features": SEARCH-23. **Status:** ready. Written 2026-12-24. The user's answers are in **Decisions already made**. One session, no slices. Anything still unclear during the build is decided the way that best fits those decisions and noted under **Decided during build** at the end of this file.
+**PLAN item:** Backlog §1 "Features": SEARCH-23. **Status:** on hold since 2026-12-26: rewrite after SEARCH-24, don't build as it stands. Written 2026-12-24. The user's answers are in **Decisions already made**. One session, no slices. Anything still unclear during the build is decided the way that best fits those decisions and noted under **Decided during build** at the end of this file.
+
+**On hold (the user, 2026-12-26).** SEARCH-24 makes searches match whole bundles, which removes the reason for decision 3. When rewriting:
+- **Keep:** the Any / All switch, excluding single tags, "No tags", and what each count means (decisions 1, 2, 4 to 8).
+- **Change decision 3:** document types, file types and uploaders can be excluded too. Any / All stays for tags, unless the rewrite finds a use for it elsewhere.
+- **Change the counting:** no anchor sheets and no `cardinality`, if SEARCH-24 is built.
+- **If SEARCH-24 is not built,** this spec is valid as written, for tags only.
 
 **Goal:** In the search filter panel, the picked tags match documents with **any** or **all** of them, single tags can be **excluded** ("Invoice, not Paid"), and **No tags** finds documents nobody has tagged. Every count beside an option still says how many documents picking it would show.
 
