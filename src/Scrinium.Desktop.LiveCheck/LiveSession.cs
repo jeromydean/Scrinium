@@ -373,11 +373,16 @@ public sealed class LiveSession
       ct);
   }
 
-  /// <summary>A real mouse click in the middle of a control shown in a popup, sent to the popup's own top level.</summary>
+  /// <summary>
+  /// A real mouse click in the middle of a control shown in a popup, sent to the popup's own top level. Scrolls to it
+  /// first: with many tags (the sample set) a picker's entry can be below its visible part.
+  /// </summary>
   /// <exception cref="LiveCheckFailedException">The control isn't shown in a popup.</exception>
   public static void ClickInPopup(Control control)
   {
     ArgumentNullException.ThrowIfNull(control);
+    Dispatcher.UIThread.RunJobs();
+    control.BringIntoView();
     Dispatcher.UIThread.RunJobs();
     TopLevel popup = TopLevel.GetTopLevel(control) ?? throw new LiveCheckFailedException($"{control.Name ?? control.GetType().Name} isn't shown.");
     Point center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), popup)

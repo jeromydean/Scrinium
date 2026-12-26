@@ -1,0 +1,220 @@
+<!-- UI-23a: Home, as in design/ui-revamp/ui-23a-home-*.png: the greeting, the key figures, documents added per week by
+     type, the newest documents and the user's uploads. Each part shows its own failure with "Try again". The figures and
+     rows are buttons, so the keyboard reaches them. The code-behind stacks the lower row on a narrow page. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:home="using:Scrinium.Desktop.Views.Home"
+             xmlns:viewer="using:Scrinium.Desktop.Viewer"
+             x:Class="Scrinium.Desktop.Views.Home.HomeView"
+             x:DataType="vm:HomeViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button.figure">
+      <Setter Property="Padding" Value="16,14" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Background" Value="{DynamicResource ScCardBackgroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{StaticResource ScCardCornerRadius}" />
+    </Style>
+    <Style Selector="Button.figure:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.figure:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ScCardBackgroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+    </Style>
+    <Style Selector="Button.figure TextBlock.value">
+      <Setter Property="FontSize" Value="25" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource ScForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.figure.busy TextBlock.value">
+      <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+    </Style>
+    <Style Selector="Button.figure.warn">
+      <Setter Property="Background" Value="{DynamicResource ScWarningSoftBrush}" />
+    </Style>
+    <Style Selector="Button.figure.warn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ScWarningSoftBrush}" />
+    </Style>
+    <Style Selector="Button.figure.warn TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource ScWarningBrush}" />
+    </Style>
+    <Style Selector="Button.figure.warn TextBlock.value">
+      <Setter Property="Foreground" Value="{DynamicResource ScWarningBrush}" />
+    </Style>
+    <Style Selector="Button.plain">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.plain:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+    </Style>
+    <Style Selector="mi|MaterialIcon.cardIcon">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+  <UserControl.Resources>
+    <DataTemplate x:Key="FigureTemplate" x:DataType="vm:HomeFigure">
+      <StackPanel Spacing="3">
+        <TextBlock Classes="label" Text="{Binding Heading}" TextTrimming="CharacterEllipsis" />
+        <TextBlock Classes="value" Text="{Binding ValueText}" />
+        <TextBlock Classes="small muted" Text="{Binding NoteText}" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+    </DataTemplate>
+    <!-- A part that couldn't be loaded, or whose first answer is on its way. -->
+    <DataTemplate x:Key="PartStateTemplate" x:DataType="vm:HomePart">
+      <Panel>
+        <StackPanel Classes="emptyState" Orientation="Horizontal" IsVisible="{Binding HasFailed}">
+          <mi:MaterialIcon Kind="AlertCircleOutline" Width="18" Height="18" Foreground="{DynamicResource ScErrorBrush}" />
+          <TextBlock Classes="partFailed" Text="Couldn't load this." VerticalAlignment="Center" />
+          <Button Classes="link partRetry" Content="Try again" Command="{Binding RetryCommand}" />
+        </StackPanel>
+        <ProgressBar IsIndeterminate="True" MaxWidth="160" VerticalAlignment="Center" IsVisible="{Binding IsWaiting}" />
+      </Panel>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <ScrollViewer x:Name="HomeScroll" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel x:Name="HomePage" Margin="24,16,24,20" Spacing="16">
+      <StackPanel Spacing="1">
+        <TextBlock x:Name="HomeGreeting" Classes="h1" Text="{Binding Greeting}" AutomationProperties.HeadingLevel="1" />
+        <TextBlock Classes="muted" Text="What changed in the documents you can see." />
+      </StackPanel>
+
+      <UniformGrid x:Name="HomeFigures" Rows="1" ColumnSpacing="16">
+        <Button x:Name="HomeFigureVisible" Classes="figure" DataContext="{Binding Visible}" Command="{Binding OpenCommand}"
+                Content="{Binding}" ContentTemplate="{StaticResource FigureTemplate}" AutomationProperties.Name="{Binding AccessibleName}" />
+        <Button x:Name="HomeFigureThisWeek" Classes="figure" DataContext="{Binding AddedThisWeek}" Command="{Binding OpenCommand}"
+                Content="{Binding}" ContentTemplate="{StaticResource FigureTemplate}" AutomationProperties.Name="{Binding AccessibleName}" />
+        <Button x:Name="HomeFigureProcessing" Classes="figure" Classes.busy="{Binding IsAboveZero}" DataContext="{Binding ProcessingNow}" Command="{Binding OpenCommand}"
+                Content="{Binding}" ContentTemplate="{StaticResource FigureTemplate}" AutomationProperties.Name="{Binding AccessibleName}" />
+        <Button x:Name="HomeFigureRouted" Classes="figure" DataContext="{Binding RoutedToMe}" IsVisible="{Binding IsVisible}" Command="{Binding OpenCommand}"
+                Content="{Binding}" ContentTemplate="{StaticResource FigureTemplate}" AutomationProperties.Name="{Binding AccessibleName}" />
+        <Button x:Name="HomeFigureFailed" Classes="figure" Classes.warn="{Binding IsAboveZero}" DataContext="{Binding FailedUploads}" Command="{Binding OpenCommand}"
+                Content="{Binding}" ContentTemplate="{StaticResource FigureTemplate}" AutomationProperties.Name="{Binding AccessibleName}" />
+      </UniformGrid>
+
+      <Border x:Name="HomeChartCard" Classes="card" Padding="16,14">
+        <StackPanel Spacing="10">
+          <DockPanel>
+            <TextBlock x:Name="HomeChartHint" DockPanel.Dock="Right" Classes="small muted" Text="{Binding ChartHint}" IsVisible="{Binding HasChart}" VerticalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <mi:MaterialIcon Classes="cardIcon" Kind="ChartBar" />
+              <TextBlock x:Name="HomeChartTitle" Classes="h3" Text="{Binding ChartTitle}" />
+            </StackPanel>
+          </DockPanel>
+          <Panel Height="306">
+            <home:WeeklyTypeChartView x:Name="HomeChart" Chart="{Binding Chart}" IsVisible="{Binding HasChart}" />
+            <StackPanel x:Name="HomeChartEmpty" Classes="emptyState" IsVisible="{Binding IsChartEmpty}">
+              <mi:MaterialIcon Classes="emptyIcon" Kind="FileDocumentOutline" />
+              <TextBlock x:Name="HomeChartEmptyText" Classes="emptyTitle" Text="{Binding ChartEmptyText}" TextWrapping="Wrap" />
+              <Button x:Name="HomeUploadButton" Classes="accent" Content="Upload" HorizontalAlignment="Center"
+                      IsVisible="{Binding IsUploadOffered}"
+                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Upload.PickAndUploadCommand, FallbackValue={x:Null}}" />
+            </StackPanel>
+            <ContentControl x:Name="HomeChartState" Content="{Binding ChartPart}" ContentTemplate="{StaticResource PartStateTemplate}"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsVisible="{Binding !ChartPart.IsShown}" />
+          </Panel>
+        </StackPanel>
+      </Border>
+
+      <Grid x:Name="HomeLowerRow" ColumnSpacing="16" RowSpacing="16">
+        <Border x:Name="HomeRecentCard" Classes="card" Padding="16,14">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+              <Button x:Name="HomeShowAll" DockPanel.Dock="Right" Classes="link" Content="Show all" Command="{Binding ShowAllCommand}" AutomationProperties.Name="Show all documents" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <mi:MaterialIcon Classes="cardIcon" Kind="ClockPlusOutline" />
+                <TextBlock Classes="h3" Text="Recently added" />
+              </StackPanel>
+            </DockPanel>
+            <Panel MinHeight="168">
+              <ItemsControl x:Name="HomeRecentList" ItemsSource="{Binding Recent}" IsVisible="{Binding RecentPart.IsShown}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><UniformGrid Rows="1" Columns="6" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SearchResultItem">
+                    <Button x:Name="HomeRecentItem" Classes="plain" Padding="6" VerticalAlignment="Top"
+                            Command="{Binding $parent[ItemsControl].((vm:HomeViewModel)DataContext).OpenRecentCommand}"
+                            CommandParameter="{Binding}"
+                            ToolTip.Tip="{Binding Title}"
+                            AutomationProperties.Name="{Binding Title}">
+                      <StackPanel Spacing="4">
+                        <Border Classes="thumbnailPlaceholder" Height="122" ClipToBounds="True">
+                          <!-- The top of the page: a whole page would be too small to recognize. -->
+                          <Border>
+                            <Border.Background>
+                              <ImageBrush Source="{Binding Image, Converter={x:Static viewer:PngBytesToBitmapConverter.Instance}}" Stretch="UniformToFill" AlignmentY="Top" />
+                            </Border.Background>
+                          </Border>
+                        </Border>
+                        <TextBlock Classes="tiny" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="tiny muted" Text="{Binding DocumentNumberText}" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock x:Name="HomeRecentEmpty" Classes="muted" Text="No documents yet" IsVisible="{Binding IsRecentEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <ContentControl x:Name="HomeRecentState" Content="{Binding RecentPart}" ContentTemplate="{StaticResource PartStateTemplate}"
+                              HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsVisible="{Binding !RecentPart.IsShown}" />
+            </Panel>
+          </DockPanel>
+        </Border>
+
+        <Border x:Name="HomeUploadsCard" Classes="card" Padding="16,14">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+              <Button x:Name="HomeShowProcessing" DockPanel.Dock="Right" Classes="link" Content="Processing" Command="{Binding ShowMyUploadsCommand}" AutomationProperties.Name="Show my uploads in Processing" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <mi:MaterialIcon Classes="cardIcon" Kind="ProgressClock" />
+                <TextBlock Classes="h3" Text="Your uploads" />
+              </StackPanel>
+            </DockPanel>
+            <Panel MinHeight="168">
+              <ItemsControl x:Name="HomeUploadList" ItemsSource="{Binding Uploads}" IsVisible="{Binding UploadsPart.IsShown}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:HomeUploadRow">
+                    <Button x:Name="HomeUploadItem" Classes="plain" Padding="4,6"
+                            Command="{Binding $parent[ItemsControl].((vm:HomeViewModel)DataContext).OpenUploadCommand}"
+                            CommandParameter="{Binding}"
+                            ToolTip.Tip="{Binding AccessibleName}"
+                            AutomationProperties.Name="{Binding AccessibleName}">
+                      <StackPanel Spacing="4">
+                        <DockPanel IsVisible="{Binding IsProcessing}">
+                          <TextBlock DockPanel.Dock="Right" Classes="tiny muted" Text="{Binding StageText}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                          <TextBlock Classes="small" Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <ProgressBar IsVisible="{Binding IsProcessing}" Minimum="0" Maximum="1" Value="{Binding Fraction, Mode=OneWay}" Height="3" MinHeight="3" />
+                        <Grid IsVisible="{Binding IsFailed}" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="7">
+                          <mi:MaterialIcon Kind="AlertCircle" Width="14" Height="14" Foreground="{DynamicResource ScErrorBrush}" />
+                          <TextBlock Grid.Column="1" Classes="small" Text="{Binding FileName}" MaxWidth="210" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Grid.Column="2" Classes="small muted" Text="{Binding Reason}" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                        <Grid IsVisible="{Binding IsReady}" ColumnDefinitions="Auto,*" ColumnSpacing="7">
+                          <mi:MaterialIcon Kind="CheckCircle" Width="14" Height="14" Foreground="{DynamicResource ScSuccessBrush}" />
+                          <TextBlock Grid.Column="1" Classes="small" Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock x:Name="HomeUploadsEmpty" Classes="muted" Text="You haven't uploaded anything yet" IsVisible="{Binding IsUploadsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <ContentControl x:Name="HomeUploadsState" Content="{Binding UploadsPart}" ContentTemplate="{StaticResource PartStateTemplate}"
+                              HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsVisible="{Binding !UploadsPart.IsShown}" />
+            </Panel>
+          </DockPanel>
+        </Border>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

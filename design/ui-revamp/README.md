@@ -10,6 +10,7 @@ proposals not on the roadmap yet.
 | File | Shows |
 |---|---|
 | `01-home-*` | Dashboard: key figures, saved searches as widgets, tasks (LATER-2), uploads, recent documents |
+| `ui-23a-home-*` | Home as UI-23a builds it (2026-12-25), with a real LiveCharts chart. Made outside the concept project, so the render script does not regenerate it |
 | `02-search-*` | Facets with counts (SEARCH-4), filter chips, bulk actions, hit snippets, preview with hit navigation |
 | `03-document-tabs-*` | Several documents open as tabs; viewer with find, page strip with hit counts; inspector (UI-14) |
 | `04-side-by-side-light` | Two documents docked side by side, linked scrolling |

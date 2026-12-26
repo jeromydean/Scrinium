@@ -3,7 +3,7 @@
      Processing are built (UI-18: Search activates the search tab, and opens the filters when it is
      shown already (UI-38), Open the last active document, with
      the number of open documents as a badge; UI-20: Processing shows the Processing screen, with the
-     uploads in progress as a badge), so the other areas are planned parts (UI-28): disabled, with a
+     uploads in progress as a badge; UI-23a: Home shows the dashboard), so the other areas are planned parts (UI-28): disabled, with a
      tooltip naming their PLAN items. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -37,7 +37,11 @@
         </Button>
       </StackPanel>
       <StackPanel Spacing="2">
-        <Button x:Name="RailHome" Classes="rail" views:Planned.Feature="{x:Static planned:PlannedFeatures.Home}">
+        <Button x:Name="RailHome" Classes="rail" Classes.active="{Binding IsHomeShown}"
+                Command="{Binding ShowHomeCommand}"
+                IsEnabled="{Binding CanUseDocuments}"
+                ToolTip.Tip="Home: what changed in the documents you can see" ToolTip.ShowOnDisabled="True"
+                AutomationProperties.Name="Home">
           <StackPanel><mi:MaterialIcon Kind="ViewDashboardOutline" /><TextBlock Text="Home" /></StackPanel>
         </Button>
         <Button x:Name="RailSearch" Classes="rail" Classes.active="{Binding IsRailSearchActive}"

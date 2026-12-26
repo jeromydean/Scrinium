@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Options;
 using Scrinium.Client.Api;
 using Scrinium.Client.Authentication;
+using Scrinium.Client.Home;
 using Scrinium.Client.Preferences;
 
 namespace Scrinium.Client.ViewModels;
@@ -36,6 +37,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     SearchViewModel search,
     UploadViewModel upload,
     DocumentWorkspaceViewModel documents,
+    HomeViewModel home,
     SystemStatusViewModel systemStatus,
     ProcessingViewModel processing,
     SettingsViewModel settings,
@@ -50,6 +52,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     ArgumentNullException.ThrowIfNull(search);
     ArgumentNullException.ThrowIfNull(upload);
     ArgumentNullException.ThrowIfNull(documents);
+    ArgumentNullException.ThrowIfNull(home);
     ArgumentNullException.ThrowIfNull(systemStatus);
     ArgumentNullException.ThrowIfNull(processing);
     ArgumentNullException.ThrowIfNull(settings);
@@ -67,6 +70,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Search = search;
     Upload = upload;
     Documents = documents;
+    Home = home;
     SystemStatus = systemStatus;
     Processing = processing;
     Settings = settings;
@@ -87,6 +91,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Documents.DocumentHandedOn += (_, title) => StatusNote = HandedOnNote(title);
     Search.Preview.DocumentHandedOn += (_, title) => StatusNote = HandedOnNote(title);
     Processing.OpenRequested += OnProcessingOpenRequested;
+    Upload.Accepted += (_, _) => Home.OnUploadAccepted();
+    Home.SearchRequested += (_, search) => PendingHomeSearch = OpenFilteredSearchAsync(search);
+    Home.ProcessingRequested += OnSettingsProcessingRequested;
+    Home.UploadedDocumentRequested += OnProcessingOpenRequested;
+    Home.DocumentRequested += OnHomeDocumentRequested;
     Settings.ProcessingRequested += OnSettingsProcessingRequested;
     Documents.PagePressed += (_, _) => Search.Filters.Panel.Dismiss();
     Search.Filters.Panel.PropertyChanged += OnFilterPanelChanged;
@@ -157,6 +166,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary>The open documents, shown as tabs beside the search tab (DOCK-1).</summary>
   public DocumentWorkspaceViewModel Documents { get; }
 
+  /// <summary>Home (UI-23a, the rail's Home).</summary>
+  public HomeViewModel Home { get; }
+
   /// <summary>The Processing screen (UI-20).</summary>
   public ProcessingViewModel Processing { get; }
 
@@ -176,11 +188,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
   public LocalPreferencesService PreferencesService => _preferences;
 
   /// <summary>
-  /// What is shown right of the rail: the dock, the Processing screen (UI-20), Settings (ADMIN-1) or Preferences
+  /// What is shown right of the rail: the dock, Home (UI-23a), the Processing screen (UI-20), Settings (ADMIN-1) or Preferences
   /// (PREF-1). The dock stays loaded while hidden.
   /// </summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(IsProcessingShown), nameof(IsDockShown), nameof(IsSettingsShown), nameof(IsPreferencesShown), nameof(IsRailSearchActive), nameof(IsRailOpenActive))]
+  [NotifyPropertyChangedFor(nameof(IsHomeShown), nameof(IsProcessingShown), nameof(IsDockShown), nameof(IsSettingsShown), nameof(IsPreferencesShown), nameof(IsRailSearchActive), nameof(IsRailOpenActive))]
   public partial AppArea ActiveArea { get; private set; }
 
   partial void OnActiveAreaChanged(AppArea value)
@@ -218,6 +230,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
   partial void OnProfileChanged(UserProfile? oldValue, UserProfile? newValue)
   {
     Account.SetProfile(newValue);
+    Home.SetCaller(newValue?.PrincipalId, newValue?.DisplayName ?? _authentication.CurrentUser);
     Settings.CanMaintain = CanMaintainSystem;
     Settings.CanViewSystem = CanViewSystemHealth;
     Settings.CanManageMetadata = CanManageMetadata;
@@ -262,9 +275,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   private void UpdateAreaShown()
   {
+    Home.IsShown = IsSignedIn && ActiveArea == AppArea.Home;
     Processing.IsShown = IsSignedIn && ActiveArea == AppArea.Processing;
     Settings.IsShown = CanUseAdmin && ActiveArea == AppArea.Settings;
   }
+
+  /// <summary><c>true</c> while Home is shown.</summary>
+  public bool IsHomeShown => ActiveArea == AppArea.Home;
 
   /// <summary><c>true</c> while the Processing screen is shown.</summary>
   public bool IsProcessingShown => ActiveArea == AppArea.Processing;
@@ -494,6 +511,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
       ? Documents.OpenAsync(bundleId, sheetId, Search.AnsweredQuery, placement)
       : Task.CompletedTask;
 
+  /// <summary>Shows Home (the rail's Home).</summary>
+  [RelayCommand]
+  private void ShowHome()
+  {
+    if (IsSignedIn)
+    {
+      ActiveArea = AppArea.Home;
+    }
+  }
+
   /// <summary>Shows the Processing screen (the rail's Processing, or the status bar's running uploads).</summary>
   [RelayCommand]
   private void ShowProcessing()
@@ -570,10 +597,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Documents.ActivateLastDocument();
   }
 
-  /// <summary>Leaves the Processing screen, Settings or Preferences for the dock as it was (Escape). Returns <c>false</c> when none was shown.</summary>
+  /// <summary>Leaves Home, the Processing screen, Settings or Preferences for the dock as it was (Escape). Returns <c>false</c> when none was shown.</summary>
   public bool LeaveProcessing()
   {
-    if (!IsProcessingShown && !IsSettingsShown && !IsPreferencesShown)
+    if (!IsHomeShown && !IsProcessingShown && !IsSettingsShown && !IsPreferencesShown)
     {
       return false;
     }
@@ -630,6 +657,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     if (IsSignedIn)
     {
       SystemStatus.Start();
+      Home.SetCaller(Profile?.PrincipalId, Profile?.DisplayName ?? _authentication.CurrentUser);
       UpdateAreaShown();
       Account.OnSignedIn();
 
@@ -642,6 +670,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     else
     {
       SystemStatus.Stop();
+      Home.Clear();
       Processing.Clear();
       Settings.Clear();
       Search.Lists.Clear();
@@ -668,6 +697,48 @@ public sealed partial class MainWindowViewModel : ObservableObject
     catch (ScriniumApiException)
     {
       Profile = null;
+    }
+  }
+
+  /// <summary>The search a click on Home started; for tests.</summary>
+  public Task PendingHomeSearch { get; private set; } = Task.CompletedTask;
+
+  /// <summary>Shows the search with an empty query and only the given filters, and runs it once (UI-23a).</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="search"/> is null.</exception>
+  public Task OpenFilteredSearchAsync(HomeSearch search)
+  {
+    ArgumentNullException.ThrowIfNull(search);
+    if (!IsSignedIn)
+    {
+      return Task.CompletedTask;
+    }
+
+    ShowSearch();
+    return Search.ShowFilteredAsync(filters =>
+    {
+      if (search is { From: DateOnly from, To: DateOnly to })
+      {
+        filters.SetUploadedRange(from, to);
+      }
+
+      if (search.TypeId is Guid typeId)
+      {
+        filters.AddDocumentTypeFilter(typeId, search.TypeName ?? string.Empty);
+      }
+
+      filters.RoutedToMe = search.RoutedToMe;
+    });
+  }
+
+  // A document in Home's Recently added: opens like a search result, without a query to find in it.
+  private void OnHomeDocumentRequested(object? sender, SearchResultItem item)
+  {
+    if (IsSignedIn)
+    {
+      ActiveArea = AppArea.Search;
+
+      // The page loads in the background; the document shows its own errors.
+      _ = Documents.OpenAsync(item.BundleId, item.SheetId);
     }
   }
 
@@ -734,6 +805,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
   }
 
-  // A finished upload changed the index backlog: say so now rather than at the next poll.
-  private void OnUploadFinished(object? sender, UploadItem item) => _ = SystemStatus.RefreshIndexAsync();
+  // A finished upload changed the index backlog: say so now rather than at the next poll. Home counts it too.
+  private void OnUploadFinished(object? sender, UploadItem item)
+  {
+    _ = SystemStatus.RefreshIndexAsync();
+    Home.OnUploadFinished();
+  }
 }

@@ -16,8 +16,13 @@
 #                                                          # (no conversion, no OCR); the 100 core documents stay as designed
 #   .\docker\seed-sample-data.ps1 -Uploads 8               # files sent at once (default 4); processing speed is set by
 #                                                          # Processing__Concurrency where the processing worker starts
+#   .\docker\seed-sample-data.ps1 -SpreadDays 0           # keep the real upload dates (default: spread over 190 days)
 #   .\docker\seed-sample-data.ps1 -Force                   # ignore the progress file and load the set again
 #   .\docker\seed-sample-data.ps1 -OutputFolder C:\export  # write files, manifest.csv and expected-searches.json
+#
+# New documents get types, Tags and Access tags; the lists are created when missing. The upload dates are spread over the
+# last -SpreadDays days. The server alone sets that date, so the tool changes it afterwards in the local dev database
+# (connection from .env) and has the search index rebuilt, because the index learns the change no other way.
 #
 # Fresh data: .\docker\down.ps1 -Volumes; .\docker\up.ps1; start the three services; run this script.
 # Exits 0 when everything was loaded (or written), 1 on a failure, 2 for bad arguments.
@@ -30,6 +35,7 @@ param(
   [switch] $Fast,
   [int] $MaxInFlight = 0,
   [ValidateRange(0, 64)] [int] $Uploads = 0,
+  [ValidateRange(0, 730)] [int] $SpreadDays = 190,
   [switch] $Force,
   [string] $Api = 'http://localhost:5233/',
   [string] $OutputFolder
@@ -47,8 +53,8 @@ if ($Fast) { $toolArgs += '--fast' }
 Push-Location $repoRoot
 try {
   if ($OutputFolder) {
-    if ($MaxInFlight -gt 0 -or $Uploads -gt 0 -or $PSBoundParameters.ContainsKey('Api')) {
-      Write-Host '-MaxInFlight, -Uploads and -Api are for loading and cannot be used with -OutputFolder.' -ForegroundColor Red
+    if ($MaxInFlight -gt 0 -or $Uploads -gt 0 -or $PSBoundParameters.ContainsKey('Api') -or $PSBoundParameters.ContainsKey('SpreadDays')) {
+      Write-Host '-MaxInFlight, -Uploads, -SpreadDays and -Api are for loading and cannot be used with -OutputFolder.' -ForegroundColor Red
       exit 2
     }
 
@@ -57,6 +63,12 @@ try {
     $exitCode = $LASTEXITCODE
     Write-Host "seed-sample-data: exit code $exitCode"
     exit $exitCode
+  }
+
+  # The dates are changed in this machine's dev database, which another machine's API doesn't use.
+  if ($SpreadDays -gt 0 -and ([Uri]$Api).Host -notin 'localhost', '127.0.0.1') {
+    Write-Host "Upload dates can only be spread in the local dev stack, and $Api isn't local. Pass -SpreadDays 0." -ForegroundColor Red
+    exit 2
   }
 
   # Any HTTP answer, even 401, means the API is up; no answer means it isn't.
@@ -76,14 +88,19 @@ try {
   $user = & "$PSScriptRoot\get-dev-token.ps1" -Raw
   $admin = & "$PSScriptRoot\get-dev-token.ps1" -User admin -Raw
 
-  $toolArgs += @('--api', $Api)
+  $toolArgs += @('--api', $Api, '--spread-days', $SpreadDays.ToString($invariant))
   if ($MaxInFlight -gt 0) { $toolArgs += @('--max-in-flight', $MaxInFlight.ToString($invariant)) }
 
   if ($Uploads -gt 0) { $toolArgs += @('--uploads', $Uploads.ToString($invariant)) }
 
-  $names = 'SCRINIUM_SEED_USER_TOKEN', 'SCRINIUM_SEED_ADMIN_TOKEN', 'SCRINIUM_SEED_USER_REFRESH_TOKEN', 'SCRINIUM_SEED_ADMIN_REFRESH_TOKEN'
+  . "$PSScriptRoot\DevStack.ps1"
+  $config = Read-DotEnv
+  $database = "Host=localhost;Port=5432;Database=$($config.POSTGRES_DB);Username=$($config.POSTGRES_USER);Password=$($config.POSTGRES_PASSWORD)"
+
+  $names = 'SCRINIUM_SEED_DATABASE', 'SCRINIUM_SEED_USER_TOKEN', 'SCRINIUM_SEED_ADMIN_TOKEN', 'SCRINIUM_SEED_USER_REFRESH_TOKEN', 'SCRINIUM_SEED_ADMIN_REFRESH_TOKEN'
   $previous = @{}
   foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVariable($name) }
+  $env:SCRINIUM_SEED_DATABASE = $database
   $env:SCRINIUM_SEED_USER_TOKEN = $user.access_token
   $env:SCRINIUM_SEED_ADMIN_TOKEN = $admin.access_token
   $env:SCRINIUM_SEED_USER_REFRESH_TOKEN = $user.refresh_token

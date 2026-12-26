@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-25: UI-23a Home, and sample data that fills it
+
+Spec `docs/tasks/UI-23a.md`, both slices. Passed the Definition of done, container tests included, and all 33 UI live checks on the seeded stack; the agent compared Home in both themes with the pictures. The dev stack was reset with the user's OK and loaded with the default sample set: 1,000 documents in 4 minutes with two processing slots, none failed, and a second run said "already loaded". A stack loaded before this has no types or spread dates; reset it to get them.
+
+- [x] **UI-23a** ([spec](tasks/UI-23a.md)) **Home** (the rail's Home): how many documents the user can see, added this week, processing now, routed to me (only with a routed Access tag) and failed uploads; a stacked chart of documents added per week for the four most common types over 26 weeks; the six newest documents; the user's five newest uploads. Every figure, segment and row opens what it shows. At most nine existing API calls, four at once, kept for 5 minutes; F5 and a finished upload load it again. Each part fails by itself with "Try again". The app still starts on Search. **Sample data:** `seed-sample-data.ps1` gives documents types, tags and Access tags and spreads their upload dates over 190 days (`-SpreadDays`), by changing the local dev database and rebuilding the index; the server alone sets the real date.
+
 ## 2026-12-25: ISSUE-18, ING-12 and STOR-6 a busy Tika loses no text, parallel OCR and rendition uploads
 
 Specs `docs/tasks/ISSUE-18.md`, `ING-12.md` and `STOR-6.md`, built together; measurements `docs/benchmarks/ING-12.md`. Passed the full Definition of done, container tests included. A 24-page scan went through the dev stack in 22.5 s instead of 70.7 s. The UI live check was not run, because nothing in the UI changed. No reset needed, but Tika must be restarted once to read its new setting (`podman restart scrinium-tika`).

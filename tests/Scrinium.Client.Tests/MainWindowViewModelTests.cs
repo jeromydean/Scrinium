@@ -174,24 +174,26 @@ public class MainWindowViewModelTests
     SystemStatusViewModel status = new(api, auth, TimeProvider.System);
     ProcessingViewModel processing = new(api, auth, upload, TimeProvider.System);
     MetadataLists lists = new(api, TimeProvider.System);
+    HomeViewModel home = new(api, auth, lists, TimeProvider.System);
     SettingsViewModel settings = new(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, lists, TimeProvider.System), new DocumentTypeListViewModel(api, lists, TimeProvider.System), new AccessTagListViewModel(api, lists, TimeProvider.System));
     HelpViewModel help = Help();
     LocalPreferencesService prefs = TestPreferences.Service();
     PreferencesViewModel screen = new(prefs, Options);
     AccountViewModel account = new(api, auth, TimeProvider.System);
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, null!, processing, settings, help, prefs, screen, account)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, null!, settings, help, prefs, screen, account)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, null!, help, prefs, screen, account)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, null!, prefs, screen, account)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, help, null!, screen, account)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, help, prefs, null!, account)); // null! tests the guard.
-    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, status, processing, settings, help, prefs, screen, null!)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(null!, auth, Options, search, upload, documents, home, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, null!, Options, search, upload, documents, home, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, null!, search, upload, documents, home, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, null!, upload, documents, home, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, null!, documents, home, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, null!, home, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, null!, status, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, home, null!, processing, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, home, status, null!, settings, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, home, status, processing, null!, help, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, home, status, processing, settings, null!, prefs, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, home, status, processing, settings, help, null!, screen, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, home, status, processing, settings, help, prefs, null!, account)); // null! tests the guard.
+    Assert.Throws<ArgumentNullException>(() => new MainWindowViewModel(api, auth, Options, search, upload, documents, home, status, processing, settings, help, prefs, screen, null!)); // null! tests the guard.
   }
 
   [Fact]
@@ -203,7 +205,7 @@ public class MainWindowViewModelTests
     ProcessingViewModel processing = new(api, auth, new UploadViewModel(api, new Mock<IFilePicker>().Object, TimeProvider.System, new UploadChoiceViewModel(api, new MetadataLists(api, TimeProvider.System))), TimeProvider.System);
 
     Assert.Throws<ArgumentException>(() => new MainWindowViewModel(
-      api, auth, Options, new SearchViewModel(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System), TestPreferences.Service()), upload, new DocumentWorkspaceViewModel(api, TestPreferences.Service()), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
+      api, auth, Options, new SearchViewModel(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System), TestPreferences.Service()), upload, new DocumentWorkspaceViewModel(api, TestPreferences.Service()), new HomeViewModel(api, auth, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
       new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new DocumentTypeListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new AccessTagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System)), Help(),
       TestPreferences.Service(), new PreferencesViewModel(TestPreferences.Service(), Options), new AccountViewModel(api, auth, TimeProvider.System)));
   }
@@ -1419,6 +1421,115 @@ public class MainWindowViewModelTests
     Assert.Equal(expected, viewModel.Search.IsPreviewSuppressed);
   }
 
+  private static async Task<(MainWindowViewModel ViewModel, List<(string Query, SearchFilters Filters)> Searches)> OnHomeWithAnOldSearchAsync()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
+    List<(string, SearchFilters)> searches = [];
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), SearchViewModel.PageSize, It.IsAny<CancellationToken>()))
+      .Callback((string query, SearchFilters filters, SearchSort _, int _, int _, CancellationToken _) => searches.Add((query, filters)))
+      .ReturnsAsync(new SearchPage(0, 0, SearchViewModel.PageSize, []));
+    apiClient.Setup(c => c.ListUploadsAsync(It.IsAny<UploadListFilter>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new UploadList([], null, new UploadCounts(0, 0, 0, 0)));
+    await viewModel.SignInCommand.ExecuteAsync(null);
+    viewModel.Search.Query = "harbor";
+    viewModel.Search.Filters.SetUploadedRange(new DateOnly(2020, 1, 1), new DateOnly(2020, 1, 2));
+    await viewModel.Search.SearchCommand.ExecuteAsync(null);
+    viewModel.ShowHomeCommand.Execute(null);
+    searches.Clear();
+    return (viewModel, searches);
+  }
+
+  [Fact]
+  public async Task ShowHomeCommand_SignedIn_ShowsHomeAndEscapeLeavesIt()
+  {
+    (MainWindowViewModel viewModel, _) = await OnHomeWithAnOldSearchAsync();
+
+    Assert.True(viewModel.IsHomeShown);
+    Assert.True(viewModel.Home.IsShown);
+    Assert.False(viewModel.IsDockShown);
+    Assert.False(viewModel.IsRailSearchActive);
+
+    Assert.True(viewModel.LeaveProcessing());
+    Assert.False(viewModel.IsHomeShown);
+    Assert.False(viewModel.Home.IsShown);
+    Assert.True(viewModel.IsDockShown);
+  }
+
+  [Fact]
+  public void ShowHomeCommand_SignedOut_DoesNothing()
+  {
+    MainWindowViewModel viewModel = CreateViewModel(new Mock<IScriniumApiClient>(), new Mock<ISignInFlow>());
+
+    viewModel.ShowHomeCommand.Execute(null);
+
+    Assert.False(viewModel.IsHomeShown);
+  }
+
+  [Fact]
+  public async Task SignOut_OnHome_ClearsItAndShowsTheSearch()
+  {
+    (MainWindowViewModel viewModel, _) = await OnHomeWithAnOldSearchAsync();
+
+    await viewModel.SignOutCommand.ExecuteAsync(null);
+
+    Assert.False(viewModel.IsHomeShown);
+    Assert.False(viewModel.Home.IsShown);
+    Assert.Empty(viewModel.Home.Recent);
+  }
+
+  [Fact]
+  public async Task OpenFilteredSearchAsync_TypeAndWeek_ReplacesTheOldSearchInOneRequest()
+  {
+    (MainWindowViewModel viewModel, List<(string Query, SearchFilters Filters)> searches) = await OnHomeWithAnOldSearchAsync();
+    Guid type = Guid.NewGuid();
+
+    await viewModel.OpenFilteredSearchAsync(new Client.Home.HomeSearch(new DateOnly(2026, 12, 21), new DateOnly(2026, 12, 27), type, "Invoice"));
+
+    (string query, SearchFilters filters) = Assert.Single(searches);
+    Assert.Equal("", query);
+    Assert.Equal((new DateOnly(2026, 12, 21), new DateOnly(2026, 12, 27)), (filters.UploadedFrom, filters.UploadedTo));
+    Assert.Equal([type], filters.DocumentTypeIds);
+    Assert.False(filters.RoutedToMe);
+    Assert.True(viewModel.IsDockShown);
+    Assert.Contains(viewModel.Search.FilterChips, c => c.Text.Contains("Invoice", StringComparison.Ordinal));
+  }
+
+  [Fact]
+  public async Task OpenFilteredSearchAsync_NoFilters_SearchesWithoutAny()
+  {
+    (MainWindowViewModel viewModel, List<(string Query, SearchFilters Filters)> searches) = await OnHomeWithAnOldSearchAsync();
+
+    await viewModel.OpenFilteredSearchAsync(new Client.Home.HomeSearch());
+
+    (string query, SearchFilters filters) = Assert.Single(searches);
+    Assert.Equal("", query);
+    Assert.Null(filters.UploadedFrom);
+    Assert.Empty(viewModel.Search.FilterChips);
+  }
+
+  [Fact]
+  public async Task HomeRoutedFigure_Clicked_SearchesRoutedToMe()
+  {
+    (MainWindowViewModel viewModel, List<(string Query, SearchFilters Filters)> searches) = await OnHomeWithAnOldSearchAsync();
+
+    await viewModel.Home.RoutedToMe.OpenCommand.ExecuteAsync(null);
+    await viewModel.PendingHomeSearch;
+
+    Assert.True(Assert.Single(searches).Filters.RoutedToMe);
+  }
+
+  [Fact]
+  public async Task HomeShowMyUploads_Clicked_OpensProcessingAtMine()
+  {
+    (MainWindowViewModel viewModel, _) = await OnHomeWithAnOldSearchAsync();
+
+    viewModel.Home.ShowMyUploadsCommand.Execute(null);
+
+    Assert.True(viewModel.IsProcessingShown);
+    Assert.Equal(UploadListFilter.Mine, viewModel.Processing.Filter);
+  }
+
   private static async Task WaitUntilAsync(Func<bool> condition)
   {
     for (int i = 0; i < 10_000 && !condition(); i++)
@@ -1491,6 +1602,7 @@ public class MainWindowViewModelTests
       new SearchViewModel(apiClient.Object, TimeProvider.System, new MetadataLists(apiClient.Object, TimeProvider.System), prefs),
       upload,
       new DocumentWorkspaceViewModel(apiClient.Object, prefs),
+      new HomeViewModel(apiClient.Object, authentication, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()),
       new SystemStatusViewModel(apiClient.Object, authentication, new FakeTimeProvider()),
       new ProcessingViewModel(apiClient.Object, authentication, upload, processingClock ?? new FakeTimeProvider()),
       new SettingsViewModel(new SystemHealthViewModel(apiClient.Object, new FakeTimeProvider()), new SearchIndexViewModel(apiClient.Object, new FakeTimeProvider()), new TagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new DocumentTypeListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new AccessTagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider())),

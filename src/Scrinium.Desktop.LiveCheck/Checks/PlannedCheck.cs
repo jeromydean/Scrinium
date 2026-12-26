@@ -23,7 +23,6 @@ public sealed class PlannedCheck : ILiveCheck
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(session);
-    ExpectPlanned(session.Find<Control>("RailHome"), PlannedFeatures.Home);
     ExpectPlanned(session.Find<Control>("SearchScopeButton"), PlannedFeatures.SearchScope);
     ExpectPlanned(session.Find<Control>("NotificationsButton"), PlannedFeatures.Notifications);
     session.OpenFilters();

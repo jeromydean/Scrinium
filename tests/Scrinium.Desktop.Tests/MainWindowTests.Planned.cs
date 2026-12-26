@@ -123,7 +123,7 @@ public sealed partial class MainWindowTests
 
       Control[] planned =
       [
-        Find<Control>(window, "RailHome"),
+        Find<Control>(window, "RailSaved"),
         Find<Control>(window, "SearchScopeButton"),
         Find<Control>(window, "PlannedSavedSearches"),
         Find<Control>(window, "SaveSearchButton"),

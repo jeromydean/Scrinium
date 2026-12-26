@@ -67,6 +67,7 @@ public static class ClientServiceCollectionExtensions
     services.AddTransient<UploadChoiceViewModel>();
     services.AddTransient<UploadViewModel>();
     services.AddTransient<DocumentWorkspaceViewModel>();
+    services.AddTransient<HomeViewModel>();
     services.AddTransient<SystemStatusViewModel>();
     services.AddTransient<SystemHealthViewModel>();
     services.AddTransient<SearchIndexViewModel>();
@@ -94,6 +95,7 @@ public static class ClientServiceCollectionExtensions
         provider.GetRequiredService<SearchViewModel>(),
         upload,
         provider.GetRequiredService<DocumentWorkspaceViewModel>(),
+        provider.GetRequiredService<HomeViewModel>(),
         provider.GetRequiredService<SystemStatusViewModel>(),
         new ProcessingViewModel(apiClient, authentication, upload, provider.GetRequiredService<TimeProvider>()),
         provider.GetRequiredService<SettingsViewModel>(),

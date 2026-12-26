@@ -16,6 +16,7 @@ public sealed class SeedOptionsTests
     Assert.Equal(200, options.MaxInFlight);
     Assert.Equal(4, options.Uploads);
     Assert.Equal(TimeSpan.FromMinutes(10), options.StallTimeout);
+    Assert.Equal(190, options.SpreadDays);
     Assert.False(options.Force);
     Assert.False(options.IsExport);
     Assert.Equal(new Uri("http://localhost:5233/"), options.Api);
@@ -82,6 +83,16 @@ public sealed class SeedOptionsTests
   }
 
   [Theory]
+  [InlineData("0", 0)]
+  [InlineData("730", 730)]
+  public void TryParse_SpreadDays_IsRead(string value, int expected)
+  {
+    Assert.True(SeedOptions.TryParse(["--spread-days", value], out SeedOptions? options, out string? error), error);
+
+    Assert.Equal(expected, options.SpreadDays);
+  }
+
+  [Theory]
   [InlineData("--count", "0")]
   [InlineData("--count", "-5")]
   [InlineData("--count", "many")]
@@ -89,6 +100,9 @@ public sealed class SeedOptionsTests
   [InlineData("--max-in-flight", "0")]
   [InlineData("--uploads", "0")]
   [InlineData("--uploads", "65")]
+  [InlineData("--spread-days", "-1")]
+  [InlineData("--spread-days", "731")]
+  [InlineData("--spread-days", "some")]
   [InlineData("--stall-timeout", "soon")]
   [InlineData("--stall-timeout", "0s")]
   [InlineData("--api", "ftp://example.test")]
@@ -123,6 +137,7 @@ public sealed class SeedOptionsTests
   [InlineData("--api", "http://localhost:5233")]
   [InlineData("--max-in-flight", "10")]
   [InlineData("--uploads", "8")]
+  [InlineData("--spread-days", "0")]
   [InlineData("--stall-timeout", "5m")]
   [InlineData("--token-url", "http://localhost:8180/token")]
   public void TryParse_UploadOptionWithOutput_Fails(string name, string value)

@@ -17,6 +17,12 @@ public sealed class FakeScriniumApi : HttpMessageHandler
   private readonly HashSet<Guid> _bundles = [];
   private readonly List<Upload> _uploads = [];
   private readonly List<Guid> _statusRequests = [];
+  private readonly List<string> _created = [];
+  private readonly List<ListEntry> _types = [];
+  private readonly List<ListEntry> _tags = [];
+  private readonly List<Principal> _groups = [];
+  private readonly List<string> _log = [];
+  private Rebuild? _rebuild;
   private int _maxInFlight;
   private int _uploading;
 
@@ -40,6 +46,47 @@ public sealed class FakeScriniumApi : HttpMessageHandler
 
   /// <summary>Added to the index count, to make it disagree.</summary>
   public long IndexOffset { get; set; }
+
+  /// <summary>A rebuild somebody else started, active for this many polls.</summary>
+  public int OtherRebuildPolls { get; set; }
+
+  /// <summary>How a rebuild the run asks for ends.</summary>
+  public string RebuildEnds { get; set; } = "done";
+
+  /// <summary>Whether a rebuild never gets anywhere.</summary>
+  public bool RebuildHangs { get; set; }
+
+  /// <summary>The names of every type, tag and group the run created, in order.</summary>
+  public IReadOnlyList<string> Created => _created;
+
+  /// <summary>The bodies of the Access tags created, as JSON.</summary>
+  public List<string> AccessTagBodies { get; } = [];
+
+  /// <summary>What happened, in order: <c>dates</c> (see <see cref="Note"/>), <c>rebuild</c>, <c>refused</c> and <c>rebuilt</c>.</summary>
+  public IReadOnlyList<string> Log => _log;
+
+  /// <summary>Adds a line to <see cref="Log"/>.</summary>
+  public void Note(string line) => _log.Add(line);
+
+  /// <summary>Makes a document type exist and returns its id.</summary>
+  public Guid AddType(string name, bool archived = false) => Add(_types, name, archived, null);
+
+  /// <summary>Makes a tag of a kind (<c>tag</c> or <c>access</c>) exist and returns its id.</summary>
+  public Guid AddTag(string name, string kind, bool archived = false) => Add(_tags, name, archived, kind);
+
+  /// <summary>Makes a group known and returns its id.</summary>
+  public Guid AddGroup(string name)
+  {
+    Principal group = new(Guid.NewGuid(), "group", name);
+    _groups.Add(group);
+    return group.Id;
+  }
+
+  /// <summary>The name of the document type with <paramref name="id"/>.</summary>
+  public string? TypeName(Guid? id) => _types.SingleOrDefault(t => t.Id == id)?.Name;
+
+  /// <summary>The name of the tag with <paramref name="id"/>.</summary>
+  public string TagName(Guid id) => _tags.Single(t => t.Id == id).Name;
 
   /// <summary>Every accepted upload, in the order it arrived.</summary>
   public IReadOnlyList<Upload> Uploads
@@ -68,6 +115,14 @@ public sealed class FakeScriniumApi : HttpMessageHandler
   /// <summary>The most jobs that were accepted and not yet reported finished at the same time.</summary>
   public int MaxInFlight => _maxInFlight;
 
+  /// <summary>Makes a job exist, as one an earlier run started, and returns its id.</summary>
+  public Guid AddJob(string fileName)
+  {
+    Guid jobId = Guid.NewGuid();
+    _jobs[jobId] = new Job(fileName);
+    return jobId;
+  }
+
   /// <summary>Makes a bundle exist, as one from an earlier run.</summary>
   public void AddBundle(Guid bundleId)
   {
@@ -92,6 +147,11 @@ public sealed class FakeScriniumApi : HttpMessageHandler
       return Status(Guid.Parse(path["/api/documents/uploads/".Length..]));
     }
 
+    if (await AdminAsync(request, path, cancellationToken) is { } answer)
+    {
+      return answer;
+    }
+
     if (path.StartsWith("/api/search", StringComparison.Ordinal))
     {
       lock (_lock)
@@ -112,6 +172,84 @@ public sealed class FakeScriniumApi : HttpMessageHandler
     return new HttpResponseMessage(HttpStatusCode.NotFound);
   }
 
+  private static Guid Add(List<ListEntry> list, string name, bool archived, string? kind)
+  {
+    ListEntry entry = new(Guid.NewGuid(), name, archived, kind);
+    list.Add(entry);
+    return entry.Id;
+  }
+
+  // The lists, groups and rebuilds; null for any other path.
+  private async Task<HttpResponseMessage?> AdminAsync(HttpRequestMessage request, string path, CancellationToken cancellationToken)
+  {
+    string body = request.Method == HttpMethod.Post && request.Content is not null ? await request.Content.ReadAsStringAsync(cancellationToken) : "{}";
+    using (JsonDocument json = JsonDocument.Parse(body))
+    {
+      string? name = json.RootElement.TryGetProperty("name", out JsonElement value) ? value.GetString() : null;
+      switch (request.Method.Method + " " + path)
+      {
+        case "GET /api/document-types":
+          return JsonResponse(HttpStatusCode.OK, _types);
+        case "GET /api/tags":
+          return JsonResponse(HttpStatusCode.OK, _tags);
+        case "GET /api/principals":
+          return JsonResponse(HttpStatusCode.OK, _groups);
+        case "POST /api/principals/groups":
+          string group = json.RootElement.GetProperty("displayName").GetString() ?? string.Empty;
+          _created.Add(group);
+          AddGroup(group);
+          return JsonResponse(HttpStatusCode.OK, _groups[^1]);
+        case "POST /api/admin/document-types":
+          _created.Add(name ?? string.Empty);
+          AddType(name ?? string.Empty);
+          return JsonResponse(HttpStatusCode.Created, _types[^1]);
+        case "POST /api/admin/tags":
+          _created.Add(name ?? string.Empty);
+          AddTag(name ?? string.Empty, "tag");
+          return JsonResponse(HttpStatusCode.Created, _tags[^1]);
+        case "POST /api/admin/access-tags":
+          _created.Add(name ?? string.Empty);
+          AccessTagBodies.Add(body);
+          AddTag(name ?? string.Empty, "access");
+          return JsonResponse(HttpStatusCode.Created, _tags[^1]);
+        case "POST /api/admin/search-index/rebuilds" when OtherRebuildPolls > 0:
+          _log.Add("refused");
+          return new HttpResponseMessage(HttpStatusCode.Conflict);
+        case "POST /api/admin/search-index/rebuilds":
+          _log.Add("rebuild");
+          _rebuild = new Rebuild(Guid.NewGuid(), "requested", 0, 10, null);
+          return JsonResponse(HttpStatusCode.Accepted, _rebuild);
+        case "GET /api/admin/search-index":
+          return RebuildStatus();
+        default:
+          return null;
+      }
+    }
+  }
+
+  // A rebuild asked for is building at the first question and has ended at the second.
+  private HttpResponseMessage RebuildStatus()
+  {
+    if (OtherRebuildPolls > 0)
+    {
+      OtherRebuildPolls--;
+      return JsonResponse(HttpStatusCode.OK, new { activeRebuild = new Rebuild(Guid.Empty, "building", OtherRebuildPolls, 10, null), recentRebuilds = Array.Empty<Rebuild>() });
+    }
+
+    if (_rebuild is { State: "building" } && !RebuildHangs)
+    {
+      _rebuild = _rebuild with { State = RebuildEnds, LastError = RebuildEnds == "done" ? null : "disk full" };
+      _log.Add("rebuilt");
+    }
+    else if (_rebuild is { State: "requested" })
+    {
+      _rebuild = _rebuild with { State = "building" };
+    }
+
+    bool active = _rebuild is { State: "building" };
+    return JsonResponse(HttpStatusCode.OK, new { activeRebuild = active ? _rebuild : null, recentRebuilds = _rebuild is null ? [] : new[] { _rebuild } });
+  }
+
   private async Task<HttpResponseMessage> UploadAsync(MultipartFormDataContent form, string token, CancellationToken cancellationToken)
   {
     HttpContent file = form.Single(part => part.Headers.ContentDisposition?.Name?.Trim('"') == "file");
@@ -119,6 +257,12 @@ public sealed class FakeScriniumApi : HttpMessageHandler
     string fileName = file.Headers.ContentDisposition?.FileNameStar ?? file.Headers.ContentDisposition?.FileName?.Trim('"') ?? string.Empty;
     byte[] bytes = await file.ReadAsByteArrayAsync(cancellationToken);
     Guid? bundleId = bundlePart is null ? null : Guid.Parse(await bundlePart.ReadAsStringAsync(cancellationToken));
+    List<string> properties = [];
+    foreach (HttpContent part in form.Where(part => part.Headers.ContentDisposition?.Name?.Trim('"') is "documentTypeId" or "tag"))
+    {
+      properties.Add(part.Headers.ContentDisposition?.Name?.Trim('"') + "=" + await part.ReadAsStringAsync(cancellationToken));
+    }
+
     Interlocked.Increment(ref _uploading);
     await UploadGate.WaitAsync(cancellationToken);
     Interlocked.Decrement(ref _uploading);
@@ -132,7 +276,11 @@ public sealed class FakeScriniumApi : HttpMessageHandler
       Guid bundle = bundleId ?? Guid.NewGuid();
       _bundles.Add(bundle);
       Guid jobId = Guid.NewGuid();
-      Upload upload = new(fileName, file.Headers.ContentType?.MediaType, bytes.Length, bundleId, bundle, token, jobId, bundleId is null);
+      Upload upload = new(fileName, file.Headers.ContentType?.MediaType, bytes.Length, bundleId, bundle, token, jobId, bundleId is null)
+      {
+        TypeId = properties.Where(p => p.StartsWith("documentTypeId=", StringComparison.Ordinal)).Select(p => (Guid?)Guid.Parse(p["documentTypeId=".Length..])).SingleOrDefault(),
+        TagIds = [.. properties.Where(p => p.StartsWith("tag=", StringComparison.Ordinal)).Select(p => Guid.Parse(p["tag=".Length..]))],
+      };
       _uploads.Add(upload);
       _jobs[jobId] = new Job(fileName);
       _maxInFlight = Math.Max(_maxInFlight, _jobs.Values.Count(j => !j.Finished));
@@ -162,7 +310,20 @@ public sealed class FakeScriniumApi : HttpMessageHandler
     new(status) { Content = JsonContent.Create(body, options: Json) };
 
   /// <summary>An accepted upload.</summary>
-  public sealed record Upload(string FileName, string? ContentType, long Length, Guid? AppendedTo, Guid BundleId, string Token, Guid JobId, bool CreatedBundle);
+  public sealed record Upload(string FileName, string? ContentType, long Length, Guid? AppendedTo, Guid BundleId, string Token, Guid JobId, bool CreatedBundle)
+  {
+    /// <summary>The document type sent with it.</summary>
+    public Guid? TypeId { get; init; }
+
+    /// <summary>The tags sent with it.</summary>
+    public IReadOnlyList<Guid> TagIds { get; init; } = [];
+  }
+
+  private sealed record ListEntry(Guid Id, string Name, bool Archived, string? Kind);
+
+  private sealed record Principal(Guid Id, string Kind, string DisplayName);
+
+  private sealed record Rebuild(Guid Id, string State, long Done, long Total, string? LastError);
 
   private sealed class Job(string fileName)
   {

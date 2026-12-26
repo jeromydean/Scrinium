@@ -33,6 +33,12 @@
       <SolidColorBrush x:Key="ScPlannedSoftBrush" Color="#F1EAFB" />
       <SolidColorBrush x:Key="ScNeutralDotBrush" Color="#8A94A3" />
       <SolidColorBrush x:Key="ScOverlayBrush" Color="#D9F3F5F8" />
+      <!-- UI-23a: the stacks of Home's chart, checked for color blindness; never used for text. -->
+      <SolidColorBrush x:Key="ScChart1Brush" Color="#2F55C8" />
+      <SolidColorBrush x:Key="ScChart2Brush" Color="#F47230" />
+      <SolidColorBrush x:Key="ScChart3Brush" Color="#00B894" />
+      <SolidColorBrush x:Key="ScChart4Brush" Color="#F2A600" />
+      <SolidColorBrush x:Key="ScChartOtherBrush" Color="#A9B2BF" />
       <!-- UI-42: the DataGrid's rows and headers (its own keys) in the app's colors. -->
       <SolidColorBrush x:Key="DataGridRowSelectedBackgroundBrush" Color="#EEF2FD" />
       <SolidColorBrush x:Key="DataGridRowSelectedUnfocusedBackgroundBrush" Color="#EEF2FD" />
@@ -231,6 +237,12 @@
       <SolidColorBrush x:Key="ScPlannedSoftBrush" Color="#2C2440" />
       <SolidColorBrush x:Key="ScNeutralDotBrush" Color="#6E7887" />
       <SolidColorBrush x:Key="ScOverlayBrush" Color="#D912161C" />
+      <!-- UI-23a: the stacks of Home's chart, checked for color blindness; never used for text. -->
+      <SolidColorBrush x:Key="ScChart1Brush" Color="#5B7BE8" />
+      <SolidColorBrush x:Key="ScChart2Brush" Color="#E76624" />
+      <SolidColorBrush x:Key="ScChart3Brush" Color="#00A888" />
+      <SolidColorBrush x:Key="ScChart4Brush" Color="#D28E05" />
+      <SolidColorBrush x:Key="ScChartOtherBrush" Color="#6E7887" />
       <!-- UI-42: the DataGrid's rows and headers (its own keys) in the app's colors. -->
       <SolidColorBrush x:Key="DataGridRowSelectedBackgroundBrush" Color="#212B42" />
       <SolidColorBrush x:Key="DataGridRowSelectedUnfocusedBackgroundBrush" Color="#212B42" />

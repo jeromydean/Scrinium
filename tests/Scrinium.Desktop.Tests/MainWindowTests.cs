@@ -1378,7 +1378,6 @@ public sealed partial class MainWindowTests
 
   // UI-28: the tooltip names the PLAN items that build the area (was a plain "Coming soon", UI-16).
   [AvaloniaTheory]
-  [InlineData("RailHome", "Home", "UI-23")]
   [InlineData("RailSaved", "Saved", "SEARCH-18")]
   [InlineData("RailTags", "Tags", "UI-22")]
   [InlineData("RailInbox", "Inbox", "INBOX-1")]
@@ -1414,7 +1413,7 @@ public sealed partial class MainWindowTests
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 3);
 
-      Click(window, Find<Button>(window, "RailHome"));
+      Click(window, Find<Button>(window, "RailSaved"));
 
       Assert.True(Find<DockPanel>(window, "ResultsPanel").IsEffectivelyVisible);
       Assert.Equal(3, Find<ListBox>(window, "ResultsList").ItemCount);
@@ -1767,7 +1766,8 @@ public sealed partial class MainWindowTests
     LocalPreferencesService? preferences = null,
     ITokenClient? tokenClient = null,
     TimeProvider? accountClock = null,
-    bool openFilters = false)
+    bool openFilters = false,
+    TimeProvider? homeClock = null)
   {
     LocalPreferencesService prefs = preferences ?? TestPreferences.Service(new LocalPreferences(resultView));
     AuthenticationService authentication = new(
@@ -1786,6 +1786,7 @@ public sealed partial class MainWindowTests
       new SearchViewModel(apiClient, searchClock ?? LocalClock(), lists, prefs),
       upload,
       new DocumentWorkspaceViewModel(apiClient, prefs),
+      new HomeViewModel(apiClient, authentication, lists, homeClock ?? LocalClock()),
       new SystemStatusViewModel(apiClient, authentication, statusClock ?? new FakeTimeProvider()),
       new ProcessingViewModel(apiClient, authentication, upload, processingClock ?? new FakeTimeProvider()),
       new SettingsViewModel(

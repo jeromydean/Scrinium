@@ -8,9 +8,6 @@ namespace Scrinium.Client.Planned;
 public static class PlannedFeatures
 {
   // Rail
-  /// <summary>The rail's Home.</summary>
-  public static PlannedFeature Home { get; } = new("Home", "Key figures, saved searches, your uploads and recent documents", ["UI-23"]);
-
   /// <summary>The rail's Saved.</summary>
   public static PlannedFeature Saved { get; } = new("Saved", "Your saved searches", ["SEARCH-18"]);
 
@@ -114,7 +111,7 @@ public static class PlannedFeatures
   /// <summary>Every planned part, in the order above.</summary>
   public static IReadOnlyList<PlannedFeature> All { get; } =
   [
-    Home, Saved, Tags, Inbox, Audit,
+    Saved, Tags, Inbox, Audit,
     PreferencesNotifications, PreferencesSavedSearches,
     SettingsUsersAndGroups, SettingsRoles, MergeTags,
     SettingsFields, SettingsAccessRules, SettingsRetention, SettingsImportSources, SettingsWorkflows,

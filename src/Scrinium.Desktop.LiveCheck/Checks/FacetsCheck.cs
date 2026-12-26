@@ -212,6 +212,13 @@ public sealed class FacetsCheck : ILiveCheck
     }
 
     Button link = admin.Find<Button>(button);
+    if (Equals(link.Content, "Show less"))
+    {
+      // An earlier check in this window opened the list.
+      link.BringIntoView();
+      admin.Click(link);
+    }
+
     int few = count();
     link.BringIntoView();
     admin.Click(link);

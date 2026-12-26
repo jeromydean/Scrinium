@@ -6,6 +6,9 @@ public enum AppArea
   /// <summary>The dock: the search tab and the open documents.</summary>
   Search,
 
+  /// <summary>Home (UI-23a).</summary>
+  Home,
+
   /// <summary>The Processing screen.</summary>
   Processing,
 

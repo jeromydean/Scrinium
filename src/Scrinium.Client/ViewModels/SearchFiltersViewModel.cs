@@ -450,6 +450,30 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   }
 
   /// <summary>
+  /// Selects a document type (a segment of Home's chart, UI-23a), creating its option when the lists don't hold it.
+  /// Raises <see cref="AppliesAtOnceChanged"/> when it wasn't selected yet.
+  /// </summary>
+  /// <param name="typeId">The type's id.</param>
+  /// <param name="name">The type's name, used when the lists don't know it.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+  public void AddDocumentTypeFilter(Guid typeId, string name)
+  {
+    ArgumentNullException.ThrowIfNull(name);
+    MetadataFilterOption? option = _allTypeOptions.FirstOrDefault(o => o.Id == typeId);
+    if (option is null)
+    {
+      option = new MetadataFilterOption(typeId, name, isArchived: false);
+      option.PropertyChanged += OnMetadataOptionChanged;
+
+      // Before "No type", which stays last.
+      _allTypeOptions.Insert(Math.Max(0, _allTypeOptions.Count - 1), option);
+      RefreshVisibleOptions();
+    }
+
+    option.IsSelected = true;
+  }
+
+  /// <summary>
   /// Shows a facets answer's counts beside the options, the "Routed to me" count and the uploads histogram (POC-6); with
   /// <c>null</c> (no answer, or it failed) the counts and the histogram are hidden and every option is listed as before.
   /// </summary>

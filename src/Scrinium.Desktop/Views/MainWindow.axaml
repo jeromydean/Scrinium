@@ -1,5 +1,5 @@
 <!-- The main window: the shell (rail, top bar, status bar; UI-16) around the dock (DOCK-1), whose
-     first tab is the search screen and whose other tabs are the open documents, or around the
+     first tab is the search screen and whose other tabs are the open documents, or around Home (UI-23a), the
      Processing screen (UI-20), Settings (ADMIN-1) or Preferences (PREF-1). The dock stays loaded while they show, so
      open pages don't reload. -->
 <Window xmlns="https://github.com/avaloniaui"
@@ -10,6 +10,7 @@
         xmlns:search="using:Scrinium.Desktop.Views.Search"
         xmlns:shell="using:Scrinium.Desktop.Views.Shell"
         xmlns:dock="using:Dock.Avalonia.Controls"
+        xmlns:home="using:Scrinium.Desktop.Views.Home"
         xmlns:processing="using:Scrinium.Desktop.Views.Processing"
         xmlns:settings="using:Scrinium.Desktop.Views.Settings"
         xmlns:preferences="using:Scrinium.Desktop.Views.Preferences"
@@ -50,6 +51,7 @@
       <Panel x:Name="ContentArea">
         <!-- The search (its tab is never drawn, UI-44) and the document tabs; the code-behind gives it its factory and layout. -->
         <dock:DockControl x:Name="DocumentDock" InitializeLayout="False" InitializeFactory="True" IsVisible="{Binding IsDockShown}" />
+        <home:HomeView x:Name="HomeArea" DataContext="{Binding Home}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsHomeShown, FallbackValue=False}" />
         <processing:ProcessingView x:Name="ProcessingArea" IsVisible="{Binding IsProcessingShown}" />
         <settings:SettingsView x:Name="SettingsArea" DataContext="{Binding Settings}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSettingsShown, FallbackValue=False}" />
         <preferences:PreferencesView x:Name="PreferencesArea" DataContext="{Binding Preferences}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsPreferencesShown, FallbackValue=False}" />

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Scrinium.Client;
@@ -37,6 +38,9 @@ internal static class Program
   private const string AdminTokenVariable = "SCRINIUM_SEED_ADMIN_TOKEN";
   private const string UserRefreshTokenVariable = "SCRINIUM_SEED_USER_REFRESH_TOKEN";
   private const string AdminRefreshTokenVariable = "SCRINIUM_SEED_ADMIN_REFRESH_TOKEN";
+
+  // The local dev database, for spreading the sample set's upload dates.
+  private const string SeedDatabaseVariable = "SCRINIUM_SEED_DATABASE";
   private const string ApiClient = "api";
   private const string TokenClient = "keycloak";
 
@@ -285,6 +289,26 @@ internal static class Program
       return 1;
     }
 
+    IUploadDateStore? dates = null;
+    if (options.SpreadDays > 0)
+    {
+      if (NullIfEmpty(Environment.GetEnvironmentVariable(SeedDatabaseVariable)) is not { } database)
+      {
+        await Console.Error.WriteLineAsync($"Set {SeedDatabaseVariable} to the dev database (docker/seed-sample-data.ps1 does this), or pass --spread-days 0.");
+        return 1;
+      }
+
+      try
+      {
+        dates = new DatabaseUploadDateStore(database);
+      }
+      catch (ArgumentException exception)
+      {
+        await Console.Error.WriteLineAsync($"{SeedDatabaseVariable} can't be used: {exception.Message}");
+        return 1;
+      }
+    }
+
     ServiceCollection services = new();
     services.AddHttpClient(TokenClient);
     services.AddHttpClient(ApiClient, client =>
@@ -298,7 +322,7 @@ internal static class Program
       IHttpClientFactory clients = provider.GetRequiredService<IHttpClientFactory>();
       using (DevTokenProvider tokens = new(clients.CreateClient(TokenClient), options.TokenUrl, TimeProvider.System, credentials))
       {
-        SampleSeeder seeder = new(clients.CreateClient(ApiClient), tokens, new FileSeedProgressStore(ProgressFolder), TimeProvider.System, Console.Out);
+        SampleSeeder seeder = new(clients.CreateClient(ApiClient), tokens, new FileSeedProgressStore(ProgressFolder), dates, TimeProvider.System, Console.Out);
         try
         {
           return await seeder.RunAsync(options, cancellationToken);
@@ -306,6 +330,11 @@ internal static class Program
         catch (HttpRequestException exception)
         {
           await Console.Error.WriteLineAsync($"The API at {options.Api} did not answer as expected: {exception.Message}");
+          return 1;
+        }
+        catch (DbException exception)
+        {
+          await Console.Error.WriteLineAsync($"The upload dates could not be written to the database: {exception.Message} Run the same command again to finish.");
           return 1;
         }
         catch (InvalidOperationException exception)

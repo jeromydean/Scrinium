@@ -42,6 +42,12 @@ public sealed class SampleFaker
   /// <summary>Seeds the parties, people and date a bundle group shares.</summary>
   public const int ContextPurpose = 8;
 
+  /// <summary>Seeds the type and tags a new bundle gets when it is loaded (UI-23a).</summary>
+  public const int LabelPurpose = 9;
+
+  /// <summary>Seeds how far back a loaded document's upload date lies (UI-23a).</summary>
+  public const int UploadDatePurpose = 10;
+
   private static readonly HashSet<string> ReservedLastNames =
     new(SampleVocabulary.CorePatients.Select(p => p.LastName), StringComparer.OrdinalIgnoreCase);
 

@@ -26,8 +26,10 @@ public sealed record ChartColors(SKColor Text, SKColor Grid, SKColor Accent, SKC
       Read(control, "ScErrorBrush", SKColors.IndianRed));
   }
 
-  private static SKColor Read(Control control, string key, SKColor fallback)
+  /// <summary>Reads one brush's color as <paramref name="control"/> sees it in its current theme.</summary>
+  public static SKColor Read(Control control, string key, SKColor fallback)
   {
+    ArgumentNullException.ThrowIfNull(control);
     if (!control.TryFindResource(key, control.ActualThemeVariant, out object? value))
     {
       return fallback;

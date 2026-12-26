@@ -8,13 +8,13 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 
 /// <summary>
 /// UI-16: the shell. Search is the rail's active entry, Open is enabled only while a document is open
-/// (UI-18), Processing is enabled (UI-20), and the other areas are disabled ("coming soon"), so clicking one changes nothing; Ctrl+K moves the focus to the search box from the results
+/// (UI-18), Processing (UI-20) and Home (UI-23a) are enabled, and the other areas are disabled ("coming soon"), so clicking one changes nothing; Ctrl+K moves the focus to the search box from the results
 /// and from the viewer; the status bar names the API host. Saves the shell in the light and the dark
 /// theme with results showing, to compare with design/ui-revamp/02-search-*.png.
 /// </summary>
 public sealed class ShellCheck : ILiveCheck
 {
-  private static readonly string[] ComingSoon = ["RailHome", "RailSaved", "RailTags", "RailInbox", "RailAudit"];
+  private static readonly string[] ComingSoon = ["RailSaved", "RailTags", "RailInbox", "RailAudit"];
 
   public string Name => "shell";
 
@@ -29,6 +29,7 @@ public sealed class ShellCheck : ILiveCheck
     Button open = session.Find<Button>("RailOpen");
     LiveSession.Expect(open.IsEffectivelyEnabled == session.ViewModel.Documents.HasDocuments, "Open is enabled only while a document is open.");
     LiveSession.Expect(session.Find<Button>("RailProcessing").IsEffectivelyEnabled, "Processing is enabled (UI-20).");
+    LiveSession.Expect(session.Find<Button>("RailHome").IsEffectivelyEnabled, "Home is enabled (UI-23a).");
     foreach (string name in ComingSoon)
     {
       Button entry = session.Find<Button>(name);
@@ -43,7 +44,7 @@ public sealed class ShellCheck : ILiveCheck
     session.Click(row);
     LiveSession.Expect(row.IsFocused, "Clicking the result row focuses it.");
 
-    session.Click(session.Find<Button>("RailHome"));
+    session.Click(session.Find<Button>("RailSaved"));
     LiveSession.Expect(row.IsFocused && results.SelectedIndex == 0, "Clicking a disabled rail entry leaves the focus and the selection alone.");
     LiveSession.Expect(session.ViewModel.Documents.Documents.Count == 0 && session.ViewModel.Search.Results.Count == 1, "Clicking a disabled rail entry changes nothing.");
 

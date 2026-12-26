@@ -10,7 +10,9 @@ namespace Scrinium.DocumentGenerator.Samples;
 /// Uploads the sample set (<see cref="SampleCorpus"/>) through the API, as a user would (TEST-5). Documents go in
 /// number order, a few at a time; a group's later documents append to the bundle its first one made. Uploading pauses
 /// while too many jobs are still processing, progress is recorded after each accepted upload so a later run resumes,
-/// and at the end the run checks that the search index holds every bundle.
+/// and at the end the run checks that the search index holds every bundle. New bundles get types and tags
+/// (<see cref="SampleLabels"/>). The upload dates of finished uploads are then spread over the last months in the dev
+/// database (<see cref="SampleUploadDate"/>), and the search index is rebuilt once to learn them (UI-23a).
 /// </summary>
 public sealed class SampleSeeder
 {
@@ -25,6 +27,9 @@ public sealed class SampleSeeder
 
   /// <summary>How many tries an upload gets when the API is unreachable or answers with a server error.</summary>
   public const int UploadAttempts = 3;
+
+  /// <summary>How many finished uploads get their spread dates in one transaction.</summary>
+  public const int DateBatch = 500;
 
   /// <summary>Above this many bundles the index's count is an estimate (OpenSearch cardinality precision).</summary>
   public const long ExactCountLimit = 40_000;
@@ -59,6 +64,8 @@ public sealed class SampleSeeder
   private readonly HttpClient _api;
   private readonly ISeedTokenSource _tokens;
   private readonly ISeedProgressStore _progress;
+  private readonly IUploadDateStore? _dates;
+  private readonly SeedAdminApi _admin;
   private readonly TimeProvider _time;
   private readonly TextWriter _output;
 
@@ -66,9 +73,10 @@ public sealed class SampleSeeder
   /// <param name="api">The client for the API, with its base address set.</param>
   /// <param name="tokens">The dev users' tokens.</param>
   /// <param name="progress">Where progress is kept between runs.</param>
+  /// <param name="dates">Writes the spread upload dates; <c>null</c> only when runs keep the real dates.</param>
   /// <param name="time">The clock for rates, reports, polling and the stall timeout.</param>
   /// <param name="output">Where progress lines and the summary go.</param>
-  public SampleSeeder(HttpClient api, ISeedTokenSource tokens, ISeedProgressStore progress, TimeProvider time, TextWriter output)
+  public SampleSeeder(HttpClient api, ISeedTokenSource tokens, ISeedProgressStore progress, IUploadDateStore? dates, TimeProvider time, TextWriter output)
   {
     ArgumentNullException.ThrowIfNull(api);
     ArgumentNullException.ThrowIfNull(tokens);
@@ -78,6 +86,8 @@ public sealed class SampleSeeder
     _api = api;
     _tokens = tokens;
     _progress = progress;
+    _dates = dates;
+    _admin = new SeedAdminApi(api, tokens);
     _time = time;
     _output = output;
   }
@@ -85,28 +95,46 @@ public sealed class SampleSeeder
   /// <summary>Loads documents 1 to <see cref="SeedOptions.Count"/>, continuing after earlier progress.</summary>
   /// <returns>
   /// 0 when everything was loaded and indexed; 1 when an upload or a job failed, the index count didn't match, the run
-  /// stalled, or the stack holds sample documents from a run without progress.
+  /// stalled, the index could not be rebuilt, or the stack holds sample documents from a run without progress.
   /// </returns>
   public async Task<int> RunAsync(SeedOptions options, CancellationToken cancellationToken)
   {
     ArgumentNullException.ThrowIfNull(options);
-    SeedProgress? progress = options.Force ? null : await _progress.LoadAsync(options.Seed, cancellationToken);
-    if (progress is not null && (progress.ScanShare != options.ScanShare || progress.Fast != options.Fast))
+    if (options.SpreadDays > 0 && _dates is null)
     {
-      await _output.WriteLineAsync("The progress for seed " + Text(options.Seed) + " was made with " + Mix(progress.ScanShare, progress.Fast) + ", not " + Mix(options.ScanShare, options.Fast) + ". Pass -Force to load the set again.");
-      return 1;
+      throw new InvalidOperationException("Spreading the upload dates needs the dev database.");
     }
 
+    SeedProgress? progress = options.Force ? null : await _progress.LoadAsync(options.Seed, cancellationToken);
+
+    // Before comparing options: progress of a stack that was reset binds nobody.
     if (progress is not null && !await BundleExistsAsync(progress.FirstBundleId, cancellationToken))
     {
       await _output.WriteLineAsync("The progress file is stale (its first bundle no longer exists); starting again from document 1.");
       progress = null;
     }
 
+    if (progress is not null && (progress.ScanShare != options.ScanShare || progress.Fast != options.Fast))
+    {
+      await _output.WriteLineAsync("The progress for seed " + Text(options.Seed) + " was made with " + Mix(progress.ScanShare, progress.Fast) + ", not " + Mix(options.ScanShare, options.Fast) + ". Pass -Force to load the set again.");
+      return 1;
+    }
+
+    if (progress is not null && progress.SpreadDays != options.SpreadDays)
+    {
+      await _output.WriteLineAsync("The progress for seed " + Text(options.Seed) + " was made with -SpreadDays " + Text(progress.SpreadDays) + ", not " + Text(options.SpreadDays) + ". Pass -Force to load the set again.");
+      return 1;
+    }
+
     if (progress is not null && progress.LastNumber >= options.Count)
     {
       await _output.WriteLineAsync("Sample set already loaded: documents 1 to " + Text(progress.LastNumber) + " of seed " + Text(options.Seed) + ".");
-      return 0;
+      if (!progress.DatesUnfinished)
+      {
+        return 0;
+      }
+
+      await _output.WriteLineAsync("Finishing its upload dates.");
     }
 
     if (progress is null && !options.Force && await MarkerCountAsync(cancellationToken) > 0)
@@ -115,7 +143,7 @@ public sealed class SampleSeeder
       return 1;
     }
 
-    if (progress is not null)
+    if (progress is not null && progress.LastNumber < options.Count)
     {
       await _output.WriteLineAsync("Resuming after document " + Text(progress.LastNumber) + ".");
     }
@@ -123,7 +151,8 @@ public sealed class SampleSeeder
     // A forced run adds bundles beside any sample bundles already indexed; the index check expects both, also when
     // the forced run is resumed later.
     long baseline = progress?.Baseline ?? (options.Force ? await MarkerCountAsync(cancellationToken) : 0);
-    Run run = new(this, options, progress, baseline);
+    SampleListIds? lists = progress?.LastNumber >= options.Count ? null : await new SampleListSetup(_admin, _output).EnsureAsync(cancellationToken);
+    Run run = new(this, options, progress, baseline, lists);
     return await run.ExecuteAsync(cancellationToken);
   }
 
@@ -155,7 +184,7 @@ public sealed class SampleSeeder
     }
   }
 
-  private async Task<UploadResult> UploadAsync(SampleDocument document, Guid? bundleId, CancellationToken cancellationToken)
+  private async Task<UploadResult> UploadAsync(SampleDocument document, Guid? bundleId, Guid? typeId, IReadOnlyList<Guid> tagIds, DateTimeOffset? uploadedAt, CancellationToken cancellationToken)
   {
     byte[] bytes = await BytesAsync(document, cancellationToken);
     string reason = "no answer";
@@ -173,6 +202,16 @@ public sealed class SampleSeeder
             form.Add(new StringContent(Text(bundle)), "bundleId");
           }
 
+          if (typeId is { } type)
+          {
+            form.Add(new StringContent(Text(type)), "documentTypeId");
+          }
+
+          foreach (Guid tagId in tagIds)
+          {
+            form.Add(new StringContent(Text(tagId)), "tag");
+          }
+
           using (HttpRequestMessage request = await RequestAsync(HttpMethod.Post, UploadPath, document.Uploader, cancellationToken))
           {
             request.Content = form;
@@ -182,14 +221,14 @@ public sealed class SampleSeeder
               {
                 UploadAccepted accepted = await response.Content.ReadFromJsonAsync<UploadAccepted>(Json, cancellationToken)
                   ?? throw new InvalidOperationException("The upload response was empty.");
-                return new UploadResult(document, accepted.JobId, accepted.BundleId, null);
+                return new UploadResult(document, accepted.JobId, accepted.BundleId, uploadedAt, null);
               }
 
               string body = await response.Content.ReadAsStringAsync(cancellationToken);
               reason = Text((int)response.StatusCode) + " " + response.ReasonPhrase + ": " + body;
               if ((int)response.StatusCode < 500)
               {
-                return new UploadResult(document, Guid.Empty, Guid.Empty, reason);
+                return new UploadResult(document, Guid.Empty, Guid.Empty, uploadedAt, reason);
               }
             }
           }
@@ -206,7 +245,7 @@ public sealed class SampleSeeder
       }
     }
 
-    return new UploadResult(document, Guid.Empty, Guid.Empty, reason);
+    return new UploadResult(document, Guid.Empty, Guid.Empty, uploadedAt, reason);
   }
 
   private static async Task<byte[]> BytesAsync(SampleDocument document, CancellationToken cancellationToken)
@@ -280,9 +319,10 @@ public sealed class SampleSeeder
 
   private sealed record SearchTotal(long Total);
 
-  private sealed record UploadResult(SampleDocument Document, Guid JobId, Guid BundleId, string? Error);
+  private sealed record UploadResult(SampleDocument Document, Guid JobId, Guid BundleId, DateTimeOffset? UploadedAt, string? Error);
 
-  private sealed record InFlightJob(int Number, string FileName, int Pages, Guid JobId, SampleUploader Uploader);
+  // Earlier: accepted by a run that was stopped before its date was written; it isn't counted again.
+  private sealed record InFlightJob(int Number, string FileName, int Pages, Guid JobId, SampleUploader Uploader, bool Earlier = false);
 
   // One run's state: the loop that schedules uploads, polls jobs, records progress and reports.
   private sealed class Run
@@ -293,6 +333,11 @@ public sealed class SampleSeeder
     private readonly int _bundlesBefore;
     private readonly long _baseline;
     private readonly int _extra;
+    private readonly SampleListIds? _lists;
+    private readonly Dictionary<int, DateTimeOffset> _groupDates = [];
+    private readonly Dictionary<Guid, PendingUploadDate> _pendingDates = [];
+    private readonly List<PendingUploadDate> _datesToWrite = [];
+    private bool _rebuildDue;
     private int _highestStarted;
     private readonly List<Task<UploadResult>> _uploads = [];
     private readonly List<InFlightJob> _inFlight = [];
@@ -311,8 +356,9 @@ public sealed class SampleSeeder
     private DateTimeOffset _lastActivity;
     private DateTimeOffset _lastReport;
 
-    public Run(SampleSeeder seeder, SeedOptions options, SeedProgress? progress, long baseline)
+    public Run(SampleSeeder seeder, SeedOptions options, SeedProgress? progress, long baseline, SampleListIds? lists)
     {
+      _lists = lists;
       _baseline = baseline;
       _seeder = seeder;
       _options = options;
@@ -328,6 +374,19 @@ public sealed class SampleSeeder
         // Uploads the interruption cut short may have been accepted; uploading them again can make their bundles twice.
         _extra = progress.ExtraBundles + Enumerable.Range(progress.LastNumber + 1, Math.Max(0, progress.Started - progress.LastNumber))
           .Count(number => SampleCorpus.Document(options.Seed, number, options.ScanShare, options.Fast).CreatesBundle);
+
+        _rebuildDue = progress.RebuildDue;
+        if (progress.LastGroupUploadedAt is { } groupDate)
+        {
+          _groupDates[progress.LastGroup] = groupDate;
+        }
+
+        foreach (PendingUploadDate pending in progress.PendingDates ?? [])
+        {
+          SampleDocument document = SampleCorpus.Document(options.Seed, pending.Number, options.ScanShare, options.Fast);
+          _pendingDates[pending.JobId] = pending;
+          _inFlight.Add(new InFlightJob(pending.Number, document.FileName, document.PageCount, pending.JobId, document.Uploader, Earlier: true));
+        }
       }
 
       _highestStarted = _contiguous;
@@ -366,10 +425,18 @@ public sealed class SampleSeeder
           if (_progress is not null)
           {
             _progress = _progress with { Started = _highestStarted };
-            await _seeder._progress.SaveAsync(_progress, cancellationToken);
+            await SaveProgressAsync(cancellationToken);
           }
 
-          _uploads.Add(_seeder.UploadAsync(waiting, bundle, cancellationToken));
+          // Only the document that makes the bundle may label it.
+          SampleLabelSet? labels = waiting.CreatesBundle ? SampleLabels.For(_options.Seed, waiting) : null;
+          _uploads.Add(_seeder.UploadAsync(
+            waiting,
+            bundle,
+            labels is null ? null : _lists?.TypeIdOf(labels),
+            labels is null ? [] : _lists?.TagIdsOf(labels) ?? [],
+            DateOf(waiting),
+            cancellationToken));
           waiting = null;
           next++;
         }
@@ -413,6 +480,23 @@ public sealed class SampleSeeder
         return 1;
       }
 
+      await WriteDatesAsync(cancellationToken);
+
+      // Also forgets the dates of failed uploads, which keep their real ones.
+      await SaveProgressAsync(cancellationToken);
+      if (_rebuildDue)
+      {
+        await Output.WriteLineAsync("Upload dates are spread over " + Text(_options.SpreadDays) + " days.");
+        if (!await new SeedIndexRebuild(_seeder._admin, Time, Output).RunAsync(_options.StallTimeout, cancellationToken))
+        {
+          await SummaryAsync(null);
+          return 1;
+        }
+
+        _rebuildDue = false;
+        await SaveProgressAsync(cancellationToken);
+      }
+
       long indexed = await WaitForIndexAsync(cancellationToken);
       long expected = _baseline + _bundles;
       bool indexOk = IndexMatches(indexed, expected, _extra);
@@ -448,6 +532,11 @@ public sealed class SampleSeeder
         _groupBundles[document.Group] = result.BundleId;
       }
 
+      if (result.UploadedAt is { } uploadedAt)
+      {
+        _pendingDates[result.JobId] = new PendingUploadDate(document.Number, result.JobId, uploadedAt);
+      }
+
       _acceptedAhead[document.Number] = result;
       int before = _contiguous;
       while (_acceptedAhead.Remove(_contiguous + 1, out UploadResult? accepted))
@@ -466,7 +555,9 @@ public sealed class SampleSeeder
           Math.Max(_highestStarted, _contiguous),
           _baseline,
           _extra,
-          _options.Fast);
+          _options.Fast,
+          _options.SpreadDays,
+          _groupDates.TryGetValue(accepted.Document.Group, out DateTimeOffset groupDate) ? groupDate : null);
       }
 
       if (_contiguous != before && _progress is not null)
@@ -475,15 +566,69 @@ public sealed class SampleSeeder
         foreach (int done in _groupBundles.Keys.Where(group => group < _progress.LastGroup).ToList())
         {
           _groupBundles.Remove(done);
+          _groupDates.Remove(done);
         }
-
-        await _seeder._progress.SaveAsync(_progress, cancellationToken);
       }
+
+      // Also when an earlier document is still on its way: this one's date must not be forgotten.
+      await SaveProgressAsync(cancellationToken);
 
       if (_accepted % ReportEvery == 0)
       {
         await ReportAsync();
       }
+    }
+
+    // The spread upload time, or null to keep the real one. A group's documents are asked for in order.
+    private DateTimeOffset? DateOf(SampleDocument document)
+    {
+      if (_options.SpreadDays == 0)
+      {
+        return null;
+      }
+
+      if (!_groupDates.TryGetValue(document.Group, out DateTimeOffset first))
+      {
+        first = SampleUploadDate.First(_options.Seed, document.Group, _options.SpreadDays, _started, Time.LocalTimeZone);
+        _groupDates[document.Group] = first;
+      }
+
+      return document.CreatesBundle
+        ? first
+        : SampleUploadDate.Later(_options.Seed, document.Group, document.GroupPosition, first, _started, Time.LocalTimeZone);
+    }
+
+    // Before document 1 is accepted there is nothing to resume from, so nothing to record.
+    private async Task SaveProgressAsync(CancellationToken cancellationToken)
+    {
+      if (_progress is not null)
+      {
+        _progress = _progress with { PendingDates = _pendingDates.Count == 0 ? null : [.. _pendingDates.Values], RebuildDue = _rebuildDue };
+        await _seeder._progress.SaveAsync(_progress, cancellationToken);
+      }
+    }
+
+    private async Task WriteDatesAsync(CancellationToken cancellationToken)
+    {
+      foreach (PendingUploadDate[] batch in _datesToWrite.Chunk(DateBatch))
+      {
+        if (_seeder._dates is { } dates)
+        {
+          await dates.WriteAsync([.. batch.Select(d => new UploadDateChange(d.JobId, d.UploadedAt))], cancellationToken);
+        }
+
+        // Stopped before this is saved, the next run writes the same dates again, which changes nothing.
+        _rebuildDue = true;
+        foreach (PendingUploadDate written in batch)
+        {
+          _pendingDates.Remove(written.JobId);
+        }
+
+        await SaveProgressAsync(cancellationToken);
+        _lastActivity = Time.GetUtcNow();
+      }
+
+      _datesToWrite.Clear();
     }
 
     private async Task PollAsync(CancellationToken cancellationToken)
@@ -493,8 +638,13 @@ public sealed class SampleSeeder
       {
         if (!await PollBatchAsync(batch, cancellationToken))
         {
-          return;
+          break;
         }
+      }
+
+      if (_datesToWrite.Count >= DateBatch)
+      {
+        await WriteDatesAsync(cancellationToken);
       }
     }
 
@@ -509,11 +659,21 @@ public sealed class SampleSeeder
         switch (statuses[i]?.State)
         {
           case "Ready":
-            _ready++;
-            _readyPages += job.Pages;
+            if (!job.Earlier)
+            {
+              _ready++;
+              _readyPages += job.Pages;
+            }
+
+            if (_pendingDates.TryGetValue(job.JobId, out PendingUploadDate? date))
+            {
+              _datesToWrite.Add(date);
+            }
+
             break;
           case "Failed":
             _failed++;
+            _pendingDates.Remove(job.JobId);
             string reason = "document " + Text(job.Number) + " (" + job.FileName + "): " + (statuses[i]?.Error ?? "no reason given");
             _failures.Add(reason);
             await Output.WriteLineAsync("FAILED " + reason);

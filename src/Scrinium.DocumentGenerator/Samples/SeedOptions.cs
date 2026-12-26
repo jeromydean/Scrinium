@@ -28,6 +28,12 @@ public sealed partial record SeedOptions
   /// <summary>The highest <see cref="Uploads"/>.</summary>
   public const int MaxUploads = 64;
 
+  /// <summary>The default number of days upload dates are spread over: 26 full weeks and a little more.</summary>
+  public const int DefaultSpreadDays = 190;
+
+  /// <summary>The highest <see cref="SpreadDays"/>.</summary>
+  public const int MaxSpreadDays = 730;
+
   /// <summary>The default time without any progress after which the run stops.</summary>
   public static readonly TimeSpan DefaultStallTimeout = TimeSpan.FromMinutes(10);
 
@@ -47,12 +53,14 @@ public sealed partial record SeedOptions
       --max-in-flight <n>     Most jobs still processing before uploading pauses (default 200).
       --uploads <n>           Uploads sent at once, 1 to 64 (default 4).
       --stall-timeout <time>  Stop when nothing progresses this long, e.g. 90s, 10m, 1h (default 10m).
+      --spread-days <n>       Spread the upload dates over the last n days, 0 to 730 (default 190); 0 keeps the real dates.
+                              Needs the local dev database in SCRINIUM_SEED_DATABASE.
       --token-url <url>       Keycloak's token endpoint, for refreshing tokens (default: the dev realm).
     Tokens come from SCRINIUM_SEED_USER_TOKEN and SCRINIUM_SEED_ADMIN_TOKEN (and optionally
     SCRINIUM_SEED_USER_REFRESH_TOKEN and SCRINIUM_SEED_ADMIN_REFRESH_TOKEN), never from arguments.
     """;
 
-  private static readonly string[] UploadOnlyOptions = ["--api", "--max-in-flight", "--uploads", "--stall-timeout", "--token-url"];
+  private static readonly string[] UploadOnlyOptions = ["--api", "--max-in-flight", "--uploads", "--stall-timeout", "--spread-days", "--token-url"];
 
   /// <summary>The API to upload to.</summary>
   public Uri Api { get; init; } = DefaultApi;
@@ -74,6 +82,9 @@ public sealed partial record SeedOptions
 
   /// <summary>The time without an accepted upload or a finished job after which the run stops.</summary>
   public TimeSpan StallTimeout { get; init; } = DefaultStallTimeout;
+
+  /// <summary>Over how many days, ending today, the upload dates are spread; 0 keeps the real dates.</summary>
+  public int SpreadDays { get; init; } = DefaultSpreadDays;
 
   /// <summary>
   /// Whether every background document is a one-page PDF with a text layer, the quickest to process (see
@@ -188,7 +199,7 @@ public sealed partial record SeedOptions
   }
 
   private static bool IsValueOption(string name) =>
-    name is "--api" or "--count" or "--seed" or "--scan-share" or "--max-in-flight" or "--uploads" or "--stall-timeout" or "--output" or "--token-url";
+    name is "--api" or "--count" or "--seed" or "--scan-share" or "--max-in-flight" or "--uploads" or "--stall-timeout" or "--spread-days" or "--output" or "--token-url";
 
   private static string? Apply(ref SeedOptions options, string name, string value)
   {
@@ -224,6 +235,11 @@ public sealed partial record SeedOptions
         return null;
       case "--stall-timeout":
         return "--stall-timeout must be a positive duration such as 90s, 10m or 1h.";
+      case "--spread-days" when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int days) && days <= MaxSpreadDays:
+        options = options with { SpreadDays = days };
+        return null;
+      case "--spread-days":
+        return "--spread-days must be a whole number from 0 to 730.";
       case "--api" when HttpUri(value) is { } api:
         options = options with { Api = api.AbsoluteUri.EndsWith('/') ? api : new Uri(api.AbsoluteUri + "/") };
         return null;

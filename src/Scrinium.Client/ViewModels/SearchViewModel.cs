@@ -958,6 +958,31 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     }
   }
 
+  /// <summary>
+  /// Starts over with only the given filters (UI-23a): empties the query and every filter, sets the new ones and
+  /// searches once, also when no search has run yet.
+  /// </summary>
+  /// <param name="setFilters">Sets the filters on the emptied panel.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="setFilters"/> is null.</exception>
+  public async Task ShowFilteredAsync(Action<SearchFiltersViewModel> setFilters)
+  {
+    ArgumentNullException.ThrowIfNull(setFilters);
+    _suppressFilterApply = true;
+    try
+    {
+      _filterDebounce?.Cancel();
+      Query = string.Empty;
+      Filters.Clear();
+      setFilters(Filters);
+    }
+    finally
+    {
+      _suppressFilterApply = false;
+    }
+
+    await SearchCommand.ExecuteAsync(null);
+  }
+
   // Opening the panel refreshes the tag and type lists, at most once a minute (MetadataLists.RefreshInterval).
   private void OnFiltersPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
   {

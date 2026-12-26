@@ -1,0 +1,19 @@
+<!-- UI-23a: documents added per week, stacked by type. Drawn by LiveCharts like the search histogram; the legend and the
+     tooltip are ordinary controls, so their text uses the text brushes. A click on a segment raises SegmentClicked. The
+     accessible name sums the chart up; the filter panel is the keyboard's route to the same searches. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:lvc="using:LiveChartsCore.SkiaSharpView.Avalonia"
+             x:Class="Scrinium.Desktop.Views.Home.WeeklyTypeChartView">
+  <DockPanel>
+    <WrapPanel x:Name="Legend" DockPanel.Dock="Bottom" Margin="4,8,0,0" />
+    <Panel>
+      <lvc:CartesianChart x:Name="Plot" />
+      <Canvas IsHitTestVisible="False">
+        <Border x:Name="Tip" IsVisible="False" Classes="card" Padding="12,8" MinWidth="188" BoxShadow="0 4 16 0 #33000000">
+          <StackPanel x:Name="TipRows" Spacing="3" />
+        </Border>
+      </Canvas>
+    </Panel>
+  </DockPanel>
+</UserControl>

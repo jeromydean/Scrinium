@@ -30,6 +30,26 @@ addresses come from the Bogus library, so they look real but are made up.
 - **File properties.** Most PDFs and Office files have a title, author and created date (2023-01 to 2026-11); about 10%
   have none, which exercises the title fallback.
 
+## Types, tags and upload dates
+
+Only loading adds these; an export doesn't have them. They come from the seed too, so the same set always gets the same
+labels. The script creates the lists it needs, as `admin`, and changes nothing that exists. A name that is archived, or
+that belongs to the other kind of tag, is reported and left out.
+
+- **Document types:** Invoice, Order, Contract, Correspondence, Report, Form, Minutes and notes, Policy. About 10% of
+  the bundles get none.
+- **Tags**, one or two on about 60% of the bundles: Urgent, Archive copy, Needs signature, Paid, Unpaid, Confidential,
+  2026 review, Follow-up. Paid and Unpaid are only on invoices.
+- **Access tags**, one on about 15% of the bundles: "Finance review" gives `finance` Write, "Engineering review" gives
+  `engineering` Write. `scrinium-users` keeps Read, so `user` and `admin` still see everything, while `accountant` and
+  `engineer` see only what was routed to them.
+- **Upload dates**, spread over the last 190 days (`-SpreadDays`, 0 to 730; 0 keeps the real dates): more towards today,
+  few on weekends, within working hours. Newest first therefore doesn't follow the document number.
+
+The server alone sets the upload date, and no API can change it. So the seeder changes the dates afterwards in the local
+dev database: the sheets, the upload job and its events, all by the same amount. The search index can't notice that, so
+the seeder then asks for a rebuild of the index and waits for it. Failed uploads keep their real dates.
+
 ## Planted search targets
 
 Each needle word is on exactly one page of the whole set, at any count.
