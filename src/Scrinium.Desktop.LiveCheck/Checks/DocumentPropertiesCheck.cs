@@ -244,10 +244,13 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
   {
     admin.Reset();
     SearchViewModel search = admin.ViewModel.Search;
-    await SearchUntilAsync(admin, names.Title, () => search.Results.Count == 1, "the title word to find the document (the Worker re-indexes it)", ct);
+    await admin.SearchUntilAsync(
+      names.Title,
+      () => search.Results.Count == 1 && search.Results[0].DocumentTypeName == names.Type && search.Results[0].Tags.Any(t => t.Name == names.Tag),
+      "the title word to find the document with its type and tag (the Worker re-indexes it after each change)",
+      ct);
     SearchResultItem row = search.Results[0];
     LiveSession.Expect(row.BundleId == uploads[2].BundleId && row.Title == names.Title, $"The result shows the title ({row.Title}).");
-    LiveSession.Expect(row.DocumentTypeName == names.Type && row.Tags.Any(t => t.Name == names.Tag), "The result shows the type and the tag.");
     admin.SaveScreenshot("properties-result-row");
 
     Control rowControl = admin.Find<ListBox>("ResultsList").ContainerFromIndex(0) ?? throw new LiveCheckFailedException("The result row is not shown.");
@@ -385,29 +388,6 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
     string fileName = LiveUpload.FileNameFor(runId);
     await WaitLongAsync(admin, () => admin.ViewModel.Processing.Rows.Any(r => r.FileName == fileName && r.IsSearchable), fileName + " to become searchable. Are the processing worker and the Worker running?", ct);
     return admin.ViewModel.Processing.Rows.First(r => r.FileName == fileName);
-  }
-
-  // Searches again until the condition holds: the Worker re-indexes changed documents through the outbox.
-  private static async Task SearchUntilAsync(LiveSession admin, string query, Func<bool> condition, string what, CancellationToken ct)
-  {
-    TextBox box = admin.Find<TextBox>("SearchBox");
-    DateTimeOffset deadline = admin.UtcNow + LiveUpload.IndexTimeout;
-    while (true)
-    {
-      admin.Click(box);
-      box.Clear();
-      admin.TypeText(query);
-      admin.PressKey(Key.Enter, PhysicalKey.Enter);
-      await admin.WaitForAsync(() => !admin.ViewModel.Search.IsSearching, "the search to answer", ct);
-      if (condition() || admin.UtcNow > deadline)
-      {
-        break;
-      }
-
-      await Task.Delay(TimeSpan.FromSeconds(1), ct);
-    }
-
-    LiveSession.Expect(condition(), "Timed out waiting for " + what + ".");
   }
 
   private static async Task WaitLongAsync(LiveSession session, Func<bool> condition, string what, CancellationToken ct)

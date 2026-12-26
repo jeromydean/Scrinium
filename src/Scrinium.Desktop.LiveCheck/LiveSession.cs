@@ -327,21 +327,47 @@ public sealed class LiveSession
 
   /// <summary>
   /// Types <paramref name="upload"/>'s run id into the search box, presses Enter and waits for its one
-  /// result row (one per bundle). Use this for a document other than <see cref="Upload"/> (CONV-1c).
+  /// result row (one per bundle), searching again until the document is indexed. Use this for a document other than <see cref="Upload"/> (CONV-1c).
   /// </summary>
   /// <exception cref="LiveCheckFailedException">The results don't arrive or don't match.</exception>
   public async Task SearchForAsync(LiveUpload upload, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(upload);
+    await SearchUntilAsync(upload.RunId, () => ViewModel.Search.Results.Count == 1, "one result for the run id", ct);
+  }
+
+  /// <summary>
+  /// Types <paramref name="query"/> into the search box and presses Enter, again every second until
+  /// <paramref name="condition"/> holds: the Worker indexes new and changed documents through the outbox, so one search
+  /// can come too early (TEST-11). Gives up after <see cref="LiveUpload.IndexTimeout"/>.
+  /// </summary>
+  /// <param name="query">The search text.</param>
+  /// <param name="condition">Checked after each search has answered.</param>
+  /// <param name="what">What is waited for, for the failure message.</param>
+  /// <param name="ct">Cancels the wait.</param>
+  /// <exception cref="LiveCheckFailedException">The condition doesn't hold in time, or a search doesn't answer.</exception>
+  public async Task SearchUntilAsync(string query, Func<bool> condition, string what, CancellationToken ct)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(query);
+    ArgumentNullException.ThrowIfNull(condition);
     TextBox searchBox = Find<TextBox>("SearchBox");
-    Click(searchBox);
-    searchBox.Clear();
-    TypeText(upload.RunId);
-    PressKey(Key.Enter, PhysicalKey.Enter);
-    await WaitForAsync(
-      () => !ViewModel.Search.IsSearching && ViewModel.Search.Results.Count == 1,
-      "one result for the run id",
-      ct);
+    DateTimeOffset deadline = _timeProvider.GetUtcNow() + LiveUpload.IndexTimeout;
+    while (true)
+    {
+      Click(searchBox);
+      searchBox.Clear();
+      TypeText(query);
+      PressKey(Key.Enter, PhysicalKey.Enter);
+      await WaitForAsync(() => !ViewModel.Search.IsSearching, "the search to answer", ct);
+      if (condition() || _timeProvider.GetUtcNow() > deadline)
+      {
+        break;
+      }
+
+      await Task.Delay(TimeSpan.FromSeconds(1), _timeProvider, ct);
+    }
+
+    Expect(condition(), string.Format(CultureInfo.InvariantCulture, "Timed out after {0} s waiting for: {1}.", LiveUpload.IndexTimeout.TotalSeconds, what));
   }
 
   /// <summary>Searches for the upload, double-clicks its bundle's row and waits for the first page.</summary>

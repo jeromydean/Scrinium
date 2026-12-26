@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-26: TEST-11 flaky `document-properties` live check
+
+No spec; the user asked for the fix without the full Definition of done, and for tests of the changed code only. Build of the live check project and its format check passed. `document-properties` passed six of six runs (it failed about half before) and `access-tags`, which used its own copy of the helper, passed once. The full test suite and the other live checks were not run.
+
+- [x] **TEST-11** `LiveSession.SearchForAsync` pressed Enter once, so a document indexed just after that was never found. It now searches again every second until the document is found, for up to 60 s, through the new `LiveSession.SearchUntilAsync`, which replaces the copies in `DocumentPropertiesCheck` and `AccessTagsCheck`. `document-properties` also waits for the title, type and tag together instead of the title only.
+
 ## 2026-12-26: SEARCH-24 search whole documents instead of single pages
 
 Spec `docs/tasks/SEARCH-24.md`. Slice 1 was the benchmark; the user saw its report and approved slices 2 to 4. Passed the Definition of done, container tests included. The full UI live check passed 34 of 35 checks, the new `bundle-matching` among them (screenshots looked at); `document-properties` failed as described in TEST-11 and passed in one of four reruns. The database schema and the index mapping changed, so the dev stack was reset; it holds only live-check documents.

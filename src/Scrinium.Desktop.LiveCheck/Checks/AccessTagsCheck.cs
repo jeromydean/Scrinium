@@ -200,7 +200,7 @@ public sealed class AccessTagsCheck : ILiveCheck
   {
     admin.Reset();
     SearchViewModel search = admin.ViewModel.Search;
-    await SearchUntilAsync(admin, upload.RunId, () => search.Results.Count == 1 && search.Results[0].Tags.Any(t => t.Name == tagName && t.IsAccess), "the result row's shield chip (the Worker re-indexes the document)", ct);
+    await admin.SearchUntilAsync(upload.RunId, () => search.Results.Count == 1 && search.Results[0].Tags.Any(t => t.Name == tagName && t.IsAccess), "the result row's shield chip (the Worker re-indexes the document)", ct);
     Control rowControl = admin.Find<ListBox>("ResultsList").ContainerFromIndex(0) ?? throw new LiveCheckFailedException("The result row is not shown.");
     LiveSession.Expect(rowControl.GetVisualDescendants().Any(c => c is Control { Name: "ResultTagShield", IsEffectivelyVisible: true }), "The result row's chip shows the shield.");
     admin.SaveScreenshot("access-tags-result-row");
@@ -406,27 +406,4 @@ public sealed class AccessTagsCheck : ILiveCheck
 
   private static Button? BulkOption(LiveSession session, string tagName) =>
     session.InPopup<Button>("BulkTagPopup").FirstOrDefault(b => b.Name == "BulkTagOption" && b.DataContext is BulkTagOption option && option.Tag.Name == tagName);
-
-  // Searches again until the condition holds: the Worker re-indexes changed documents through the outbox.
-  private static async Task SearchUntilAsync(LiveSession session, string query, Func<bool> condition, string what, CancellationToken ct)
-  {
-    TextBox box = session.Find<TextBox>("SearchBox");
-    DateTimeOffset deadline = session.UtcNow + LiveUpload.IndexTimeout;
-    while (true)
-    {
-      session.Click(box);
-      box.Clear();
-      session.TypeText(query);
-      session.PressKey(Key.Enter, PhysicalKey.Enter);
-      await session.WaitForAsync(() => !session.ViewModel.Search.IsSearching, "the search to answer", ct);
-      if (condition() || session.UtcNow > deadline)
-      {
-        break;
-      }
-
-      await Task.Delay(TimeSpan.FromSeconds(1), ct);
-    }
-
-    LiveSession.Expect(condition(), "Timed out waiting for " + what + ".");
-  }
 }
