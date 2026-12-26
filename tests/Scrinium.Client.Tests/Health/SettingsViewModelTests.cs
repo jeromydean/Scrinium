@@ -21,7 +21,7 @@ public sealed class SettingsViewModelTests : IDisposable
     _api.Setup(a => a.GetSearchIndexAsync(It.IsAny<CancellationToken>())).ReturnsAsync(HealthTestData.Index());
     _api.Setup(a => a.GetSearchClusterAsync(It.IsAny<CancellationToken>())).ReturnsAsync(HealthTestData.Cluster());
     MetadataLists lists = new(_api.Object, _time);
-    _viewModel = new SettingsViewModel(new SystemHealthViewModel(_api.Object, _time), new SearchIndexViewModel(_api.Object, _time), new TagListViewModel(_api.Object, lists, _time), new DocumentTypeListViewModel(_api.Object, lists, _time), new AccessTagListViewModel(_api.Object, lists, _time))
+    _viewModel = new SettingsViewModel(new SystemHealthViewModel(_api.Object, _time), new SearchIndexViewModel(_api.Object, _time), new TagListViewModel(_api.Object, lists, _time), new DocumentTypeListViewModel(_api.Object, lists, _time), new AccessTagListViewModel(_api.Object, lists, _time), new StatusListViewModel(_api.Object, lists, _time))
     {
       CanViewSystem = true,
     };

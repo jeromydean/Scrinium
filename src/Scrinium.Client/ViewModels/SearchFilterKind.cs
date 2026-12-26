@@ -32,4 +32,19 @@ public enum SearchFilterKind
 
   /// <summary>The uploaders (POC-6, UI-11).</summary>
   UploadedBy,
+
+  /// <summary>The document statuses and their categories (WORK-1).</summary>
+  Status,
+
+  /// <summary>The people and groups documents are assigned to (WORK-1).</summary>
+  AssignedTo,
+
+  /// <summary>The document date (WORK-1).</summary>
+  DocumentDate,
+
+  /// <summary>The due date (WORK-1).</summary>
+  Due,
+
+  /// <summary>The expiry date (WORK-1).</summary>
+  Expires,
 }

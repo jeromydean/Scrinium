@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Scrinium.Client.Api;
 using Scrinium.Client.Preferences;
 using Scrinium.Client.Viewing;
 
@@ -123,6 +124,17 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
   private void OnFilterRequested(object? sender, FilterLink link) => FilterRequested?.Invoke(this, link);
 
   private void OnTagCreated(object? sender, EventArgs e) => TagCreated?.Invoke(this, EventArgs.Empty);
+
+  private void OnPropertiesSaved(object? sender, BundleProperties saved)
+  {
+    if (sender is DocumentPropertiesViewModel properties)
+    {
+      PropertiesSaved?.Invoke(this, new SavedProperties(properties.BundleId, saved));
+    }
+  }
+
+  /// <summary>Raised when a change in a document's Details was saved (WORK-1): the search's rows and filters follow.</summary>
+  public event EventHandler<SavedProperties>? PropertiesSaved;
 
   // The user removed an Access tag and can no longer see the document (POC-5b, choice 9): its tab closes.
   private void OnHandedOn(object? sender, EventArgs e)
@@ -268,6 +280,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     document.Inspector.FilterRequested += OnFilterRequested;
     document.Inspector.Properties.TagCreated += OnTagCreated;
     document.Inspector.Properties.HandedOn += OnHandedOn;
+    document.Inspector.Properties.PropertiesSaved += OnPropertiesSaved;
     Documents.Add(document);
     OnPropertyChanged(nameof(HasDocuments));
     OnPropertyChanged(nameof(DocumentCount));
@@ -397,6 +410,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     document.Inspector.FilterRequested -= OnFilterRequested;
     document.Inspector.Properties.TagCreated -= OnTagCreated;
     document.Inspector.Properties.HandedOn -= OnHandedOn;
+    document.Inspector.Properties.PropertiesSaved -= OnPropertiesSaved;
     Documents.RemoveAt(index);
     document.Dispose();
     RefreshCanLinkPages();

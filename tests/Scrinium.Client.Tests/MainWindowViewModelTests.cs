@@ -175,7 +175,7 @@ public class MainWindowViewModelTests
     ProcessingViewModel processing = new(api, auth, upload, TimeProvider.System);
     MetadataLists lists = new(api, TimeProvider.System);
     HomeViewModel home = new(api, auth, lists, TimeProvider.System);
-    SettingsViewModel settings = new(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, lists, TimeProvider.System), new DocumentTypeListViewModel(api, lists, TimeProvider.System), new AccessTagListViewModel(api, lists, TimeProvider.System));
+    SettingsViewModel settings = new(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, lists, TimeProvider.System), new DocumentTypeListViewModel(api, lists, TimeProvider.System), new AccessTagListViewModel(api, lists, TimeProvider.System), new StatusListViewModel(api, lists, TimeProvider.System));
     HelpViewModel help = Help();
     LocalPreferencesService prefs = TestPreferences.Service();
     PreferencesViewModel screen = new(prefs, Options);
@@ -206,7 +206,7 @@ public class MainWindowViewModelTests
 
     Assert.Throws<ArgumentException>(() => new MainWindowViewModel(
       api, auth, Options, new SearchViewModel(api, TimeProvider.System, new MetadataLists(api, TimeProvider.System), TestPreferences.Service()), upload, new DocumentWorkspaceViewModel(api, TestPreferences.Service()), new HomeViewModel(api, auth, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new SystemStatusViewModel(api, auth, TimeProvider.System), processing,
-      new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new DocumentTypeListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new AccessTagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System)), Help(),
+      new SettingsViewModel(new SystemHealthViewModel(api, TimeProvider.System), new SearchIndexViewModel(api, TimeProvider.System), new TagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new DocumentTypeListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new AccessTagListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System), new StatusListViewModel(api, new MetadataLists(api, TimeProvider.System), TimeProvider.System)), Help(),
       TestPreferences.Service(), new PreferencesViewModel(TestPreferences.Service(), Options), new AccountViewModel(api, auth, TimeProvider.System)));
   }
 
@@ -1606,7 +1606,7 @@ public class MainWindowViewModelTests
       new HomeViewModel(apiClient.Object, authentication, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()),
       new SystemStatusViewModel(apiClient.Object, authentication, new FakeTimeProvider()),
       new ProcessingViewModel(apiClient.Object, authentication, upload, processingClock ?? new FakeTimeProvider()),
-      new SettingsViewModel(new SystemHealthViewModel(apiClient.Object, new FakeTimeProvider()), new SearchIndexViewModel(apiClient.Object, new FakeTimeProvider()), new TagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new DocumentTypeListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new AccessTagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider())),
+      new SettingsViewModel(new SystemHealthViewModel(apiClient.Object, new FakeTimeProvider()), new SearchIndexViewModel(apiClient.Object, new FakeTimeProvider()), new TagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new DocumentTypeListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new AccessTagListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider()), new StatusListViewModel(apiClient.Object, new MetadataLists(apiClient.Object, TimeProvider.System), new FakeTimeProvider())),
       Help(),
       prefs,
       new PreferencesViewModel(prefs, options ?? Options),

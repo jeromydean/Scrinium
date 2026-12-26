@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Scrinium.API.Endpoints;
+using Scrinium.API.Metadata;
 using Scrinium.Core.Models;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
@@ -225,7 +227,7 @@ public sealed class SearchFacetsEndpointTests : IClassFixture<ScriniumApiFactory
     {
       JsonElement root = body.RootElement;
       Assert.Equal(
-        ["documentTypes", "fileTypes", "tags", "uploadedBy", "routedToMe", "uploaded", "tookMs", "fileTypeGroups", "authors"],
+        ["documentTypes", "fileTypes", "tags", "uploadedBy", "routedToMe", "uploaded", "tookMs", "fileTypeGroups", "authors", "statuses", "statusCategories", "assignedTo", "documentDate", "due", "expires"],
         root.EnumerateObject().Select(p => p.Name));
       Assert.Equal(
         "[{\"id\":\"" + type + "\",\"count\":5},{\"id\":null,\"count\":2}]",
@@ -238,6 +240,62 @@ public sealed class SearchFacetsEndpointTests : IClassFixture<ScriniumApiFactory
       Assert.Equal("""[{"group":"pdf","count":7}]""", root.GetProperty("fileTypeGroups").GetRawText());
       Assert.Equal("""[{"name":"Alex Morgan","count":2}]""", root.GetProperty("authors").GetRawText());
     }
+  }
+
+  // WORK-1
+  [Fact]
+  public async Task Facets_StatusesAndAssignees_SumsCategoriesNamesPeopleAndAlwaysListsTheCaller()
+  {
+    Status received = Status.Create(Identity.FromGuid(Guid.NewGuid()), "Received " + Guid.NewGuid().ToString("N")[..8], StatusCategory.New, null, DateTimeOffset.UnixEpoch, _factory.DevUserId);
+    Status booked = Status.Create(Identity.FromGuid(Guid.NewGuid()), "Booked " + Guid.NewGuid().ToString("N")[..8], StatusCategory.New, null, DateTimeOffset.UnixEpoch, _factory.DevUserId);
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      db.Statuses.AddRange(received, booked);
+      await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    _factory.Services.GetRequiredService<ListNameCache>().Invalidate();
+    List<SheetFacetRequest> calls = SetupFacets(NoCounts with
+    {
+      Statuses = [new FacetCount(received.Id.ToString(), 3), new FacetCount(booked.Id.ToString(), 2), new FacetCount(null, 9)],
+      Assignees = [new FacetCount(_factory.StaffGroupId.ToString(), 4), new FacetCount(_factory.OtherUserId.ToString(), 1), new FacetCount(null, 6)],
+      DueDates = [new FacetCount("overdue", 5)],
+    });
+
+    using (HttpResponseMessage response = await GetAsync(FacetsPath + "?tz=UTC&assigneeLimit=6", DevUserToken()))
+    using (JsonDocument body = await ReadAsync(response))
+    {
+      JsonElement root = body.RootElement;
+      Assert.Equal(["new:5", "in_progress:0", "done:0", "canceled:0"], root.GetProperty("statusCategories").EnumerateArray().Select(c => c.GetProperty("category").GetString() + ":" + c.GetProperty("count").GetInt64()));
+      Assert.Equal(JsonValueKind.Null, root.GetProperty("statuses")[2].GetProperty("id").ValueKind);
+      List<JsonElement> assigned = root.GetProperty("assignedTo").EnumerateArray().ToList();
+      Assert.Equal([true, false, false, false], assigned.Select(a => a.GetProperty("isMe").GetBoolean()));
+      Assert.Equal([false, true, false, false], assigned.Select(a => a.GetProperty("isMyGroup").GetBoolean()));
+      Assert.Equal(["user", "group", "user", null], assigned.Select(a => a.GetProperty("kind").GetString()));
+      Assert.Equal([0L, 4L, 1L, 6L], assigned.Select(a => a.GetProperty("count").GetInt64()));
+      Assert.Equal(JsonValueKind.Null, assigned[3].GetProperty("principalId").ValueKind);
+      Assert.Equal("""[{"choice":"overdue","count":5}]""", root.GetProperty("due").GetRawText());
+    }
+
+    SheetFacetRequest request = Assert.Single(calls);
+    Assert.Equal(6, request.AssigneeLimit);
+    Assert.Contains(_factory.StaffGroupId.Value, request.CallerGroupIds);
+    Assert.Equal(StatusCategory.New, request.Work?.Categories[received.Id.Value]);
+  }
+
+  [Fact]
+  public async Task UsedFilters_SignedInAndService_AnswersTheCallersOrReturns403()
+  {
+    _factory.Search.Setup(s => s.GetUsedFiltersAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new UsedFilters(true, false, true, false, true));
+
+    using (HttpResponseMessage response = await GetAsync("/api/search/used-filters", DevUserToken()))
+    using (HttpResponseMessage refused = await GetAsync("/api/search/used-filters", TestTokens.Create(_factory.SigningKey, TestTokens.ServiceClaims(ScriniumApiFactory.ServiceClientId))))
+    {
+      Assert.Equal("""{"status":true,"assignedTo":false,"documentDate":true,"due":false,"expires":true}""", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+      Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+    }
+
+    _factory.Search.Verify(s => s.GetUsedFiltersAsync(It.Is<IEnumerable<string>>(t => t.Contains(_factory.DevUserToken)), It.IsAny<CancellationToken>()), Times.Once);
   }
 
   [Fact]

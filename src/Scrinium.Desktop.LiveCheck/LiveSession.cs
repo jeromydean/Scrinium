@@ -30,6 +30,9 @@ public sealed class LiveSession
   // How far into a result row DoubleClick clicks: past the check box, on the thumbnail.
   private const double RowClickOffset = 80;
 
+  // A few frames are enough for a control that is still moving; one that is covered never gets there.
+  private const int MaxSettleFrames = 20;
+
   private readonly TimeProvider _timeProvider;
   private readonly TextWriter _log;
 
@@ -179,9 +182,7 @@ public sealed class LiveSession
   public void DoubleClick(Control control)
   {
     ArgumentNullException.ThrowIfNull(control);
-    Dispatcher.UIThread.RunJobs();
-    Point center = control.TranslatePoint(new Point(Math.Min(RowClickOffset, control.Bounds.Width / 2), control.Bounds.Height / 2), Window)
-      ?? throw new LiveCheckFailedException($"{control.Name ?? control.GetType().Name} is not in the window.");
+    Point center = SettledPoint(control, Window, () => new Point(Math.Min(RowClickOffset, control.Bounds.Width / 2), control.Bounds.Height / 2));
     Window.MouseDown(center, MouseButton.Left);
     Window.MouseUp(center, MouseButton.Left);
     Window.MouseDown(center, MouseButton.Left);
@@ -411,8 +412,7 @@ public sealed class LiveSession
     control.BringIntoView();
     Dispatcher.UIThread.RunJobs();
     TopLevel popup = TopLevel.GetTopLevel(control) ?? throw new LiveCheckFailedException($"{control.Name ?? control.GetType().Name} isn't shown.");
-    Point center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), popup)
-      ?? throw new LiveCheckFailedException($"{control.Name ?? control.GetType().Name} is not in its popup.");
+    Point center = SettledPoint(control, popup);
     popup.MouseDown(center, MouseButton.Left);
     popup.MouseUp(center, MouseButton.Left);
     Dispatcher.UIThread.RunJobs();
@@ -451,11 +451,43 @@ public sealed class LiveSession
     Dispatcher.UIThread.RunJobs();
   }
 
-  private Point CenterOf(Control control)
+  /// <summary>
+  /// Where to click <paramref name="control"/> in <paramref name="window"/>: <paramref name="within"/> (its centre when
+  /// <c>null</c>), once the control has stopped moving and is what a click there meets. A click goes to what was drawn
+  /// last, and an answer that arrives late can still move controls. A control that something covers, or that is disabled,
+  /// never gets there; its place is returned all the same, so the click meets what a person's would.
+  /// </summary>
+  /// <exception cref="LiveCheckFailedException">The control isn't in the window.</exception>
+  public static Point SettledPoint(Control control, TopLevel window, Func<Point>? within = null)
   {
     ArgumentNullException.ThrowIfNull(control);
-    Dispatcher.UIThread.RunJobs();
-    return control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), Window)
-      ?? throw new LiveCheckFailedException($"{control.Name ?? control.GetType().Name} is not in the window.");
+    ArgumentNullException.ThrowIfNull(window);
+    Point? previous = null;
+    for (int frame = 0; ; frame++)
+    {
+      Dispatcher.UIThread.RunJobs();
+      AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+      Dispatcher.UIThread.RunJobs();
+      Point point = control.TranslatePoint(within?.Invoke() ?? new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)
+        ?? throw new LiveCheckFailedException($"{control.Name ?? control.GetType().Name} is not in the window.");
+      Visual? met = window.InputHitTest(point) as Visual;
+      if (frame < MaxSettleFrames && met?.FindAncestorOfType<ToolTip>(includeSelf: true) is not null)
+      {
+        // The mouse still rests where it clicked last, and what came under it since shows its tooltip there. A person's
+        // mouse has to move to get to the control, which closes it.
+        window.MouseMove(default);
+        continue;
+      }
+
+      bool isMet = met is not null && (met == control || control.IsVisualAncestorOf(met));
+      if ((isMet && point == previous) || frame == MaxSettleFrames)
+      {
+        return point;
+      }
+
+      previous = point;
+    }
   }
+
+  private Point CenterOf(Control control) => SettledPoint(control, Window);
 }

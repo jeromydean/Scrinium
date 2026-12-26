@@ -26,6 +26,21 @@ internal enum SearchFilterKey
   /// <summary>The Uploaded day range (the histogram's own filter).</summary>
   Uploaded,
 
+  /// <summary>Status, status categories and "No status" (WORK-1).</summary>
+  Status,
+
+  /// <summary>Assignees and "Unassigned" (WORK-1).</summary>
+  AssignedTo,
+
+  /// <summary>The document date (WORK-1).</summary>
+  DocumentDate,
+
+  /// <summary>The due date (WORK-1).</summary>
+  Due,
+
+  /// <summary>The expiry date (WORK-1).</summary>
+  Expires,
+
   /// <summary>"Routed to me".</summary>
   RoutedToMe,
 }

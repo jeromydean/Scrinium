@@ -321,7 +321,7 @@ public class OpenSearchSearchServiceTests
 
     Assert.NotNull(body);
     Assert.Equal(
-      """["sheet_id","bundle_id","position","doc_number","file_name","content_type","uploaded_at","file_title","file_author","title","document_type","tags","page_count"]""",
+      """["sheet_id","bundle_id","position","doc_number","file_name","content_type","uploaded_at","file_title","file_author","title","document_type","tags","page_count","status","assigned_to","document_date","due_date","expires_date"]""",
       body["_source"]?.ToJsonString());
   }
 
@@ -340,6 +340,10 @@ public class OpenSearchSearchServiceTests
   [InlineData(SearchSort.PagesDescending, true, """{"page_count":{"order":"desc","missing":"_last"}}""")]
   [InlineData(SearchSort.FileTypeAscending, true, """{"file_type":{"order":"asc","missing":"_last"}}""")]
   [InlineData(SearchSort.FileTypeDescending, true, """{"file_type":{"order":"desc","missing":"_last"}}""")]
+  [InlineData(SearchSort.DueAscending, true, """{"due_date":{"order":"asc","missing":"_last"}}""")]
+  [InlineData(SearchSort.DueDescending, true, """{"due_date":{"order":"desc","missing":"_last"}}""")]
+  [InlineData(SearchSort.DocumentDateAscending, true, """{"document_date":{"order":"asc","missing":"_last"}}""")]
+  [InlineData(SearchSort.DocumentDateDescending, true, """{"document_date":{"order":"desc","missing":"_last"}}""")]
   public void BuildSort_Order_PutsItsFieldFirstThenBundleAndPosition(SearchSort sort, bool hasQuery, string first)
   {
     JsonArray clauses = OpenSearchSearchService.BuildSort(sort, hasQuery);

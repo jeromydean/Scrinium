@@ -22,12 +22,20 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
   /// <summary>The message for adding an archived tag.</summary>
   public const string ArchivedTagMessage = "The tag is archived; restore it in Settings → Tags to use it again.";
 
+  /// <summary>The message for a status the document's type doesn't use, or one that is archived or unknown.</summary>
+  public const string BadStatusMessage = "The document's type doesn't use this status.";
+
+  /// <summary>The message for an assignee that isn't an existing user or group.</summary>
+  public const string BadAssigneeMessage = "A document can be assigned only to an existing user or group.";
+
   private readonly ScriniumDbContext _dbContext;
   private readonly IBundleRepository _bundleRepository;
   private readonly ITagRepository _tagRepository;
   private readonly IAccessTagRepository _accessTagRepository;
   private readonly IAclRepository _aclRepository;
   private readonly IDocumentTypeRepository _documentTypeRepository;
+  private readonly IStatusRepository _statusRepository;
+  private readonly IPrincipalRepository _principalRepository;
   private readonly IOutboxRepository _outboxRepository;
   private readonly IIdGenerator _idGenerator;
   private readonly IRequestOrigin _origin;
@@ -42,6 +50,8 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
     IAccessTagRepository accessTagRepository,
     IAclRepository aclRepository,
     IDocumentTypeRepository documentTypeRepository,
+    IStatusRepository statusRepository,
+    IPrincipalRepository principalRepository,
     IOutboxRepository outboxRepository,
     IIdGenerator idGenerator,
     IRequestOrigin origin,
@@ -53,6 +63,8 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
     ArgumentNullException.ThrowIfNull(accessTagRepository);
     ArgumentNullException.ThrowIfNull(aclRepository);
     ArgumentNullException.ThrowIfNull(documentTypeRepository);
+    ArgumentNullException.ThrowIfNull(statusRepository);
+    ArgumentNullException.ThrowIfNull(principalRepository);
     ArgumentNullException.ThrowIfNull(outboxRepository);
     ArgumentNullException.ThrowIfNull(idGenerator);
     ArgumentNullException.ThrowIfNull(origin);
@@ -63,6 +75,8 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
     _accessTagRepository = accessTagRepository;
     _aclRepository = aclRepository;
     _documentTypeRepository = documentTypeRepository;
+    _statusRepository = statusRepository;
+    _principalRepository = principalRepository;
     _outboxRepository = outboxRepository;
     _idGenerator = idGenerator;
     _origin = origin;
@@ -114,6 +128,25 @@ public sealed class BundlePropertiesService : IBundlePropertiesService
         && await _documentTypeRepository.GetAsync(typeId, ct) is not { IsArchived: false })
       {
         return BundleEditResult.Refused(BundleEditStatus.Invalid, BadDocumentTypeMessage);
+      }
+
+      // A new type decides the status unless the same save sets one, which must then belong to the new type.
+      Identity? newTypeId = change.SetsDocumentType ? change.DocumentTypeId : bundle.DocumentTypeId;
+      bool typeChanges = newTypeId != bundle.DocumentTypeId;
+      if (typeChanges && !change.SetsStatus)
+      {
+        change = change with { SetsStatus = true, StatusId = StatusRules.AfterTypeChange(bundle.StatusId, await _statusRepository.ListForTypeAsync(newTypeId, ct)) };
+      }
+      else if (change.SetsStatus && change.StatusId is { } statusId && (typeChanges || statusId != bundle.StatusId)
+        && !StatusRules.CanPick(statusId, await _statusRepository.ListForTypeAsync(newTypeId, ct)))
+      {
+        return BundleEditResult.Refused(BundleEditStatus.Invalid, BadStatusMessage);
+      }
+
+      if (change.SetsAssignedTo && change.AssignedToId is { } assigneeId && assigneeId != bundle.AssignedToId
+        && !(await _principalRepository.GetByIdsAsync([assigneeId], ct)).Any(p => AssigneeAccess.CanBeAssigned(p.Kind)))
+      {
+        return BundleEditResult.Refused(BundleEditStatus.Invalid, BadAssigneeMessage);
       }
 
       DateTimeOffset now = _timeProvider.GetUtcNow();

@@ -30,7 +30,7 @@ addresses come from the Bogus library, so they look real but are made up.
 - **File properties.** Most PDFs and Office files have a title, author and created date (2023-01 to 2026-11); about 10%
   have none, which exercises the title fallback.
 
-## Types, tags and upload dates
+## Types, tags, statuses and dates
 
 Only loading adds these; an export doesn't have them. They come from the seed too, so the same set always gets the same
 labels. The script creates the lists it needs, as `admin`, and changes nothing that exists. A name that is archived, or
@@ -43,6 +43,20 @@ that belongs to the other kind of tag, is reported and left out.
 - **Access tags**, on about 35% of the bundles, chosen by the kind of the bundle's first document (table below).
   `scrinium-users` keeps Read, so `user` and `admin` still see everything, while the department users see only what was
   routed to them.
+- **Statuses** (WORK-1), for four types; the script creates the statuses and gives them to the types:
+  - Invoice: Received, In review, Approved, Paid, Rejected.
+  - Order: Open, Partly delivered, Delivered, Canceled.
+  - Contract: Draft, In review, Out for signature, Signed, Canceled.
+  - Claim: Received, In review, Waiting for information, Settled, Rejected.
+
+  A status never contradicts a tag: Paid means the status Paid, and Unpaid or Needs signature means one that is still
+  open. "Since" shows the day the set was loaded.
+- **Assigned to**: about 75% of the open and 35% of the closed documents of those types, to `user`, `admin` or a group. A group gets only documents its Access tag lets it
+  change, so nothing is assigned to someone who can't open it.
+- **Document, due and expiry dates.** Every bundle has a document date, the one printed in the text. Invoices are due 30 days and
+  orders 14 days after it, as printed; other due dates lie from 12 days before to 40 days after the day of loading, so
+  some documents are overdue. Contracts expire 1 to 3 years after their date, and some have. About 6% of the documents
+  without statuses are also assigned, with a due date.
 - **Upload dates**, spread over the last 190 days (`-SpreadDays`, 0 to 730; 0 keeps the real dates): more towards today,
   few on weekends, within working hours. Newest first therefore doesn't follow the document number.
 

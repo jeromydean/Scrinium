@@ -44,8 +44,13 @@ public sealed partial class SearchView : UserControl
     WatchPicker(RowTagPopup, RowTagPicker.FocusFilter);
     WatchPicker(BulkTagPopup, BulkTagPicker.FocusFilter);
     WatchPicker(BulkTypePopup, () => PickerKeys.FocusWhenOpen(BulkTypeFilterBox));
+    WatchPicker(BulkStatusPopup, () => PickerKeys.FocusWhenOpen(BulkStatusFilterBox));
+    WatchPicker(BulkAssignPopup, BulkAssigneePicker.FocusFilter);
+    WatchPicker(BulkDuePopup, () => PickerKeys.FocusWhenOpen(BulkDuePicker));
     WatchPicker(BulkAccessTagNoticePopup, focus: null);
     PickerKeys.Attach(BulkTypePicker);
+    PickerKeys.Attach(BulkStatusPicker);
+    CalendarKeys.KeepEscape(BulkDuePicker);
     UpdatePickerTargets();
 
     PreviewArea.PreviewPageView.PagePressed += (_, _) => ViewModel?.DismissFlyouts();
@@ -161,25 +166,30 @@ public sealed partial class SearchView : UserControl
     viewModel.Search.Tagging.Close();
     viewModel.Search.Bulk.IsTagPopupOpen = false;
     viewModel.Search.Bulk.IsTypePopupOpen = false;
+    viewModel.Search.Bulk.IsStatusPopupOpen = false;
+    viewModel.Search.Bulk.IsAssignPopupOpen = false;
+    viewModel.Search.Bulk.IsDuePopupOpen = false;
     e.Handled = true;
   }
 
   // Only when the closed picker left the focus nowhere, or on the button it was placed at: a click elsewhere keeps it there.
   private void ReturnToResults()
   {
-    if (RowTagPopup.IsOpen || BulkTagPopup.IsOpen || BulkTypePopup.IsOpen || BulkAccessTagNoticePopup.IsOpen
+    if (RowTagPopup.IsOpen || BulkTagPopup.IsOpen || BulkTypePopup.IsOpen || BulkStatusPopup.IsOpen || BulkAssignPopup.IsOpen || BulkDuePopup.IsOpen || BulkAccessTagNoticePopup.IsOpen
       || TopLevel.GetTopLevel(this) is not { } topLevel)
     {
       return;
     }
 
     object? focused = topLevel.FocusManager?.GetFocusedElement();
-    if (focused is null || ReferenceEquals(focused, topLevel) || ReferenceEquals(focused, BulkTagButton) || ReferenceEquals(focused, BulkTypeButton)
+    if (focused is null || ReferenceEquals(focused, topLevel) || PickerButtons.Any(b => ReferenceEquals(focused, b))
       || focused is Visual { IsEffectivelyVisible: false } || focused is Visual visual && TopLevel.GetTopLevel(visual) is null)
     {
       FocusResults();
     }
   }
+
+  private IEnumerable<Button> PickerButtons => [BulkTagButton, BulkTypeButton, BulkStatusButton, BulkAssignButton, BulkDueButton];
 
   // Ticked results: at the selection bar's buttons; otherwise at the focused row.
   private void UpdatePickerTargets()
@@ -188,6 +198,7 @@ public sealed partial class SearchView : UserControl
     Control row = _pickerRow is { IsEffectivelyVisible: true } shown ? shown : ActiveResultsList;
     RowTagPopup.PlacementTarget = row;
     BulkTypePopup.PlacementTarget = ticked ? BulkTypeButton : row;
+    BulkStatusPopup.PlacementTarget = ticked ? BulkStatusButton : row;
     BulkAccessTagNoticePopup.PlacementTarget = ticked ? BulkTagButton : row;
   }
 
@@ -414,6 +425,10 @@ public sealed partial class SearchView : UserControl
       case ResultKeyAction.SetType:
         PlacePickers(list);
         search.SetTypeOfTargetsCommand.Execute(focused);
+        return true;
+      case ResultKeyAction.SetStatus:
+        PlacePickers(list);
+        search.SetStatusOfTargetsCommand.Execute(focused);
         return true;
       case ResultKeyAction.AddLastTag:
         PlacePickers(list);

@@ -37,6 +37,9 @@ public sealed class DocumentType : IListDefinition
   /// <inheritdoc />
   public bool IsArchived => ArchivedAt is not null;
 
+  /// <summary>The statuses its documents can have, in order; the first is the starting status (WORK-1). Not stored on the row; loaded by the repository.</summary>
+  public IReadOnlyList<Identity> StatusIds { get; private set; } = [];
+
   /// <summary>Creates an active document type; the name and description are trimmed.</summary>
   /// <exception cref="ArgumentNullException">An id is null.</exception>
   /// <exception cref="ArgumentException">The name or description breaks <see cref="DocumentTypeRules"/>.</exception>
@@ -66,6 +69,21 @@ public sealed class DocumentType : IListDefinition
     Name = name.Trim();
     NameKey = ListText.KeyOf(name);
     Description = ListText.Normalize(description);
+  }
+
+  /// <summary>Sets the type's statuses, in order. Documents that have the type keep the status they have.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="statusIds"/> is null.</exception>
+  /// <exception cref="ArgumentException">The list breaks <see cref="StatusRules.ValidateTypeStatuses"/>.</exception>
+  public void SetStatuses(IEnumerable<Identity> statusIds)
+  {
+    ArgumentNullException.ThrowIfNull(statusIds);
+    List<Identity> ids = statusIds.ToList();
+    if (StatusRules.ValidateTypeStatuses(ids) is { } error)
+    {
+      throw new ArgumentException(error, nameof(statusIds));
+    }
+
+    StatusIds = ids.AsReadOnly();
   }
 
   /// <inheritdoc />

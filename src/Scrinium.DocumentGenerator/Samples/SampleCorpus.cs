@@ -128,7 +128,7 @@ public static class SampleCorpus
       string from = SampleCore.RankingLine(SampleCore.RankingFirstWord);
       string to = SampleCore.RankingLine(SampleCore.RankingSecondWord);
       List<IReadOnlyList<string>> pages = [.. first.Pages.Select(page => (IReadOnlyList<string>)[.. page.Select(line => line == from ? to : line)])];
-      return own with { Pages = pages, Info = first.Info, Title = first.Title };
+      return own with { Pages = pages, Info = first.Info, Title = first.Title, Date = first.Date };
     }
 
     return Build(seed, number, scanShare, fast);
@@ -220,6 +220,8 @@ public static class SampleCorpus
       context.Patient?.Id,
       reference)
     {
+      Date = DateOnly.FromDateTime(date),
+
       // Drawn on a PDF page, so only a PDF or a scan can have one; the core stays as designed (ING-8).
       Barcode = !core && (shape.Scanned || shape.Format == SampleFormat.Pdf) ? SampleBarcode.For(seed, number, reference, pages.Count) : null,
     };

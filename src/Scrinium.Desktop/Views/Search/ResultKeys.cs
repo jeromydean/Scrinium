@@ -18,6 +18,7 @@ public static class ResultKeys
     (Key.T, KeyModifiers.None) => ResultKeyAction.Tag,
     (Key.T, KeyModifiers.Shift) => ResultKeyAction.AddLastTag,
     (Key.Y, KeyModifiers.None) => ResultKeyAction.SetType,
+    (Key.S, KeyModifiers.None) => ResultKeyAction.SetStatus,
     (Key.Z, KeyModifiers.Control) => ResultKeyAction.Undo,
     (Key.Escape, _) => ResultKeyAction.Dismiss,
     _ => ResultKeyAction.None,

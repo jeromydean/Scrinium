@@ -64,6 +64,11 @@
   <Style Selector="Border.chip.accent mi|MaterialIcon">
     <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
   </Style>
+  <!-- WORK-1: a status label is square, a tag is round. -->
+  <Style Selector="Border.chip.status">
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="7,1" />
+  </Style>
   <Style Selector="Border.badge">
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="MinWidth" Value="16" />
@@ -312,6 +317,31 @@
   <Style Selector="CheckBox.counted">
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="Padding" Value="8,0,44,0" />
+  </Style>
+
+  <!-- WORK-1: which date the Date list filters by: tabs, the chosen one with the accent look. -->
+  <Style Selector="RadioButton.dateChoice">
+    <Setter Property="Foreground" Value="{DynamicResource ScMutedForegroundBrush}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border x:Name="PART_Border" CornerRadius="4" Padding="8,4" Background="Transparent">
+          <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton.dateChoice:pointerover /template/ Border#PART_Border">
+    <Setter Property="Background" Value="{DynamicResource ScSurfaceAltBrush}" />
+  </Style>
+  <Style Selector="RadioButton.dateChoice:checked /template/ Border#PART_Border">
+    <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+  </Style>
+  <Style Selector="RadioButton.dateChoice:checked">
+    <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
 
   <!-- UI-46: a button of the quick filter row: a framed pill, tinted while its filter is set (room for the x at its end). -->

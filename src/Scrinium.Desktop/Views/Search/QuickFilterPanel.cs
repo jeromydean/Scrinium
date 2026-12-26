@@ -6,7 +6,7 @@ namespace Scrinium.Desktop.Views.Search;
 /// <summary>
 /// Lays the quick filter row out on one line (UI-46): the filter buttons that fit, then More and Clear filters, which always
 /// have their place. The last filter buttons give way first. A button without a place is put out of sight, still measured,
-/// so it comes back as soon as there is room.
+/// so it comes back as soon as there is room. A filter that no document uses is hidden and doesn't count (WORK-1).
 /// </summary>
 public sealed class QuickFilterPanel : Panel
 {
@@ -58,7 +58,7 @@ public sealed class QuickFilterPanel : Panel
 
   protected override Size ArrangeOverride(Size finalSize)
   {
-    List<QuickFilterButton> buttons = Children.OfType<QuickFilterButton>().ToList();
+    List<QuickFilterButton> buttons = Children.OfType<QuickFilterButton>().Where(b => b.IsVisible).ToList();
     List<Control> tail = Children.Where(c => c is not QuickFilterButton && c.IsVisible).ToList();
     double tailWidth = tail.Sum(c => c.DesiredSize.Width) + (Math.Max(tail.Count - 1, 0) * Gap);
     int shown = CountFitting(buttons.Select(b => b.DesiredSize.Width).ToList(), tailWidth, finalSize.Width);

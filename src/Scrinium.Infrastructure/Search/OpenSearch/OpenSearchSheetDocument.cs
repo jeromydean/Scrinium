@@ -10,7 +10,7 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// (<see cref="OpenSearchDocumentIds.ForSheet(Core.ValueObjects.Identity, Core.ValueObjects.Identity)"/>): the
 /// sheet's own fields, its page text and where it came from, its barcodes' values, its bundle's id, document number and read
 /// tokens (<see cref="OpenSearchFields.AccessTokensField"/>, which the access filter matches), its upload
-/// facts, its bundle's title, type, tags and page count, its original file's name, type, size and metadata,
+/// facts, its bundle's title, type, status, assignee, dates, tags and page count, its original file's name, type, size and metadata,
 /// and the values the sorts use (<c>sort_title</c>, <c>sort_author</c>, <c>file_type</c>, UI-30). Fields
 /// without a value are left out.
 /// </summary>
@@ -91,6 +91,20 @@ public static class OpenSearchSheetDocument
       document.Add(OpenSearchFields.TagsField, tagIds.Select(t => t.Value.ToString()).ToArray());
     }
 
+    if (entry.StatusId is { } statusId)
+    {
+      document.Add(OpenSearchFields.StatusField, statusId.Value.ToString());
+    }
+
+    if (entry.AssignedToId is { } assigneeId)
+    {
+      document.Add(OpenSearchFields.AssignedToField, assigneeId.Value.ToString());
+    }
+
+    AddDay(document, OpenSearchFields.DocumentDateField, entry.DocumentDate);
+    AddDay(document, OpenSearchFields.DueDateField, entry.DueDate);
+    AddDay(document, OpenSearchFields.ExpiresDateField, entry.ExpiresDate);
+
     if (entry.PageCount is int pageCount)
     {
       document.Add(OpenSearchFields.PageCountField, pageCount);
@@ -123,6 +137,14 @@ public static class OpenSearchSheetDocument
 
     int dot = fileName.LastIndexOf('.');
     return dot < 0 || dot == fileName.Length - 1 ? null : fileName[(dot + 1)..].ToLowerInvariant();
+  }
+
+  private static void AddDay(Dictionary<string, object> document, string field, DateOnly? day)
+  {
+    if (day is { } value)
+    {
+      document.Add(field, value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+    }
   }
 
   // The values the sorts order by (UI-30); each is left out when blank, so it sorts last.

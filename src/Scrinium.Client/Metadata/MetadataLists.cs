@@ -3,7 +3,7 @@ using Scrinium.Client.Api;
 namespace Scrinium.Client.Metadata;
 
 /// <summary>
-/// The client's copy of the tag and document type lists (POC-5), archived entries included. Loaded at sign-in
+/// The client's copy of the tag, document type and status lists (POC-5, WORK-1), archived entries included. Loaded at sign-in
 /// (<see cref="LoadAsync"/>) and refreshed with <c>If-None-Match</c> when a picker or the filter panel opens, at
 /// most once per <see cref="RefreshInterval"/> (<see cref="RefreshAsync"/>). One copy is shared by the app.
 /// </summary>
@@ -16,6 +16,7 @@ public sealed class MetadataLists
   private readonly TimeProvider _timeProvider;
   private string? _tagsETag;
   private string? _typesETag;
+  private string? _statusesETag;
   private string? _accessTagsETag;
   private DateTimeOffset? _loadedAt;
 
@@ -29,7 +30,7 @@ public sealed class MetadataLists
     _timeProvider = timeProvider;
   }
 
-  /// <summary>Raised after a load changed <see cref="Tags"/> or <see cref="DocumentTypes"/>.</summary>
+  /// <summary>Raised after a load changed one of the lists.</summary>
   public event EventHandler? Changed;
 
   /// <summary>Every tag, archived ones included, by name.</summary>
@@ -37,6 +38,38 @@ public sealed class MetadataLists
 
   /// <summary>Every document type, archived ones included, by name.</summary>
   public IReadOnlyList<DocumentTypeSummary> DocumentTypes { get; private set; } = [];
+
+  /// <summary>Every document status (WORK-1), archived ones included, by category and then name.</summary>
+  public IReadOnlyList<StatusSummary> Statuses { get; private set; } = [];
+
+  /// <summary>Returns the status with this id, or <c>null</c>.</summary>
+  public StatusSummary? FindStatus(Guid id) => Statuses.FirstOrDefault(s => s.Id == id);
+
+  /// <summary>
+  /// Returns the statuses a document of this type can be given (WORK-1), in the type's order: its active ones. Empty without
+  /// a type or for a type without statuses.
+  /// </summary>
+  public IReadOnlyList<StatusSummary> StatusesOf(Guid? documentTypeId) =>
+    documentTypeId is Guid id && FindDocumentType(id)?.StatusIds is { } statusIds
+      ? [.. statusIds.Select(FindStatus).OfType<StatusSummary>().Where(s => !s.Archived)]
+      : [];
+
+  /// <summary>
+  /// Returns the status a document has after its type changed (WORK-1), as the server decides it: its status when the new type
+  /// uses it too, else the type's first active one, else none.
+  /// </summary>
+  /// <param name="documentTypeId">The new type, or <c>null</c>.</param>
+  /// <param name="statusId">The status it had, or <c>null</c>.</param>
+  public StatusSummary? StatusAfterTypeChange(Guid? documentTypeId, Guid? statusId)
+  {
+    if (statusId is Guid kept && documentTypeId is Guid type && FindDocumentType(type)?.StatusIds?.Contains(kept) == true)
+    {
+      return FindStatus(kept);
+    }
+
+    IReadOnlyList<StatusSummary> statuses = StatusesOf(documentTypeId);
+    return statuses.Count > 0 ? statuses[0] : null;
+  }
 
   /// <summary>
   /// The active Access tags with their grants and the user's delegation (POC-5b), by name; empty until loaded or
@@ -65,7 +98,7 @@ public sealed class MetadataLists
   /// <summary>Returns the document type with this id, or <c>null</c>.</summary>
   public DocumentTypeSummary? FindDocumentType(Guid id) => DocumentTypes.FirstOrDefault(t => t.Id == id);
 
-  /// <summary>Asks the server for both lists now; a list the server says is unchanged is kept.</summary>
+  /// <summary>Asks the server for the lists now; a list the server says is unchanged is kept.</summary>
   /// <param name="ct">Cancels the requests.</param>
   /// <returns><c>false</c> when a list couldn't be loaded (the old copy is kept).</returns>
   public async Task<bool> LoadAsync(CancellationToken ct = default)
@@ -86,6 +119,14 @@ public sealed class MetadataLists
       {
         DocumentTypes = types.Items.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         _typesETag = types.ETag;
+        changed = true;
+      }
+
+      MetadataList<StatusSummary>? statuses = await _apiClient.GetStatusesAsync(_statusesETag, ct);
+      if (statuses is not null)
+      {
+        Statuses = [.. statuses.Items.OrderBy(s => StatusCategories.Order(s.Category)).ThenBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)];
+        _statusesETag = statuses.ETag;
         changed = true;
       }
 
@@ -121,13 +162,15 @@ public sealed class MetadataLists
       ? Task.FromResult(true)
       : LoadAsync(ct);
 
-  /// <summary>Forgets both lists (sign-out); raises <see cref="Changed"/>.</summary>
+  /// <summary>Forgets the lists (sign-out); raises <see cref="Changed"/>.</summary>
   public void Clear()
   {
     Tags = [];
     DocumentTypes = [];
+    Statuses = [];
     AccessTags = [];
     _accessTagsETag = null;
+    _statusesETag = null;
     _tagsETag = null;
     _typesETag = null;
     _loadedAt = null;

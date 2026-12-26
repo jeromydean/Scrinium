@@ -13,6 +13,9 @@ public static class SampleLabels
   /// <summary>The Tag only unpaid invoices get.</summary>
   public const string Unpaid = "Unpaid";
 
+  /// <summary>The access level that lets a group change a document.</summary>
+  public const string Write = "write";
+
   private const string InvoiceType = "Invoice";
   private const double UntypedShare = 0.10;
   private const double TaggedShare = 0.60;
@@ -20,7 +23,6 @@ public static class SampleLabels
   private const double RoutedShare = 0.55;
   private const double AuditShare = 0.25;
   private const string Read = "read";
-  private const string Write = "write";
 
   // How many of the tagged invoices say whether they are paid.
   private const double PaymentTagShare = 0.70;

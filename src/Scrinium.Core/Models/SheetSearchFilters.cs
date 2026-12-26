@@ -59,4 +59,28 @@ public sealed record SheetSearchFilters
 
   /// <summary>The Access tags "Routed to me" stands for, any of which matches; AND'd with <see cref="TagIds"/>. Set by the API, never parsed.</summary>
   public IReadOnlyList<Guid> RoutedTagIds { get; init; } = [];
+
+  /// <summary>Status ids, any of which matches (WORK-1). Combined with <see cref="StatusCategories"/> and <see cref="IncludeNoStatus"/> by OR.</summary>
+  public IReadOnlyList<Guid> StatusIds { get; init; } = [];
+
+  /// <summary>Status categories, any of which matches (WORK-1): each stands for all its statuses.</summary>
+  public IReadOnlyList<StatusCategory> StatusCategories { get; init; } = [];
+
+  /// <summary>Whether documents without a status match too (the API's <c>status=none</c>).</summary>
+  public bool IncludeNoStatus { get; init; }
+
+  /// <summary>Principal ids of assignees, any of which matches (WORK-1). Combined with <see cref="IncludeUnassigned"/> by OR.</summary>
+  public IReadOnlyList<Guid> AssignedToIds { get; init; } = [];
+
+  /// <summary>Whether documents assigned to nobody match too (the API's <c>assignedTo=none</c>).</summary>
+  public bool IncludeUnassigned { get; init; }
+
+  /// <summary>The document date filter (WORK-1).</summary>
+  public DayFilter DocumentDate { get; init; } = DayFilter.Any;
+
+  /// <summary>The due date filter (WORK-1). Its named choices except <see cref="DayChoice.None"/> leave out closed documents; a range doesn't.</summary>
+  public DayFilter Due { get; init; } = DayFilter.Any;
+
+  /// <summary>The expiry date filter (WORK-1). Closed documents count: a signed contract still expires.</summary>
+  public DayFilter Expires { get; init; } = DayFilter.Any;
 }

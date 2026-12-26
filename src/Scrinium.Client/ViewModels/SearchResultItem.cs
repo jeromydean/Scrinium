@@ -104,17 +104,80 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     ArgumentNullException.ThrowIfNull(tags);
     DocumentTypeName = documentType?.Name;
     Tags = TagChips(tags, _accessTip);
-    if (_hit is not null && _zone is not null)
+    if (_hit is not null)
     {
       _hit = _hit with { DocumentType = documentType, Tags = tags };
-      DetailParts = DetailPartsOf(_hit, _zone);
-      Detail = DetailPart.TextOf(DetailParts);
-      AccessibleName = DescribeAccessibleName(_hit, _zone);
+      Redraw();
     }
 
     OnPropertyChanged(nameof(DocumentTypeId));
     OnPropertyChanged(nameof(TypeLink));
   }
+
+  /// <summary>
+  /// Shows a changed type, status, assignee or date (WORK-1) without searching again. Rows not made from a hit stay as they are.
+  /// </summary>
+  /// <param name="change">Returns the hit with the new values.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="change"/> is null.</exception>
+  public void ApplyHit(Func<SearchHit, SearchHit> change)
+  {
+    ArgumentNullException.ThrowIfNull(change);
+    if (_hit is null)
+    {
+      return;
+    }
+
+    _hit = change(_hit);
+    DocumentTypeName = string.IsNullOrWhiteSpace(_hit.DocumentType?.Name) ? null : _hit.DocumentType.Name;
+    Redraw();
+    foreach (string name in WorkProperties)
+    {
+      OnPropertyChanged(name);
+    }
+  }
+
+  /// <summary>The hit the row shows now; <c>null</c> for a row made directly.</summary>
+  internal SearchHit? Hit => _hit;
+
+  private static readonly string[] WorkProperties =
+  [
+    nameof(DocumentTypeId),
+    nameof(TypeLink),
+    nameof(Status),
+    nameof(HasStatus),
+    nameof(StatusLink),
+    nameof(AssigneeLink),
+    nameof(DueText),
+    nameof(DocumentDateText),
+  ];
+
+  private void Redraw()
+  {
+    if (_hit is not null && _zone is not null)
+    {
+      DetailParts = DetailPartsOf(_hit, _zone);
+      Detail = DetailPart.TextOf(DetailParts);
+      AccessibleName = DescribeAccessibleName(_hit, _zone);
+    }
+  }
+
+  /// <summary>The document's status (WORK-1), or <c>null</c>.</summary>
+  public HitStatus? Status => _hit?.Status;
+
+  /// <summary><c>true</c> when the document has a status: its label shows.</summary>
+  public bool HasStatus => Status is not null;
+
+  /// <summary>The status as a filter (the label); <c>null</c> for none.</summary>
+  public FilterLink? StatusLink => Status is { } status ? FilterLink.ForStatus(status.Id, status.Name, status.Category) : null;
+
+  /// <summary>The assignee as a filter (the table's cell); <c>null</c> for none.</summary>
+  public FilterLink? AssigneeLink => LinkForAssignee(_hit);
+
+  /// <summary>The table's Due cell, e.g. "12 Jan 2027"; empty for none.</summary>
+  public string DueText => DayText(_hit?.DueDate);
+
+  /// <summary>The table's Document date cell; empty for none.</summary>
+  public string DocumentDateText => DayText(_hit?.DocumentDate);
 
   /// <summary><c>true</c> when the document has tags.</summary>
   public bool HasTags => Tags.Count > 0;
@@ -350,7 +413,8 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   }
 
   /// <summary>
-  /// Returns the facts line: "Page &lt;n&gt; · &lt;document type&gt; · &lt;file name&gt; · &lt;author&gt; · Uploaded &lt;d MMM yyyy&gt;".
+  /// Returns the facts line: "Page &lt;n&gt; · &lt;document type&gt; · &lt;file name&gt; · &lt;author&gt; · Uploaded &lt;d MMM yyyy&gt; ·
+  /// Assigned to &lt;name&gt; · Due &lt;d MMM yyyy&gt;".
   /// The file name is left out when the title already shows it (no file title); a missing part is dropped.
   /// </summary>
   public static string DescribeDetail(SearchHit hit, TimeZoneInfo zone)
@@ -361,6 +425,10 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   }
 
   private static FilterLink? LinkForType(SearchHit? hit) => FilterLink.ForDocumentType(hit?.DocumentType?.Id, hit?.DocumentType?.Name);
+
+  private static FilterLink? LinkForAssignee(SearchHit? hit) => hit?.AssignedTo is { } assignee ? FilterLink.ForAssignee(assignee.Id, assignee.DisplayName) : null;
+
+  private static string DayText(DateOnly? day) => day?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? string.Empty;
 
   private static IReadOnlyList<DetailPart> DetailPartsOf(SearchHit hit, TimeZoneInfo zone)
   {
@@ -396,12 +464,22 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
       parts.Add(new DetailPart("Uploaded " + day.ToString("d MMM yyyy", CultureInfo.InvariantCulture)));
     }
 
+    if (LinkForAssignee(hit) is FilterLink assignee)
+    {
+      parts.Add(new DetailPart("Assigned to " + assignee.Text, assignee));
+    }
+
+    if (hit.DueDate is DateOnly due)
+    {
+      parts.Add(new DetailPart("Due " + DayText(due)));
+    }
+
     return DetailPart.Join(parts);
   }
 
   /// <summary>
   /// Returns the screen reader label: "&lt;title&gt;, &lt;type&gt;, document &lt;n&gt;, page &lt;n&gt; of &lt;count&gt;,
-  /// &lt;file name&gt;, &lt;author&gt;, uploaded &lt;d MMMM yyyy&gt;, &lt;document type&gt;, tags &lt;a, b&gt;". The document
+  /// &lt;file name&gt;, &lt;author&gt;, uploaded &lt;d MMMM yyyy&gt;, &lt;document type&gt;, status &lt;name&gt;, assigned to &lt;name&gt;, due &lt;d MMMM yyyy&gt;, tags &lt;a, b&gt;". The document
   /// number and file name are left out when the title already holds them; a missing part is dropped.
   /// </summary>
   public static string DescribeAccessibleName(SearchHit hit, TimeZoneInfo zone)
@@ -450,6 +528,21 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     if (!string.IsNullOrWhiteSpace(hit.DocumentType?.Name))
     {
       parts.Add(hit.DocumentType.Name);
+    }
+
+    if (hit.Status is { } status)
+    {
+      parts.Add("status " + status.Name);
+    }
+
+    if (hit.AssignedTo is { } assignee)
+    {
+      parts.Add("assigned to " + assignee.DisplayName);
+    }
+
+    if (hit.DueDate is DateOnly due)
+    {
+      parts.Add("due " + due.ToString("d MMMM yyyy", CultureInfo.InvariantCulture));
     }
 
     IReadOnlyList<TagChipItem> tags = TagChips(hit.Tags);

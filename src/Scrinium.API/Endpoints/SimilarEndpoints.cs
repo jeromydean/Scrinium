@@ -56,7 +56,7 @@ public static class SimilarEndpoints
       : null;
   }
 
-  private static async Task<IResult> GetSimilarAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, ISearchService searchService, ListNameCache listNames, ITagRepository tags, IDocumentTypeRepository documentTypes, Guid bundleId)
+  private static async Task<IResult> GetSimilarAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, ISearchService searchService, ListNameCache listNames, ITagRepository tags, IDocumentTypeRepository documentTypes, IStatusRepository statuses, IPrincipalRepository principals, Guid bundleId)
   {
     IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
@@ -83,8 +83,9 @@ public static class SimilarEndpoints
     SheetSearchResult result = await searchService.FindSimilarAsync(new SimilarSearchRequest(found.Bundle.BundleId, compared, limit), tokens, context.RequestAborted);
     List<SheetDocumentKey> keys = result.Hits.Select(h => new SheetDocumentKey(h.BundleId, h.SheetId)).Distinct().ToList();
     IReadOnlyDictionary<Identity, int> pageNumbers = await reader.GetPageNumbersAsync(keys, tokens, context.RequestAborted);
-    ListNames names = result.Hits.Count == 0 ? ListNames.Empty : await listNames.GetAsync(tags, documentTypes, context.RequestAborted);
-    List<SearchHitResponse> hits = result.Hits.Select(h => SearchEndpoints.ToHitResponse(h, pageNumbers, names)).ToList();
+    ListNames names = result.Hits.Count == 0 ? ListNames.Empty : await listNames.GetAsync(tags, documentTypes, statuses, context.RequestAborted);
+    IReadOnlyDictionary<Identity, Principal> assignees = await SearchEndpoints.AssigneesOfAsync(result.Hits, principals, context.RequestAborted);
+    List<SearchHitResponse> hits = result.Hits.Select(h => SearchEndpoints.ToHitResponse(h, pageNumbers, names, assignees)).ToList();
     return Results.Ok(new SimilarResponse(bundleId, hits));
   }
 }

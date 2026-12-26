@@ -36,7 +36,10 @@ public enum ResultKeyAction
   /// <summary>Set the type of the ticked results, or the focused one (UI-31).</summary>
   SetType,
 
-  /// <summary>Undo the last tag or type change (UI-31).</summary>
+  /// <summary>Set the status of the ticked results, or the focused one (WORK-1).</summary>
+  SetStatus,
+
+  /// <summary>Undo the last tag, type or other change (UI-31).</summary>
   Undo,
 
   /// <summary>Close the filters, then the preview.</summary>

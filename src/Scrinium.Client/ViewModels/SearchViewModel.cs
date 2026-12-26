@@ -54,6 +54,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   private CancellationTokenSource? _loadMoreCancel;
 
   // Set while a command changes several filters itself, so their changes don't schedule a search.
+  private int _usedFiltersGeneration;
   private bool _suppressFilterApply;
   private CancellationTokenSource? _filterDebounce;
 
@@ -95,11 +96,11 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     _preferencesLoaded = true;
     preferences.Changed += OnPreferencesChanged;
     Lists = lists;
-    Filters.SetLists(lists.DocumentTypes, lists.Tags, lists.AccessTip);
+    Filters.SetLists(lists.DocumentTypes, lists.Tags, lists.AccessTip, lists.Statuses);
     Filters.SetRouting(lists.HasRoutedTags);
     lists.Changed += (_, _) =>
     {
-      Filters.SetLists(Lists.DocumentTypes, Lists.Tags, Lists.AccessTip);
+      Filters.SetLists(Lists.DocumentTypes, Lists.Tags, Lists.AccessTip, Lists.Statuses);
       Filters.SetRouting(Lists.HasRoutedTags);
     };
 
@@ -113,7 +114,9 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Preview.TagFilterRequested += (_, tag) => _ = FilterByTagCommand.ExecuteAsync(tag);
     Preview.FilterRequested += (_, link) => _ = FilterByCommand.ExecuteAsync(link);
     Preview.TagCreated += (_, _) => _ = Lists.LoadAsync();
-    Bulk = new BulkEditViewModel(apiClient, lists, () => SelectedItems);
+    Preview.PropertiesSaved += (_, saved) => ShowSaved(saved);
+    Bulk = new BulkEditViewModel(apiClient, lists, () => SelectedItems, timeProvider);
+    Bulk.ValueSet += (_, kind) => Filters.MarkUsed(kind);
     Tagging = new ResultTaggingViewModel(apiClient, lists, Bulk);
     ApplyDefaultSort();
     Results.CollectionChanged += (_, _) => NotifyResultState();
@@ -125,7 +128,12 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
         PendingFacets = LoadFacetsAsync(_currentQuery, _currentFilters);
       }
     };
-    Filters.PropertyChanged += (_, _) => RefreshFilterChips();
+    Filters.PropertyChanged += (_, _) =>
+    {
+      RefreshFilterChips();
+      RefreshSortOptions();
+    };
+    RefreshSortOptions();
     foreach (SearchFileTypeOption option in Filters.FileTypes)
     {
       option.PropertyChanged += (_, _) => RefreshFilterChips();
@@ -197,6 +205,96 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
 
   /// <summary>The table's Uploaded header.</summary>
   public SortColumnHeader UploadedHeader { get; } = new(SearchSortField.Uploaded, "Uploaded", "uploaded");
+
+  /// <summary>The table's Due header (WORK-1).</summary>
+  public SortColumnHeader DueHeader { get; } = new(SearchSortField.Due, "Due", "due date");
+
+  /// <summary>The table's Document date header (WORK-1).</summary>
+  public SortColumnHeader DocumentDateHeader { get; } = new(SearchSortField.DocumentDate, "Dated", "document date");
+
+  /// <summary>
+  /// The sort box's entries: the due and the document date only while a document uses them (WORK-1) or the results are sorted by
+  /// them.
+  /// </summary>
+  public ObservableCollection<SearchSortFieldOption> SortOptions { get; } = [];
+
+  private void RefreshSortOptions() => FilterRows.Replace(SortOptions, SearchSortFieldOption.All.Where(o => o.Field == SelectedSortField || o.Field switch
+  {
+    SearchSortField.Due => Filters.IsDueVisible,
+    SearchSortField.DocumentDate => Filters.IsDocumentDateVisible,
+    _ => true,
+  }));
+
+  /// <summary>The question which optional filters are used (WORK-1), last asked; for tests.</summary>
+  public Task PendingUsedFilters { get; private set; } = Task.CompletedTask;
+
+  /// <summary>Asks which of the optional filters the user's documents use (WORK-1: at sign-in and with F5). Never faults.</summary>
+  public void RefreshUsedFilters() => PendingUsedFilters = LoadUsedFiltersAsync(++_usedFiltersGeneration);
+
+  /// <summary>Hides the optional filters again (sign-out).</summary>
+  public void ForgetUsedFilters()
+  {
+    _usedFiltersGeneration++;
+    Filters.Used = UsedFilters.None;
+  }
+
+  private async Task LoadUsedFiltersAsync(int generation)
+  {
+    try
+    {
+      // A mocked client without an answer gives null.
+      UsedFilters? used = await _apiClient.GetUsedFiltersAsync();
+      if (used is not null && generation == _usedFiltersGeneration)
+      {
+        Filters.Used = used;
+      }
+    }
+    catch (ScriniumApiException)
+    {
+      // What is shown stays; the counts of the next search show a filter that is used, too.
+    }
+  }
+
+  /// <summary>Shows a document's saved values on its result row, and the filters they use (WORK-1).</summary>
+  /// <param name="saved">The document and its values.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="saved"/> is null.</exception>
+  public void ShowSaved(SavedProperties saved)
+  {
+    ArgumentNullException.ThrowIfNull(saved);
+    BundleProperties values = saved.Properties;
+    foreach ((SearchFilterKind kind, bool isSet) in new[]
+    {
+      (SearchFilterKind.Status, values.Status is not null),
+      (SearchFilterKind.AssignedTo, values.AssignedTo is not null),
+      (SearchFilterKind.DocumentDate, values.DocumentDate is not null),
+      (SearchFilterKind.Due, values.DueDate is not null),
+      (SearchFilterKind.Expires, values.ExpiresDate is not null),
+    })
+    {
+      if (isSet)
+      {
+        Filters.MarkUsed(kind);
+      }
+    }
+
+    foreach (SearchResultItem row in Results.Where(r => r.BundleId == saved.BundleId))
+    {
+      row.ApplyHit(hit => hit with
+      {
+        DocumentType = values.DocumentType is { } type ? new HitDocumentType(type.Id, type.Name) : null,
+        Status = values.Status is { } status ? new HitStatus(status.Id, status.Name, status.Category) : null,
+        AssignedTo = values.AssignedTo is { } assignee ? new HitAssignee(assignee.Id, assignee.Kind, assignee.DisplayName) : null,
+        DocumentDate = values.DocumentDate,
+        DueDate = values.DueDate,
+        ExpiresDate = values.ExpiresDate,
+      });
+    }
+
+    if (Preview.BundleId == saved.BundleId)
+    {
+      Preview.RefreshFacts();
+    }
+  }
 
   /// <summary>How the results are shown. A change keeps the results, ticks and selection, runs no search and is saved.</summary>
   [ObservableProperty]
@@ -344,6 +442,11 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   /// <param name="focused">The focused result.</param>
   [RelayCommand(AllowConcurrentExecutions = true)]
   private Task SetTypeOfTargetsAsync(SearchResultItem? focused) => Bulk.OpenTypePopupForAsync(TargetsOf(focused));
+
+  /// <summary>S: opens the status list for the ticked results, or for the focused one (WORK-1).</summary>
+  /// <param name="focused">The focused result.</param>
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task SetStatusOfTargetsAsync(SearchResultItem? focused) => Bulk.OpenStatusPopupForAsync(TargetsOf(focused));
 
   /// <summary>Shift+T: adds the last used tag to the ticked results, or to the focused one (UI-31).</summary>
   /// <param name="focused">The focused result.</param>
@@ -694,11 +797,12 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
 
   private void RefreshSortState()
   {
-    foreach (SortColumnHeader header in new[] { TypeHeader, NumberHeader, TitleHeader, PagesHeader, AuthorHeader, UploadedHeader })
+    foreach (SortColumnHeader header in new[] { TypeHeader, NumberHeader, TitleHeader, PagesHeader, AuthorHeader, UploadedHeader, DueHeader, DocumentDateHeader })
     {
       header.Update(SelectedSortField, IsSortDescending);
     }
 
+    RefreshSortOptions();
     OnPropertyChanged(nameof(CanReverseSort));
     OnPropertyChanged(nameof(SortDescription));
     OnPropertyChanged(nameof(ReverseSortLabel));
@@ -801,6 +905,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   private Task RefreshAsync(CancellationToken ct)
   {
     SearchCommand.Cancel();
+    RefreshUsedFilters();
     return RunSearchAsync(_currentQuery, SelectedResult?.BundleId, ct);
   }
 
@@ -922,7 +1027,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     _facetsKey = FacetsKey(query, filters);
     try
     {
-      SearchFacets facets = await _apiClient.GetSearchFacetsAsync(query, filters, new FacetLimits(Filters.TagLimit, Filters.UploaderLimit, Filters.AuthorLimit), cancel.Token);
+      SearchFacets facets = await _apiClient.GetSearchFacetsAsync(query, filters, new FacetLimits(Filters.TagLimit, Filters.UploaderLimit, Filters.AuthorLimit, Filters.AssignedTo.Limit), cancel.Token);
       if (generation != _facetsGeneration)
       {
         return;
@@ -988,7 +1093,13 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   /// <summary>Empties a quick filter button's filter (its ×, UI-46), and searches again when a search has already answered.</summary>
   [RelayCommand]
   private Task ClearQuickFilterAsync(QuickFilterViewModel? button) =>
-    button is null ? Task.CompletedTask : ChangeFiltersAndSearchAsync(() => Filters.Remove(button.Kind));
+    button is null ? Task.CompletedTask : ChangeFiltersAndSearchAsync(() =>
+    {
+      foreach (SearchFilterKind kind in button.Kinds)
+      {
+        Filters.Remove(kind);
+      }
+    });
 
   /// <summary>
   /// Adds a value clicked in an open document to its filter and searches, whether or not a search has answered yet (UI-46).

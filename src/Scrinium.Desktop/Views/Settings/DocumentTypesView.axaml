@@ -1,11 +1,13 @@
 <!-- POC-5 slice 6: Settings → Document types, the Tags page without colour: the list (name, description, documents,
-     created by; archived only with "Show archived"), New document type, and a side panel to change the name and
+     created by; WORK-1: its statuses in order, in the side panel; archived only with "Show archived"), New document type, and a side panel to change the name and
      description, archive, restore, or delete while no document has the type. Its data context is
      DocumentTypeListViewModel. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Scrinium.Client.ViewModels"
              xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:api="using:Scrinium.Client.Api"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              x:Class="Scrinium.Desktop.Views.Settings.DocumentTypesView"
              x:DataType="vm:DocumentTypeListViewModel">
   <UserControl.Styles>
@@ -37,6 +39,65 @@
           <TextBlock Classes="label" Text="DESCRIPTION" />
           <TextBox x:Name="TypeDescriptionBox" Text="{Binding EditDescription}" MaxLength="200" TextWrapping="Wrap" MinHeight="60" AcceptsReturn="False"
                    PlaceholderText="What the type is for (optional)" AutomationProperties.Name="Document type description" />
+          <TextBlock Classes="label" Text="STATUSES" />
+          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="What documents of this type can be, in order. A new document starts at the first." />
+          <ItemsControl x:Name="TypeStatuses" ItemsSource="{Binding EditStatuses}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:TypeStatusItem">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,2">
+                  <StackPanel>
+                    <views:StatusChip HorizontalAlignment="Left" Text="{Binding Label}" Category="{Binding Status.Category}" />
+                    <TextBlock Classes="small muted" Text="{Binding Detail}" />
+                  </StackPanel>
+                  <Button x:Name="TypeStatusUp" Grid.Column="1" Classes="ghost" Padding="4"
+                          Command="{Binding $parent[ItemsControl].((vm:DocumentTypeListViewModel)DataContext).MoveStatusUpCommand}" CommandParameter="{Binding}"
+                          IsEnabled="{Binding CanMoveUp}" ToolTip.Tip="{Binding MoveUpName}" AutomationProperties.Name="{Binding MoveUpName}">
+                    <mi:MaterialIcon Kind="ArrowUp" Width="14" Height="14" />
+                  </Button>
+                  <Button x:Name="TypeStatusDown" Grid.Column="2" Classes="ghost" Padding="4"
+                          Command="{Binding $parent[ItemsControl].((vm:DocumentTypeListViewModel)DataContext).MoveStatusDownCommand}" CommandParameter="{Binding}"
+                          IsEnabled="{Binding CanMoveDown}" ToolTip.Tip="{Binding MoveDownName}" AutomationProperties.Name="{Binding MoveDownName}">
+                    <mi:MaterialIcon Kind="ArrowDown" Width="14" Height="14" />
+                  </Button>
+                  <Button x:Name="TypeStatusRemove" Grid.Column="3" Classes="ghost" Padding="4"
+                          Command="{Binding $parent[ItemsControl].((vm:DocumentTypeListViewModel)DataContext).RemoveStatusCommand}" CommandParameter="{Binding}"
+                          ToolTip.Tip="{Binding RemoveName}" AutomationProperties.Name="{Binding RemoveName}">
+                    <mi:MaterialIcon Kind="Close" Width="14" Height="14" />
+                  </Button>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock x:Name="TypeStatusesNote" Classes="small muted" TextWrapping="Wrap" Text="{Binding StatusesNote}" IsVisible="{Binding HasStatusesNote}" />
+          <Button x:Name="TypeStatusAddButton"
+                  Classes="outline withIcon"
+                  views:ButtonIcon.Kind="Plus"
+                  Content="Add a status"
+                  IsVisible="{Binding CanAddStatus}"
+                  AutomationProperties.Name="Add a status to the type">
+            <!-- Stays open, so several can be added one after the other. -->
+            <Button.Flyout>
+              <Flyout Placement="BottomEdgeAlignedLeft">
+                <ScrollViewer MaxHeight="280">
+                  <ItemsControl x:Name="TypeStatusesToAdd" Width="220" ItemsSource="{Binding AddableStatuses}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="api:StatusSummary">
+                        <Button x:Name="TypeStatusToAdd"
+                                Classes="ghost"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Left"
+                                Command="{Binding $parent[ItemsControl].((vm:DocumentTypeListViewModel)DataContext).AddStatusCommand}"
+                                CommandParameter="{Binding}"
+                                AutomationProperties.Name="{Binding Name, StringFormat='Add {0}'}">
+                          <views:StatusChip Text="{Binding Name}" Category="{Binding Category}" />
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
           <TextBlock x:Name="TypeEditorError" Classes="small error" TextWrapping="Wrap" Text="{Binding EditorError}" IsVisible="{Binding HasEditorError}"
                      AutomationProperties.LiveSetting="Assertive" />
           <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">

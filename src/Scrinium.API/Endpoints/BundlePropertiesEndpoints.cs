@@ -12,7 +12,7 @@ namespace Scrinium.API.Endpoints;
 
 /// <summary>
 /// Maps the editing of a bundle's properties (POC-5), all needing Write on the bundle (a bundle the caller can't see
-/// answers 404): <c>PATCH /api/bundles/{id}/properties</c> (title and type, checked against <c>If-Match</c>),
+/// answers 404): <c>PATCH /api/bundles/{id}/properties</c> (title, type, status, assignee and dates, checked against <c>If-Match</c>),
 /// <c>PUT</c> and <c>DELETE /api/bundles/{id}/tags/{tagId}</c>, <c>GET /api/bundles/{id}/tags/addable</c>, and
 /// <c>GET /api/bundles/{id}/tags/{tagId}/effect</c> (POC-5b: what adding or removing an Access tag changes).
 /// </summary>
@@ -27,17 +27,14 @@ public static class BundlePropertiesEndpoints
   /// <summary>The 400 detail for an <c>If-Match</c> that isn't one version.</summary>
   public const string BadIfMatchDetail = """If-Match must hold one properties version, as the bundle's ETag gives it, e.g. "3".""";
 
-  /// <summary>The 400 detail for a body that isn't a JSON object with title and/or documentTypeId.</summary>
-  public const string BadBodyDetail = "The body must be a JSON object with title (text or null) and/or documentTypeId (an id or null).";
+  /// <summary>The 400 detail for a body that isn't a JSON object with at least one property field.</summary>
+  public const string BadBodyDetail = "The body must be a JSON object with any of title (text), documentTypeId, statusId, assignedToId (ids), documentDate, dueDate and expiresDate (yyyy-MM-dd); null clears a field.";
 
   /// <summary>The 404 detail for an unknown tag.</summary>
   public const string TagNotFoundDetail = "The tag was not found.";
 
   /// <summary>The 400 detail for an <c>effect</c> request without <c>change=add</c> or <c>change=remove</c>.</summary>
   public const string BadChangeDetail = "change must be add or remove.";
-
-  private const string TitleProperty = "title";
-  private const string DocumentTypeIdProperty = "documentTypeId";
 
   /// <summary>Maps the endpoints.</summary>
   public static void MapBundlePropertiesEndpoints(this IEndpointRouteBuilder app)
@@ -76,7 +73,7 @@ public static class BundlePropertiesEndpoints
     return changedBy == callerId ? YouName : (await principals.GetByIdsAsync([changedBy], ct)).SingleOrDefault()?.DisplayName;
   }
 
-  private static async Task<IResult> PatchAsync(HttpContext context, ICurrentPrincipal caller, IBundlePropertiesService service, IDocumentTypeRepository documentTypes, IPrincipalRepository principals, Guid bundleId)
+  private static async Task<IResult> PatchAsync(HttpContext context, ICurrentPrincipal caller, IBundlePropertiesService service, IDocumentTypeRepository documentTypes, IStatusRepository statuses, IPrincipalRepository principals, Guid bundleId)
   {
     CancellationToken ct = context.RequestAborted;
     if (caller.Tokens.Count == 0)
@@ -108,7 +105,7 @@ public static class BundlePropertiesEndpoints
       case BundleEditStatus.Conflict:
         BundleProperties properties = result.Properties ?? throw new InvalidOperationException("A save or conflict carries the properties.");
         context.Response.Headers.ETag = ETagOf(properties.Version);
-        BundlePropertiesResponse body = await ToResponseAsync(properties, caller.PrincipalId, documentTypes, principals, ct);
+        BundlePropertiesResponse body = await ToResponseAsync(properties, caller.PrincipalId, documentTypes, statuses, principals, ct);
         return result.Status == BundleEditStatus.Ok ? Results.Ok(body) : Results.Json(body, statusCode: StatusCodes.Status412PreconditionFailed);
       default:
         return Problem(result);
@@ -234,13 +231,21 @@ public static class BundlePropertiesEndpoints
     _ => throw new ArgumentOutOfRangeException(nameof(result), result.Status, "Not a refusal."),
   };
 
-  private static async Task<BundlePropertiesResponse> ToResponseAsync(BundleProperties properties, Identity callerId, IDocumentTypeRepository documentTypes, IPrincipalRepository principals, CancellationToken ct) =>
+  private static async Task<BundlePropertiesResponse> ToResponseAsync(BundleProperties properties, Identity callerId, IDocumentTypeRepository documentTypes, IStatusRepository statuses, IPrincipalRepository principals, CancellationToken ct) =>
     new(
       properties.Version,
       properties.Title,
       await DocumentTypeAsync(properties.DocumentTypeId, documentTypes, ct),
       properties.ChangedAt,
-      await ChangedByAsync(properties.ChangedBy, callerId, principals, ct));
+      await ChangedByAsync(properties.ChangedBy, callerId, principals, ct))
+    {
+      // Only someone with Write gets here, so they may know whether the assignee can open the document.
+      Status = await BundleWorkResponses.StatusAsync(properties, statuses, ct),
+      AssignedTo = await BundleWorkResponses.AssigneeAsync(properties, callerId, canWrite: true, principals, ct),
+      DocumentDate = properties.DocumentDate,
+      DueDate = properties.DueDate,
+      ExpiresDate = properties.ExpiresDate,
+    };
 
   private static bool TryReadVersion(EntityTagHeaderValue etag, out long version)
   {
@@ -251,60 +256,18 @@ public static class BundlePropertiesEndpoints
       && long.TryParse(value.AsSpan(1, value.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out version);
   }
 
-  // Tells a field left out (unchanged) from one sent as null (cleared); null when the body is malformed.
   private static async Task<BundlePropertiesChange?> ReadChangeAsync(HttpRequest request, CancellationToken ct)
   {
     try
     {
       using (JsonDocument document = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct))
       {
-        JsonElement root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
-        {
-          return null;
-        }
-
-        bool setsTitle = TryGetProperty(root, TitleProperty, out JsonElement title);
-        bool setsType = TryGetProperty(root, DocumentTypeIdProperty, out JsonElement type);
-        if ((setsTitle && title.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
-          || (setsType && type.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)))
-        {
-          return null;
-        }
-
-        Identity? typeId = null;
-        if (setsType && type.ValueKind == JsonValueKind.String)
-        {
-          if (!Guid.TryParse(type.GetString(), out Guid parsed))
-          {
-            return null;
-          }
-
-          typeId = Identity.FromGuid(parsed);
-        }
-
-        return new BundlePropertiesChange(setsTitle, setsTitle ? title.GetString() : null, setsType, typeId);
+        return PropertiesChangeReader.Read(document.RootElement);
       }
     }
     catch (JsonException)
     {
       return null;
     }
-  }
-
-  // Property names as the web serializer writes them, case ignored.
-  private static bool TryGetProperty(JsonElement root, string name, out JsonElement value)
-  {
-    foreach (JsonProperty property in root.EnumerateObject())
-    {
-      if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
-      {
-        value = property.Value;
-        return true;
-      }
-    }
-
-    value = default;
-    return false;
   }
 }

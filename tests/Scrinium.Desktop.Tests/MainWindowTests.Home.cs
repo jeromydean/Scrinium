@@ -142,7 +142,7 @@ public sealed partial class MainWindowTests
       Dispatcher.UIThread.RunJobs();
 
       Assert.True(IsShown(window, "ResultsPanel"));
-      Assert.Equal("Date: 21 Dec 2026 \u2013 27 Dec 2026", QuickText(window, "QuickDateFilter"));
+      Assert.Equal("Uploaded: 21 Dec 2026 \u2013 27 Dec 2026", QuickText(window, "QuickDateFilter"));
     }
     finally
     {

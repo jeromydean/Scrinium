@@ -37,11 +37,17 @@ public abstract partial class MetadataListPageViewModel : ObservableObject
     EditColor = TagPalette.All[0];
   }
 
+  /// <summary>The app's shared lists, reloaded after every change.</summary>
+  protected MetadataLists Lists => _lists;
+
   /// <summary>Which list the page keeps.</summary>
   public abstract MetadataListKind Kind { get; }
 
   /// <summary>The entry's noun in lower case, e.g. "tag".</summary>
   public abstract string Noun { get; }
+
+  /// <summary>The entries' noun in lower case, e.g. "tags".</summary>
+  protected virtual string NounPlural => Noun + "s";
 
   /// <summary><c>true</c> when entries have a colour (tags).</summary>
   public bool HasColor => Kind == MetadataListKind.Tags;
@@ -50,7 +56,7 @@ public abstract partial class MetadataListPageViewModel : ObservableObject
   public string NewEntryText => "New " + Noun;
 
   /// <summary>The text shown while the list has no entry to show.</summary>
-  public string EmptyText => string.Format(CultureInfo.InvariantCulture, "No {0}s yet. Choose {1} to add one.", Noun, NewEntryText);
+  public string EmptyText => string.Format(CultureInfo.InvariantCulture, "No {0} yet. Choose {1} to add one.", NounPlural, NewEntryText);
 
   /// <summary>The palette's swatches for a tag's colour.</summary>
   public IReadOnlyList<TagSwatch> Swatches { get; } = TagPalette.All;
@@ -117,11 +123,11 @@ public abstract partial class MetadataListPageViewModel : ObservableObject
   public bool CanRestore => Editing is { IsArchived: true };
 
   /// <summary><c>true</c> when no document uses the edited entry, so it can be deleted.</summary>
-  public bool CanDelete => Editing is { Entry.Documents: 0 };
+  public bool CanDelete => Editing is { Entry: { Documents: 0, DocumentTypes: 0 } };
 
   /// <summary>The Delete button's tooltip: why it is disabled while documents use the entry.</summary>
-  public string DeleteToolTip => Editing is { Entry.Documents: > 0 } row
-    ? string.Concat("Used by ", MetadataListRow.DocumentsCount(row.Entry.Documents), "; archive it instead")
+  public string DeleteToolTip => Editing is { } row && !CanDelete
+    ? string.Concat("Used by ", row.UsedByText, "; archive it instead")
     : string.Concat("Delete this ", Noun, "; no document uses it");
 
   /// <summary>The name in the side panel.</summary>
@@ -178,8 +184,22 @@ public abstract partial class MetadataListPageViewModel : ObservableObject
     EditDescription = string.Empty;
     EditColor = TagPickerViewModel.DefaultColor(_entries.Select(e => new TagSummary(e.Id, e.Name, e.Color ?? string.Empty, e.Description, e.Archived)));
     EditorError = null;
+    OnEditorOpening(null);
     IsEditorOpen = true;
   }
+
+  /// <summary>Fills the parts of the side panel that only this list has.</summary>
+  /// <param name="entry">The entry to edit, or <c>null</c> for a new one.</param>
+  protected virtual void OnEditorOpening(AdminListEntry? entry)
+  {
+  }
+
+  /// <summary>Adds the parts of the side panel that only this list has to what is saved.</summary>
+  protected virtual ListEntryChange Complete(ListEntryChange change) => change;
+
+  /// <summary>Returns the entries in the order shown.</summary>
+  protected virtual IEnumerable<AdminListEntry> Sort(IEnumerable<AdminListEntry> entries) =>
+    entries.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase);
 
   /// <summary>Opens the side panel for a row.</summary>
   [RelayCommand]
@@ -195,6 +215,7 @@ public abstract partial class MetadataListPageViewModel : ObservableObject
     EditDescription = row.Entry.Description ?? string.Empty;
     EditColor = row.Swatch ?? TagPalette.All[0];
     EditorError = null;
+    OnEditorOpening(row.Entry);
     IsEditorOpen = true;
   }
 
@@ -228,7 +249,7 @@ public abstract partial class MetadataListPageViewModel : ObservableObject
       return;
     }
 
-    ListEntryChange change = new(name, HasColor ? EditColor.Name : null, EditDescription.Trim());
+    ListEntryChange change = Complete(new ListEntryChange(name, HasColor ? EditColor.Name : null, EditDescription.Trim()));
     MetadataListRow? editing = Editing;
     bool saved = await WriteAsync(async () => editing is null
       ? await _apiClient.CreateAdminListEntryAsync(Kind, change)
@@ -263,7 +284,7 @@ public abstract partial class MetadataListPageViewModel : ObservableObject
   [RelayCommand]
   private async Task DeleteAsync()
   {
-    if (Editing is not { Entry.Documents: 0 } row)
+    if (!CanDelete || Editing is not { } row)
     {
       return;
     }
@@ -321,7 +342,7 @@ public abstract partial class MetadataListPageViewModel : ObservableObject
   private void RebuildRows()
   {
     Rows.Clear();
-    foreach (AdminListEntry entry in _entries.Where(e => ShowArchived || !e.Archived).OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase))
+    foreach (AdminListEntry entry in Sort(_entries.Where(e => ShowArchived || !e.Archived)))
     {
       Rows.Add(ToRow(entry));
     }

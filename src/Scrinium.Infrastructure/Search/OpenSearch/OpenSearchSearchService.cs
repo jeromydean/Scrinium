@@ -70,6 +70,11 @@ public sealed class OpenSearchSearchService : ISearchService
     OpenSearchFields.DocumentTypeField,
     OpenSearchFields.TagsField,
     OpenSearchFields.PageCountField,
+    OpenSearchFields.StatusField,
+    OpenSearchFields.AssignedToField,
+    OpenSearchFields.DocumentDateField,
+    OpenSearchFields.DueDateField,
+    OpenSearchFields.ExpiresDateField,
   ];
 
   private readonly HttpClient _httpClient;
@@ -161,6 +166,19 @@ public sealed class OpenSearchSearchService : ISearchService
     return await MeasureAsync(SearchCallKind.Facets, body, json => OpenSearchFacetsQuery.Parse(json, request.Histogram.Interval), r => r.TookMs, ct);
   }
 
+  /// <summary>Asks which values any visible bundle has with <see cref="OpenSearchUsedFiltersQuery"/>; no usable token returns none without asking the index.</summary>
+  public async Task<UsedFilters> GetUsedFiltersAsync(IEnumerable<string> tokens, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(tokens);
+    if (OpenSearchUsedFiltersQuery.Build(tokens) is not JsonObject body)
+    {
+      return UsedFilters.None;
+    }
+
+    (string json, _) = await SendSearchAsync(body, ct);
+    return OpenSearchUsedFiltersQuery.Parse(json);
+  }
+
   /// <summary>
   /// Builds the <c>_search</c> body that searches the sheets alone, so every word must be on one page
   /// (<see cref="SheetSearchRequest.WithinOnePage"/>), or <c>null</c> when <paramref name="tokens"/> has no usable token
@@ -179,7 +197,7 @@ public sealed class OpenSearchSearchService : ISearchService
     }
 
     JsonArray filters = new(accessFilter, OpenSearchBundleQuery.KindFilter(OpenSearchFields.EntryKindSheet));
-    foreach (JsonObject filter in BuildFilters(request.Filters, request.TimeZoneId))
+    foreach (JsonObject filter in BuildFilters(request.Filters, request.TimeZoneId, request.Work))
     {
       filters.Add(filter);
     }
@@ -448,6 +466,10 @@ public sealed class OpenSearchSearchService : ISearchService
       SearchSort.PagesDescending => Sort(OpenSearchFields.PageCountField, "desc", "_last"),
       SearchSort.FileTypeAscending => Sort(OpenSearchFields.FileTypeField, "asc", "_last"),
       SearchSort.FileTypeDescending => Sort(OpenSearchFields.FileTypeField, "desc", "_last"),
+      SearchSort.DueAscending => Sort(OpenSearchFields.DueDateField, "asc", "_last"),
+      SearchSort.DueDescending => Sort(OpenSearchFields.DueDateField, "desc", "_last"),
+      SearchSort.DocumentDateAscending => Sort(OpenSearchFields.DocumentDateField, "asc", "_last"),
+      SearchSort.DocumentDateDescending => Sort(OpenSearchFields.DocumentDateField, "desc", "_last"),
       _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown search order."),
     };
 
@@ -464,16 +486,18 @@ public sealed class OpenSearchSearchService : ISearchService
   /// </summary>
   /// <param name="filters">The filters.</param>
   /// <param name="timeZoneId">The IANA time zone of the day filters; UTC when blank.</param>
+  /// <param name="work">The caller's day and the status categories; needed by the status category and named date filters (WORK-1).</param>
   /// <exception cref="ArgumentNullException"><paramref name="filters"/> is null.</exception>
-  public static IReadOnlyList<JsonObject> BuildFilters(SheetSearchFilters filters, string? timeZoneId = null) =>
-    BuildKeyedFilters(filters, timeZoneId).Select(f => f.Clause).ToList();
+  /// <exception cref="ArgumentException">A filter needs <paramref name="work"/> and it is null.</exception>
+  public static IReadOnlyList<JsonObject> BuildFilters(SheetSearchFilters filters, string? timeZoneId = null, SearchWorkContext? work = null) =>
+    BuildKeyedFilters(filters, timeZoneId, work).Select(f => f.Clause).ToList();
 
   /// <summary>
   /// The clauses of <see cref="BuildFilters"/>, in the same order, each with the facet whose own filter it is
   /// (<see cref="SearchFilterKey"/>), so the facets request can leave one out (POC-6).
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="filters"/> is null.</exception>
-  internal static IReadOnlyList<(SearchFilterKey Key, JsonObject Clause)> BuildKeyedFilters(SheetSearchFilters filters, string? timeZoneId)
+  internal static IReadOnlyList<(SearchFilterKey Key, JsonObject Clause)> BuildKeyedFilters(SheetSearchFilters filters, string? timeZoneId, SearchWorkContext? work = null)
   {
     ArgumentNullException.ThrowIfNull(filters);
 
@@ -491,6 +515,11 @@ public sealed class OpenSearchSearchService : ISearchService
       (SearchFilterKey.DocumentType, DocumentTypeFilter(filters.DocumentTypeIds, filters.IncludeUntyped)),
       (SearchFilterKey.Tags, BuildTermsFilter(OpenSearchFields.TagsField, filters.TagIds.Select(t => t.ToString()))),
       (SearchFilterKey.RoutedToMe, BuildTermsFilter(OpenSearchFields.TagsField, filters.RoutedTagIds.Select(t => t.ToString()))),
+      (SearchFilterKey.Status, OpenSearchWorkFilters.Status(filters, work)),
+      (SearchFilterKey.AssignedTo, OpenSearchWorkFilters.AnyOf(OpenSearchFields.AssignedToField, filters.AssignedToIds.Count == 0 ? null : filters.AssignedToIds, filters.IncludeUnassigned)),
+      (SearchFilterKey.DocumentDate, OpenSearchWorkFilters.Day(OpenSearchFields.DocumentDateField, filters.DocumentDate, work)),
+      (SearchFilterKey.Due, OpenSearchWorkFilters.Day(OpenSearchFields.DueDateField, filters.Due, work)),
+      (SearchFilterKey.Expires, OpenSearchWorkFilters.Day(OpenSearchFields.ExpiresDateField, filters.Expires, work)),
     ];
 
     List<(SearchFilterKey Key, JsonObject Clause)> clauses = [];
@@ -727,7 +756,14 @@ public sealed class OpenSearchSearchService : ISearchService
       ReadString(source, OpenSearchFields.TitleField),
       ReadIds(source, OpenSearchFields.DocumentTypeField).FirstOrDefault(),
       ReadIds(source, OpenSearchFields.TagsField) is { Count: > 0 } tagIds ? tagIds : null,
-      ReadInt64(source, OpenSearchFields.PageCountField) is long pageCount and >= 0 and <= int.MaxValue ? (int)pageCount : null);
+      ReadInt64(source, OpenSearchFields.PageCountField) is long pageCount and >= 0 and <= int.MaxValue ? (int)pageCount : null)
+    {
+      StatusId = ReadIds(source, OpenSearchFields.StatusField).FirstOrDefault(),
+      AssignedToId = ReadIds(source, OpenSearchFields.AssignedToField).FirstOrDefault(),
+      DocumentDate = ReadDay(source, OpenSearchFields.DocumentDateField),
+      DueDate = ReadDay(source, OpenSearchFields.DueDateField),
+      ExpiresDate = ReadDay(source, OpenSearchFields.ExpiresDateField),
+    };
   }
 
   // One time on a sheet; on a bundle's entry one per upload, of which the newest or oldest is shown.
@@ -800,6 +836,9 @@ public sealed class OpenSearchSearchService : ISearchService
     IReadOnlyList<SearchSnippetPart> parts = SearchSnippet.Parse(snippet);
     return parts.Count == 0 ? null : parts;
   }
+
+  private static DateOnly? ReadDay(JsonElement source, string property) =>
+    DateOnly.TryParseExact(ReadString(source, property), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day) ? day : null;
 
   // The value, or the first of several.
   private static string? ReadString(JsonElement element, string property) =>

@@ -29,4 +29,20 @@ public sealed record SheetIndexEntry(
   string? Title = null,
   ValueObjects.Identity? DocumentTypeId = null,
   IReadOnlyList<ValueObjects.Identity>? TagIds = null,
-  int? PageCount = null);
+  int? PageCount = null)
+{
+  /// <summary>The bundle's status (WORK-1), or <c>null</c>.</summary>
+  public ValueObjects.Identity? StatusId { get; init; }
+
+  /// <summary>The user or group the bundle is assigned to (WORK-1), or <c>null</c>.</summary>
+  public ValueObjects.Identity? AssignedToId { get; init; }
+
+  /// <summary>The bundle's document date (WORK-1), or <c>null</c>.</summary>
+  public DateOnly? DocumentDate { get; init; }
+
+  /// <summary>The bundle's due date (WORK-1), or <c>null</c>.</summary>
+  public DateOnly? DueDate { get; init; }
+
+  /// <summary>The bundle's expiry date (WORK-1), or <c>null</c>.</summary>
+  public DateOnly? ExpiresDate { get; init; }
+}

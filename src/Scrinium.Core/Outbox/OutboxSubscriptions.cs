@@ -31,6 +31,7 @@ public sealed class OutboxSubscriptions
     [OutboxMessageTypes.OutboxDeliveriesRetried] = [],
     [OutboxMessageTypes.TagDefinitionChanged] = [],
     [OutboxMessageTypes.DocumentTypeDefinitionChanged] = [],
+    [OutboxMessageTypes.StatusDefinitionChanged] = [],
     [OutboxMessageTypes.BundlePropertiesChanged] = [],
     [OutboxMessageTypes.BundleTagged] = [],
     [OutboxMessageTypes.BundleUntagged] = [],

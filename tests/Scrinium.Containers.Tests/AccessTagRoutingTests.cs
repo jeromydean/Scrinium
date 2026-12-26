@@ -158,6 +158,8 @@ public sealed class AccessTagRoutingTests
       accessTags,
       new AclRepository(context, ids),
       new DocumentTypeRepository(context, ids, TestActors.PersonOrigin, TimeProvider.System),
+      new StatusRepository(context, ids, TestActors.PersonOrigin, TimeProvider.System),
+      new PrincipalRepository(context, ids, TimeProvider.System),
       new OutboxRepository(context, ids, TimeProvider.System),
       ids,
       TestActors.PersonOrigin,

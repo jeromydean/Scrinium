@@ -1,7 +1,7 @@
 namespace Scrinium.Core.Metadata;
 
 /// <summary>
-/// The payload of a <c>TagDefinitionChanged</c> or <c>DocumentTypeDefinitionChanged</c> event (POC-5): the entry,
+/// The payload of a <c>TagDefinitionChanged</c>, <c>DocumentTypeDefinitionChanged</c> or <c>StatusDefinitionChanged</c> event (POC-5): the entry,
 /// what happened, and its values before and after (<c>null</c> before a create and after a delete).
 /// </summary>
 /// <param name="Id">The entry's id.</param>

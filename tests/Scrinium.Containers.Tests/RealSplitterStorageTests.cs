@@ -177,6 +177,7 @@ public sealed class RealSplitterStorageTests
         new TagRepository(context, ids, TestActors.PersonOrigin, _time),
         new AccessTagRepository(context, ids, TestActors.PersonOrigin, _time),
         new DocumentTypeRepository(context, ids, TestActors.PersonOrigin, _time),
+        new StatusRepository(context, ids, TestActors.PersonOrigin, _time),
         ids,
         TestActors.PersonOrigin,
         _time,

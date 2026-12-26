@@ -20,6 +20,8 @@ public sealed class FakeScriniumApi : HttpMessageHandler
   private readonly List<string> _created = [];
   private readonly List<ListEntry> _types = [];
   private readonly List<ListEntry> _tags = [];
+  private readonly List<ListEntry> _statuses = [];
+  private readonly Dictionary<Guid, JsonElement> _work = [];
   private readonly List<Principal> _groups = [];
   private readonly List<string> _log = [];
   private Rebuild? _rebuild;
@@ -73,6 +75,24 @@ public sealed class FakeScriniumApi : HttpMessageHandler
 
   /// <summary>Makes a tag of a kind (<c>tag</c> or <c>access</c>) exist and returns its id.</summary>
   public Guid AddTag(string name, string kind, bool archived = false) => Add(_tags, name, archived, kind);
+
+  /// <summary>The name of the status with <paramref name="id"/>.</summary>
+  public string StatusName(Guid id) => _statuses.Single(s => s.Id == id).Name;
+
+  /// <summary>The principal of a dev user's token, as <c>/api/me</c> answers.</summary>
+  public static Guid PrincipalOf(string token) => token == FixedTokenSource.AdminToken ? new Guid("0b1c4d2e-0000-4000-8000-00000000ad01") : new Guid("0b1c4d2e-0000-4000-8000-00000000ab01");
+
+  /// <summary>The group's name, or <c>null</c> when <paramref name="id"/> isn't a group.</summary>
+  public string? GroupName(Guid id) => _groups.SingleOrDefault(g => g.Id == id)?.DisplayName;
+
+  /// <summary>The status, assignee and dates set on a bundle, as the body sent; <c>null</c> when none were.</summary>
+  public JsonElement? WorkOf(Guid bundleId) => _work.TryGetValue(bundleId, out JsonElement body) ? body : null;
+
+  /// <summary>Why setting a bundle's values is refused, or <c>null</c>.</summary>
+  public string? WorkRefusal { get; set; }
+
+  /// <summary>How many times setting values answers 503 before it works.</summary>
+  public int WorkOutages { get; set; }
 
   /// <summary>Makes a group known and returns its id.</summary>
   public Guid AddGroup(string name)
@@ -147,6 +167,16 @@ public sealed class FakeScriniumApi : HttpMessageHandler
       return Status(Guid.Parse(path["/api/documents/uploads/".Length..]));
     }
 
+    if (path == "/api/me")
+    {
+      return JsonResponse(HttpStatusCode.OK, new { principalId = PrincipalOf(token) });
+    }
+
+    if (request.Method == HttpMethod.Post && path == "/api/bundles/properties" && request.Content is { } work)
+    {
+      return SetWork(await work.ReadFromJsonAsync<JsonElement>(cancellationToken), token);
+    }
+
     if (await AdminAsync(request, path, cancellationToken) is { } answer)
     {
       return answer;
@@ -172,6 +202,30 @@ public sealed class FakeScriniumApi : HttpMessageHandler
     return new HttpResponseMessage(HttpStatusCode.NotFound);
   }
 
+  // Only the uploader may, and only a status the bundle's type has, as the API does.
+  private HttpResponseMessage SetWork(JsonElement body, string token)
+  {
+    lock (_lock)
+    {
+      if (WorkOutages > 0)
+      {
+        WorkOutages--;
+        return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+      }
+
+      Guid bundle = body.GetProperty("bundleIds").EnumerateArray().Single().GetGuid();
+      Upload upload = _uploads.Single(u => u.BundleId == bundle && u.CreatedBundle);
+      bool badStatus = body.TryGetProperty("statusId", out JsonElement status) && _types.Single(t => t.Id == upload.TypeId).StatusIds?.Contains(status.GetGuid()) != true;
+      string? reason = WorkRefusal ?? (upload.Token != token ? "You need Write on this document" : badStatus ? "This document's type doesn't use this status." : null);
+      if (reason is null)
+      {
+        _work[bundle] = body;
+      }
+
+      return JsonResponse(HttpStatusCode.OK, new { results = new[] { new { bundleId = bundle, outcome = reason is null ? "changed" : "invalid", reason } }, mayNotOpen = 0 });
+    }
+  }
+
   private static Guid Add(List<ListEntry> list, string name, bool archived, string? kind)
   {
     ListEntry entry = new(Guid.NewGuid(), name, archived, kind);
@@ -190,6 +244,12 @@ public sealed class FakeScriniumApi : HttpMessageHandler
       {
         case "GET /api/document-types":
           return JsonResponse(HttpStatusCode.OK, _types);
+        case "GET /api/statuses":
+          return JsonResponse(HttpStatusCode.OK, _statuses);
+        case "POST /api/admin/statuses":
+          _created.Add(name ?? string.Empty);
+          _statuses.Add(new ListEntry(Guid.NewGuid(), name ?? string.Empty, false, null) { Category = json.RootElement.GetProperty("category").GetString() });
+          return JsonResponse(HttpStatusCode.Created, _statuses[^1]);
         case "GET /api/tags":
           return JsonResponse(HttpStatusCode.OK, _tags);
         case "GET /api/principals":
@@ -202,6 +262,7 @@ public sealed class FakeScriniumApi : HttpMessageHandler
         case "POST /api/admin/document-types":
           _created.Add(name ?? string.Empty);
           AddType(name ?? string.Empty);
+          _types[^1] = _types[^1] with { StatusIds = [.. json.RootElement.GetProperty("statusIds").EnumerateArray().Select(s => s.GetGuid())] };
           return JsonResponse(HttpStatusCode.Created, _types[^1]);
         case "POST /api/admin/tags":
           _created.Add(name ?? string.Empty);
@@ -319,7 +380,12 @@ public sealed class FakeScriniumApi : HttpMessageHandler
     public IReadOnlyList<Guid> TagIds { get; init; } = [];
   }
 
-  private sealed record ListEntry(Guid Id, string Name, bool Archived, string? Kind);
+  private sealed record ListEntry(Guid Id, string Name, bool Archived, string? Kind)
+  {
+    public string? Category { get; init; }
+
+    public IReadOnlyList<Guid>? StatusIds { get; init; }
+  }
 
   private sealed record Principal(Guid Id, string Kind, string DisplayName);
 

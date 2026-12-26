@@ -247,7 +247,7 @@ public sealed class MetadataListPageViewModelTests
 
     Assert.False(page.HasColor);
     Assert.Equal("New document type", page.NewEntryText);
-    _api.Verify(a => a.CreateAdminListEntryAsync(MetadataListKind.DocumentTypes, new ListEntryChange("Contract", null, ""), It.IsAny<CancellationToken>()), Times.Once);
+    _api.Verify(a => a.CreateAdminListEntryAsync(MetadataListKind.DocumentTypes, It.Is<ListEntryChange>(e => e.Name == "Contract" && e.Color == null && e.Description == "" && e.Category == null && e.StatusIds!.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
     _api.Verify(a => a.GetDocumentTypesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
   }
 

@@ -7,6 +7,9 @@ using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using LiveChartsCore.Drawing;
+using LiveChartsCore.Kernel.Sketches;
+using LiveChartsCore.SkiaSharpView.Avalonia;
 using Scrinium.Client.Api;
 using Scrinium.Client.Metadata;
 using Scrinium.Client.ViewModels;
@@ -20,7 +23,7 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// manager) creates a fresh tag and document type and uploads two documents, both with the tag and one with the type. With
 /// the tag ticked, so only the run's two documents count: the type counts 1 and "No type" 1; ticking the type keeps "No
 /// type" at 1 and narrows the tag to 1; "Me" under Uploaded by counts both; today's histogram bar (the PC's time zone)
-/// exists, and a real click on it sets "Date: today – today" and still finds both. Screenshots of the panel in light
+/// exists, and a real click on it sets "Uploaded: today – today" and still finds both. Screenshots of the panel in light
 /// and dark. The run's tag and type are archived at the end.
 /// </summary>
 public sealed class FacetsCheck : ILiveCheck
@@ -186,15 +189,24 @@ public sealed class FacetsCheck : ILiveCheck
 
     UploadHistogram histogram = admin.Find<UploadHistogram>("UploadHistogram");
     histogram.BringIntoView();
-    Dispatcher.UIThread.RunJobs();
-    Point point = histogram.TranslatePoint(HistogramPoints.ColumnPoint(histogram.Bounds.Size, index, bars.Count), admin.Window)
-      ?? throw new LiveCheckFailedException("The histogram is not in the window.");
+    // LiveCharts draws a moment after the layout, on its own timer; until then a click meets no column.
+    CartesianChart chart = histogram.GetVisualDescendants().OfType<CartesianChart>().Single();
+    Point column = HistogramPoints.ColumnPoint(histogram.Bounds.Size, index, bars.Count);
+    await admin.WaitForAsync(
+      () =>
+      {
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        return chart.GetPointsAt(new LvcPointD(column.X, column.Y)).Any(p => p.Index == index);
+      },
+      "today's bar to be drawn",
+      ct);
+    Point point = LiveSession.SettledPoint(histogram, admin.Window, () => HistogramPoints.ColumnPoint(histogram.Bounds.Size, index, bars.Count));
     admin.Window.MouseDown(point, MouseButton.Left);
     admin.Window.MouseUp(point, MouseButton.Left);
     Dispatcher.UIThread.RunJobs();
 
     DateTime day = today.ToDateTime(TimeOnly.MinValue);
-    string expected = "Date: " + SearchFilterChips.DescribeRange(day, day);
+    string expected = "Uploaded: " + SearchFilterChips.DescribeRange(day, day);
     await WaitForCountsAsync(admin, () => search.QuickFilters.Date.Text == expected, $"the quick filter button \"{expected}\"", ct);
     LiveSession.Expect(search.Results.Count == 2 && uploads.All(u => search.Results.Any(r => r.BundleId == u.BundleId)), $"Today's local filter finds both uploads ({search.Results.Count} results).");
     admin.SaveScreenshot("facets-histogram-today");

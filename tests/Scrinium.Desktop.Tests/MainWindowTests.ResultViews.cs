@@ -134,7 +134,8 @@ public sealed partial class MainWindowTests
       Assert.IsType<TextBlock>(Find<Control>(window, "DocumentTypeHeader"));
       Assert.Equal(
         ["SortByTypeHeader", "SortByNumberHeader", "SortByTitleHeader", "SortByPagesHeader", "SortByAuthorHeader", "SortByUploadedHeader"],
-        header.GetVisualDescendants().OfType<Button>().Select(b => b.Name).ToList());
+        header.GetVisualDescendants().OfType<Button>().Where(b => b.IsVisible).Select(b => b.Name).ToList());
+      Assert.All(["StatusHeader", "AssignedToHeader", "SortByDueHeader", "SortByDocumentDateHeader"], name => Assert.False(Find<Control>(window, name).IsVisible));
     }
     finally
     {

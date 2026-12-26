@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
+using Scrinium.Core.Search;
 
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
@@ -45,6 +46,24 @@ public static class OpenSearchFacetsQuery
   /// <summary>The aggregation of the "Routed to me" count.</summary>
   public const string RoutedToMeAggregation = "routed_to_me";
 
+  /// <summary>How many statuses are counted: all of them (100 active ones, and archived ones on documents).</summary>
+  public const int StatusSize = 1000;
+
+  /// <summary>The aggregation of the status facet (WORK-1).</summary>
+  public const string StatusesAggregation = "statuses";
+
+  /// <summary>The aggregation of the assignee facet (WORK-1).</summary>
+  public const string AssigneesAggregation = "assignees";
+
+  /// <summary>The aggregation of the document date choices (WORK-1).</summary>
+  public const string DocumentDatesAggregation = "document_dates";
+
+  /// <summary>The aggregation of the due date choices (WORK-1).</summary>
+  public const string DueDatesAggregation = "due_dates";
+
+  /// <summary>The aggregation of the expiry date choices (WORK-1).</summary>
+  public const string ExpiresDatesAggregation = "expires_dates";
+
   private const string Values = "values";
   private const string Missing = "none";
   private const string Top = "top";
@@ -74,6 +93,7 @@ public static class OpenSearchFacetsQuery
     ArgumentOutOfRangeException.ThrowIfLessThan(request.TagLimit, 1);
     ArgumentOutOfRangeException.ThrowIfLessThan(request.UploaderLimit, 1);
     ArgumentOutOfRangeException.ThrowIfLessThan(request.AuthorLimit, 1);
+    ArgumentOutOfRangeException.ThrowIfLessThan(request.AssigneeLimit, 1);
 
     JsonObject? accessFilter = OpenSearchSearchService.BuildTermsFilter(OpenSearchFields.AccessTokensField, tokens);
     if (accessFilter is null)
@@ -81,7 +101,7 @@ public static class OpenSearchFacetsQuery
       return null;
     }
 
-    IReadOnlyList<(SearchFilterKey Key, JsonObject Clause)> clauses = OpenSearchSearchService.BuildKeyedFilters(request.Filters, request.TimeZoneId);
+    IReadOnlyList<(SearchFilterKey Key, JsonObject Clause)> clauses = OpenSearchSearchService.BuildKeyedFilters(request.Filters, request.TimeZoneId, request.Work);
     SheetSearchFilters filters = request.Filters;
     JsonObject aggregations = new()
     {
@@ -113,7 +133,20 @@ public static class OpenSearchFacetsQuery
         SearchFilterKey.Uploaded,
         OpenSearchSearchService.DayRange(OpenSearchFields.UploadedAtField, request.Histogram.From, request.Histogram.To, request.TimeZoneId),
         new JsonObject { [Histogram] = DateHistogram(request) }),
+      [StatusesAggregation] = Facet(clauses, SearchFilterKey.Status, null, new JsonObject
+      {
+        [Values] = Terms(OpenSearchFields.StatusField, StatusSize),
+        [Missing] = new JsonObject { ["missing"] = new JsonObject { ["field"] = OpenSearchFields.StatusField } },
+      }),
+      [AssigneesAggregation] = Facet(clauses, SearchFilterKey.AssignedTo, null, Assignees(request)),
     };
+
+    if (request.Work is not null)
+    {
+      aggregations[DocumentDatesAggregation] = Facet(clauses, SearchFilterKey.DocumentDate, null, Choices(OpenSearchFields.DocumentDateField, DayChoices.DocumentDate, request.Work));
+      aggregations[DueDatesAggregation] = Facet(clauses, SearchFilterKey.Due, null, Choices(OpenSearchFields.DueDateField, DayChoices.Due, request.Work));
+      aggregations[ExpiresDatesAggregation] = Facet(clauses, SearchFilterKey.Expires, null, Choices(OpenSearchFields.ExpiresDateField, DayChoices.Expires, request.Work));
+    }
 
     if (OpenSearchSearchService.BuildTermsFilter(OpenSearchFields.TagsField, request.RoutedCountTagIds.Select(t => t.ToString())) is JsonObject routed)
     {
@@ -152,11 +185,7 @@ public static class OpenSearchFacetsQuery
       JsonElement root = document.RootElement;
       root.TryGetProperty("aggregations", out JsonElement aggregations);
 
-      List<FacetCount> documentTypes = ReadBuckets(Child(aggregations, DocumentTypesAggregation, Values));
-      if (Child(aggregations, DocumentTypesAggregation, Missing) is JsonElement missing)
-      {
-        documentTypes.Add(new FacetCount(null, ReadBundles(missing)));
-      }
+      List<FacetCount> documentTypes = WithMissing(ReadBuckets(Child(aggregations, DocumentTypesAggregation, Values)), Child(aggregations, DocumentTypesAggregation, Missing));
 
       long? routedToMe = Child(aggregations, RoutedToMeAggregation) is JsonElement routed ? ReadBundles(routed) : null;
 
@@ -170,6 +199,11 @@ public static class OpenSearchFacetsQuery
       {
         FileTypeGroups = ReadNamedFilters(Child(aggregations, FileTypeGroupsAggregation, Values)),
         Authors = ReadTopAndSelected(Child(aggregations, AuthorsAggregation)).Select(c => c with { Value = c.Value?[AuthorPrefix.Length..] }).ToList(),
+        Statuses = WithMissing(ReadBuckets(Child(aggregations, StatusesAggregation, Values)), Child(aggregations, StatusesAggregation, Missing)),
+        Assignees = WithMissing(ReadTopAndSelected(Child(aggregations, AssigneesAggregation)), Child(aggregations, AssigneesAggregation, Missing)),
+        DocumentDates = ReadNamedFilters(Child(aggregations, DocumentDatesAggregation, Values)),
+        DueDates = ReadNamedFilters(Child(aggregations, DueDatesAggregation, Values)),
+        ExpiresDates = ReadNamedFilters(Child(aggregations, ExpiresDatesAggregation, Values)),
         TookMs = root.TryGetProperty("took", out JsonElement took) && took.ValueKind == JsonValueKind.Number ? took.GetInt64() : 0,
       };
     }
@@ -214,6 +248,41 @@ public static class OpenSearchFacetsQuery
     }
 
     return new JsonObject { ["filters"] = new JsonObject { ["filters"] = groups } };
+  }
+
+  // The top assignees, with the selected ones, the caller and the caller's groups beyond them, and those without one.
+  private static JsonObject Assignees(SheetFacetRequest request)
+  {
+    IEnumerable<string> selected = request.Filters.AssignedToIds.Concat(request.CallerGroupIds).Select(id => id.ToString());
+    JsonObject buckets = TopAndSelected(
+      OpenSearchFields.AssignedToField,
+      request.AssigneeLimit,
+      request.CallerPrincipalId is null ? selected : selected.Append(request.CallerPrincipalId));
+    buckets[Missing] = new JsonObject { ["missing"] = new JsonObject { ["field"] = OpenSearchFields.AssignedToField } };
+    return buckets;
+  }
+
+  // One named filter per choice; the choices overlap ("Today" is in "Next 7 days").
+  private static JsonObject Choices(string field, IReadOnlyList<DayChoice> choices, SearchWorkContext work)
+  {
+    JsonObject filters = new();
+    foreach (DayChoice choice in choices)
+    {
+      filters[DayChoices.NameOf(choice)] = OpenSearchWorkFilters.Choice(field, choice, work);
+    }
+
+    return new JsonObject { [Values] = new JsonObject { ["filters"] = new JsonObject { ["filters"] = filters } } };
+  }
+
+  // The bundles without a value count last, as a null value.
+  private static List<FacetCount> WithMissing(List<FacetCount> counts, JsonElement? missing)
+  {
+    if (missing is JsonElement element)
+    {
+      counts.Add(new FacetCount(null, ReadBundles(element)));
+    }
+
+    return counts;
   }
 
   private static JsonObject Terms(string field, int size) =>

@@ -73,6 +73,7 @@ public static class ClientServiceCollectionExtensions
     services.AddTransient<SearchIndexViewModel>();
     services.AddTransient<TagListViewModel>();
     services.AddTransient<DocumentTypeListViewModel>();
+    services.AddTransient<StatusListViewModel>();
     services.AddTransient<AccessTagListViewModel>();
     services.AddTransient<SettingsViewModel>();
     services.AddTransient<PreferencesViewModel>();

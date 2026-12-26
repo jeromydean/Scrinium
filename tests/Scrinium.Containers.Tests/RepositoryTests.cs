@@ -359,6 +359,7 @@ public sealed class RepositoryTests
         aclRepository,
         new OutboxRepository(context, ids, _time),
         new IngestionJobRepository(context, _time),
+        new StatusRepository(context, ids, TestActors.PersonOrigin, _time),
         new PostgresDocumentNumberAllocator(context),
         ids,
         TestActors.PersonOrigin,

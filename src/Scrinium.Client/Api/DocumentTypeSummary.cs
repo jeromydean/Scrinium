@@ -5,4 +5,5 @@ namespace Scrinium.Client.Api;
 /// <param name="Name">The type's name.</param>
 /// <param name="Description">What the type is for, or <c>null</c>.</param>
 /// <param name="Archived"><c>true</c> when archived: hidden from pickers but still on its documents.</param>
-public sealed record DocumentTypeSummary(Guid Id, string Name, string? Description, bool Archived);
+/// <param name="StatusIds">The statuses its documents can have, in order (WORK-1); the first is the starting one. <c>null</c> or empty for none.</param>
+public sealed record DocumentTypeSummary(Guid Id, string Name, string? Description, bool Archived, IReadOnlyList<Guid>? StatusIds = null);

@@ -179,7 +179,7 @@ public class ScriniumApiClientTests
     (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Get, method);
     Assert.Equal(
-      "http://api.test/api/search/facets?q=lease&tagLimit=200&uploaderLimit=10&authorLimit=20&uploadedBy=p-1&uploadedBy=p-2"
+      "http://api.test/api/search/facets?q=lease&tagLimit=200&uploaderLimit=10&authorLimit=20&assigneeLimit=10&uploadedBy=p-1&uploadedBy=p-2"
       + "&tag=11111111-1111-1111-1111-111111111111&routedToMe=true&tz=Europe%2FBerlin",
       uri.AbsoluteUri);
   }

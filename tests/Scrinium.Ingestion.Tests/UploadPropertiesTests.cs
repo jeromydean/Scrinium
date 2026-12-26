@@ -51,6 +51,25 @@ public sealed class UploadPropertiesTests : IDisposable
     Assert.Single(await EventsAsync(OutboxMessageTypes.BundleIndexed));
   }
 
+  // WORK-1
+  [Fact]
+  public async Task IngestDocumentAsync_TypeWithStatuses_StartsAtTheTypesFirstActiveStatus()
+  {
+    Identity type = await AddTypeAsync("Invoice");
+    Status old = Status.Create(Identity.FromGuid(Guid.NewGuid()), "Old", StatusCategory.New, null, Now, IngestionHarness.Uploader);
+    old.Archive(Now);
+    Status received = Status.Create(Identity.FromGuid(Guid.NewGuid()), "Received", StatusCategory.New, null, Now, IngestionHarness.Uploader);
+    Db.Statuses.AddRange(old, received);
+    Db.DocumentTypeStatuses.AddRange(DocumentTypeStatus.Create(type, old.Id, 0), DocumentTypeStatus.Create(type, received.Id, 1));
+    await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    await UploadAsync(new UploadProperties(type, []));
+
+    Db.ChangeTracker.Clear();
+    Bundle bundle = await Db.Bundles.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+    Assert.Equal(((Identity?)received.Id, (DateTimeOffset?)Now), (bundle.StatusId, bundle.StatusChangedAt));
+  }
+
   [Fact]
   public async Task IngestDocumentAsync_NoProperties_LeavesVersionOneAndWritesNoPropertyEvents()
   {

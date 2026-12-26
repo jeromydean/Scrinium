@@ -1,0 +1,53 @@
+<!-- WORK-1: one of a document's dates as a filter: its named choices with their counts, one at a time, and a range. Used by the
+     filter overlay (FilterPanel) and by the quick filter row's Date list (DateFilter). Its data context is a DayFilterViewModel. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:search="using:Scrinium.Desktop.Views.Search"
+             x:Class="Scrinium.Desktop.Views.Search.DayFilter"
+             x:DataType="vm:DayFilterViewModel">
+  <StackPanel>
+    <WrapPanel ItemSpacing="6" LineSpacing="6">
+      <ItemsControl x:Name="DayChoices" ItemsSource="{Binding Choices}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel ItemSpacing="6" LineSpacing="6" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:DayChoiceOption">
+            <ToggleButton Classes="chipToggle"
+                          IsChecked="{Binding IsSelected}"
+                          AutomationProperties.Name="{Binding AccessibleLabel}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <TextBlock Text="{Binding Label}" />
+                <TextBlock Text="{Binding CountText}" Opacity="0.7" Classes.zero="{Binding IsZeroCount}" IsVisible="{Binding HasCount}" />
+              </StackPanel>
+            </ToggleButton>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <ToggleButton x:Name="DayRangeChip" Classes="chipToggle" IsChecked="{Binding IsRangeOpen}" AutomationProperties.Name="{Binding RangeName}">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <mi:MaterialIcon Kind="CalendarRange" Width="12" Height="12" />
+          <TextBlock Text="Range…" />
+        </StackPanel>
+      </ToggleButton>
+    </WrapPanel>
+    <Grid ColumnDefinitions="*,6,*" Margin="0,8,0,0" IsVisible="{Binding IsRangeOpen}">
+      <CalendarDatePicker x:Name="DayFrom"
+                          HorizontalAlignment="Stretch"
+                          SelectedDate="{Binding From}"
+                          PlaceholderText="From"
+                          AutomationProperties.Name="{Binding FromName}" />
+      <CalendarDatePicker x:Name="DayTo"
+                          Grid.Column="2"
+                          HorizontalAlignment="Stretch"
+                          SelectedDate="{Binding To}"
+                          PlaceholderText="To"
+                          AutomationProperties.Name="{Binding ToName}" />
+    </Grid>
+  </StackPanel>
+</UserControl>

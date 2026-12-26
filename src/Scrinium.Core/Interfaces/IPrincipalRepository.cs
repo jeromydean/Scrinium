@@ -40,6 +40,9 @@ public interface IPrincipalRepository
   /// <summary>Returns the ids of the groups the user belongs to.</summary>
   Task<IReadOnlyList<Identity>> GetGroupIdsAsync(Identity userId, CancellationToken ct = default);
 
+  /// <summary>Returns the ids of the groups each of <paramref name="userIds"/> belongs to; users without groups are left out (WORK-1).</summary>
+  Task<IReadOnlyDictionary<Identity, IReadOnlyList<Identity>>> GetGroupIdsForAsync(IReadOnlyCollection<Identity> userIds, CancellationToken ct = default);
+
   /// <summary>
   /// Finds principals of <paramref name="kinds"/> whose display name, email or external id contains
   /// <paramref name="query"/> (case ignored; blank matches all), by display name, at most <paramref name="limit"/>.

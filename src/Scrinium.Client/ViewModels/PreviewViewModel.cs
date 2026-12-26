@@ -59,6 +59,9 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   /// <summary>Raised when a document type, author or uploader in the Details tab was clicked: the search should filter by it (UI-46).</summary>
   public event EventHandler<FilterLink>? FilterRequested;
 
+  /// <summary>Raised when a change in the Details tab was saved (WORK-1): the result row and the filters follow.</summary>
+  public event EventHandler<SavedProperties>? PropertiesSaved;
+
   /// <summary>Raised when a tag was created from the Details tab (POC-5): the app's tag lists should reload.</summary>
   public event EventHandler? TagCreated;
 
@@ -192,6 +195,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     Details.Properties.TagFilterRequested += OnDetailsTagFilterRequested;
     Details.FilterRequested += (_, link) => FilterRequested?.Invoke(this, link);
     Details.Properties.TagCreated += (_, _) => TagCreated?.Invoke(this, EventArgs.Empty);
+    Details.Properties.PropertiesSaved += (_, saved) => PropertiesSaved?.Invoke(this, new SavedProperties(item.BundleId, saved));
     Details.Properties.HandedOn += (_, _) => DocumentHandedOn?.Invoke(this, item.Title);
     Placeholder = placeholder ?? item.Image;
     FactParts = DescribeFacts(item, -1, 0);
@@ -262,12 +266,31 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
       parts.Add(new DetailPart(author.Text, author));
     }
 
+    if (item.StatusLink is FilterLink status)
+    {
+      parts.Add(new DetailPart(status.Text, status));
+    }
+
+    if (item.AssigneeLink is FilterLink assignee)
+    {
+      parts.Add(new DetailPart("Assigned to " + assignee.Text, assignee));
+    }
+
     if (index >= 0 && count > 0)
     {
       parts.Add(new DetailPart(DocumentViewModel.DescribePage(index, count)));
     }
 
     return DetailPart.Join(parts);
+  }
+
+  /// <summary>Describes the previewed result again after its values changed (WORK-1).</summary>
+  public void RefreshFacts()
+  {
+    if (Item is not null)
+    {
+      FactParts = DescribeFacts(Item, _sheets.Count > 0 ? _index : -1, _sheets.Count);
+    }
   }
 
   /// <summary>Shows a matching page from the Hits tab, and goes back to the Preview tab.</summary>

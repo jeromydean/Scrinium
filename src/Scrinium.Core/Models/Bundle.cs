@@ -1,3 +1,4 @@
+using System.Globalization;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 
@@ -33,16 +34,34 @@ public sealed class Bundle
   /// <summary>The bundle's document type (POC-5), or <c>null</c> when it has none.</summary>
   public Identity? DocumentTypeId { get; private set; }
 
+  /// <summary>The bundle's status (WORK-1), or <c>null</c> when it has none. One of its type's statuses when it was set.</summary>
+  public Identity? StatusId { get; private set; }
+
+  /// <summary>When the status last changed (WORK-1), or <c>null</c> before the first change.</summary>
+  public DateTimeOffset? StatusChangedAt { get; private set; }
+
+  /// <summary>The user or group the bundle is assigned to (WORK-1), or <c>null</c>. Never changes who has access.</summary>
+  public Identity? AssignedToId { get; private set; }
+
+  /// <summary>The day the document is dated (WORK-1), or <c>null</c>. A plain day, never shifted by a time zone.</summary>
+  public DateOnly? DocumentDate { get; private set; }
+
+  /// <summary>The day someone must act by (WORK-1), or <c>null</c>.</summary>
+  public DateOnly? DueDate { get; private set; }
+
+  /// <summary>The last day the document is valid (WORK-1), or <c>null</c>.</summary>
+  public DateOnly? ExpiresDate { get; private set; }
+
   /// <summary>
-  /// The properties version (POC-5): starts at 1 and goes up with every title or type change. Saves send the
+  /// The properties version (POC-5): starts at 1 and goes up with every change of <see cref="ChangeProperties"/>. Saves send the
   /// version they started from and are refused when it moved on (optimistic concurrency). Tags don't change it.
   /// </summary>
   public long PropertiesVersion { get; private set; } = 1;
 
-  /// <summary>When the title or type last changed, or <c>null</c> before the first change.</summary>
+  /// <summary>When a property (title, type, status, assignee or a date) last changed, or <c>null</c> before the first change.</summary>
   public DateTimeOffset? PropertiesChangedAt { get; private set; }
 
-  /// <summary>Who last changed the title or type, or <c>null</c> before the first change.</summary>
+  /// <summary>Who last changed a property, or <c>null</c> before the first change.</summary>
   public Identity? PropertiesChangedBy { get; private set; }
 
   /// <summary>The ids of the bundle's tags. Not stored on the row; loaded by the repository from <c>BundleTags</c>.</summary>
@@ -83,14 +102,19 @@ public sealed class Bundle
   /// Sets the document type without counting it as a person's change (no version bump): for a bundle being
   /// created (an upload, a promotion) or test data. People change it through <see cref="ChangeProperties"/>.
   /// </summary>
-  public void SetDocumentType(Identity? documentTypeId)
+  /// <param name="documentTypeId">The type, or <c>null</c>.</param>
+  /// <param name="startingStatusId">The type's starting status (WORK-1), or <c>null</c> when it has none.</param>
+  public void SetDocumentType(Identity? documentTypeId, Identity? startingStatusId = null)
   {
     DocumentTypeId = documentTypeId;
+    StatusId = startingStatusId;
+    StatusChangedAt = startingStatusId is null ? null : CreatedAt;
   }
 
   /// <summary>
-  /// Applies a person's change to the title and/or type: a field set to its current value is left out. When
-  /// anything changed, bumps <see cref="PropertiesVersion"/> and records who and when.
+  /// Applies a person's change to the properties: a field set to its current value is left out. When
+  /// anything changed, bumps <see cref="PropertiesVersion"/> and records who and when. The caller has checked that the
+  /// status belongs to the type and that the assignee exists.
   /// </summary>
   /// <returns>The fields that changed, with old and new values; empty when nothing changed.</returns>
   /// <exception cref="ArgumentNullException"><paramref name="change"/> or <paramref name="by"/> is null.</exception>
@@ -121,6 +145,37 @@ public sealed class Bundle
       DocumentTypeId = change.DocumentTypeId;
     }
 
+    if (change.SetsStatus && change.StatusId != StatusId)
+    {
+      changes.Add(new PropertyChange(PropertyChange.StatusField, StatusId?.ToString(), change.StatusId?.ToString()));
+      StatusId = change.StatusId;
+      StatusChangedAt = at;
+    }
+
+    if (change.SetsAssignedTo && change.AssignedToId != AssignedToId)
+    {
+      changes.Add(new PropertyChange(PropertyChange.AssignedToField, AssignedToId?.ToString(), change.AssignedToId?.ToString()));
+      AssignedToId = change.AssignedToId;
+    }
+
+    if (change.SetsDocumentDate && change.DocumentDate != DocumentDate)
+    {
+      changes.Add(new PropertyChange(PropertyChange.DocumentDateField, DayText(DocumentDate), DayText(change.DocumentDate)));
+      DocumentDate = change.DocumentDate;
+    }
+
+    if (change.SetsDueDate && change.DueDate != DueDate)
+    {
+      changes.Add(new PropertyChange(PropertyChange.DueDateField, DayText(DueDate), DayText(change.DueDate)));
+      DueDate = change.DueDate;
+    }
+
+    if (change.SetsExpiresDate && change.ExpiresDate != ExpiresDate)
+    {
+      changes.Add(new PropertyChange(PropertyChange.ExpiresDateField, DayText(ExpiresDate), DayText(change.ExpiresDate)));
+      ExpiresDate = change.ExpiresDate;
+    }
+
     if (changes.Count > 0)
     {
       PropertiesVersion++;
@@ -130,6 +185,8 @@ public sealed class Bundle
 
     return changes;
   }
+
+  private static string? DayText(DateOnly? day) => day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
   /// <summary>Sets the tag ids loaded from the bundle's <c>BundleTags</c> rows.</summary>
   /// <exception cref="ArgumentNullException"><paramref name="tagIds"/> is null.</exception>

@@ -15,6 +15,9 @@ public sealed record SheetSearchRequest(string Query, int Offset, int Limit, She
   /// <summary>The IANA time zone the day filters use (SEARCH-6), e.g. <c>Europe/Berlin</c>; <c>UTC</c> by default.</summary>
   public string TimeZoneId { get; init; } = "UTC";
 
+  /// <summary>The caller's day and the statuses' categories (WORK-1); needed by the status category and named date filters.</summary>
+  public SearchWorkContext? Work { get; init; }
+
   /// <summary>
   /// <c>true</c> when one page must have all the words: finding inside an open document. Matching pages are then the pages with
   /// all of them, not those with any.

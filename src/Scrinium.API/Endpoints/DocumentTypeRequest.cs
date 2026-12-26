@@ -6,4 +6,5 @@ namespace Scrinium.API.Endpoints;
 /// </summary>
 /// <param name="Name">The name, 1 to 80 characters.</param>
 /// <param name="Description">The description, up to 200 characters.</param>
-public sealed record DocumentTypeRequest(string? Name, string? Description);
+/// <param name="StatusIds">The type's statuses in order, at most 20 (WORK-1); the first is the starting status. An empty list removes them all.</param>
+public sealed record DocumentTypeRequest(string? Name, string? Description, IReadOnlyList<Guid>? StatusIds = null);

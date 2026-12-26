@@ -397,6 +397,57 @@ public sealed class SearchRequestParserTests
     AssertInvalid([(name, "2024-01-01"), (name, "2024-01-02")], name);
   }
 
+  // WORK-1
+  [Fact]
+  public void TryParse_StatusCategoryAndAssignee_ReachTheFilters()
+  {
+    Guid status = Guid.NewGuid();
+    Guid person = Guid.NewGuid();
+
+    SheetSearchFilters filters = Parse([("status", status.ToString()), ("status", "none"), ("statusCategory", "done"), ("statusCategory", "canceled"), ("assignedTo", "NONE"), ("assignedTo", person.ToString())]).Filters;
+
+    Assert.Equal([status], filters.StatusIds);
+    Assert.Equal([StatusCategory.Done, StatusCategory.Canceled], filters.StatusCategories);
+    Assert.Equal([person], filters.AssignedToIds);
+    Assert.True(filters.IncludeNoStatus);
+    Assert.True(filters.IncludeUnassigned);
+  }
+
+  [Fact]
+  public void TryParse_DateChoicesAndRanges_ReachTheFilters()
+  {
+    SheetSearchFilters filters = Parse([("due", "overdue"), ("expiresFrom", "2026-12-01"), ("expiresTo", "2026-12-31"), ("documentDate", "last_month")]).Filters;
+
+    Assert.Equal(new DayFilter(DayChoice.Overdue), filters.Due);
+    Assert.Equal(new DayFilter(null, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31)), filters.Expires);
+    Assert.Equal(new DayFilter(DayChoice.LastMonth), filters.DocumentDate);
+    Assert.True(Parse([]).Filters.Due.IsAny);
+  }
+
+  [Theory]
+  [InlineData("status", "paid", "status")]
+  [InlineData("statusCategory", "closed", "statusCategory")]
+  [InlineData("assignedTo", "me", "assignedTo")]
+  [InlineData("due", "expired", "due must be one of overdue, today, next7, next30, none.")]
+  [InlineData("expires", "overdue", "expires")]
+  [InlineData("documentDate", "today", "documentDate")]
+  [InlineData("dueFrom", "tomorrow", "dueFrom")]
+  public void TryParse_BadWorkValue_ReturnsAnErrorNamingIt(string name, string value, string expected) => AssertInvalid([(name, value)], expected);
+
+  [Fact]
+  public void TryParse_DateChoiceWithARangeOrRangeBackwards_ReturnsAnError()
+  {
+    AssertInvalid([("due", "today"), ("dueTo", "2026-12-31")], "due can't be combined");
+    AssertInvalid([("dueFrom", "2026-12-31"), ("dueTo", "2026-12-01")], "dueFrom");
+  }
+
+  [Theory]
+  [InlineData("due_asc", SearchSort.DueAscending)]
+  [InlineData("due_desc", SearchSort.DueDescending)]
+  [InlineData("document_date_asc", SearchSort.DocumentDateAscending)]
+  [InlineData("document_date_desc", SearchSort.DocumentDateDescending)]
+  public void TryParse_WorkSort_IsAccepted(string value, SearchSort expected) => Assert.Equal(expected, Parse([("sort", value)]).Sort);
+
   [Fact]
   public void TryParse_Null_ThrowsArgumentNullException()
   {

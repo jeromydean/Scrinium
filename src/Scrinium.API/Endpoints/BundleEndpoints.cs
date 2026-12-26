@@ -56,7 +56,7 @@ public static class BundleEndpoints
       .RequireAuthorization();
   }
 
-  private static async Task<IResult> GetDetailsAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, ITagRepository tags, IAccessTagRepository accessTags, IDocumentTypeRepository documentTypes, IPrincipalRepository principals, Guid bundleId)
+  private static async Task<IResult> GetDetailsAsync(HttpContext context, ICurrentPrincipal caller, IBundleReader reader, ITagRepository tags, IAccessTagRepository accessTags, IDocumentTypeRepository documentTypes, IStatusRepository statuses, IPrincipalRepository principals, Guid bundleId)
   {
     IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
@@ -70,6 +70,8 @@ public static class BundleEndpoints
     {
       return Results.Problem(BundleNotFoundDetail, statusCode: StatusCodes.Status404NotFound);
     }
+
+    BundleProperties? work = details.Properties;
 
     // The properties (POC-5): names resolved fresh, so the inspector sees renames and archiving at once.
     IReadOnlyList<Tag> bundleTags = await tags.GetManyAsync(details.TagIds ?? [], ct);
@@ -93,6 +95,11 @@ public static class BundleEndpoints
       CanEdit = AccessDecision.Allows(details.CallerLevel, AccessLevel.Write),
       CreatedById = details.CreatedBy.Value,
       CreatedByName = creator.Count == 0 ? null : creator[0].DisplayName,
+      Status = work is null ? null : await BundleWorkResponses.StatusAsync(work, statuses, ct),
+      AssignedTo = work is null ? null : await BundleWorkResponses.AssigneeAsync(work, caller.PrincipalId, AccessDecision.Allows(details.CallerLevel, AccessLevel.Write), principals, ct),
+      DocumentDate = work?.DocumentDate,
+      DueDate = work?.DueDate,
+      ExpiresDate = work?.ExpiresDate,
     });
   }
 

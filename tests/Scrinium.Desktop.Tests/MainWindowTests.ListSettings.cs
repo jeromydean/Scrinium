@@ -179,7 +179,7 @@ public sealed partial class MainWindowTests
 
       Assert.Equal("Another entry already has this name (archived ones count too).", Find<TextBlock>(window, "TypeEditorError").Text);
       Assert.True(Find<Control>(window, "TypeEditor").IsVisible);
-      apiClient.Verify(c => c.CreateAdminListEntryAsync(MetadataListKind.DocumentTypes, new ListEntryChange("contract", null, ""), It.IsAny<CancellationToken>()), Times.Once);
+      apiClient.Verify(c => c.CreateAdminListEntryAsync(MetadataListKind.DocumentTypes, It.Is<ListEntryChange>(e => e.Name == "contract" && e.Color == null && e.Description == "" && e.StatusIds!.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
     }
     finally
     {

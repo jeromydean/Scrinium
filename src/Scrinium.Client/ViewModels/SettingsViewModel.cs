@@ -7,25 +7,27 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// The Settings area (ADMIN-1, the rail's Admin): a left navigation with System status and Search index (for
-/// <c>system.health</c>), Tags and Document types (for <c>metadata.manage</c>, POC-5) and Access tags (for
+/// <c>system.health</c>), Tags, Document types and Statuses (for <c>metadata.manage</c>, POC-5, WORK-1) and Access tags (for
 /// <c>access-tags.manage</c>, POC-5b) built and the rest planned
 /// (UI-22). Each page is enabled for its own permission. Only the selected page loads or polls, and only while the area
 /// is shown (<see cref="IsShown"/>).
 /// </summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
-  public SettingsViewModel(SystemHealthViewModel systemHealth, SearchIndexViewModel searchIndex, TagListViewModel tags, DocumentTypeListViewModel documentTypes, AccessTagListViewModel accessTags)
+  public SettingsViewModel(SystemHealthViewModel systemHealth, SearchIndexViewModel searchIndex, TagListViewModel tags, DocumentTypeListViewModel documentTypes, AccessTagListViewModel accessTags, StatusListViewModel statuses)
   {
     ArgumentNullException.ThrowIfNull(systemHealth);
     ArgumentNullException.ThrowIfNull(searchIndex);
     ArgumentNullException.ThrowIfNull(tags);
     ArgumentNullException.ThrowIfNull(documentTypes);
     ArgumentNullException.ThrowIfNull(accessTags);
+    ArgumentNullException.ThrowIfNull(statuses);
     SystemHealth = systemHealth;
     SearchIndex = searchIndex;
     Tags = tags;
     DocumentTypes = documentTypes;
     AccessTags = accessTags;
+    Statuses = statuses;
     SystemHealth.NavigationRequested += OnNavigationRequested;
   }
 
@@ -47,12 +49,15 @@ public sealed partial class SettingsViewModel : ObservableObject
   /// <summary>The Document types page (POC-5).</summary>
   public DocumentTypeListViewModel DocumentTypes { get; }
 
+  /// <summary>The Statuses page (WORK-1).</summary>
+  public StatusListViewModel Statuses { get; }
+
   /// <summary>The Access tags page (POC-5b).</summary>
   public AccessTagListViewModel AccessTags { get; }
 
   /// <summary>The page shown.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(IsSystemStatusSelected), nameof(IsSearchIndexSelected), nameof(IsTagsSelected), nameof(IsDocumentTypesSelected), nameof(IsAccessTagsSelected))]
+  [NotifyPropertyChangedFor(nameof(IsSystemStatusSelected), nameof(IsSearchIndexSelected), nameof(IsTagsSelected), nameof(IsDocumentTypesSelected), nameof(IsAccessTagsSelected), nameof(IsStatusesSelected))]
   public partial SettingsPage SelectedPage { get; private set; }
 
   partial void OnSelectedPageChanged(SettingsPage value) => UpdateShown();
@@ -69,6 +74,9 @@ public sealed partial class SettingsViewModel : ObservableObject
   /// <summary><c>true</c> while Document types is shown.</summary>
   public bool IsDocumentTypesSelected => SelectedPage == SettingsPage.DocumentTypes;
 
+  /// <summary><c>true</c> while Statuses is shown.</summary>
+  public bool IsStatusesSelected => SelectedPage == SettingsPage.Statuses;
+
   /// <summary><c>true</c> while Access tags is shown.</summary>
   public bool IsAccessTagsSelected => SelectedPage == SettingsPage.AccessTags;
 
@@ -78,7 +86,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
   partial void OnCanViewSystemChanged(bool value) => SelectAllowedPage();
 
-  /// <summary><c>true</c> when the caller has <c>metadata.manage</c>: Tags and Document types are enabled (set by the shell).</summary>
+  /// <summary><c>true</c> when the caller has <c>metadata.manage</c>: Tags, Document types and Statuses are enabled (set by the shell).</summary>
   [ObservableProperty]
   public partial bool CanManageMetadata { get; set; }
 
@@ -129,7 +137,7 @@ public sealed partial class SettingsViewModel : ObservableObject
   public bool IsAllowed(SettingsPage page) => page switch
   {
     SettingsPage.SystemStatus or SettingsPage.SearchIndex => CanViewSystem,
-    SettingsPage.Tags or SettingsPage.DocumentTypes => CanManageMetadata,
+    SettingsPage.Tags or SettingsPage.DocumentTypes or SettingsPage.Statuses => CanManageMetadata,
     SettingsPage.AccessTags => CanManageAccessTags,
     _ => false,
   };
@@ -142,6 +150,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     SearchIndex.Clear();
     Tags.Clear();
     DocumentTypes.Clear();
+    Statuses.Clear();
     AccessTags.Clear();
     CanViewSystem = false;
     CanManageMetadata = false;
@@ -170,6 +179,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     SearchIndex.IsShown = shown && IsSearchIndexSelected;
     Tags.IsShown = shown && IsTagsSelected;
     DocumentTypes.IsShown = shown && IsDocumentTypesSelected;
+    Statuses.IsShown = shown && IsStatusesSelected;
     AccessTags.IsShown = shown && IsAccessTagsSelected;
   }
 

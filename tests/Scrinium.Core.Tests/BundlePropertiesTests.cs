@@ -72,6 +72,48 @@ public sealed class BundlePropertiesTests
   }
 
   [Fact]
+  public void ChangeProperties_StatusAssigneeAndDates_SetsThemWithOneVersionAndTheirOldAndNewValues()
+  {
+    Bundle bundle = NewBundle();
+    BundlePropertiesChange change = BundlePropertiesChange.OfStatus(Invoice) with
+    {
+      SetsAssignedTo = true,
+      AssignedToId = TestPrincipals.Carol,
+      SetsDocumentDate = true,
+      DocumentDate = new DateOnly(2026, 11, 2),
+      SetsDueDate = true,
+      DueDate = new DateOnly(2026, 12, 2),
+      SetsExpiresDate = true,
+      ExpiresDate = new DateOnly(2027, 11, 2),
+    };
+
+    IReadOnlyList<PropertyChange> changes = bundle.ChangeProperties(change, ChangedAt, TestPrincipals.Bob);
+
+    Assert.Equal(
+      [
+        new PropertyChange("status", null, Invoice.ToString()),
+        new PropertyChange("assignedTo", null, TestPrincipals.Carol.ToString()),
+        new PropertyChange("documentDate", null, "2026-11-02"),
+        new PropertyChange("dueDate", null, "2026-12-02"),
+        new PropertyChange("expiresDate", null, "2027-11-02"),
+      ],
+      changes);
+    Assert.Equal((2L, (DateTimeOffset?)ChangedAt), (bundle.PropertiesVersion, bundle.StatusChangedAt));
+    Assert.Equal([new PropertyChange("dueDate", "2026-12-02", null)], bundle.ChangeProperties(BundlePropertiesChange.Nothing with { SetsDueDate = true }, ChangedAt, TestPrincipals.Bob));
+    Assert.Null(bundle.DueDate);
+  }
+
+  [Fact]
+  public void ChangeProperties_SameStatusLater_KeepsWhenItChanged()
+  {
+    Bundle bundle = NewBundle();
+    bundle.ChangeProperties(BundlePropertiesChange.OfStatus(Invoice), ChangedAt, TestPrincipals.Bob);
+
+    Assert.Empty(bundle.ChangeProperties(BundlePropertiesChange.OfStatus(Invoice), ChangedAt.AddDays(1), TestPrincipals.Bob));
+    Assert.Equal(ChangedAt, bundle.StatusChangedAt);
+  }
+
+  [Fact]
   public void ChangeProperties_TooLongTitle_ThrowsArgumentExceptionAndChangesNothing()
   {
     Bundle bundle = NewBundle();

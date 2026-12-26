@@ -120,6 +120,132 @@
         </Border>
       </Popup>
 
+      <!-- WORK-1: the status, the assignee and the dates. Rows nothing is set in stay behind "Add…". -->
+      <Grid x:Name="StatusRow" Classes="kv" ColumnDefinitions="118,*" IsVisible="{Binding IsStatusRowShown}">
+        <TextBlock Classes="key" Text="Status" VerticalAlignment="Top" Margin="0,4,0,0" />
+        <WrapPanel Grid.Column="1" ItemSpacing="6" LineSpacing="2">
+          <Button x:Name="StatusPickerButton"
+                  Classes="outline"
+                  Padding="6,2"
+                  Command="{Binding OpenStatusPickerCommand}"
+                  IsEnabled="{Binding CanChange}"
+                  ToolTip.Tip="{Binding StatusPickerTooltip}"
+                  ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="{Binding StatusText, StringFormat='Status: {0}'}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <views:StatusChip x:Name="StatusLabel" Text="{Binding StatusText}" Category="{Binding StatusCategory}" />
+              <mi:MaterialIcon Kind="ChevronDown" Width="13" Height="13" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="ShowStatusInSearchButton"
+                  Classes="ghost"
+                  Padding="3"
+                  Command="{Binding $parent[UserControl].((vm:InspectorViewModel)DataContext).FilterByCommand}"
+                  CommandParameter="{Binding StatusLink}"
+                  IsVisible="{Binding HasStatus}"
+                  ToolTip.Tip="{Binding StatusLink.ToolTip, FallbackValue={x:Null}}"
+                  AutomationProperties.Name="{Binding StatusLink.ToolTip, FallbackValue={x:Null}}">
+            <mi:MaterialIcon Kind="FilterOutline" Width="14" Height="14" />
+          </Button>
+          <TextBlock x:Name="StatusSinceText" Classes="small muted" Text="{Binding StatusSinceText}" VerticalAlignment="Center" IsVisible="{Binding HasStatus}" />
+          <StackPanel x:Name="StatusSavedNotice" Orientation="Horizontal" Spacing="3" IsVisible="{Binding IsStatusSaved}">
+            <TextBlock Classes="small muted" Text="Saved ·" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="StatusUndoButton" Classes="link" Content="Undo" Command="{Binding UndoCommand}" AutomationProperties.Name="Undo the status change" />
+          </StackPanel>
+        </WrapPanel>
+      </Grid>
+      <Popup x:Name="StatusPopup"
+             PlacementTarget="{Binding #StatusPickerButton}"
+             Placement="BottomEdgeAlignedLeft"
+             IsLightDismissEnabled="True"
+             IsOpen="{Binding IsStatusPickerOpen, Mode=TwoWay}">
+        <Border x:Name="StatusPicker" Width="240" Padding="6" Background="{DynamicResource ScCardBackgroundBrush}" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="1" CornerRadius="6">
+          <StackPanel Spacing="4">
+            <TextBox x:Name="StatusFilterBox" Text="{Binding StatusFilterText}" PlaceholderText="Find a status" AutomationProperties.Name="Find a status">
+              <TextBox.KeyBindings>
+                <KeyBinding Gesture="Enter" Command="{Binding CommitStatusCommand}" />
+              </TextBox.KeyBindings>
+            </TextBox>
+            <ScrollViewer MaxHeight="280">
+              <ItemsControl x:Name="StatusChoices" ItemsSource="{Binding StatusChoices}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:StatusChoice">
+                    <Button x:Name="StatusChoice"
+                            Classes="ghost"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"
+                            Command="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).SetStatusCommand}"
+                            CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding AccessibleName}">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <views:StatusChip HorizontalAlignment="Left" Text="{Binding Name}" Category="{Binding Category}" />
+                        <mi:MaterialIcon Grid.Column="1" Kind="Check" Width="13" Height="13" IsVisible="{Binding IsCurrent}" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
+        </Border>
+      </Popup>
+
+      <Grid x:Name="AssigneeRow" Classes="kv" ColumnDefinitions="118,*" IsVisible="{Binding IsAssigneeRowShown}">
+        <TextBlock Classes="key" Text="Assigned to" VerticalAlignment="Top" Margin="0,4,0,0" />
+        <StackPanel Grid.Column="1" Spacing="4">
+          <WrapPanel ItemSpacing="6" LineSpacing="2">
+          <Button x:Name="AssigneePickerButton"
+                  Classes="outline"
+                  Padding="8,2"
+                  Command="{Binding OpenAssigneePickerCommand}"
+                  IsEnabled="{Binding CanChange}"
+                  ToolTip.Tip="{Binding AssigneePickerTooltip}"
+                  ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="{Binding AssigneeText, StringFormat='Assigned to: {0}'}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <mi:MaterialIcon Kind="AccountGroupOutline" Width="13" Height="13" IsVisible="{Binding IsAssigneeGroup}" />
+              <TextBlock x:Name="AssigneeText" Text="{Binding AssigneeText}" FontSize="12.5" MaxWidth="160" TextTrimming="CharacterEllipsis" />
+              <mi:MaterialIcon Kind="ChevronDown" Width="13" Height="13" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="ShowAssigneeInSearchButton"
+                  Classes="ghost"
+                  Padding="3"
+                  Command="{Binding $parent[UserControl].((vm:InspectorViewModel)DataContext).FilterByCommand}"
+                  CommandParameter="{Binding AssigneeLink}"
+                  IsVisible="{Binding HasAssignee}"
+                  ToolTip.Tip="{Binding AssigneeLink.ToolTip, FallbackValue={x:Null}}"
+                  AutomationProperties.Name="{Binding AssigneeLink.ToolTip, FallbackValue={x:Null}}">
+            <mi:MaterialIcon Kind="FilterOutline" Width="14" Height="14" />
+          </Button>
+          <StackPanel x:Name="AssigneeSavedNotice" Orientation="Horizontal" Spacing="3" IsVisible="{Binding IsAssigneeSaved}">
+            <TextBlock Classes="small muted" Text="Saved ·" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="AssigneeUndoButton" Classes="link" Content="Undo" Command="{Binding UndoCommand}" AutomationProperties.Name="Undo the assignee change" />
+          </StackPanel>
+          </WrapPanel>
+          <Border x:Name="AssigneeWarningPanel"
+                  Background="{DynamicResource ScWarningSoftBrush}"
+                  CornerRadius="4"
+                  Padding="8,6"
+                  IsVisible="{Binding HasAssigneeWarning}">
+            <StackPanel Spacing="4">
+              <TextBlock x:Name="AssigneeWarningText" Classes="small" Foreground="{DynamicResource ScWarningBrush}" Text="{Binding AssigneeWarning}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+              <Button x:Name="GiveAccessButton" Classes="link" Content="Give Write access" Command="{Binding GiveAccessCommand}" IsVisible="{Binding CanGiveAccess}" />
+              <TextBlock x:Name="AskManagerText" Classes="small muted" Text="{x:Static vm:DocumentPropertiesViewModel.AskManagerText}" TextWrapping="Wrap" IsVisible="{Binding MustAskForAccess}" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Grid>
+      <Popup x:Name="AssigneePopup"
+             PlacementTarget="{Binding #AssigneePickerButton}"
+             Placement="BottomEdgeAlignedLeft"
+             IsLightDismissEnabled="True"
+             IsOpen="{Binding IsAssigneePickerOpen, Mode=TwoWay}">
+        <Border Width="260" Padding="6" Background="{DynamicResource ScCardBackgroundBrush}" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="1" CornerRadius="6">
+          <views:AssigneePickerPanel x:Name="AssigneePickerPanel" DataContext="{Binding AssigneePicker}" />
+        </Border>
+      </Popup>
+
       <Grid Classes="kv" ColumnDefinitions="118,*">
         <TextBlock Classes="key" Text="Tags" VerticalAlignment="Top" Margin="0,3,0,0" />
         <WrapPanel x:Name="InspectorTagsRow" Grid.Column="1" ItemSpacing="4" LineSpacing="4">
@@ -200,6 +326,88 @@
              IsOpen="{Binding IsTagPickerOpen, Mode=TwoWay}">
         <Border Width="240" Padding="6" Background="{DynamicResource ScCardBackgroundBrush}" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="1" CornerRadius="6">
           <views:TagPickerPanel x:Name="AddTagPicker" DataContext="{Binding TagPicker}" />
+        </Border>
+      </Popup>
+
+      <ItemsControl x:Name="DayRows" ItemsSource="{Binding Days}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:DocumentDayItem">
+            <Grid Classes="kv" ColumnDefinitions="118,*" IsVisible="{Binding IsShown}">
+              <TextBlock Classes="key" Text="{Binding Label}" VerticalAlignment="Top" Margin="0,7,0,0" />
+              <WrapPanel Grid.Column="1" ItemSpacing="4" LineSpacing="2">
+                <!-- Someone who can only read sees the day as text, not a picker they can't use. -->
+                <TextBlock x:Name="DayText"
+                           FontSize="12.5"
+                           Margin="0,6"
+                           Text="{Binding ValueText}"
+                           IsVisible="{Binding !$parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).CanEdit}" />
+                <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).CanEdit}">
+                  <CalendarDatePicker x:Name="DayPicker"
+                                      Width="150"
+                                      SelectedDate="{Binding Value}"
+                                      IsEnabled="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).CanChange}"
+                                      SelectedDateFormat="Custom"
+                                      CustomDateFormatString="d MMM yyyy"
+                                      PlaceholderText="No date"
+                                      Loaded="OnDayPickerLoaded"
+                                      AutomationProperties.Name="{Binding Label}" />
+                  <Button x:Name="DayClearButton"
+                          Classes="ghost"
+                          Padding="4"
+                          VerticalAlignment="Center"
+                          Command="{Binding ClearCommand}"
+                          IsVisible="{Binding HasValue}"
+                          IsEnabled="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).CanChange}"
+                          ToolTip.Tip="{Binding ClearName}"
+                          AutomationProperties.Name="{Binding ClearName}">
+                    <mi:MaterialIcon Kind="Close" Width="12" Height="12" />
+                  </Button>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="3" IsVisible="{Binding IsSaved}">
+                  <TextBlock Classes="small muted" Text="Saved ·" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                  <Button x:Name="DayUndoButton"
+                          Classes="link"
+                          Content="Undo"
+                          Command="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).UndoCommand}"
+                          AutomationProperties.Name="{Binding UndoName}" />
+                </StackPanel>
+              </WrapPanel>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Button x:Name="AddRowButton"
+              Classes="link"
+              HorizontalAlignment="Left"
+              Content="Add…"
+              Click="OnAddRowClick"
+              IsVisible="{Binding CanAddRow}"
+              ToolTip.Tip="Assign the document or give it a date"
+              AutomationProperties.Name="Add an assignee or a date" />
+      <Popup x:Name="AddRowPopup" PlacementTarget="{Binding #AddRowButton}" Placement="BottomEdgeAlignedLeft" IsLightDismissEnabled="True">
+        <Border x:Name="AddRowList" Width="180" Padding="6" Background="{DynamicResource ScCardBackgroundBrush}" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="1" CornerRadius="6">
+          <StackPanel>
+            <Button x:Name="AddAssigneeButton"
+                    Classes="ghost"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Left"
+                    Content="Assigned to"
+                    Click="OnAddAssigneeClick"
+                    IsVisible="{Binding CanAddAssignee}" />
+            <ItemsControl x:Name="AddDayButtons" ItemsSource="{Binding Days}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:DocumentDayItem">
+                  <Button x:Name="AddDayButton"
+                          Classes="ghost"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Left"
+                          Content="{Binding Label}"
+                          Click="OnAddDayClick"
+                          IsVisible="{Binding !IsShown}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
         </Border>
       </Popup>
     </StackPanel>

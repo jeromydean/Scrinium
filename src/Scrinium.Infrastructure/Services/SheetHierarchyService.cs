@@ -4,6 +4,7 @@ using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
 using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
+using Scrinium.Core.Metadata;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
 using Scrinium.Core.Security;
@@ -25,6 +26,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
   private readonly IAclRepository _aclRepository;
   private readonly IOutboxRepository _outboxRepository;
   private readonly IIngestionJobRepository _jobRepository;
+  private readonly IStatusRepository _statusRepository;
   private readonly IDocumentNumberAllocator _documentNumberAllocator;
   private readonly IIdGenerator _idGenerator;
   private readonly IRequestOrigin _origin;
@@ -39,6 +41,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
     IAclRepository aclRepository,
     IOutboxRepository outboxRepository,
     IIngestionJobRepository jobRepository,
+    IStatusRepository statusRepository,
     IDocumentNumberAllocator documentNumberAllocator,
     IIdGenerator idGenerator,
     IRequestOrigin origin,
@@ -50,6 +53,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
     ArgumentNullException.ThrowIfNull(aclRepository);
     ArgumentNullException.ThrowIfNull(outboxRepository);
     ArgumentNullException.ThrowIfNull(jobRepository);
+    ArgumentNullException.ThrowIfNull(statusRepository);
     ArgumentNullException.ThrowIfNull(documentNumberAllocator);
     ArgumentNullException.ThrowIfNull(idGenerator);
     ArgumentNullException.ThrowIfNull(origin);
@@ -61,6 +65,7 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
     _aclRepository = aclRepository;
     _outboxRepository = outboxRepository;
     _jobRepository = jobRepository;
+    _statusRepository = statusRepository;
     _documentNumberAllocator = documentNumberAllocator;
     _idGenerator = idGenerator;
     _origin = origin;
@@ -95,7 +100,8 @@ public sealed class SheetHierarchyService : ISheetHierarchyService
 
       // The new document keeps the old one's type and tags (POC-5), not its title: it is another document.
       // Each tag row keeps who added it and when.
-      newBundle.SetDocumentType(oldBundle.DocumentTypeId);
+      // It starts at the type's first status, with nobody assigned and no dates (WORK-1).
+      newBundle.SetDocumentType(oldBundle.DocumentTypeId, StatusRules.AfterTypeChange(null, await _statusRepository.ListForTypeAsync(oldBundle.DocumentTypeId, ct)));
       List<BundleTag> tags = await _dbContext.BundleTags.AsNoTracking().Where(t => t.BundleId == oldBundleId).ToListAsync(ct);
       newBundle.SetTags(tags.Select(t => t.TagId));
       await _dbContext.BundleTags.AddRangeAsync(tags.Select(t => BundleTag.Create(newBundle.Id, t.TagId, t.AddedAt, t.AddedBy)), ct);

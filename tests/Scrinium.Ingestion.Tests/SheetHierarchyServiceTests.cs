@@ -38,7 +38,7 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     _aclRepository = new AclRepository(Db, _ids);
     _bundleRepository = new BundleRepository(Db);
     _sheetRepository = new SheetRepository(Db);
-    _service = new SheetHierarchyService(Db, _bundleRepository, _sheetRepository, _aclRepository, new OutboxRepository(Db, _ids, _time), new IngestionJobRepository(Db, _time), _numbers, _ids, TestActors.PersonOrigin, _time);
+    _service = new SheetHierarchyService(Db, _bundleRepository, _sheetRepository, _aclRepository, new OutboxRepository(Db, _ids, _time), new IngestionJobRepository(Db, _time), new StatusRepository(Db, _ids, TestActors.PersonOrigin, _time), _numbers, _ids, TestActors.PersonOrigin, _time);
     _sourceFile = SourceFile.CreateOriginal(Identity.FromGuid(Guid.NewGuid()), "blob", "a.pdf", ContentTypes.Pdf, 10, new string('a', SourceFile.ContentHashLength), 10);
     Db.SourceFiles.Add(_sourceFile);
     Db.SaveChanges();
@@ -58,6 +58,35 @@ public sealed class SheetHierarchyServiceTests : IDisposable
     Assert.Equal((newBundleId, SheetPositions.First), (promoted.BundleId, promoted.Position));
     Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetEntriesAsync(newBundleId, TestContext.Current.CancellationToken)).Select(a => a.PrincipalToken).Order());
     Assert.Equal(["role_admin", "user_alice"], (await _aclRepository.GetEntriesAsync(bundle.Id, TestContext.Current.CancellationToken)).Select(a => a.PrincipalToken).Order());
+  }
+
+  // WORK-1: the new document is a new piece of work: the type's first status, nobody's, and without dates.
+  [Fact]
+  public async Task PromoteAsync_TypeWithStatuses_NewBundleStartsAtTheFirstStatusWithoutAssigneeOrDates()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    (Bundle bundle, List<Sheet> sheets) = await AddBundleAsync(2, "user_alice");
+    Status received = Status.Create(_ids.NewId(), "Received", StatusCategory.New, null, UploadedAt, Uploader);
+    Status paid = Status.Create(_ids.NewId(), "Paid", StatusCategory.Done, null, UploadedAt, Uploader);
+    DocumentType invoice = DocumentType.Create(_ids.NewId(), "Invoice", null, UploadedAt, Uploader);
+    Db.Statuses.AddRange(received, paid);
+    Db.DocumentTypes.Add(invoice);
+    Db.Principals.Add(Principal.Create(Uploader, PrincipalKind.User, "https://idp.example.test", "bob", "Bob Example", null, UploadedAt));
+    Db.DocumentTypeStatuses.AddRange(DocumentTypeStatus.Create(invoice.Id, received.Id, 0), DocumentTypeStatus.Create(invoice.Id, paid.Id, 1));
+    await Db.SaveChangesAsync(ct);
+    await Db.Bundles.Where(b => b.Id == bundle.Id).ExecuteUpdateAsync(
+      s => s.SetProperty(b => b.DocumentTypeId, invoice.Id).SetProperty(b => b.StatusId, paid.Id).SetProperty(b => b.AssignedToId, Uploader).SetProperty(b => b.DueDate, new DateOnly(2026, 12, 31)),
+      ct);
+    Db.ChangeTracker.Clear();
+
+    Identity promotedId = await _service.PromoteAsync(sheets[0].Id, AliceTokens, ct);
+
+    Db.ChangeTracker.Clear();
+    Bundle promoted = await Db.Bundles.SingleAsync(b => b.Id == promotedId, ct);
+    Assert.Equal((invoice.Id, received.Id), (promoted.DocumentTypeId, promoted.StatusId));
+    Assert.Null(promoted.AssignedToId);
+    Assert.Null(promoted.DueDate);
+    Assert.Equal(paid.Id, (await Db.Bundles.SingleAsync(b => b.Id == bundle.Id, ct)).StatusId);
   }
 
   [Fact]

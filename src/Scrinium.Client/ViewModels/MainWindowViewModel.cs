@@ -89,6 +89,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Documents.TagFilterRequested += OnDocumentTagFilterRequested;
     Documents.FilterRequested += OnDocumentFilterRequested;
     Documents.TagCreated += (_, _) => _ = Search.Lists.LoadAsync();
+    Documents.PropertiesSaved += (_, saved) => Search.ShowSaved(saved);
     Documents.DocumentHandedOn += (_, title) => StatusNote = HandedOnNote(title);
     Search.Preview.DocumentHandedOn += (_, title) => StatusNote = HandedOnNote(title);
     Processing.OpenRequested += OnProcessingOpenRequested;
@@ -672,6 +673,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
       // Not awaited either: the filter panel's types and tags appear when the lists arrive (POC-5). Never faults.
       _ = Search.Lists.LoadAsync();
+      Search.RefreshUsedFilters();
     }
     else
     {
@@ -680,6 +682,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
       Processing.Clear();
       Settings.Clear();
       Search.Lists.Clear();
+      Search.ForgetUsedFilters();
       Search.DismissFilters();
       Profile = null;
       Account.Clear();

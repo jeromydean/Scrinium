@@ -41,4 +41,20 @@ public sealed record BundleDetailsResponse(
   string? PropertiesChangedBy = null,
   bool CanEdit = false,
   Guid? CreatedById = null,
-  string? CreatedByName = null);
+  string? CreatedByName = null)
+{
+  /// <summary>The status (WORK-1), or <c>null</c>.</summary>
+  public BundleStatusResponse? Status { get; init; }
+
+  /// <summary>The user or group it is assigned to (WORK-1), or <c>null</c>.</summary>
+  public BundleAssigneeResponse? AssignedTo { get; init; }
+
+  /// <summary>The day the document is dated (WORK-1), or <c>null</c>.</summary>
+  public DateOnly? DocumentDate { get; init; }
+
+  /// <summary>The day someone must act by (WORK-1), or <c>null</c>.</summary>
+  public DateOnly? DueDate { get; init; }
+
+  /// <summary>The last day the document is valid (WORK-1), or <c>null</c>.</summary>
+  public DateOnly? ExpiresDate { get; init; }
+}

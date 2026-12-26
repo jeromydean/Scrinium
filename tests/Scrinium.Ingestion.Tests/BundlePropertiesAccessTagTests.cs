@@ -40,6 +40,8 @@ public sealed class BundlePropertiesAccessTagTests : IDisposable
       _accessTags,
       _acls,
       new DocumentTypeRepository(Db, _ids, TestActors.PersonOrigin, _time),
+      new StatusRepository(Db, _ids, TestActors.PersonOrigin, _time),
+      new PrincipalRepository(Db, _ids, _time),
       new OutboxRepository(Db, _ids, _time),
       _ids,
       TestActors.PersonOrigin,

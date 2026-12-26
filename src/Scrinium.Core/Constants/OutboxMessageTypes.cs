@@ -73,7 +73,14 @@ public static class OutboxMessageTypes
   public const string DocumentTypeDefinitionChanged = "DocumentTypeDefinitionChanged";
 
   /// <summary>
-  /// A person changed a bundle's title or document type (POC-5). Kept for the log (AUDIT-1 adds a reader); the index
+  /// A Records manager created, changed, archived, restored or deleted a status (WORK-1). Kept for the log; renaming one or
+  /// moving it to another category re-indexes nothing, since the index holds status ids. The payload is
+  /// <see cref="Outbox.OutboxPayload.For{T}"/> with a <see cref="Metadata.ListDefinitionChange"/>.
+  /// </summary>
+  public const string StatusDefinitionChanged = "StatusDefinitionChanged";
+
+  /// <summary>
+  /// A person changed a bundle's title, document type, status, assignee or dates (POC-5, WORK-1). Kept for the log (AUDIT-1 adds a reader); the index
   /// follows the <see cref="BundleIndexed"/> sent with it. The payload is <see cref="Outbox.OutboxPayload.For{T}"/> with a
   /// <see cref="Metadata.BundlePropertiesChanged"/>.
   /// </summary>

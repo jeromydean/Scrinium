@@ -50,7 +50,7 @@ public class SearchSortMappingTests
   {
     Assert.Equal(Enum.GetValues<SearchSortField>(), SearchSortFieldOption.All.Select(o => o.Field));
     Assert.Equal(
-      [SearchSortField.Uploaded, SearchSortField.Pages],
+      [SearchSortField.Uploaded, SearchSortField.Pages, SearchSortField.DocumentDate],
       SearchSortFieldOption.All.Where(o => o.DefaultDescending).Select(o => o.Field));
     Assert.Equal("Relevance", SearchSortFieldOption.All[0].ToString());
   }

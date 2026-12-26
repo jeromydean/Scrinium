@@ -11,8 +11,9 @@ namespace Scrinium.DocumentGenerator.Samples;
 /// number order, a few at a time; a group's later documents append to the bundle its first one made. Uploading pauses
 /// while too many jobs are still processing, progress is recorded after each accepted upload so a later run resumes,
 /// and at the end the run checks that the search index holds every bundle. New bundles get types and tags
-/// (<see cref="SampleLabels"/>). The upload dates of finished uploads are then spread over the last months in the dev
-/// database (<see cref="SampleUploadDate"/>), and the search index is rebuilt once to learn them (UI-23a).
+/// (<see cref="SampleLabels"/>), then a status, an assignee and dates (<see cref="SampleWork"/>). The upload dates of
+/// finished uploads are then spread over the last months in the dev database (<see cref="SampleUploadDate"/>), and the
+/// search index is rebuilt once to learn them (UI-23a).
 /// </summary>
 public sealed class SampleSeeder
 {
@@ -52,6 +53,7 @@ public sealed class SampleSeeder
   private const string UploadPath = "api/documents/upload";
   private const string UploadStatusPath = "api/documents/uploads/";
   private const string BundlesPath = "api/bundles/";
+  private const string PropertiesPath = "api/bundles/properties";
   private const int ReportEvery = 100;
 
   private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -184,7 +186,7 @@ public sealed class SampleSeeder
     }
   }
 
-  private async Task<UploadResult> UploadAsync(SampleDocument document, Guid? bundleId, Guid? typeId, IReadOnlyList<Guid> tagIds, DateTimeOffset? uploadedAt, CancellationToken cancellationToken)
+  private async Task<UploadResult> UploadAsync(SampleDocument document, Guid? bundleId, Guid? typeId, IReadOnlyList<Guid> tagIds, IReadOnlyDictionary<string, object>? work, DateTimeOffset? uploadedAt, CancellationToken cancellationToken)
   {
     byte[] bytes = await BytesAsync(document, cancellationToken);
     string reason = "no answer";
@@ -221,7 +223,8 @@ public sealed class SampleSeeder
               {
                 UploadAccepted accepted = await response.Content.ReadFromJsonAsync<UploadAccepted>(Json, cancellationToken)
                   ?? throw new InvalidOperationException("The upload response was empty.");
-                return new UploadResult(document, accepted.JobId, accepted.BundleId, uploadedAt, null);
+                string? error = work is null ? null : await SetWorkAsync(document.Uploader, accepted.BundleId, work, cancellationToken);
+                return new UploadResult(document, accepted.JobId, accepted.BundleId, uploadedAt, error);
               }
 
               string body = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -246,6 +249,28 @@ public sealed class SampleSeeder
     }
 
     return new UploadResult(document, Guid.Empty, Guid.Empty, uploadedAt, reason);
+  }
+
+  // Sets the new bundle's status, assignee and dates as its uploader; returns why it failed, or null.
+  private async Task<string?> SetWorkAsync(SampleUploader uploader, Guid bundleId, IReadOnlyDictionary<string, object> work, CancellationToken cancellationToken)
+  {
+    Dictionary<string, object> body = new(work) { ["bundleIds"] = new[] { bundleId } };
+    for (int attempt = 1; ; attempt++)
+    {
+      try
+      {
+        PropertiesAnswer answer = await _admin.SendAsync<PropertiesAnswer>(uploader, HttpMethod.Post, PropertiesPath, body, cancellationToken);
+        return answer.Results.FirstOrDefault(r => r.Reason is not null)?.Reason;
+      }
+      catch (HttpRequestException exception) when (attempt < UploadAttempts && exception.StatusCode is null or >= HttpStatusCode.InternalServerError)
+      {
+        await Task.Delay(TimeSpan.FromSeconds(2 * attempt), _time, cancellationToken);
+      }
+      catch (HttpRequestException exception)
+      {
+        return exception.Message;
+      }
+    }
   }
 
   private static async Task<byte[]> BytesAsync(SampleDocument document, CancellationToken cancellationToken)
@@ -319,6 +344,10 @@ public sealed class SampleSeeder
 
   private sealed record SearchTotal(long Total);
 
+  private sealed record PropertiesAnswer(IReadOnlyList<PropertiesOutcome> Results);
+
+  private sealed record PropertiesOutcome(string Outcome, string? Reason);
+
   private sealed record UploadResult(SampleDocument Document, Guid JobId, Guid BundleId, DateTimeOffset? UploadedAt, string? Error);
 
   // Earlier: accepted by a run that was stopped before its date was written; it isn't counted again.
@@ -345,6 +374,7 @@ public sealed class SampleSeeder
     private readonly Dictionary<int, UploadResult> _acceptedAhead = [];
     private readonly List<string> _failures = [];
     private readonly DateTimeOffset _started;
+    private readonly DateOnly _today;
     private SeedProgress? _progress;
     private int _contiguous;
     private int _bundles;
@@ -391,6 +421,7 @@ public sealed class SampleSeeder
 
       _highestStarted = _contiguous;
       _started = seeder._time.GetUtcNow();
+      _today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(_started, seeder._time.LocalTimeZone).DateTime);
       _lastActivity = _started;
       _lastReport = _started;
     }
@@ -435,6 +466,7 @@ public sealed class SampleSeeder
             bundle,
             labels is null ? null : _lists?.TypeIdOf(labels),
             labels is null ? [] : _lists?.TagIdsOf(labels) ?? [],
+            labels is null ? null : WorkOf(waiting, labels),
             DateOf(waiting),
             cancellationToken));
           waiting = null;
@@ -577,6 +609,34 @@ public sealed class SampleSeeder
       {
         await ReportAsync();
       }
+    }
+
+    // The status, assignee and dates as the API's fields; every document has at least its date.
+    private Dictionary<string, object> WorkOf(SampleDocument document, SampleLabelSet labels)
+    {
+      SampleWorkSet work = SampleWork.For(_options.Seed, document, labels, _today);
+      Dictionary<string, object> fields = new(StringComparer.Ordinal) { ["documentDate"] = work.DocumentDate };
+      if (_lists?.StatusIdOf(labels, work) is { } statusId)
+      {
+        fields["statusId"] = statusId;
+      }
+
+      if (_lists?.AssigneeIdOf(work) is { } assigneeId)
+      {
+        fields["assignedToId"] = assigneeId;
+      }
+
+      if (work.DueDate is { } due)
+      {
+        fields["dueDate"] = due;
+      }
+
+      if (work.ExpiresDate is { } expires)
+      {
+        fields["expiresDate"] = expires;
+      }
+
+      return fields;
     }
 
     // The spread upload time, or null to keep the real one. A group's documents are asked for in order.

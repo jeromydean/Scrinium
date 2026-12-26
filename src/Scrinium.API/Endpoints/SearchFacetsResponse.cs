@@ -22,4 +22,23 @@ public sealed record SearchFacetsResponse(
   UploadHistogramResponse Uploaded,
   long TookMs,
   IReadOnlyList<FacetFileTypeGroupResponse> FileTypeGroups,
-  IReadOnlyList<FacetAuthorResponse> Authors);
+  IReadOnlyList<FacetAuthorResponse> Authors)
+{
+  /// <summary>Every status with matches, and "No status" (<c>id</c> null) last (WORK-1).</summary>
+  public IReadOnlyList<FacetStatusResponse> Statuses { get; init; } = [];
+
+  /// <summary>The four status categories, each counting its statuses together (WORK-1).</summary>
+  public IReadOnlyList<FacetStatusCategoryResponse> StatusCategories { get; init; } = [];
+
+  /// <summary>The most frequent assignees, the selected ones, the caller, their groups with documents, and "Unassigned" (WORK-1).</summary>
+  public IReadOnlyList<FacetAssigneeResponse> AssignedTo { get; init; } = [];
+
+  /// <summary>The named document date choices (WORK-1).</summary>
+  public IReadOnlyList<FacetChoiceResponse> DocumentDate { get; init; } = [];
+
+  /// <summary>The named due date choices (WORK-1).</summary>
+  public IReadOnlyList<FacetChoiceResponse> Due { get; init; } = [];
+
+  /// <summary>The named expiry date choices (WORK-1).</summary>
+  public IReadOnlyList<FacetChoiceResponse> Expires { get; init; } = [];
+}

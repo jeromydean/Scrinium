@@ -13,6 +13,12 @@ namespace Scrinium.Client.Api;
 /// <param name="TookMs">How long the index took, in milliseconds.</param>
 /// <param name="FileTypeGroups">Every file type group with matches (UI-46), each document counted once per group.</param>
 /// <param name="Authors">The most frequent authors, then the selected ones beyond them (UI-46).</param>
+/// <param name="Statuses">Every status with matches, and "No status" (<c>Id</c> null) (WORK-1).</param>
+/// <param name="StatusCategories">The four status categories (WORK-1).</param>
+/// <param name="AssignedTo">The most frequent assignees, the caller, their groups, the selected ones and "Unassigned" (WORK-1).</param>
+/// <param name="DocumentDate">The document date's named choices (WORK-1).</param>
+/// <param name="Due">The due date's named choices (WORK-1).</param>
+/// <param name="Expires">The expiry date's named choices (WORK-1).</param>
 public sealed record SearchFacets(
   IReadOnlyList<FacetDocumentType> DocumentTypes,
   IReadOnlyList<FacetFileType> FileTypes,
@@ -22,4 +28,10 @@ public sealed record SearchFacets(
   FacetHistogram Uploaded,
   long TookMs,
   IReadOnlyList<FacetFileTypeGroup>? FileTypeGroups = null,
-  IReadOnlyList<FacetAuthor>? Authors = null);
+  IReadOnlyList<FacetAuthor>? Authors = null,
+  IReadOnlyList<FacetStatus>? Statuses = null,
+  IReadOnlyList<FacetStatusCategory>? StatusCategories = null,
+  IReadOnlyList<FacetAssignee>? AssignedTo = null,
+  IReadOnlyList<FacetDayChoice>? DocumentDate = null,
+  IReadOnlyList<FacetDayChoice>? Due = null,
+  IReadOnlyList<FacetDayChoice>? Expires = null);

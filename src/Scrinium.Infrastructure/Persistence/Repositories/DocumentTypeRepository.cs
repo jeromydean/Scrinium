@@ -33,7 +33,9 @@ public sealed class DocumentTypeRepository : ListDefinitionRepository<DocumentTy
     }
 
     List<Identity> wanted = ids.Distinct().ToList();
-    return await DbContext.DocumentTypes.AsNoTracking().Where(t => wanted.Contains(t.Id)).ToListAsync(ct);
+    List<DocumentType> types = await DbContext.DocumentTypes.AsNoTracking().Where(t => wanted.Contains(t.Id)).ToListAsync(ct);
+    await LoadDetailsAsync(types, ct);
+    return types;
   }
 
   /// <inheritdoc />
@@ -64,7 +66,45 @@ public sealed class DocumentTypeRepository : ListDefinitionRepository<DocumentTy
   }
 
   /// <inheritdoc />
-  protected override object Snapshot(DocumentType entry) => new DocumentTypeValues(entry.Name, entry.Description, entry.IsArchived);
+  protected override object Snapshot(DocumentType entry) => new DocumentTypeValues(entry.Name, entry.Description, entry.IsArchived, entry.StatusIds.Select(s => s.Value).ToList());
+
+  /// <inheritdoc />
+  protected override async Task LoadDetailsAsync(IReadOnlyCollection<DocumentType> entries, CancellationToken ct)
+  {
+    ArgumentNullException.ThrowIfNull(entries);
+    if (entries.Count == 0)
+    {
+      return;
+    }
+
+    List<Identity> ids = entries.Select(e => e.Id).ToList();
+    ILookup<Identity, DocumentTypeStatus> rows = (await DbContext.DocumentTypeStatuses.AsNoTracking().Where(s => ids.Contains(s.DocumentTypeId)).ToListAsync(ct))
+      .ToLookup(s => s.DocumentTypeId);
+    foreach (DocumentType entry in entries)
+    {
+      entry.SetStatuses(rows[entry.Id].OrderBy(s => s.Position).Select(s => s.StatusId));
+    }
+  }
+
+  /// <inheritdoc />
+  protected override async Task StageDetailsAsync(DocumentType entry, CancellationToken ct)
+  {
+    ArgumentNullException.ThrowIfNull(entry);
+    Dictionary<Identity, DocumentTypeStatus> rows = await DbContext.DocumentTypeStatuses.Where(s => s.DocumentTypeId == entry.Id).ToDictionaryAsync(s => s.StatusId, ct);
+    DbContext.DocumentTypeStatuses.RemoveRange(rows.Values.Where(r => !entry.StatusIds.Contains(r.StatusId)));
+    for (int position = 0; position < entry.StatusIds.Count; position++)
+    {
+      Identity statusId = entry.StatusIds[position];
+      if (rows.TryGetValue(statusId, out DocumentTypeStatus? row))
+      {
+        row.MoveTo(position);
+      }
+      else
+      {
+        await DbContext.DocumentTypeStatuses.AddAsync(DocumentTypeStatus.Create(entry.Id, statusId, position), ct);
+      }
+    }
+  }
 
   /// <inheritdoc />
   protected override Task<bool> NameTakenAsync(string nameKey, Identity id, CancellationToken ct) =>

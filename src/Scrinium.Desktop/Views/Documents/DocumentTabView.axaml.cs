@@ -24,7 +24,7 @@ namespace Scrinium.Desktop.Views.Documents;
 /// and what the page viewer reported, and keeps the current thumbnail in view. In a narrow pane (side
 /// by side, UI-19) it switches the toolbar to its compact form and opens and closes its find row. It keeps Pages and
 /// Details in the layout while they are pinned and otherwise in popups over the page (UI-38). T and Y open Details with its
-/// tag or type picker, and the app's own keys pressed in the web page are passed to the window (UI-31).
+/// tag, type, status or assignee picker, and the app's own keys pressed in the web page are passed to the window (UI-31).
 /// </summary>
 public sealed partial class DocumentTabView : UserControl
 {
@@ -535,7 +535,7 @@ public sealed partial class DocumentTabView : UserControl
     ViewerPanel.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Source = ViewerPanel, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers });
   }
 
-  // T and Y (UI-31): Details at its Details tab, then the picker, whose button must be laid out before the picker opens at it.
+  // T, Y and S (UI-31, WORK-1): Details at its Details tab, then the picker, whose button must be laid out before the picker opens at it.
   private void OpenDetailsPicker(ICommand open)
   {
     if (_document is not { } document)
@@ -559,13 +559,15 @@ public sealed partial class DocumentTabView : UserControl
   // A picker opened from Details: Escape only closes the picker.
   private bool CloseDetailsPicker()
   {
-    if (_document is not { DetailsPanel.IsOpen: true, Inspector.Properties: { } properties } || !(properties.IsTypePickerOpen || properties.IsTagPickerOpen))
+    if (_document is not { DetailsPanel.IsOpen: true, Inspector.Properties: { } properties } || !(properties.IsTypePickerOpen || properties.IsTagPickerOpen || properties.IsStatusPickerOpen || properties.IsAssigneePickerOpen))
     {
       return false;
     }
 
     properties.IsTypePickerOpen = false;
     properties.IsTagPickerOpen = false;
+    properties.IsStatusPickerOpen = false;
+    properties.IsAssigneePickerOpen = false;
     if (_document.DetailsPanel.IsFlyout)
     {
       Inspector.Focus();
@@ -642,6 +644,9 @@ public sealed partial class DocumentTabView : UserControl
         return true;
       case ViewerKeyAction.SetType:
         OpenDetailsPicker(_document.Inspector.Properties.OpenTypePickerCommand);
+        return true;
+      case ViewerKeyAction.SetStatus:
+        OpenDetailsPicker(_document.Inspector.Properties.OpenStatusPickerCommand);
         return true;
     }
 

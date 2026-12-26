@@ -72,6 +72,7 @@ public sealed class IngestionHarness : IDisposable
       new TagRepository(Db, Ids, TestActors.PersonOrigin, Time),
       new AccessTagRepository(Db, Ids, TestActors.PersonOrigin, Time),
       new DocumentTypeRepository(Db, Ids, TestActors.PersonOrigin, Time),
+      new StatusRepository(Db, Ids, TestActors.PersonOrigin, Time),
       Ids,
       TestActors.PersonOrigin,
       Time,

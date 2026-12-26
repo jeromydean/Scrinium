@@ -71,7 +71,7 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => !viewModel.Search.IsSearching);
 
       Assert.True(Find<ToggleButton>(window, "UploadedLast30DaysChip").IsChecked);
-      Assert.Equal("Date: last 30 days", QuickText(window, "QuickDateFilter"));
+      Assert.Equal("Uploaded: 30 days", QuickText(window, "QuickDateFilter"));
       apiClient.Verify(
         c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.UploadedFrom == today.AddDays(-29) && f.UploadedTo == null), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()),
         Times.Once);

@@ -17,4 +17,7 @@ public enum SettingsPage
 
   /// <summary>Access tags (POC-5b).</summary>
   AccessTags,
+
+  /// <summary>Statuses (WORK-1).</summary>
+  Statuses,
 }

@@ -16,6 +16,8 @@ public static class SearchSortMapping
     SearchSortField.Author => descending ? SearchSort.AuthorDescending : SearchSort.AuthorAscending,
     SearchSortField.Pages => descending ? SearchSort.PagesDescending : SearchSort.PagesAscending,
     SearchSortField.FileType => descending ? SearchSort.FileTypeDescending : SearchSort.FileTypeAscending,
+    SearchSortField.Due => descending ? SearchSort.DueDescending : SearchSort.DueAscending,
+    SearchSortField.DocumentDate => descending ? SearchSort.DocumentDateDescending : SearchSort.DocumentDateAscending,
     _ => throw new ArgumentOutOfRangeException(nameof(field), field, "Unknown sort field."),
   };
 
@@ -27,7 +29,8 @@ public static class SearchSortMapping
   public static string DirectionText(SearchSortField field, bool descending) => field switch
   {
     SearchSortField.Relevance => string.Empty,
-    SearchSortField.Uploaded => descending ? "newest first" : "oldest first",
+    SearchSortField.Due => descending ? "latest first" : "earliest first",
+    SearchSortField.DocumentDate or SearchSortField.Uploaded => descending ? "newest first" : "oldest first",
     SearchSortField.DocumentNumber => descending ? "high first" : "low first",
     SearchSortField.Pages => descending ? "most first" : "fewest first",
     SearchSortField.Title or SearchSortField.Author or SearchSortField.FileType => descending ? "Z to A" : "A to Z",

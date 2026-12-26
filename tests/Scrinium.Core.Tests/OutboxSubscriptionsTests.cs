@@ -13,6 +13,7 @@ public sealed class OutboxSubscriptionsTests
   [InlineData(OutboxMessageTypes.OutboxDeliveriesRetried)]
   [InlineData(OutboxMessageTypes.TagDefinitionChanged)]
   [InlineData(OutboxMessageTypes.DocumentTypeDefinitionChanged)]
+  [InlineData(OutboxMessageTypes.StatusDefinitionChanged)]
   [InlineData(OutboxMessageTypes.BundlePropertiesChanged)]
   [InlineData(OutboxMessageTypes.BundleTagged)]
   [InlineData(OutboxMessageTypes.BundleUntagged)]

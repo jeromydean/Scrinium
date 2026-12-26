@@ -36,8 +36,9 @@ public sealed partial class BulkEditViewModel : ObservableObject
   /// <param name="apiClient">The API client.</param>
   /// <param name="lists">The tag and type lists.</param>
   /// <param name="selection">Returns the selected rows.</param>
+  /// <param name="timeProvider">The clock of the assignee picker; <c>null</c> for the computer's.</param>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
-  public BulkEditViewModel(IScriniumApiClient apiClient, MetadataLists lists, Func<IReadOnlyList<SearchResultItem>> selection)
+  public BulkEditViewModel(IScriniumApiClient apiClient, MetadataLists lists, Func<IReadOnlyList<SearchResultItem>> selection, TimeProvider? timeProvider = null)
   {
     ArgumentNullException.ThrowIfNull(apiClient);
     ArgumentNullException.ThrowIfNull(lists);
@@ -47,6 +48,7 @@ public sealed partial class BulkEditViewModel : ObservableObject
     _selection = selection;
     TagPicker = new TagPickerViewModel(apiClient, MarkAddAsync, () => _lists.LoadAsync(), () => ApplyTagsCommand.ExecuteAsync(null));
     TagPicker.FilterChanged += (_, _) => RefreshOptions();
+    AssigneePicker = new AssigneePickerViewModel(SearchAssigneesAsync, AssignAsync, timeProvider ?? TimeProvider.System);
   }
 
   /// <summary><c>true</c> while bulk Tag's list is open.</summary>
@@ -153,8 +155,7 @@ public sealed partial class BulkEditViewModel : ObservableObject
     _undo = null;
     Failures.Clear();
     IsFailureListOpen = false;
-    IsTagPopupOpen = false;
-    IsTypePopupOpen = false;
+    ClosePopups();
     NotifyFailures();
   }
 
@@ -180,7 +181,7 @@ public sealed partial class BulkEditViewModel : ObservableObject
       .ToList();
     TagPicker.Reset(_lists.ActiveTags, _lists.Tags, canCreate: true);
     RefreshOptions();
-    IsTypePopupOpen = false;
+    ClosePopups();
     IsTagPopupOpen = true;
   }
 
@@ -305,7 +306,7 @@ public sealed partial class BulkEditViewModel : ObservableObject
     _types = [.. _lists.ActiveDocumentTypes];
     TypeFilterText = string.Empty;
     RefreshTypeChoices();
-    IsTagPopupOpen = false;
+    ClosePopups();
     IsTypePopupOpen = true;
   }
 
@@ -341,16 +342,22 @@ public sealed partial class BulkEditViewModel : ObservableObject
       IReadOnlyList<BulkTypeResult> results = await _apiClient.SetDocumentTypeAsync(selected.Select(r => r.BundleId).ToList(), choice.Id);
       List<BulkTypeResult> changed = results.Where(r => r.Outcome == BulkOutcome.Changed).ToList();
       HitDocumentType? type = choice.Id is Guid id ? new HitDocumentType(id, choice.Name) : null;
+      Dictionary<Guid, SearchHit> before = HitsOf(selected);
       foreach (SearchResultItem row in Rows(selected, changed.Select(r => r.BundleId)))
       {
         row.ApplyProperties(type, HitTags(row));
+        row.ApplyHit(hit => hit with { Status = StatusAfterTypeChange(choice.Id, hit.Status?.Id) });
+        if (row.HasStatus)
+        {
+          ValueSet?.Invoke(this, SearchFilterKind.Status);
+        }
       }
 
       string text = OnlyRow(selected) is { } only && changed.Count == 1
         ? string.Format(CultureInfo.InvariantCulture, choice.Id is null ? "Cleared the type of \u201C{0}\u201D" : "Set the type of \u201C{0}\u201D to {1}", only.Title, choice.Name)
         : DescribeTypeResult(choice.Id is null, changed.Count);
       ShowResult(text, selected, results.Select(r => (r.BundleId, r.Outcome, r.Reason)));
-      _undo = changed.Count == 0 ? null : () => UndoTypeAsync(selected, changed);
+      _undo = changed.Count == 0 ? null : () => UndoTypeAsync(selected, changed, before);
       CanUndo = _undo is not null;
     }));
   }
@@ -428,19 +435,26 @@ public sealed partial class BulkEditViewModel : ObservableObject
     ShowUndone(undone);
   }
 
-  private async Task UndoTypeAsync(IReadOnlyList<SearchResultItem> selected, IReadOnlyList<BulkTypeResult> changed)
+  private async Task UndoTypeAsync(IReadOnlyList<SearchResultItem> selected, IReadOnlyList<BulkTypeResult> changed, Dictionary<Guid, SearchHit> before)
   {
-    // Each document goes back to its own old type, grouped by type.
+    // Each document goes back to its own old type and status, grouped by both. A status that can't be picked any more is left
+    // to the server, which sets the type's starting status.
     int undone = 0;
-    foreach (IGrouping<Guid?, BulkTypeResult> group in changed.GroupBy(r => r.PreviousDocumentTypeId))
+    foreach (IGrouping<(Guid? Type, Guid? Status, bool Restores), BulkTypeResult> group in changed.GroupBy(r => (r.PreviousDocumentTypeId, r.PreviousStatusId, RestoresStatus(r))))
     {
-      IReadOnlyList<BulkTypeResult> results = await _apiClient.SetDocumentTypeAsync(group.Select(r => r.BundleId).ToList(), group.Key);
-      List<Guid> back = results.Where(r => r.Outcome == BulkOutcome.Changed).Select(r => r.BundleId).ToList();
+      List<Guid> ids = group.Select(r => r.BundleId).ToList();
+      List<Guid> back = group.Key.Restores
+        ? (await _apiClient.ChangePropertiesAsync(ids, BundlePropertiesChange.ForTypeAndStatus(group.Key.Type, group.Key.Status))).Results.Where(r => r.Outcome == BulkOutcome.Changed).Select(r => r.BundleId).ToList()
+        : (await _apiClient.SetDocumentTypeAsync(ids, group.Key.Type)).Where(r => r.Outcome == BulkOutcome.Changed).Select(r => r.BundleId).ToList();
       undone += back.Count;
-      HitDocumentType? type = group.Key is Guid id ? new HitDocumentType(id, _lists.FindDocumentType(id)?.Name ?? string.Empty) : null;
+      HitDocumentType? type = group.Key.Type is Guid id ? new HitDocumentType(id, _lists.FindDocumentType(id)?.Name ?? string.Empty) : null;
       foreach (SearchResultItem row in Rows(selected, back))
       {
         row.ApplyProperties(type is { Name.Length: > 0 } ? type : null, HitTags(row));
+        row.ApplyHit(hit => hit with
+        {
+          Status = group.Key.Restores ? before.GetValueOrDefault(row.BundleId)?.Status : StatusAfterTypeChange(group.Key.Type, null),
+        });
       }
     }
 

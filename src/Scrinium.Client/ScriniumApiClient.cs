@@ -37,6 +37,10 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string CreateTagPath = "api/tags";
   private const string BulkTagsPath = "api/bundles/tags";
   private const string BulkTypePath = "api/bundles/document-type";
+  private const string BulkPropertiesPath = "api/bundles/properties";
+  private const string StatusesPath = "api/statuses?includeArchived=true";
+  private const string AdminStatusesPath = "api/admin/statuses";
+  private const string UsedFiltersPath = "api/search/used-filters";
   private const string DocumentTypesPath = "api/document-types?includeArchived=true";
   private const string AdminTagsPath = "api/admin/tags";
   private const string AdminDocumentTypesPath = "api/admin/document-types";
@@ -52,6 +56,10 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string RebuildsPath = "api/admin/search-index/rebuilds";
   private const string SearchIndexSettingsPath = "api/admin/search-index/settings";
   private const int MaxServerMessageLength = 300;
+
+  // How a day without a time is sent, and the value that asks for documents without one.
+  private const string DayFormat = "yyyy-MM-dd";
+  private const string NoneValue = "none";
 
   private const string UnreachableMessage = "The API cannot be reached.";
   private const string UnreadableMessage = "The API's answer could not be read.";
@@ -182,6 +190,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
       new("tagLimit", limits.Tags.ToString(CultureInfo.InvariantCulture)),
       new("uploaderLimit", limits.Uploaders.ToString(CultureInfo.InvariantCulture)),
       new("authorLimit", limits.Authors.ToString(CultureInfo.InvariantCulture)),
+      new("assigneeLimit", limits.Assignees.ToString(CultureInfo.InvariantCulture)),
     ];
     AddFilterParameters(parameters, filters);
     AddTimeZone(parameters);
@@ -260,6 +269,10 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     SearchSort.PagesAscending => "pages_asc",
     SearchSort.PagesDescending => "pages_desc",
     SearchSort.FileTypeAscending => "file_type_asc",
+    SearchSort.DueAscending => "due_asc",
+    SearchSort.DueDescending => "due_desc",
+    SearchSort.DocumentDateAscending => "document_date_asc",
+    SearchSort.DocumentDateDescending => "document_date_desc",
     SearchSort.FileTypeDescending => "file_type_desc",
     _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown search order."),
   };
@@ -487,22 +500,33 @@ public sealed class ScriniumApiClient : IScriniumApiClient
 
   private static bool IsComplete(PrincipalSummary principal) => principal is { Kind: not null, DisplayName: not null };
 
+  // Only the fields being set are in the body: a field left out stays, a null clears it.
+  private static JsonObject PropertiesBody(BundlePropertiesChange change)
+  {
+    JsonObject body = new();
+    AddIf(change.SetsTitle, "title", change.Title);
+    AddIf(change.SetsDocumentType, "documentTypeId", change.DocumentTypeId?.ToString());
+    AddIf(change.SetsStatus, "statusId", change.StatusId?.ToString());
+    AddIf(change.SetsAssignedTo, "assignedToId", change.AssignedToId?.ToString());
+    AddIf(change.SetsDocumentDate, "documentDate", FormatDay(change.DocumentDate));
+    AddIf(change.SetsDueDate, "dueDate", FormatDay(change.DueDate));
+    AddIf(change.SetsExpiresDate, "expiresDate", FormatDay(change.ExpiresDate));
+    return body;
+
+    void AddIf(bool sets, string name, string? value)
+    {
+      if (sets)
+      {
+        body[name] = value;
+      }
+    }
+  }
+
   public async Task<BundlePropertiesSave> UpdateBundlePropertiesAsync(Guid bundleId, long expectedVersion, BundlePropertiesChange change, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(change);
 
-    // Only the fields being set are in the body: a field left out stays, a null clears it.
-    JsonObject body = new();
-    if (change.SetsTitle)
-    {
-      body["title"] = change.Title;
-    }
-
-    if (change.SetsDocumentType)
-    {
-      body["documentTypeId"] = change.DocumentTypeId?.ToString();
-    }
-
+    JsonObject body = PropertiesBody(change);
     string path = BundlesPath + Uri.EscapeDataString(bundleId.ToString()) + "/properties";
     try
     {
@@ -648,8 +672,69 @@ public sealed class ScriniumApiClient : IScriniumApiClient
       new { bundleIds, documentTypeId },
       a => a.Results is not null && a.Results.All(r => r.Outcome is not null && TryParseOutcome(r.Outcome, out _)),
       ct);
-    return (answer.Results ?? []).Select(r => new BulkTypeResult(r.BundleId, ParseOutcome(r.Outcome), r.PreviousDocumentTypeId, r.Reason)).ToList();
+    return (answer.Results ?? []).Select(r => new BulkTypeResult(r.BundleId, ParseOutcome(r.Outcome), r.PreviousDocumentTypeId, r.Reason, r.PreviousStatusId)).ToList();
   }
+
+  public async Task<BulkPropertiesAnswer> ChangePropertiesAsync(IReadOnlyList<Guid> bundleIds, BundlePropertiesChange change, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(bundleIds);
+    ArgumentNullException.ThrowIfNull(change);
+    JsonObject body = PropertiesBody(change);
+    body["bundleIds"] = new JsonArray([.. bundleIds.Select(id => JsonValue.Create(id))]);
+    BulkPropertiesAnswerWire answer = await SendJsonAsync<BulkPropertiesAnswerWire>(
+      HttpMethod.Post,
+      BulkPropertiesPath,
+      body,
+      a => a.Results is not null && a.Results.All(r => r.Outcome is not null && TryParseOutcome(r.Outcome, out _)),
+      ct);
+    return new BulkPropertiesAnswer(
+      [.. (answer.Results ?? []).Select(r => new BulkPropertiesResult(r.BundleId, ParseOutcome(r.Outcome), ReadPrevious(r.Previous), r.Reason))],
+      answer.MayNotOpen);
+  }
+
+  // The values before the change, by the field names PropertiesBody sends.
+  private static BundlePropertiesChange? ReadPrevious(IReadOnlyDictionary<string, string?>? previous)
+  {
+    BundlePropertiesChange change = new();
+    foreach (KeyValuePair<string, string?> field in previous ?? new Dictionary<string, string?>())
+    {
+      change = field.Key switch
+      {
+        "documentTypeId" => change with { SetsDocumentType = true, DocumentTypeId = ReadId(field.Value) },
+        "statusId" => change with { SetsStatus = true, StatusId = ReadId(field.Value) },
+        "assignedToId" => change with { SetsAssignedTo = true, AssignedToId = ReadId(field.Value) },
+        "documentDate" => change with { SetsDocumentDate = true, DocumentDate = ReadDay(field.Value) },
+        "dueDate" => change with { SetsDueDate = true, DueDate = ReadDay(field.Value) },
+        "expiresDate" => change with { SetsExpiresDate = true, ExpiresDate = ReadDay(field.Value) },
+        _ => change,
+      };
+    }
+
+    return change.IsEmpty ? null : change;
+
+    static Guid? ReadId(string? value) => value is null ? null
+      : Guid.TryParse(value, out Guid id) ? id
+      : throw new ScriniumApiException(UnreadableMessage);
+
+    static DateOnly? ReadDay(string? value) => value is null ? null
+      : DateOnly.TryParseExact(value, DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day) ? day
+      : throw new ScriniumApiException(UnreadableMessage);
+  }
+
+  public async Task<IReadOnlyList<BundleAssignee>> SearchAssigneesAsync(Guid bundleId, string query, int limit, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(query);
+    ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+    List<KeyValuePair<string, string>> parameters = [new("limit", limit.ToString(CultureInfo.InvariantCulture))];
+    AddIfSet(parameters, "query", query);
+    return await GetJsonAsync<List<BundleAssignee>>(
+      BundlesPath + Uri.EscapeDataString(bundleId.ToString()) + "/assignees" + BuildQueryString(parameters),
+      l => l.All(a => a is { Kind: not null, DisplayName: not null }),
+      ct);
+  }
+
+  public Task<UsedFilters> GetUsedFiltersAsync(CancellationToken ct = default) =>
+    GetJsonAsync<UsedFilters>(UsedFiltersPath, _ => true, ct);
 
   // The API's outcome names: changed, unchanged, forbidden, notFound.
   private static bool TryParseOutcome(string? value, out BulkOutcome outcome) =>
@@ -691,6 +776,9 @@ public sealed class ScriniumApiClient : IScriniumApiClient
 
   public Task<MetadataList<DocumentTypeSummary>?> GetDocumentTypesAsync(string? ifNoneMatch, CancellationToken ct = default) =>
     GetListAsync<DocumentTypeSummary>(DocumentTypesPath, ifNoneMatch, t => t is { Name: not null }, ct);
+
+  public Task<MetadataList<StatusSummary>?> GetStatusesAsync(string? ifNoneMatch, CancellationToken ct = default) =>
+    GetListAsync<StatusSummary>(StatusesPath, ifNoneMatch, s => s is { Name: not null, Category: not null }, ct);
 
   public Task<IReadOnlyList<AdminListEntry>> GetAdminListAsync(MetadataListKind kind, CancellationToken ct = default) =>
     GetAdminEntriesAsync(AdminListPath(kind) + "?includeArchived=true", ct);
@@ -791,15 +879,20 @@ public sealed class ScriniumApiClient : IScriniumApiClient
 
   private sealed record AccessTagImpactWire(int Documents);
 
-  // A document type has no colour: its body leaves it out.
-  private static object Body(MetadataListKind kind, ListEntryChange change) => kind == MetadataListKind.Tags
-    ? new { name = change.Name, color = change.Color, description = change.Description }
-    : new { name = change.Name, description = change.Description };
+  // Each list's body has only its own fields. A type's statuses left out stay as they are.
+  private static object Body(MetadataListKind kind, ListEntryChange change) => kind switch
+  {
+    MetadataListKind.Tags => new { name = change.Name, color = change.Color, description = change.Description },
+    MetadataListKind.Statuses => new { name = change.Name, description = change.Description, category = change.Category },
+    _ when change.StatusIds is not null => new { name = change.Name, description = change.Description, statusIds = change.StatusIds },
+    _ => new { name = change.Name, description = change.Description },
+  };
 
   private static string AdminListPath(MetadataListKind kind) => kind switch
   {
     MetadataListKind.Tags => AdminTagsPath,
     MetadataListKind.DocumentTypes => AdminDocumentTypesPath,
+    MetadataListKind.Statuses => AdminStatusesPath,
     _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a managed list."),
   };
 
@@ -1292,6 +1385,22 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     {
       parameters.Add(new KeyValuePair<string, string>("routedToMe", "true"));
     }
+
+    parameters.AddRange(filters.StatusIds.Select(s => new KeyValuePair<string, string>("status", s.ToString())));
+    AddIfSet(parameters, "status", filters.IncludeNoStatus ? NoneValue : null);
+    parameters.AddRange(filters.StatusCategories.Select(c => new KeyValuePair<string, string>("statusCategory", c)));
+    parameters.AddRange(filters.AssignedTo.Select(a => new KeyValuePair<string, string>("assignedTo", a)));
+    AddIfSet(parameters, "assignedTo", filters.IncludeUnassigned ? NoneValue : null);
+    AddDays(parameters, "due", filters.Due);
+    AddDays(parameters, "expires", filters.Expires);
+    AddDays(parameters, "documentDate", filters.DocumentDate);
+  }
+
+  private static void AddDays(List<KeyValuePair<string, string>> parameters, string name, DaySelection days)
+  {
+    AddIfSet(parameters, name, days.Choice);
+    AddIfSet(parameters, name + "From", FormatDay(days.From));
+    AddIfSet(parameters, name + "To", FormatDay(days.To));
   }
 
   private static void AddIfSet(List<KeyValuePair<string, string>> parameters, string name, string? value)
@@ -1303,7 +1412,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   }
 
   private static string? FormatDay(DateOnly? day) =>
-    day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    day?.ToString(DayFormat, CultureInfo.InvariantCulture);
 
   private static string BuildQueryString(IReadOnlyList<KeyValuePair<string, string>> parameters)
   {

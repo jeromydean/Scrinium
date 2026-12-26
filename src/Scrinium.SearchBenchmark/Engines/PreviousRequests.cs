@@ -19,6 +19,10 @@ public static class PreviousRequests
   // The filters of fields that are the same on every sheet of a bundle, so its anchor sheet stood for it.
   private static readonly string[] BundleLevelFields = [OpenSearchFields.DocumentTypeField, OpenSearchFields.TagsField, OpenSearchFields.DocNumberField];
 
+  // WORK-1's fields, added later.
+  private static readonly string[] LaterHitFields =
+    [OpenSearchFields.StatusField, OpenSearchFields.AssignedToField, OpenSearchFields.DocumentDateField, OpenSearchFields.DueDateField, OpenSearchFields.ExpiresDateField];
+
   /// <summary>The search on the sheets: every word on one page, the bundles by <c>collapse</c>, every matching sheet counted.</summary>
   /// <exception cref="ArgumentException">There are no usable tokens.</exception>
   public static JsonObject BuildSearch(SheetSearchRequest request, IReadOnlyList<string> tokens)
@@ -27,6 +31,7 @@ public static class PreviousRequests
       ?? throw new ArgumentException("A generated user has no tokens.", nameof(tokens));
     RemoveKindFilter(body);
     body["track_total_hits"] = true;
+    body["_source"]!.AsArray().RemoveAll(f => LaterHitFields.Contains(f?.GetValue<string>())); // The production request always sets it.
     return body;
   }
 
@@ -57,6 +62,8 @@ public static class PreviousRequests
     JsonObject aggregations = body["aggs"]!.AsObject();
     aggregations.Remove(OpenSearchFacetsQuery.FileTypeGroupsAggregation); // Added later, by UI-46.
     aggregations.Remove(OpenSearchFacetsQuery.AuthorsAggregation);
+    aggregations.Remove(OpenSearchFacetsQuery.StatusesAggregation); // This and the next: WORK-1.
+    aggregations.Remove(OpenSearchFacetsQuery.AssigneesAggregation);
     aggregations[OpenSearchFacetsQuery.UploadedAggregation]!["aggs"]!["histogram"]!["date_histogram"]!.AsObject().Remove("hard_bounds");
     foreach (KeyValuePair<string, JsonNode?> facet in aggregations.ToList())
     {

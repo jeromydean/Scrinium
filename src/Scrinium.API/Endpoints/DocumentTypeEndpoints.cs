@@ -13,6 +13,9 @@ namespace Scrinium.API.Endpoints;
 /// </summary>
 public static class DocumentTypeEndpoints
 {
+  /// <summary>The 400 detail for a status that is unknown, or archived and not on the type yet.</summary>
+  public const string BadStatusDetail = "Every status must exist, and an archived one can't be added.";
+
   /// <summary>Maps the endpoints.</summary>
   public static void MapDocumentTypeEndpoints(this IEndpointRouteBuilder app)
   {
@@ -49,32 +52,58 @@ public static class DocumentTypeEndpoints
     return type is null ? ListEndpointSupport.Problem(ListSaveStatus.NotFound) : Results.Ok(await ToAdminAsync(type, types, principals, context.RequestAborted));
   }
 
-  private static async Task<IResult> CreateAsync(HttpContext context, DocumentTypeRequest request, ICurrentPrincipal caller, IDocumentTypeRepository types, IPrincipalRepository principals, IIdGenerator ids, TimeProvider time)
+  private static async Task<IResult> CreateAsync(HttpContext context, DocumentTypeRequest request, ICurrentPrincipal caller, IDocumentTypeRepository types, IStatusRepository statuses, IPrincipalRepository principals, IIdGenerator ids, TimeProvider time)
   {
     CancellationToken ct = context.RequestAborted;
-    string? error = DocumentTypeRules.ValidateName(request.Name) ?? DocumentTypeRules.ValidateDescription(request.Description);
+    string? error = DocumentTypeRules.ValidateName(request.Name) ?? DocumentTypeRules.ValidateDescription(request.Description)
+      ?? await CheckStatusesAsync(request.StatusIds, null, statuses, ct);
     if (error is not null)
     {
       return ListEndpointSupport.BadRequest(error);
     }
 
     DocumentType type = DocumentType.Create(ids.NewId(), request.Name ?? string.Empty, request.Description, time.GetUtcNow(), caller.PrincipalId);
+    type.SetStatuses((request.StatusIds ?? []).Select(Identity.FromGuid));
     ListSaveStatus status = await types.AddAsync(type, ct);
     return status == ListSaveStatus.Saved
       ? Results.Created("/api/admin/document-types/" + Uri.EscapeDataString(type.Id.ToString()), await ToAdminAsync(type, types, principals, ct))
       : ListEndpointSupport.Problem(status);
   }
 
-  private static async Task<IResult> ChangeAsync(HttpContext context, DocumentTypeRequest request, IDocumentTypeRepository types, IPrincipalRepository principals, Guid id)
+  private static async Task<IResult> ChangeAsync(HttpContext context, DocumentTypeRequest request, IDocumentTypeRepository types, IStatusRepository statuses, IPrincipalRepository principals, Guid id)
   {
     string? error = (request.Name is null ? null : DocumentTypeRules.ValidateName(request.Name)) ?? DocumentTypeRules.ValidateDescription(request.Description);
+    if (error is null && request.StatusIds is not null)
+    {
+      error = await CheckStatusesAsync(request.StatusIds, await types.GetAsync(Identity.FromGuid(id), context.RequestAborted), statuses, context.RequestAborted);
+    }
+
     if (error is not null)
     {
       return ListEndpointSupport.BadRequest(error);
     }
 
     return await SaveAsync(context, types, principals, id, ListChangeAction.Changed, type =>
-      type.Change(request.Name ?? type.Name, request.Description ?? type.Description));
+    {
+      type.Change(request.Name ?? type.Name, request.Description ?? type.Description);
+      if (request.StatusIds is not null)
+      {
+        type.SetStatuses(request.StatusIds.Select(Identity.FromGuid));
+      }
+    });
+  }
+
+  // The list's rules, and that each status exists; an archived one may stay on the type but not be added.
+  private static async Task<string?> CheckStatusesAsync(IReadOnlyList<Guid>? requested, DocumentType? type, IStatusRepository statuses, CancellationToken ct)
+  {
+    List<Identity> ids = (requested ?? []).Select(Identity.FromGuid).ToList();
+    if (StatusRules.ValidateTypeStatuses(ids) is { } error)
+    {
+      return error;
+    }
+
+    IReadOnlyList<Status> found = await statuses.GetManyAsync(ids, ct);
+    return found.Count != ids.Count || found.Any(s => s.IsArchived && type?.StatusIds.Contains(s.Id) != true) ? BadStatusDetail : null;
   }
 
   private static Task<IResult> ArchiveAsync(HttpContext context, IDocumentTypeRepository types, IPrincipalRepository principals, TimeProvider time, Guid id) =>

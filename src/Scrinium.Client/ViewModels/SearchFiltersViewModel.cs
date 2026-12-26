@@ -105,6 +105,15 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       option.PropertyChanged += OnFileTypeChanged;
     }
 
+    Status.Changed += OnWorkFilterChanged;
+    AssignedTo.Changed += OnWorkFilterChanged;
+    AssignedTo.LimitChanged += (_, _) => FacetLimitsChanged?.Invoke(this, EventArgs.Empty);
+    DayFilters = [DocumentDate, Due, Expires];
+    foreach (DayFilterViewModel day in DayFilters)
+    {
+      day.Changed += OnWorkFilterChanged;
+    }
+
     SetLists([], []);
   }
 
@@ -210,6 +219,74 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   /// <summary>The Find box over the authors.</summary>
   public FilterFind AuthorFind { get; }
+
+  /// <summary>The Status filter (WORK-1).</summary>
+  public StatusFilterViewModel Status { get; } = new();
+
+  /// <summary>The Assigned to filter (WORK-1).</summary>
+  public AssigneeFilterViewModel AssignedTo { get; } = new();
+
+  /// <summary>The document date's filter (WORK-1).</summary>
+  public DayFilterViewModel DocumentDate { get; } = DayFilterViewModel.ForDocumentDate();
+
+  /// <summary>The due date's filter (WORK-1).</summary>
+  public DayFilterViewModel Due { get; } = DayFilterViewModel.ForDue();
+
+  /// <summary>The expiry date's filter (WORK-1).</summary>
+  public DayFilterViewModel Expires { get; } = DayFilterViewModel.ForExpires();
+
+  /// <summary>The three filters by a document's own days, in the order shown.</summary>
+  public IReadOnlyList<DayFilterViewModel> DayFilters { get; }
+
+  /// <summary>Which of the optional filters a document the user can see uses (WORK-1); one nothing uses is hidden.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsStatusVisible), nameof(IsAssignedToVisible), nameof(IsDocumentDateVisible), nameof(IsDueVisible), nameof(IsExpiresVisible), nameof(ShowArchivedText), nameof(HasWorkColumns))]
+  public partial UsedFilters Used { get; set; } = UsedFilters.None;
+
+  /// <summary>Whether the Status filter shows: a document has a status, or the filter is set.</summary>
+  public bool IsStatusVisible => IsVisible(SearchFilterKind.Status);
+
+  /// <summary>Whether the Assigned to filter shows.</summary>
+  public bool IsAssignedToVisible => IsVisible(SearchFilterKind.AssignedTo);
+
+  /// <summary>Whether the document date's filter shows.</summary>
+  public bool IsDocumentDateVisible => IsVisible(SearchFilterKind.DocumentDate);
+
+  /// <summary>Whether the due date's filter shows.</summary>
+  public bool IsDueVisible => IsVisible(SearchFilterKind.Due);
+
+  /// <summary>Whether the expiry date's filter shows.</summary>
+  public bool IsExpiresVisible => IsVisible(SearchFilterKind.Expires);
+
+  /// <summary>The text of the "Show archived" check box; statuses are named once they are used.</summary>
+  public string ShowArchivedText => IsStatusVisible ? "Show archived types, statuses and tags" : "Show archived types and tags";
+
+  /// <summary><c>true</c> while the results table shows a column of WORK-1: the status, the assignee, the due date or the document date.</summary>
+  public bool HasWorkColumns => IsStatusVisible || IsAssignedToVisible || IsDueVisible || IsDocumentDateVisible;
+
+  /// <summary>
+  /// Whether a filter shows (WORK-1): the optional ones only while a document uses them or they are set, every other one always.
+  /// </summary>
+  public bool IsVisible(SearchFilterKind kind) => kind switch
+  {
+    SearchFilterKind.Status => Used.Status || Status.IsSet,
+    SearchFilterKind.AssignedTo => Used.AssignedTo || AssignedTo.IsSet,
+    SearchFilterKind.DocumentDate => Used.DocumentDate || DocumentDate.IsSet,
+    SearchFilterKind.Due => Used.Due || Due.IsSet,
+    SearchFilterKind.Expires => Used.Expires || Expires.IsSet,
+    _ => true,
+  };
+
+  /// <summary>Shows a filter from now on: a document just got its first value (WORK-1). Filters that always show are ignored.</summary>
+  public void MarkUsed(SearchFilterKind kind) => Used = kind switch
+  {
+    SearchFilterKind.Status => Used with { Status = true },
+    SearchFilterKind.AssignedTo => Used with { AssignedTo = true },
+    SearchFilterKind.DocumentDate => Used with { DocumentDate = true },
+    SearchFilterKind.Due => Used with { Due = true },
+    SearchFilterKind.Expires => Used with { Expires = true },
+    _ => Used,
+  };
 
   /// <summary>
   /// The document type check boxes shown: the active types, plus archived ones that are selected or, with
@@ -382,7 +459,10 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     + Count(_allTypeOptions.Any(o => o.IsSelected))
     + Count(_allTagOptions.Any(o => o.IsSelected))
     + Count(RoutedToMe)
-    + Count(_uploaders.Values.Any(o => o.IsSelected));
+    + Count(_uploaders.Values.Any(o => o.IsSelected))
+    + Count(Status.IsSet)
+    + Count(AssignedTo.IsSet)
+    + DayFilters.Count(d => d.IsSet);
 
   /// <summary><c>true</c> when at least one filter is set.</summary>
   public bool HasActiveFilters => ActiveCount > 0;
@@ -452,6 +532,21 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
         }
 
         break;
+      case SearchFilterKind.Status:
+        Status.Clear();
+        break;
+      case SearchFilterKind.AssignedTo:
+        AssignedTo.Clear();
+        break;
+      case SearchFilterKind.DocumentDate:
+        DocumentDate.Clear();
+        break;
+      case SearchFilterKind.Due:
+        Due.Clear();
+        break;
+      case SearchFilterKind.Expires:
+        Expires.Clear();
+        break;
       default:
         throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown filter.");
     }
@@ -465,7 +560,12 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// <param name="tags">Every tag, archived ones included.</param>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
   /// <param name="accessTip">Returns an Access tag's shield tooltip with its grants (POC-5b); <c>null</c> for "Access tag".</param>
-  public void SetLists(IReadOnlyList<DocumentTypeSummary> documentTypes, IReadOnlyList<TagSummary> tags, Func<Guid, string>? accessTip = null)
+  /// <param name="statuses">Every document status (WORK-1), archived ones included; <c>null</c> for none.</param>
+  public void SetLists(
+    IReadOnlyList<DocumentTypeSummary> documentTypes,
+    IReadOnlyList<TagSummary> tags,
+    Func<Guid, string>? accessTip = null,
+    IReadOnlyList<StatusSummary>? statuses = null)
   {
     ArgumentNullException.ThrowIfNull(documentTypes);
     ArgumentNullException.ThrowIfNull(tags);
@@ -476,6 +576,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       .Select(t => new MetadataFilterOption(t.Id, t.Name, t.Archived, TagPalette.Find(t.Color), t.IsAccess, t.IsAccess ? accessTip?.Invoke(t.Id) : null))
       .ToList();
 
+    Status.SetStatuses(statuses ?? []);
     _allTypeOptions = CarrySelection(_allTypeOptions, typeOptions);
     _allTagOptions = CarrySelection(_allTagOptions, tagOptions);
     RefreshVisibleOptions();
@@ -585,6 +686,12 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       case SearchFilterKind.UploadedBy:
         AddUploaderFilter(link.Value, link.Text, link.IsMe);
         break;
+      case SearchFilterKind.Status:
+        Status.Add(Guid.Parse(link.Value), link.Text, link.StatusCategory);
+        break;
+      case SearchFilterKind.AssignedTo:
+        AssignedTo.Add(link.Value, link.Text, link.IsMe);
+        break;
       default:
         throw new ArgumentException("No link filters by this.", nameof(link));
     }
@@ -600,6 +707,8 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       TagFind.Text = null;
       UploaderFind.Text = null;
       AuthorFind.Text = null;
+      Status.Find.Text = null;
+      AssignedTo.Find.Text = null;
     }
     finally
     {
@@ -620,6 +729,16 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     _isFindLoading = false;
     RoutedToMeCount = facets?.RoutedToMe;
     UploadBars = facets is null ? [] : UploadHistogramBar.From(facets.Uploaded);
+    Status.ApplyCounts(facets);
+    AssignedTo.ApplyCounts(facets);
+    DocumentDate.ApplyCounts(facets?.DocumentDate);
+    Due.ApplyCounts(facets?.Due);
+    Expires.ApplyCounts(facets?.Expires);
+    if (facets is not null)
+    {
+      Used = UsedBy(facets);
+    }
+
     RefreshVisibleOptions();
   }
 
@@ -633,6 +752,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   public void SetCaller(Guid principalId, string displayName)
   {
     ArgumentNullException.ThrowIfNull(displayName);
+    AssignedTo.SetCaller(principalId, displayName);
     string id = principalId.ToString();
     if (!_uploaders.ContainsKey(id))
     {
@@ -747,6 +867,12 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       return false;
     }
 
+    if (DayFilters.FirstOrDefault(d => d.IsRangeInvalid) is { } invalid)
+    {
+      errorMessage = invalid.RangeError;
+      return false;
+    }
+
     if (ActiveCount == 0)
     {
       return true;
@@ -767,6 +893,14 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       TagIds = _allTagOptions.Where(o => o.IsSelected).Select(o => o.Id).OfType<Guid>().ToList(),
       RoutedToMe = RoutedToMe,
       UploadedBy = SelectedUploaders.Select(o => o.PrincipalId).ToList(),
+      StatusCategories = Status.SelectedCategories,
+      StatusIds = Status.SelectedStatusIds,
+      IncludeNoStatus = Status.NoStatus.IsSelected,
+      AssignedTo = AssignedTo.Selected.Select(o => o.PrincipalId).OfType<string>().ToList(),
+      IncludeUnassigned = AssignedTo.Unassigned.IsSelected,
+      DocumentDate = DocumentDate.Selection,
+      Due = Due.Selection,
+      Expires = Expires.Selection,
     };
     return true;
   }
@@ -820,18 +954,18 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   {
     int shownTypes = _allTypeOptions.Count(o => FacetOptions.IsShown(o, ShowArchived));
     FacetRows<MetadataFilterOption> types = FacetOptions.DocumentTypes(_allTypeOptions, ShowArchived, _facets, ShowAllDocumentTypes || DocumentTypeFind.IsActive);
-    Replace(DocumentTypeOptions, DocumentTypeFind.Apply(types.Rows, o => o.Label, shownTypes > FilterFind.MinEntries));
+    FilterRows.Replace(DocumentTypeOptions, DocumentTypeFind.Apply(types.Rows, o => o.Label, shownTypes > FilterFind.MinEntries));
     HasMoreDocumentTypes = types.HasMore;
     FacetOptions.CountFileTypes(FileTypeGroups, _facets);
     FacetRows<MetadataFilterOption> tags = FacetOptions.Tags(_allTagOptions, ShowArchived, _facets, ShowAllTags);
     HasNoFoundTags = HasTags && tags.Rows.Count == 0;
-    Replace(TagOptions, TagFind.Apply(tags.Rows, o => o.Label, IsLong(tags), IsCut(ShowAllTags, _facets?.Tags.Count ?? 0), _isFindLoading));
+    FilterRows.Replace(TagOptions, TagFind.Apply(tags.Rows, o => o.Label, IsLong(tags), IsCut(ShowAllTags, _facets?.Tags.Count ?? 0), _isFindLoading));
     HasMoreTags = tags.HasMore;
     FacetRows<UploaderFilterOption> uploaders = FacetOptions.Uploaders(_uploaders.Values.ToList(), _facets, ShowAllUploaders, CreateUploader);
-    Replace(UploaderOptions, UploaderFind.Apply(uploaders.Rows, o => o.Label, IsLong(uploaders), IsCut(ShowAllUploaders, _facets?.UploadedBy.Count ?? 0), _isFindLoading));
+    FilterRows.Replace(UploaderOptions, UploaderFind.Apply(uploaders.Rows, o => o.Label, IsLong(uploaders), IsCut(ShowAllUploaders, _facets?.UploadedBy.Count ?? 0), _isFindLoading));
     HasMoreUploaders = uploaders.HasMore;
     FacetRows<AuthorFilterOption> authors = FacetOptions.Authors(_authors.Values.ToList(), _facets, ShowAllAuthors, CreateAuthor);
-    Replace(AuthorOptions, AuthorFind.Apply(authors.Rows, o => o.Label, IsLong(authors), IsCut(ShowAllAuthors, _facets?.Authors?.Count ?? 0), _isFindLoading));
+    FilterRows.Replace(AuthorOptions, AuthorFind.Apply(authors.Rows, o => o.Label, IsLong(authors), IsCut(ShowAllAuthors, _facets?.Authors?.Count ?? 0), _isFindLoading));
     HasMoreAuthors = authors.HasMore;
     HasNoAuthors = authors.Rows.Count == 0;
   }
@@ -949,33 +1083,29 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     FacetLimitsChanged?.Invoke(this, EventArgs.Empty);
   }
 
-  private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> items)
+  partial void OnShowArchivedChanged(bool value)
   {
-    // Only what changed: a row that stays keeps its control, and with it the keyboard focus (UI-46).
-    List<T> wanted = items.ToList();
-    for (int i = target.Count - 1; i >= 0; i--)
-    {
-      if (!wanted.Contains(target[i]))
-      {
-        target.RemoveAt(i);
-      }
-    }
-
-    for (int i = 0; i < wanted.Count; i++)
-    {
-      int current = target.IndexOf(wanted[i]);
-      if (current < 0)
-      {
-        target.Insert(i, wanted[i]);
-      }
-      else if (current != i)
-      {
-        target.Move(current, i);
-      }
-    }
+    Status.ShowArchived(value);
+    RefreshVisibleOptions();
   }
 
-  partial void OnShowArchivedChanged(bool value) => RefreshVisibleOptions();
+  // The counts say that a filter is used, too: another person may have set the first value since the last question.
+  private UsedFilters UsedBy(SearchFacets facets) => new(
+    Used.Status || facets.StatusCategories?.Any(c => c.Count > 0) == true,
+    Used.AssignedTo || facets.AssignedTo?.Any(a => a is { PrincipalId: not null, Count: > 0 }) == true,
+    Used.DocumentDate || HasDays(facets.DocumentDate),
+    Used.Due || HasDays(facets.Due),
+    Used.Expires || HasDays(facets.Expires));
+
+  private static bool HasDays(IReadOnlyList<FacetDayChoice>? choices) =>
+    choices?.Any(c => c.Count > 0 && c.Choice != DayChoiceNames.None) == true;
+
+  private void OnWorkFilterChanged(object? sender, EventArgs e)
+  {
+    // All of them: the quick filters and the chips read the new state, and a filter that is on always shows.
+    OnPropertyChanged(string.Empty);
+    AppliesAtOnceChanged?.Invoke(this, EventArgs.Empty);
+  }
 
   partial void OnRoutedToMeChanged(bool value)
   {

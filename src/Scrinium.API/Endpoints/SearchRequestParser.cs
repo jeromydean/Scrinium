@@ -2,14 +2,16 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Microsoft.Extensions.Primitives;
 using Scrinium.Core.Ingestion;
+using Scrinium.Core.Metadata;
 using Scrinium.Core.Models;
+using Scrinium.Core.Search;
 
 namespace Scrinium.API.Endpoints;
 
 /// <summary>
 /// Reads and checks the query parameters of <c>GET /api/search</c>: <c>q</c>, <c>offset</c>,
 /// <c>limit</c>, <c>sort</c>, <c>pages</c>, <c>scope</c>, <c>tz</c> (SEARCH-6, see <see cref="TimeZoneParameter"/>) and the structured
-/// filters (including POC-5's repeatable <c>documentType</c>, which also takes <c>none</c>, and <c>tag</c>). Pure: no HTTP, so it's tested directly. Unknown
+/// filters (including POC-5's repeatable <c>documentType</c>, which also takes <c>none</c>, <c>tag</c>, and WORK-1's status, assignee and date filters). Pure: no HTTP, so it's tested directly. Unknown
 /// parameters are ignored; a blank value counts as not given. Pass the parameters with case-insensitive
 /// keys, as ASP.NET Core reads them.
 /// </summary>
@@ -64,10 +66,14 @@ public static class SearchRequestParser
     ["pages_desc"] = SearchSort.PagesDescending,
     ["file_type_asc"] = SearchSort.FileTypeAscending,
     ["file_type_desc"] = SearchSort.FileTypeDescending,
+    ["due_asc"] = SearchSort.DueAscending,
+    ["due_desc"] = SearchSort.DueDescending,
+    ["document_date_asc"] = SearchSort.DocumentDateAscending,
+    ["document_date_desc"] = SearchSort.DocumentDateDescending,
   };
 
   /// <summary>The error for an unknown <c>sort</c> value.</summary>
-  public const string SortError = "sort must be one of relevance, uploaded_desc, uploaded_asc, doc_number_asc, doc_number_desc, title_asc, title_desc, author_asc, author_desc, pages_asc, pages_desc, file_type_asc or file_type_desc.";
+  public const string SortError = "sort must be one of relevance, uploaded_desc, uploaded_asc, doc_number_asc, doc_number_desc, title_asc, title_desc, author_asc, author_desc, pages_asc, pages_desc, file_type_asc, file_type_desc, due_asc, due_desc, document_date_asc or document_date_desc.";
 
   /// <summary>The error for a <c>routedToMe</c> that isn't true or false.</summary>
   public const string RoutedToMeError = "routedToMe must be true or false.";
@@ -88,6 +94,12 @@ public static class SearchRequestParser
 
   /// <summary>The <c>documentType</c> value that matches documents without a type.</summary>
   public const string NoDocumentType = "none";
+
+  /// <summary>The <c>status</c>, <c>assignedTo</c> and date value that matches documents without one (WORK-1).</summary>
+  public const string None = "none";
+
+  /// <summary>The error for an unknown <c>statusCategory</c>.</summary>
+  public const string StatusCategoryError = "statusCategory must be new, in_progress, done or canceled.";
 
   /// <summary>Parses the parameters into a request, or explains the first problem found.</summary>
   /// <param name="query">The request's query parameters.</param>
@@ -159,6 +171,20 @@ public static class SearchRequestParser
       RoutedToMe = ParseRoutedToMe(reader),
     };
 
+    (IReadOnlyList<Guid> statusIds, bool noStatus) = ParseIdsOrNone(reader, "status");
+    (IReadOnlyList<Guid> assigneeIds, bool unassigned) = ParseIdsOrNone(reader, "assignedTo");
+    filters = filters with
+    {
+      StatusIds = statusIds,
+      IncludeNoStatus = noStatus,
+      StatusCategories = reader.Many("statusCategory", (_, value) => ParseCategory(reader, value)),
+      AssignedToIds = assigneeIds,
+      IncludeUnassigned = unassigned,
+      DocumentDate = ParseDays(reader, "documentDate", DayChoices.DocumentDate),
+      Due = ParseDays(reader, "due", DayChoices.Due),
+      Expires = ParseDays(reader, "expires", DayChoices.Expires),
+    };
+
     reader.CheckOrder("createdFrom", filters.CreatedFrom, "createdTo", filters.CreatedTo);
     reader.CheckOrder("uploadedFrom", filters.UploadedFrom, "uploadedTo", filters.UploadedTo);
     string timeZoneId = TimeZoneParameter.UtcId;
@@ -184,20 +210,21 @@ public static class SearchRequestParser
     return true;
   }
 
-  /// <summary>How many tags, uploaders and authors <c>GET /api/search/facets</c> counts when the limit isn't given.</summary>
+  /// <summary>How many tags, uploaders, authors and assignees <c>GET /api/search/facets</c> counts when the limit isn't given.</summary>
   public const int DefaultFacetLimit = 10;
 
-  /// <summary>The largest allowed <c>tagLimit</c>, <c>uploaderLimit</c> and <c>authorLimit</c>.</summary>
+  /// <summary>The largest allowed <c>tagLimit</c>, <c>uploaderLimit</c>, <c>authorLimit</c> and <c>assigneeLimit</c>.</summary>
   public const int MaxFacetLimit = 200;
 
   /// <summary>
-  /// Reads <c>GET /api/search/facets</c>' own parameters, <c>tagLimit</c>, <c>uploaderLimit</c> and <c>authorLimit</c> (1 to
+  /// Reads <c>GET /api/search/facets</c>' own parameters, <c>tagLimit</c>, <c>uploaderLimit</c>, <c>authorLimit</c> and <c>assigneeLimit</c> (1 to
   /// <see cref="MaxFacetLimit"/>, default <see cref="DefaultFacetLimit"/>); the rest is <see cref="TryParse"/>'s.
   /// </summary>
   /// <param name="query">The request's query parameters.</param>
   /// <param name="tagLimit">How many tags to count.</param>
   /// <param name="uploaderLimit">How many uploaders to count.</param>
   /// <param name="authorLimit">How many authors to count.</param>
+  /// <param name="assigneeLimit">How many assignees to count.</param>
   /// <param name="errorMessage">A message for a 400 response, when invalid.</param>
   /// <returns><c>true</c> when the parameters are valid.</returns>
   /// <exception cref="ArgumentNullException"><paramref name="query"/> is null.</exception>
@@ -206,6 +233,7 @@ public static class SearchRequestParser
     out int tagLimit,
     out int uploaderLimit,
     out int authorLimit,
+    out int assigneeLimit,
     [NotNullWhen(false)] out string? errorMessage)
   {
     ArgumentNullException.ThrowIfNull(query);
@@ -213,8 +241,55 @@ public static class SearchRequestParser
     tagLimit = reader.Int("tagLimit", DefaultFacetLimit, 1, MaxFacetLimit);
     uploaderLimit = reader.Int("uploaderLimit", DefaultFacetLimit, 1, MaxFacetLimit);
     authorLimit = reader.Int("authorLimit", DefaultFacetLimit, 1, MaxFacetLimit);
+    assigneeLimit = reader.Int("assigneeLimit", DefaultFacetLimit, 1, MaxFacetLimit);
     errorMessage = reader.Error;
     return errorMessage is null;
+  }
+
+  // A repeatable parameter of ids, one of which may be "none".
+  private static (IReadOnlyList<Guid> Ids, bool None) ParseIdsOrNone(Reader reader, string name)
+  {
+    List<string> values = reader.Many(name, (_, value) => value);
+    return (
+      values.Where(v => !IsNone(v)).Select(v => ParseId(reader, name, v, allowNone: true)).ToList(),
+      values.Any(IsNone));
+  }
+
+  private static bool IsNone(string value) => string.Equals(value.Trim(), None, StringComparison.OrdinalIgnoreCase);
+
+  private static StatusCategory ParseCategory(Reader reader, string value)
+  {
+    if (StatusRules.TryParseCategory(value, out StatusCategory category))
+    {
+      return category;
+    }
+
+    reader.Fail(StatusCategoryError);
+    return default;
+  }
+
+  // <name>=<choice>, or a range <name>From and <name>To; not both.
+  private static DayFilter ParseDays(Reader reader, string name, IReadOnlyList<DayChoice> choices)
+  {
+    DateOnly? from = reader.Date(name + "From");
+    DateOnly? to = reader.Date(name + "To");
+    reader.CheckOrder(name + "From", from, name + "To", to);
+    if (reader.Single(name) is not string text)
+    {
+      return from is null && to is null ? DayFilter.Any : new DayFilter(null, from, to);
+    }
+
+    DayChoice? choice = DayChoices.Parse(choices, text);
+    if (choice is null)
+    {
+      reader.Fail($"{name} must be one of {string.Join(", ", choices.Select(DayChoices.NameOf))}.");
+    }
+    else if (from is not null || to is not null)
+    {
+      reader.Fail($"{name} can't be combined with {name}From or {name}To.");
+    }
+
+    return new DayFilter(choice);
   }
 
   // routedToMe=true|false (case ignored); anything else fails the request.

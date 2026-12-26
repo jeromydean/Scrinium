@@ -274,7 +274,7 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => viewModel.Search.QuickFilters.Date.HasSelection);
       await WaitForAsync(() => !viewModel.Search.IsSearching);
 
-      Assert.Equal("Date: 22 Dec 2026 – 22 Dec 2026", QuickText(window, "QuickDateFilter"));
+      Assert.Equal("Uploaded: 22 Dec 2026 – 22 Dec 2026", QuickText(window, "QuickDateFilter"));
       Assert.True(Find<CalendarDatePicker>(window, "FilterUploadedFrom").IsVisible);
       apiClient.Verify(
         c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.UploadedFrom == new DateOnly(2026, 12, 22) && f.UploadedTo == new DateOnly(2026, 12, 22)), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()),

@@ -1,0 +1,43 @@
+<!-- WORK-1: the list to assign a document from, used by Details and by the selection bar: a text box that searches people and
+     groups, "Assign to me" first, and who may not be able to open the document. Its data context is an AssigneePickerViewModel. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:search="using:Scrinium.Desktop.Views.Search"
+             x:Class="Scrinium.Desktop.Views.AssigneePickerPanel"
+             x:DataType="vm:AssigneePickerViewModel">
+  <StackPanel Spacing="4">
+    <TextBox x:Name="AssigneeFilterBox" Text="{Binding FilterText}" PlaceholderText="Find a person or group" AutomationProperties.Name="Find a person or group">
+      <TextBox.KeyBindings>
+        <KeyBinding Gesture="Enter" Command="{Binding CommitCommand}" />
+      </TextBox.KeyBindings>
+    </TextBox>
+    <ScrollViewer MaxHeight="280">
+      <ItemsControl x:Name="AssigneeChoices" ItemsSource="{Binding Choices}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:AssigneeChoice">
+            <Button x:Name="AssigneeChoice"
+                    Classes="ghost"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    Command="{Binding $parent[ItemsControl].((vm:AssigneePickerViewModel)DataContext).ChooseCommand}"
+                    CommandParameter="{Binding}"
+                    AutomationProperties.Name="{Binding AccessibleName}">
+              <StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                  <mi:MaterialIcon Kind="AccountGroupOutline" Width="13" Height="13" IsVisible="{Binding IsGroup}" />
+                </StackPanel>
+                <TextBlock Classes="small muted" Text="{x:Static vm:AssigneeChoice.MayNotOpenText}" IsVisible="{Binding MayNotOpen}" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <ProgressBar x:Name="AssigneePickerLoading" IsIndeterminate="True" IsVisible="{Binding IsLoading}" />
+    <TextBlock x:Name="AssigneePickerNote" Classes="small muted" Margin="4,0" TextWrapping="Wrap" Text="{Binding Note}" IsVisible="{Binding HasNote}" AutomationProperties.LiveSetting="Polite" />
+  </StackPanel>
+</UserControl>

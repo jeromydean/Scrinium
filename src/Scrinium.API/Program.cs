@@ -63,6 +63,7 @@ namespace Scrinium.API
       builder.Services.AddScoped<ITagRepository, TagRepository>();
       builder.Services.AddScoped<IAccessTagRepository, AccessTagRepository>();
       builder.Services.AddScoped<IDocumentTypeRepository, DocumentTypeRepository>();
+      builder.Services.AddScoped<IStatusRepository, StatusRepository>();
       builder.Services.AddSingleton<ListNameCache>();
       builder.Services.AddScoped<IBundlePropertiesService, BundlePropertiesService>();
       builder.Services.AddScoped<ISearchIndexRebuildRepository, SearchIndexRebuildRepository>();
@@ -148,8 +149,10 @@ namespace Scrinium.API
       app.MapTagEndpoints();
       app.MapAccessTagEndpoints();
       app.MapDocumentTypeEndpoints();
+      app.MapDocumentStatusEndpoints();
       app.MapBundlePropertiesEndpoints();
       app.MapBundleBulkEndpoints();
+      app.MapBundleAssigneeEndpoints();
 
       app.Run();
     }

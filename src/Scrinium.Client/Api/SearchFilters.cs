@@ -51,4 +51,28 @@ public sealed record SearchFilters
 
   /// <summary>Only documents carrying an Access tag the caller's groups may remove (POC-5b, <c>routedToMe=true</c>).</summary>
   public bool RoutedToMe { get; init; }
+
+  /// <summary>Status ids (<c>status</c>, WORK-1), any of which matches; OR'd with <see cref="StatusCategories"/> and <see cref="IncludeNoStatus"/>.</summary>
+  public IReadOnlyList<Guid> StatusIds { get; init; } = [];
+
+  /// <summary>Status categories (<c>statusCategory</c>, WORK-1), any status of which matches.</summary>
+  public IReadOnlyList<string> StatusCategories { get; init; } = [];
+
+  /// <summary>Whether documents without a status match too (<c>status=none</c>).</summary>
+  public bool IncludeNoStatus { get; init; }
+
+  /// <summary>Principal ids the document may be assigned to (<c>assignedTo</c>, WORK-1); OR'd with <see cref="IncludeUnassigned"/>.</summary>
+  public IReadOnlyList<string> AssignedTo { get; init; } = [];
+
+  /// <summary>Whether documents assigned to nobody match too (<c>assignedTo=none</c>).</summary>
+  public bool IncludeUnassigned { get; init; }
+
+  /// <summary>The due date (<c>due</c>, <c>dueFrom</c>, <c>dueTo</c>, WORK-1).</summary>
+  public DaySelection Due { get; init; } = DaySelection.None;
+
+  /// <summary>The expiry date (<c>expires</c>, <c>expiresFrom</c>, <c>expiresTo</c>, WORK-1).</summary>
+  public DaySelection Expires { get; init; } = DaySelection.None;
+
+  /// <summary>The document date (<c>documentDate</c>, <c>documentDateFrom</c>, <c>documentDateTo</c>, WORK-1).</summary>
+  public DaySelection DocumentDate { get; init; } = DaySelection.None;
 }

@@ -43,7 +43,8 @@ public static class KeyboardShortcuts
       new("T", "Tag the selected results, or the focused one"),
       new("Shift+T", "Add the last used tag again"),
       new("Y", "Set the type of the selected results, or the focused one"),
-      new("Ctrl+Z", "Undo the last tag or type change"),
+      new("S", "Set the status of the selected results, or the focused one"),
+      new("Ctrl+Z", "Undo the last tag, type or other change"),
     ]),
     new("Document",
     [
@@ -51,7 +52,7 @@ public static class KeyboardShortcuts
       new("Right, Page Down", "Next page"),
       new("Home, End", "First page, last page"),
       new("Ctrl+G", "Go to a page by its number"),
-      new("T, Y", "Tag the document, set its type"),
+      new("T, Y, S", "Tag the document, set its type, set its status"),
       new("R", "Rotate a quarter turn"),
       new("F6, F7", "Show or hide Pages, Details"),
       new("Ctrl+F", "Find in the document"),

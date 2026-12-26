@@ -1,0 +1,43 @@
+<!-- WORK-1: the quick filter row's Date list: first which date, while documents have more than the upload date, then that date's
+     choices. Its data context is the main window's view model. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:search="using:Scrinium.Desktop.Views.Search"
+             x:Class="Scrinium.Desktop.Views.Search.DateFilter"
+             x:DataType="vm:MainWindowViewModel">
+  <StackPanel>
+    <ItemsControl x:Name="DateChoices"
+                  Margin="0,0,0,10"
+                  ItemsSource="{Binding Search.QuickFilters.Dates}"
+                  IsVisible="{Binding Search.QuickFilters.HasDates}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel ItemSpacing="2" LineSpacing="2" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:DateFilterChoice">
+          <RadioButton x:Name="DateChoice"
+                       Classes="dateChoice"
+                       GroupName="QuickFilterDate"
+                       IsChecked="{Binding IsSelected, Mode=OneWay}"
+                       Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Search.QuickFilters.SelectDateCommand}"
+                       CommandParameter="{Binding}"
+                       AutomationProperties.Name="{Binding AccessibleName}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{Binding Name}" />
+              <Ellipse Width="6" Height="6" VerticalAlignment="Center" Fill="{DynamicResource ScAccentBrush}" IsVisible="{Binding IsSet}" />
+            </StackPanel>
+          </RadioButton>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <search:UploadedFilter IsVisible="{Binding Search.QuickFilters.IsUploadedDate}" />
+    <search:DayFilter x:Name="QuickDayFilter"
+                      DataContext="{Binding Search.QuickFilters.SelectedDay}"
+                      IsVisible="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.QuickFilters.IsUploadedDate, Converter={x:Static BoolConverters.Not}, FallbackValue=False}" />
+  </StackPanel>
+</UserControl>

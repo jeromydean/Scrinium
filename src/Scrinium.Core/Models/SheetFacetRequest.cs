@@ -28,4 +28,13 @@ public sealed record SheetFacetRequest(
   /// there is no Routed to me count.
   /// </summary>
   public IReadOnlyList<Guid> RoutedCountTagIds { get; init; } = [];
+
+  /// <summary>How many of the most frequent assignees to count (1 or more, WORK-1).</summary>
+  public int AssigneeLimit { get; init; } = 10;
+
+  /// <summary>The caller's groups, counted under Assigned to when documents are assigned to them (WORK-1).</summary>
+  public IReadOnlyList<Guid> CallerGroupIds { get; init; } = [];
+
+  /// <summary>The caller's day and the statuses' categories (WORK-1); without it no date choice is counted.</summary>
+  public SearchWorkContext? Work { get; init; }
 }

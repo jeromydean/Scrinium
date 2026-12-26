@@ -98,7 +98,10 @@ public sealed class BundleReader : IBundleReader
       bundle.PropertiesVersion,
       bundle.PropertiesChangedAt,
       bundle.PropertiesChangedBy,
-      callerLevel);
+      callerLevel)
+    {
+      Properties = Core.Metadata.BundleProperties.Of(bundle),
+    };
   }
 
   /// <inheritdoc />

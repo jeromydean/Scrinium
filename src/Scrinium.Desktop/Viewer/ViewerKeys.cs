@@ -5,7 +5,7 @@ namespace Scrinium.Desktop.Viewer;
 /// <summary>
 /// Maps keys to viewer actions: Left/PageUp previous, Right/PageDown next, Home first, End last,
 /// Escape back to the search tab; F3 and Shift+F3 the next and previous matching page, Ctrl+F the
-/// find box, Ctrl+plus, Ctrl+minus and Ctrl+0 zoom (UI-18); T tags, Y sets the type, R rotates, Ctrl+G
+/// find box, Ctrl+plus, Ctrl+minus and Ctrl+0 zoom (UI-18); T tags, Y sets the type, S the status, R rotates, Ctrl+G
 /// the page box, F6 Pages and F7 Details (UI-31). The same keys work whether Avalonia or
 /// the web page has the focus. Ctrl+A and Ctrl+C are not viewer keys: they select and copy the
 /// page's text (VIEW-2).
@@ -19,7 +19,7 @@ public static class ViewerKeys
   /// <param name="action">The key's action.</param>
   public static bool IsTyping(ViewerKeyAction action) => action is
     ViewerKeyAction.Previous or ViewerKeyAction.Next or ViewerKeyAction.First or ViewerKeyAction.Last
-    or ViewerKeyAction.Rotate or ViewerKeyAction.Tag or ViewerKeyAction.SetType;
+    or ViewerKeyAction.Rotate or ViewerKeyAction.Tag or ViewerKeyAction.SetType or ViewerKeyAction.SetStatus;
 
   /// <summary>Returns the action of an Avalonia key with its modifiers.</summary>
   public static ViewerKeyAction FromKey(Key key, KeyModifiers modifiers = KeyModifiers.None) => modifiers switch
@@ -37,6 +37,7 @@ public static class ViewerKeys
       Key.R => ViewerKeyAction.Rotate,
       Key.T => ViewerKeyAction.Tag,
       Key.Y => ViewerKeyAction.SetType,
+      Key.S => ViewerKeyAction.SetStatus,
       _ => ViewerKeyAction.None,
     },
     KeyModifiers.Shift => key == Key.F3 ? ViewerKeyAction.FindPrevious : ViewerKeyAction.None,
@@ -79,6 +80,7 @@ public static class ViewerKeys
     "R" => ViewerKeyAction.Rotate,
     "T" => ViewerKeyAction.Tag,
     "Y" => ViewerKeyAction.SetType,
+    "S" => ViewerKeyAction.SetStatus,
     _ => ViewerKeyAction.None,
   };
 }

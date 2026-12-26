@@ -42,7 +42,7 @@ public static class OpenSearchBundleQuery
     }
 
     JsonArray filters = new(accessFilter, KindFilter(OpenSearchFields.EntryKindBundle));
-    foreach (JsonObject filter in OpenSearchSearchService.BuildFilters(request.Filters, request.TimeZoneId))
+    foreach (JsonObject filter in OpenSearchSearchService.BuildFilters(request.Filters, request.TimeZoneId, request.Work))
     {
       filters.Add(filter);
     }
@@ -168,7 +168,9 @@ public static class OpenSearchBundleQuery
     Dictionary<Core.ValueObjects.Identity, SheetSearchHit> pageOfBundle = pages.ToDictionary(p => p.BundleId);
     bool showsPageFacts = request.Sort is SearchSort.Relevance
       or SearchSort.DocumentNumberAscending or SearchSort.DocumentNumberDescending
-      or SearchSort.PagesAscending or SearchSort.PagesDescending;
+      or SearchSort.PagesAscending or SearchSort.PagesDescending
+      or SearchSort.DueAscending or SearchSort.DueDescending
+      or SearchSort.DocumentDateAscending or SearchSort.DocumentDateDescending;
     List<SheetSearchHit> hits = [];
     foreach (SheetSearchHit entry in entries.Hits)
     {

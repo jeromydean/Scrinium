@@ -240,6 +240,28 @@ public interface IScriniumApiClient
   /// <exception cref="ScriniumApiException">The call failed.</exception>
   Task<IReadOnlyList<BulkTypeResult>> SetDocumentTypeAsync(IReadOnlyList<Guid> bundleIds, Guid? documentTypeId, CancellationToken ct = default);
 
+  /// <summary>
+  /// Sets the status, assignee, dates or type of up to 100 documents (<c>POST /api/bundles/properties</c>, WORK-1), one result
+  /// per document. The title can't be set this way.
+  /// </summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<BulkPropertiesAnswer> ChangePropertiesAsync(IReadOnlyList<Guid> bundleIds, BundlePropertiesChange change, CancellationToken ct = default);
+
+  /// <summary>
+  /// Finds the people and groups a document can be assigned to (<c>GET /api/bundles/{id}/assignees</c>, WORK-1), and whether each
+  /// may open it. Needs Write on the document.
+  /// </summary>
+  /// <param name="bundleId">The document.</param>
+  /// <param name="query">Part of a name; blank for the first ones by name.</param>
+  /// <param name="limit">How many to return (1 to 50).</param>
+  /// <param name="ct">Cancels the request.</param>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<IReadOnlyList<BundleAssignee>> SearchAssigneesAsync(Guid bundleId, string query, int limit, CancellationToken ct = default);
+
+  /// <summary>Asks which optional filters a document the user can see uses (<c>GET /api/search/used-filters</c>, WORK-1).</summary>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<UsedFilters> GetUsedFiltersAsync(CancellationToken ct = default);
+
   /// <summary>Gets every tag, archived ones included (<c>GET /api/tags</c>, POC-5).</summary>
   /// <param name="ifNoneMatch">The <c>ETag</c> of the copy the caller has, or <c>null</c>.</param>
   /// <param name="ct">Cancels the request.</param>
@@ -253,6 +275,13 @@ public interface IScriniumApiClient
   /// <returns>The list, or <c>null</c> when the caller's copy is current (304).</returns>
   /// <exception cref="ScriniumApiException">The API can't be reached or refused the request.</exception>
   Task<MetadataList<DocumentTypeSummary>?> GetDocumentTypesAsync(string? ifNoneMatch, CancellationToken ct = default);
+
+  /// <summary>Gets every document status, archived ones included (<c>GET /api/statuses</c>, WORK-1).</summary>
+  /// <param name="ifNoneMatch">The <c>ETag</c> of the copy the caller has, or <c>null</c>.</param>
+  /// <param name="ct">Cancels the request.</param>
+  /// <returns>The list, or <c>null</c> when the caller's copy is current (304).</returns>
+  /// <exception cref="ScriniumApiException">The API can't be reached or refused the request.</exception>
+  Task<MetadataList<StatusSummary>?> GetStatusesAsync(string? ifNoneMatch, CancellationToken ct = default);
 
   /// <summary>Gets a list with use counts and creators, archived entries included (<c>GET /api/admin/tags</c> or <c>/document-types</c>, POC-5; needs <c>metadata.manage</c>).</summary>
   /// <exception cref="ScriniumApiException">The call failed.</exception>

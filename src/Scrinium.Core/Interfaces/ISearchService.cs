@@ -51,6 +51,13 @@ public interface ISearchService
   Task<SheetFacetResult> GetFacetsAsync(SheetFacetRequest request, IEnumerable<string> tokens, CancellationToken ct = default);
 
   /// <summary>
+  /// Tells which status, assignee and date values any bundle visible to any of <paramref name="tokens"/> has (WORK-1). It runs
+  /// inside the access filter, so it reveals nothing about other bundles. No tokens returns <see cref="UsedFilters.None"/>.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="tokens"/> is null.</exception>
+  Task<UsedFilters> GetUsedFiltersAsync(IEnumerable<string> tokens, CancellationToken ct = default);
+
+  /// <summary>
   /// Writes one batch to the index: indexes its sheets and bundle entries and deletes its sheet documents and bundle
   /// entries. The changes become searchable within about a second, without an explicit commit. Sends
   /// nothing when the batch is empty.

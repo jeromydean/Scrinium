@@ -51,6 +51,9 @@ public sealed class SampleFaker
   /// <summary>Seeds whether a document carries a barcode, and which (ING-8). Its own, so the documents' text doesn't depend on it.</summary>
   public const int BarcodePurpose = 11;
 
+  /// <summary>Seeds a bundle's status, assignee and dates (WORK-1).</summary>
+  public const int WorkPurpose = 12;
+
   private static readonly HashSet<string> ReservedLastNames =
     new(SampleVocabulary.CorePatients.Select(p => p.LastName), StringComparer.OrdinalIgnoreCase);
 

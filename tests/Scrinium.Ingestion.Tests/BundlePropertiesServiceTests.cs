@@ -36,6 +36,8 @@ public sealed class BundlePropertiesServiceTests : IDisposable
       new AccessTagRepository(Db, _ids, TestActors.PersonOrigin, _time),
       _acls,
       new DocumentTypeRepository(Db, _ids, TestActors.PersonOrigin, _time),
+      new StatusRepository(Db, _ids, TestActors.PersonOrigin, _time),
+      new PrincipalRepository(Db, _ids, _time),
       new OutboxRepository(Db, _ids, _time),
       _ids,
       TestActors.PersonOrigin,
@@ -297,6 +299,119 @@ public sealed class BundlePropertiesServiceTests : IDisposable
     await Assert.ThrowsAsync<ArgumentException>(() => _service.ChangeTagsAsync(bundle, Alice(), [tag], [tag], TestContext.Current.CancellationToken));
   }
 
+  // WORK-1: status, assignee and dates.
+  [Fact]
+  public async Task UpdateAsync_TypeChanged_KeepsAStatusTheNewTypeUsesElseTakesItsFirst()
+  {
+    Identity received = await AddStatusAsync("Received", StatusCategory.New);
+    Identity paid = await AddStatusAsync("Paid", StatusCategory.Done);
+    Identity draft = await AddStatusAsync("Draft", StatusCategory.New);
+    Identity invoice = await AddTypeAsync("Invoice", statuses: [received, paid]);
+    Identity order = await AddTypeAsync("Order", statuses: [draft, paid]);
+    Identity letter = await AddTypeAsync("Letter");
+    Identity bundle = await AddBundleAsync(AccessLevel.Write);
+
+    Identity? first = await SetAsync(bundle, BundlePropertiesChange.OfDocumentType(invoice));
+    await SetAsync(bundle, BundlePropertiesChange.OfStatus(paid));
+    Identity? kept = await SetAsync(bundle, BundlePropertiesChange.OfDocumentType(order));
+    Identity? cleared = await SetAsync(bundle, BundlePropertiesChange.OfDocumentType(letter));
+    Identity? replaced = await SetAsync(bundle, BundlePropertiesChange.OfDocumentType(invoice));
+
+    Assert.Equal<Identity?>([received, paid, null, received], new[] { first, kept, cleared, replaced }.AsEnumerable());
+  }
+
+  [Fact]
+  public async Task UpdateAsync_StatusOfAnotherTypeOrArchived_IsInvalid()
+  {
+    Identity received = await AddStatusAsync("Received", StatusCategory.New);
+    Identity draft = await AddStatusAsync("Draft", StatusCategory.New);
+    Identity old = await AddStatusAsync("Old", StatusCategory.New, archived: true);
+    Identity invoice = await AddTypeAsync("Invoice", statuses: [received, old]);
+    Identity bundle = await AddBundleAsync(AccessLevel.Write);
+    await SetAsync(bundle, BundlePropertiesChange.OfDocumentType(invoice));
+
+    foreach (Identity bad in new[] { draft, old })
+    {
+      BundleEditResult result = await _service.UpdateUncheckedAsync(bundle, Alice(), BundlePropertiesChange.OfStatus(bad), TestContext.Current.CancellationToken);
+      Assert.Equal((BundleEditStatus.Invalid, BundlePropertiesService.BadStatusMessage), (result.Status, result.Message));
+    }
+
+    Assert.Equal(received, (await StoredAsync(bundle)).StatusId);
+  }
+
+  [Fact]
+  public async Task UpdateAsync_TypeAndItsStatusTogether_SetsBoth()
+  {
+    Identity received = await AddStatusAsync("Received", StatusCategory.New);
+    Identity paid = await AddStatusAsync("Paid", StatusCategory.Done);
+    Identity invoice = await AddTypeAsync("Invoice", statuses: [received, paid]);
+    Identity bundle = await AddBundleAsync(AccessLevel.Write);
+
+    Assert.Equal(paid, await SetAsync(bundle, BundlePropertiesChange.OfDocumentType(invoice) with { SetsStatus = true, StatusId = paid }));
+    Assert.Equal(Later, (await StoredAsync(bundle)).StatusChangedAt);
+  }
+
+  [Fact]
+  public async Task UpdateAsync_Assignee_AcceptsUsersAndGroupsOnly()
+  {
+    PrincipalRepository principals = new(Db, _ids, _time);
+    Principal user = await principals.ResolveUserAsync("https://idp.test", "sub-1", "Dana", null, TestContext.Current.CancellationToken);
+    IReadOnlyList<Principal> groups = await principals.ReplaceMembershipsAsync(user.Id, "https://idp.test", MembershipSource.Claims, [new ExternalGroup("g1", "Finance")], TestContext.Current.CancellationToken);
+    Identity bundle = await AddBundleAsync(AccessLevel.Write);
+
+    foreach (Identity id in new[] { user.Id, groups[0].Id })
+    {
+      BundleEditResult result = await _service.UpdateUncheckedAsync(bundle, Alice(), BundlePropertiesChange.OfAssignedTo(id), TestContext.Current.CancellationToken);
+      Assert.Equal((BundleEditStatus.Ok, (Identity?)id), (result.Status, result.Properties?.AssignedToId));
+    }
+
+    BundleEditResult unknown = await _service.UpdateUncheckedAsync(bundle, Alice(), BundlePropertiesChange.OfAssignedTo(Identity.FromGuid(Guid.NewGuid())), TestContext.Current.CancellationToken);
+    Assert.Equal((BundleEditStatus.Invalid, BundlePropertiesService.BadAssigneeMessage), (unknown.Status, unknown.Message));
+  }
+
+  [Fact]
+  public async Task UpdateAsync_Dates_AreStoredAsPlainDaysWithOneEventAndOneReindex()
+  {
+    Identity bundle = await AddBundleAsync(AccessLevel.Write);
+    BundlePropertiesChange change = BundlePropertiesChange.Nothing with
+    {
+      SetsDocumentDate = true,
+      DocumentDate = new DateOnly(2026, 11, 2),
+      SetsDueDate = true,
+      DueDate = new DateOnly(2026, 12, 2),
+      SetsExpiresDate = true,
+      ExpiresDate = new DateOnly(2027, 11, 2),
+    };
+
+    await _service.UpdateAsync(bundle, Alice(), 1, change, TestContext.Current.CancellationToken);
+
+    Bundle stored = await StoredAsync(bundle);
+    Assert.Equal((new DateOnly(2026, 11, 2), new DateOnly(2026, 12, 2), new DateOnly(2027, 11, 2)), (stored.DocumentDate, stored.DueDate, stored.ExpiresDate));
+    Assert.Contains("2026-12-02", (await SingleEventAsync(OutboxMessageTypes.BundlePropertiesChanged)).Payload, StringComparison.Ordinal);
+    Assert.Single(await EventsAsync(OutboxMessageTypes.BundleIndexed));
+  }
+
+  private async Task<Identity?> SetAsync(Identity bundle, BundlePropertiesChange change)
+  {
+    BundleEditResult result = await _service.UpdateUncheckedAsync(bundle, Alice(), change, TestContext.Current.CancellationToken);
+    Assert.Equal(BundleEditStatus.Ok, result.Status);
+    return result.Properties?.StatusId;
+  }
+
+  private async Task<Identity> AddStatusAsync(string name, StatusCategory category, bool archived = false)
+  {
+    Status status = Status.Create(_ids.NewId(), name, category, null, Start, TestPrincipals.Alice);
+    if (archived)
+    {
+      status.Archive(Start);
+    }
+
+    Db.Statuses.Add(status);
+    await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    Db.ChangeTracker.Clear();
+    return status.Id;
+  }
+
   private static AccessCaller Alice() => new(TestPrincipals.Alice, [TestPrincipals.AliceToken], ManageAny: false);
 
   private async Task<Identity> AddBundleAsync(AccessLevel aliceLevel)
@@ -309,7 +424,7 @@ public sealed class BundlePropertiesServiceTests : IDisposable
     return bundle.Id;
   }
 
-  private async Task<Identity> AddTypeAsync(string name, bool archived = false)
+  private async Task<Identity> AddTypeAsync(string name, bool archived = false, Identity[]? statuses = null)
   {
     DocumentType type = DocumentType.Create(_ids.NewId(), name, null, Start, TestPrincipals.Alice);
     if (archived)
@@ -318,6 +433,7 @@ public sealed class BundlePropertiesServiceTests : IDisposable
     }
 
     Db.DocumentTypes.Add(type);
+    Db.DocumentTypeStatuses.AddRange((statuses ?? []).Select((id, i) => DocumentTypeStatus.Create(type.Id, id, i)));
     await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
     Db.ChangeTracker.Clear();
     return type.Id;

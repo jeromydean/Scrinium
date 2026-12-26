@@ -15,7 +15,8 @@ namespace Scrinium.Client.ViewModels;
 /// they changed the <em>same</em> field a notice names who changed it to what, with Use mine and Keep theirs. A lost
 /// document or lost access makes the fields read-only; a network or server error keeps the user's value and offers
 /// Retry. Every save shows "Saved · Undo" for <see cref="SavedNoticeDuration"/>. Nothing polls: the values are
-/// reloaded when the document is activated (<see cref="ReloadAsync"/>) and when an edit starts.
+/// reloaded when the document is activated (<see cref="ReloadAsync"/>) and when an edit starts. WORK-1: the status, the assignee
+/// and the three dates save the same way (DocumentPropertiesViewModel.Work.cs).
 /// </summary>
 public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDisposable
 {
@@ -76,11 +77,21 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     _timeProvider = timeProvider;
     _zone = zone;
     BundleId = bundleId;
+    AssigneePicker = new AssigneePickerViewModel((query, ct) => apiClient.SearchAssigneesAsync(bundleId, query, AssigneePickerViewModel.Limit, ct), AssignAsync, timeProvider);
+    Days =
+    [
+      new DocumentDayItem(PropertyField.DocumentDate, "Document date", SaveDayAsync),
+      new DocumentDayItem(PropertyField.DueDate, "Due date", SaveDayAsync),
+      new DocumentDayItem(PropertyField.ExpiresDate, "Expiry date", SaveDayAsync),
+    ];
     TagPicker = new TagPickerViewModel(apiClient, tag => AddTagCommand.ExecuteAsync(tag), OnTagCreatedAsync, CommitEmptyTagAsync);
   }
 
   /// <summary>Raised after the user created a tag from "+ Add" (decision 11): the app's tag lists should reload.</summary>
   public event EventHandler? TagCreated;
+
+  /// <summary>Raised after a save with the values now stored (WORK-1): the search's rows and filters follow.</summary>
+  public event EventHandler<BundleProperties>? PropertiesSaved;
 
   /// <summary>Raised when the stored title changed (a save, a reload); the inspector's header and the tab follow.</summary>
   public event EventHandler? TitleChanged;
@@ -118,12 +129,12 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
 
   /// <summary>Whether the user has Write (from the server).</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(CanChange), nameof(EditDisabledReason), nameof(IsTypePickerEnabled), nameof(TypePickerTooltip), nameof(CanAddTag), nameof(AddTagTooltip), nameof(EditTitleTooltip))]
+  [NotifyPropertyChangedFor(nameof(CanChange), nameof(EditDisabledReason), nameof(IsTypePickerEnabled), nameof(TypePickerTooltip), nameof(CanAddTag), nameof(AddTagTooltip), nameof(EditTitleTooltip), nameof(StatusPickerTooltip), nameof(AssigneePickerTooltip), nameof(CanAddRow))]
   public partial bool CanEdit { get; private set; }
 
   /// <summary><c>true</c> after the document went away or access was lost: everything is read-only.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(CanChange), nameof(CanChangeTags), nameof(EditDisabledReason), nameof(IsTypePickerEnabled), nameof(TypePickerTooltip), nameof(CanAddTag), nameof(AddTagTooltip), nameof(EditTitleTooltip))]
+  [NotifyPropertyChangedFor(nameof(CanChange), nameof(CanChangeTags), nameof(EditDisabledReason), nameof(IsTypePickerEnabled), nameof(TypePickerTooltip), nameof(CanAddTag), nameof(AddTagTooltip), nameof(EditTitleTooltip), nameof(StatusPickerTooltip), nameof(AssigneePickerTooltip), nameof(CanAddRow))]
   public partial bool IsLocked { get; private set; }
 
   /// <summary><c>true</c> while the user may change the fields.</summary>
@@ -227,7 +238,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
 
   /// <summary>The field whose "Saved · Undo" shows, or <see cref="PropertyField.None"/>.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(IsTitleSaved), nameof(IsTypeSaved), nameof(IsTagsSaved))]
+  [NotifyPropertyChangedFor(nameof(IsTitleSaved), nameof(IsTypeSaved), nameof(IsTagsSaved), nameof(IsStatusSaved), nameof(IsAssigneeSaved))]
   public partial PropertyField SavedField { get; private set; }
 
   /// <summary>"Saved · Undo" beside the title.</summary>
@@ -238,6 +249,14 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
 
   /// <summary>"Saved · Undo" beside the tags.</summary>
   public bool IsTagsSaved => SavedField == PropertyField.Tags;
+
+  partial void OnSavedFieldChanged(PropertyField value)
+  {
+    foreach (DocumentDayItem day in Days)
+    {
+      day.IsSaved = day.Field == value;
+    }
+  }
 
   /// <summary>The conflict notice (decision 8), or <c>null</c>.</summary>
   [ObservableProperty]
@@ -281,7 +300,18 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     _firstFileName = details.Files.Count > 0 ? details.Files[0].FileName : null;
     _documentNumber = details.DocumentNumber;
     CanEdit = details.CanEdit;
-    Apply(new BundleProperties(details.PropertiesVersion, details.Title, details.DocumentType, details.PropertiesChangedAt, details.PropertiesChangedBy));
+    _canManageAccess = details.CanManageAccess;
+    Apply(new BundleProperties(
+      details.PropertiesVersion,
+      details.Title,
+      details.DocumentType,
+      details.PropertiesChangedAt,
+      details.PropertiesChangedBy,
+      details.Status,
+      details.AssignedTo,
+      details.DocumentDate,
+      details.DueDate,
+      details.ExpiresDate));
     Tags.Clear();
     foreach (BundleTag tag in (details.Tags ?? []).OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase))
     {
@@ -337,6 +367,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     }
 
     _disposed = true;
+    AssigneePicker.Dispose();
     _savedNoticeTimer?.Cancel();
     _savedNoticeTimer?.Dispose();
     _cancellation.Cancel();
@@ -378,7 +409,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
       return Task.CompletedTask;
     }
 
-    return SaveAsync(PropertyField.Title, BundlePropertiesChange.ForTitle(title), StoredTitle, silentResave: true);
+    return SaveAsync(PropertyField.Title, BundlePropertiesChange.ForTitle(title), silentResave: true);
   }
 
   /// <summary>Esc: leaves the title as it was.</summary>
@@ -400,14 +431,8 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     }
 
     await ReloadAsync();
-    try
+    if (!await LoadTypesAndStatusesAsync())
     {
-      MetadataList<DocumentTypeSummary>? list = await _apiClient.GetDocumentTypesAsync(null, _cancellation.Token);
-      _types = list?.Items.Where(t => !t.Archived).OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList() ?? [];
-    }
-    catch (ScriniumApiException ex)
-    {
-      ShowError(ex.Message, null);
       return;
     }
 
@@ -432,7 +457,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
       return Task.CompletedTask;
     }
 
-    return SaveAsync(PropertyField.DocumentType, BundlePropertiesChange.ForDocumentType(choice.Id), _base?.DocumentType?.Id, silentResave: true);
+    return SaveAsync(PropertyField.DocumentType, BundlePropertiesChange.ForDocumentType(choice.Id), silentResave: true);
   }
 
   /// <summary>Opens "+ Add": loads the tags the user may add and why there are none.</summary>
@@ -582,7 +607,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     ConflictText = null;
     _conflict = null;
     Apply(conflict.Current);
-    return SaveAsync(conflict.Field, conflict.Change, FieldValue(conflict.Current, conflict.Field), silentResave: false);
+    return SaveAsync(conflict.Field, conflict.Change, silentResave: false);
   }
 
   /// <summary>Keep theirs: drops the user's value and shows the other person's.</summary>
@@ -624,6 +649,11 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   {
     PropertyField.Title => properties?.Title,
     PropertyField.DocumentType => properties?.DocumentType?.Id,
+    PropertyField.Status => properties?.Status?.Id,
+    PropertyField.AssignedTo => properties?.AssignedTo?.Id,
+    PropertyField.DocumentDate => properties?.DocumentDate,
+    PropertyField.DueDate => properties?.DueDate,
+    PropertyField.ExpiresDate => properties?.ExpiresDate,
     _ => null,
   };
 
@@ -654,9 +684,9 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     return Task.CompletedTask;
   }
 
-  // One save of the title or the type. silentResave: when the server's value of this field is unchanged, save once
+  // One save of one field. silentResave: when the server's value of this field is unchanged, save once
   // more against the new version (another field changed); a second refusal, or one from Use mine, shows the notice.
-  private async Task SaveAsync(PropertyField field, BundlePropertiesChange change, object? previous, bool silentResave)
+  private async Task SaveAsync(PropertyField field, BundlePropertiesChange change, bool silentResave)
   {
     ClearNotices();
     BundleProperties? before = _base;
@@ -671,7 +701,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
         answer = await _apiClient.UpdateBundlePropertiesAsync(BundleId, other.PropertiesVersion, change, _cancellation.Token);
         if (!answer.IsConflict)
         {
-          NoteText = AlsoChanged(other, field);
+          NoteText = AlsoChanged(before, other, field);
         }
       }
 
@@ -687,7 +717,8 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
         IsEditingTitle = false;
       }
 
-      ShowSaved(field, () => SaveAsync(field, UndoChange(field, previous), FieldValue(_base, field), silentResave: true));
+      ShowSaved(field, () => SaveAsync(field, UndoChange(field, before), silentResave: true));
+      PropertiesSaved?.Invoke(this, answer.Properties);
     }
     catch (ScriniumApiException ex) when (IsLostAccess(ex))
     {
@@ -695,7 +726,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     }
     catch (ScriniumApiException ex)
     {
-      ShowError(ex.Message, () => SaveAsync(field, change, previous, silentResave));
+      ShowError(ex.Message, () => SaveAsync(field, change, silentResave));
     }
     catch (OperationCanceledException) when (_disposed)
     {
@@ -707,9 +738,18 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     }
   }
 
-  private static BundlePropertiesChange UndoChange(PropertyField field, object? previous) => field == PropertyField.Title
-    ? BundlePropertiesChange.ForTitle(previous as string)
-    : BundlePropertiesChange.ForDocumentType(previous as Guid?);
+  // The change that brings back the value from before.
+  private BundlePropertiesChange UndoChange(PropertyField field, BundleProperties? before) => field switch
+  {
+    PropertyField.Title => BundlePropertiesChange.ForTitle(before?.Title),
+    PropertyField.DocumentType => UndoTypeChange(before),
+    PropertyField.Status => BundlePropertiesChange.ForStatus(before?.Status?.Id),
+    PropertyField.AssignedTo => BundlePropertiesChange.ForAssignee(before?.AssignedTo?.Id),
+    PropertyField.DocumentDate => BundlePropertiesChange.ForDocumentDate(before?.DocumentDate),
+    PropertyField.DueDate => BundlePropertiesChange.ForDueDate(before?.DueDate),
+    PropertyField.ExpiresDate => BundlePropertiesChange.ForExpiresDate(before?.ExpiresDate),
+    _ => throw new ArgumentOutOfRangeException(nameof(field), field, "This field has no undo here."),
+  };
 
   // Asks the server what the change does and shows the notice; false when the user cancels or the question failed.
   private async Task<bool> ConfirmAccessChangeAsync(PropertyTagItem tag, bool add)
@@ -845,6 +885,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     DocumentTypeText = properties.DocumentType is BundleDocumentType type
       ? new DocumentTypeChoice(type.Id, type.Name, type.Archived).Label
       : DocumentTypeChoice.None.Name;
+    ApplyWork(properties);
     LastChangedText = properties.PropertiesChangedBy is string who && properties.PropertiesChangedAt is DateTimeOffset at
       ? string.Format(CultureInfo.InvariantCulture, "Last changed by {0}, {1}", who, FormatDay(at))
       : null;
@@ -865,18 +906,21 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
       ? current.Title is string title
         ? string.Format(CultureInfo.InvariantCulture, "{0} changed the title to “{1}” at {2}.", who, title, at)
         : string.Format(CultureInfo.InvariantCulture, "{0} cleared the title at {1}.", who, at)
-      : current.DocumentType is BundleDocumentType type
-        ? string.Format(CultureInfo.InvariantCulture, "{0} set the type to {1} at {2}.", who, type.Name, at)
-        : string.Format(CultureInfo.InvariantCulture, "{0} removed the type at {1}.", who, at);
+      : FieldText(current, field) is string value
+        ? string.Format(CultureInfo.InvariantCulture, "{0} set the {1} to {2} at {3}.", who, NounOf(field), value, at)
+        : string.Format(CultureInfo.InvariantCulture, "{0} removed the {1} at {2}.", who, NounOf(field), at);
   }
 
-  private string AlsoChanged(BundleProperties other, PropertyField savedField) =>
-    string.Format(
+  private string AlsoChanged(BundleProperties? before, BundleProperties other, PropertyField savedField)
+  {
+    List<string> changed = [.. VersionedFields.Where(f => f != savedField && !Equals(FieldValue(before, f), FieldValue(other, f))).Select(NounOf)];
+    return string.Format(
       CultureInfo.InvariantCulture,
       "{0} also changed the {1} at {2}.",
       other.PropertiesChangedBy ?? "Someone",
-      savedField == PropertyField.Title ? "type" : "title",
+      changed.Count == 0 ? "document" : string.Join(" and the ", changed),
       FormatTime(other.PropertiesChangedAt));
+  }
 
   private void ShowSaved(PropertyField field, Func<Task> undo, bool canUndo = true)
   {
@@ -970,6 +1014,8 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     IsEditingTitle = false;
     IsTypePickerOpen = false;
     IsTagPickerOpen = false;
+    IsStatusPickerOpen = false;
+    IsAssigneePickerOpen = false;
     ErrorText = LostAccessMessage;
   }
 

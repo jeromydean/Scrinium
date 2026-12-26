@@ -36,4 +36,20 @@ public sealed record SearchHitResponse(
   string? Title = null,
   SearchHitDocumentTypeResponse? DocumentType = null,
   IReadOnlyList<SearchHitTagResponse>? Tags = null,
-  int? PageCount = null);
+  int? PageCount = null)
+{
+  /// <summary>The status (WORK-1), or <c>null</c>.</summary>
+  public SearchHitStatusResponse? Status { get; init; }
+
+  /// <summary>The user or group it is assigned to (WORK-1), or <c>null</c>.</summary>
+  public SearchHitAssigneeResponse? AssignedTo { get; init; }
+
+  /// <summary>The day the document is dated (WORK-1), or <c>null</c>.</summary>
+  public DateOnly? DocumentDate { get; init; }
+
+  /// <summary>The day someone must act by (WORK-1), or <c>null</c>.</summary>
+  public DateOnly? DueDate { get; init; }
+
+  /// <summary>The last day the document is valid (WORK-1), or <c>null</c>.</summary>
+  public DateOnly? ExpiresDate { get; init; }
+}

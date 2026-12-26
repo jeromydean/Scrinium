@@ -3,7 +3,7 @@ namespace Scrinium.Client.ViewModels;
 /// <summary>One entry of the sort box (UI-30).</summary>
 /// <param name="Field">What it sorts by.</param>
 /// <param name="Label">The text shown, e.g. "Title".</param>
-/// <param name="DefaultDescending">The direction a first choice of the field gets: newest uploaded and most pages first, everything else ascending.</param>
+/// <param name="DefaultDescending">The direction a first choice of the field gets: newest uploaded, newest document date and most pages first, everything else ascending.</param>
 public sealed record SearchSortFieldOption(SearchSortField Field, string Label, bool DefaultDescending)
 {
   /// <summary>Every entry, in the order the box shows them; the first is the default.</summary>
@@ -16,6 +16,8 @@ public sealed record SearchSortFieldOption(SearchSortField Field, string Label, 
     new(SearchSortField.Author, "Author", false),
     new(SearchSortField.Pages, "Pages", true),
     new(SearchSortField.FileType, "File type", false),
+    new(SearchSortField.Due, "Due date", false),
+    new(SearchSortField.DocumentDate, "Document date", true),
   ];
 
   /// <summary>Returns the entry of <paramref name="field"/>.</summary>

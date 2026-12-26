@@ -42,6 +42,9 @@ public sealed record SampleDocument(
   /// <summary>The barcode on one of its pages (ING-8), or <c>null</c> for most documents.</summary>
   public SampleBarcode? Barcode { get; init; }
 
+  /// <summary>The date in its text, e.g. the invoice date (WORK-1).</summary>
+  public required DateOnly Date { get; init; }
+
   /// <summary>How many pages the document has.</summary>
   public int PageCount => Pages.Count;
 

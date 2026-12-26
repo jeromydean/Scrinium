@@ -106,6 +106,7 @@ internal static class Program
     services.AddScoped<ITagRepository, TagRepository>();
     services.AddScoped<IAccessTagRepository, AccessTagRepository>();
     services.AddScoped<IDocumentTypeRepository, DocumentTypeRepository>();
+    services.AddScoped<IStatusRepository, StatusRepository>();
     services.AddScoped<IDocumentNumberAllocator, PostgresDocumentNumberAllocator>();
     services.AddSingleton(TimeProvider.System);
     services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();

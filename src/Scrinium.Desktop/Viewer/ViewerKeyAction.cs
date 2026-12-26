@@ -56,4 +56,7 @@ public enum ViewerKeyAction
 
   /// <summary>Set the document's type (UI-31).</summary>
   SetType,
+
+  /// <summary>Set the document's status (WORK-1).</summary>
+  SetStatus,
 }

@@ -41,4 +41,16 @@ public enum SearchSort
 
   /// <summary>File type label Z to A; unknown types last.</summary>
   FileTypeDescending,
+
+  /// <summary>Earliest due date first; documents without one last (WORK-1).</summary>
+  DueAscending,
+
+  /// <summary>Latest due date first; documents without one last.</summary>
+  DueDescending,
+
+  /// <summary>Earliest document date first; documents without one last (WORK-1).</summary>
+  DocumentDateAscending,
+
+  /// <summary>Latest document date first; documents without one last.</summary>
+  DocumentDateDescending,
 }

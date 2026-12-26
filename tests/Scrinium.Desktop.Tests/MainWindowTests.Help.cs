@@ -184,7 +184,8 @@ public sealed partial class MainWindowTests
     Assert.Contains("Ctrl+Z", listed);
     Assert.Contains("Shift+Enter", listed);
     Assert.Contains("Ctrl+A, Ctrl+Shift+A", listed);
-    Assert.Contains("T, Y", listed);
+    Assert.Contains("S", listed);
+    Assert.Contains("T, Y, S", listed);
     Assert.Contains("R", listed);
     Assert.Contains("F6, F7", listed);
     Assert.Contains("Ctrl+G", listed);

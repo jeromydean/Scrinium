@@ -10,7 +10,8 @@
      over everything under the top bar, so its heading repeats the number of results it covers; the sections are in four groups, which
      FilterColumnsPanel lays out in 1 to 4 columns; the heading row stays while they scroll. UI-41: Document type shows the selected types and the
      top 5, and "Show all". UI-46: file types in groups, Author is a counted list, and the sections the quick filter
-     row shows too are controls of their own. -->
+     row shows too are controls of their own. WORK-1: Status, Assigned to, Document date, Due and Expires, each only while a
+     document the person can see has one. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Scrinium.Client.ViewModels"
@@ -70,6 +71,14 @@
               <TextBlock Classes="label" Text="DOCUMENT TYPE" />
               <search:DocumentTypeFilter />
             </StackPanel>
+            <StackPanel x:Name="FilterStatusSection" IsVisible="{Binding Search.Filters.IsStatusVisible}">
+              <TextBlock Classes="label" Text="STATUS" />
+              <search:StatusFilter />
+            </StackPanel>
+            <StackPanel x:Name="FilterAssignedToSection" IsVisible="{Binding Search.Filters.IsAssignedToVisible}">
+              <TextBlock Classes="label" Text="ASSIGNED TO" />
+              <search:AssigneeFilter />
+            </StackPanel>
           </StackPanel>
 
           <StackPanel Spacing="18">
@@ -88,9 +97,9 @@
               <search:TagFilter />
               <CheckBox x:Name="FilterShowArchived"
                         Margin="0,8,0,0"
-                        Content="Show archived types and tags"
+                        Content="{Binding Search.Filters.ShowArchivedText}"
                         IsChecked="{Binding Search.Filters.ShowArchived}"
-                        AutomationProperties.Name="Show archived document types and tags" />
+                        AutomationProperties.Name="{Binding Search.Filters.ShowArchivedText}" />
             </StackPanel>
           </StackPanel>
 
@@ -149,6 +158,18 @@
             <StackPanel>
               <TextBlock Classes="label" Text="UPLOADED" />
               <search:UploadedFilter />
+            </StackPanel>
+            <StackPanel x:Name="FilterDocumentDateSection" IsVisible="{Binding Search.Filters.IsDocumentDateVisible}">
+              <TextBlock Classes="label" Text="DOCUMENT DATE" />
+              <search:DayFilter x:Name="FilterDocumentDate" DataContext="{Binding Search.Filters.DocumentDate}" />
+            </StackPanel>
+            <StackPanel x:Name="FilterDueSection" IsVisible="{Binding Search.Filters.IsDueVisible}">
+              <TextBlock Classes="label" Text="DUE" />
+              <search:DayFilter x:Name="FilterDue" DataContext="{Binding Search.Filters.Due}" />
+            </StackPanel>
+            <StackPanel x:Name="FilterExpiresSection" IsVisible="{Binding Search.Filters.IsExpiresVisible}">
+              <TextBlock Classes="label" Text="EXPIRES" />
+              <search:DayFilter x:Name="FilterExpires" DataContext="{Binding Search.Filters.Expires}" />
             </StackPanel>
           </StackPanel>
 

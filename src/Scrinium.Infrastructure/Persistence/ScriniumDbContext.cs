@@ -20,6 +20,8 @@ public class ScriniumDbContext : DbContext
   public DbSet<SourceFileMetadata> SourceFileMetadata => Set<SourceFileMetadata>();
   public DbSet<Tag> Tags => Set<Tag>();
   public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
+  public DbSet<Status> Statuses => Set<Status>();
+  public DbSet<DocumentTypeStatus> DocumentTypeStatuses => Set<DocumentTypeStatus>();
   public DbSet<BundleTag> BundleTags => Set<BundleTag>();
   public DbSet<AccessTagGrant> AccessTagGrants => Set<AccessTagGrant>();
   public DbSet<AccessTagDelegationEntry> AccessTagDelegations => Set<AccessTagDelegationEntry>();
@@ -150,6 +152,14 @@ public class ScriniumDbContext : DbContext
       entity.HasOne<DocumentType>().WithMany().HasForeignKey(e => e.DocumentTypeId).OnDelete(DeleteBehavior.Restrict);
       entity.HasIndex(e => e.DocumentTypeId);
 
+      // Nor can a status, or someone the bundle is assigned to (WORK-1).
+      entity.Property(e => e.StatusId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+      entity.Property(e => e.AssignedToId).HasConversion(id => id == null ? (Guid?)null : id.Value, value => value == null ? null : new Identity(value.Value));
+      entity.HasOne<Status>().WithMany().HasForeignKey(e => e.StatusId).OnDelete(DeleteBehavior.Restrict);
+      entity.HasOne<Principal>().WithMany().HasForeignKey(e => e.AssignedToId).OnDelete(DeleteBehavior.Restrict);
+      entity.HasIndex(e => e.StatusId);
+      entity.HasIndex(e => e.AssignedToId);
+
       // Entries and their tokens are loaded from the Acls table by the repository, not stored on the row.
       entity.Ignore(e => e.AllowedAccessTokens);
       entity.Ignore(e => e.AccessEntries);
@@ -236,8 +246,38 @@ public class ScriniumDbContext : DbContext
       entity.Property(e => e.Description).HasMaxLength(DocumentTypeRules.MaxDescriptionLength);
       entity.Ignore(e => e.IsArchived);
 
+      // The statuses are loaded from DocumentTypeStatuses by the repository, not stored on the row.
+      entity.Ignore(e => e.StatusIds);
+
       // Names are unique ignoring case, archived types included.
       entity.HasIndex(e => e.NameKey).IsUnique();
+    });
+
+    modelBuilder.Entity<Status>(entity =>
+    {
+      entity.HasKey(e => e.Id);
+      entity.Property(e => e.Id).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.CreatedBy).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.Name).IsRequired().HasMaxLength(StatusRules.MaxNameLength);
+      entity.Property(e => e.NameKey).IsRequired().HasMaxLength(StatusRules.MaxNameLength);
+      entity.Property(e => e.Description).HasMaxLength(StatusRules.MaxDescriptionLength);
+      entity.Property(e => e.Category).HasConversion<string>().HasMaxLength(StateNameLength);
+      entity.Ignore(e => e.IsArchived);
+
+      // Names are unique ignoring case, archived statuses included.
+      entity.HasIndex(e => e.NameKey).IsUnique();
+    });
+
+    modelBuilder.Entity<DocumentTypeStatus>(entity =>
+    {
+      entity.HasKey(e => new { e.DocumentTypeId, e.StatusId });
+      entity.Property(e => e.DocumentTypeId).HasConversion(id => id.Value, value => new Identity(value));
+      entity.Property(e => e.StatusId).HasConversion(id => id.Value, value => new Identity(value));
+
+      // A type's list goes with it; a status can't be deleted while a type lists it.
+      entity.HasOne<DocumentType>().WithMany().HasForeignKey(e => e.DocumentTypeId).OnDelete(DeleteBehavior.Cascade);
+      entity.HasOne<Status>().WithMany().HasForeignKey(e => e.StatusId).OnDelete(DeleteBehavior.Restrict);
+      entity.HasIndex(e => e.StatusId);
     });
 
     modelBuilder.Entity<BundleTag>(entity =>

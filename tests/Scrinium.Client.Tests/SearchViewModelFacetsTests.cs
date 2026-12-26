@@ -202,7 +202,7 @@ public sealed class SearchViewModelFacetsTests
     Assert.Equal(UploadedPreset.None, viewModel.Filters.UploadedPreset);
     Assert.Equal((new DateTime(2026, 12, 14), new DateTime(2026, 12, 20)), (viewModel.Filters.UploadedFrom, viewModel.Filters.UploadedTo));
     Assert.True(viewModel.Filters.IsUploadedRangeOpen);
-    Assert.Equal("Date: 14 Dec 2026 – 20 Dec 2026", viewModel.QuickFilters.Date.Text);
+    Assert.Equal("Uploaded: 14 Dec 2026 – 20 Dec 2026", viewModel.QuickFilters.Date.Text);
     _api.Verify(c => c.SearchAsync("invoice", It.Is<SearchFilters>(f => f.UploadedFrom == new DateOnly(2026, 12, 14) && f.UploadedTo == new DateOnly(2026, 12, 20)), It.IsAny<SearchSort>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
   }
 

@@ -40,6 +40,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
   private readonly ITagRepository _tagRepository;
   private readonly IAccessTagRepository _accessTagRepository;
   private readonly IDocumentTypeRepository _documentTypeRepository;
+  private readonly IStatusRepository _statusRepository;
   private readonly IIdGenerator _idGenerator;
   private readonly IRequestOrigin _origin;
   private readonly TimeProvider _timeProvider;
@@ -57,6 +58,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
       ITagRepository tagRepository,
       IAccessTagRepository accessTagRepository,
       IDocumentTypeRepository documentTypeRepository,
+      IStatusRepository statusRepository,
       IIdGenerator idGenerator,
       IRequestOrigin origin,
       TimeProvider timeProvider,
@@ -73,6 +75,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     ArgumentNullException.ThrowIfNull(tagRepository);
     ArgumentNullException.ThrowIfNull(accessTagRepository);
     ArgumentNullException.ThrowIfNull(documentTypeRepository);
+    ArgumentNullException.ThrowIfNull(statusRepository);
     ArgumentNullException.ThrowIfNull(idGenerator);
     ArgumentNullException.ThrowIfNull(origin);
     ArgumentNullException.ThrowIfNull(timeProvider);
@@ -89,6 +92,7 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     _tagRepository = tagRepository;
     _accessTagRepository = accessTagRepository;
     _documentTypeRepository = documentTypeRepository;
+    _statusRepository = statusRepository;
     _idGenerator = idGenerator;
     _origin = origin;
     _timeProvider = timeProvider;
@@ -295,7 +299,9 @@ public sealed partial class DocumentIngestionService : IDocumentIngestionService
     bundle.SetAccess(rows);
 
     // The uploader's choice counts as their change (version 2, changed by them); setting nothing changes nothing.
-    IReadOnlyList<PropertyChange> changes = bundle.ChangeProperties(BundlePropertiesChange.OfDocumentType(documentTypeId), upload.At, upload.By);
+    // The type brings its starting status (WORK-1).
+    Identity? statusId = StatusRules.AfterTypeChange(null, await _statusRepository.ListForTypeAsync(documentTypeId, ct));
+    IReadOnlyList<PropertyChange> changes = bundle.ChangeProperties(BundlePropertiesChange.OfDocumentType(documentTypeId) with { SetsStatus = true, StatusId = statusId }, upload.At, upload.By);
     bundle.SetTags(tagIds);
     await _bundleRepository.AddAsync(bundle, ct);
 

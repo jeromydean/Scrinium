@@ -19,7 +19,7 @@ namespace Scrinium.Desktop.Views.Search;
 public sealed partial class QuickFilterButton : UserControl
 {
   /// <summary>The list's width: room for names with their counts.</summary>
-  public const double ListWidth = 280;
+  public const double ListWidth = 304;
 
   private QuickFilterViewModel? _filter;
   private OutsidePressWatcher? _outsidePress;
@@ -43,8 +43,21 @@ public sealed partial class QuickFilterButton : UserControl
   protected override void OnDataContextChanged(EventArgs e)
   {
     base.OnDataContextChanged(e);
+    Follow();
+  }
+
+  protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+  {
+    base.OnAttachedToVisualTree(e);
+    Follow();
+  }
+
+  // Only while the button is in a window: the search screen can be rebuilt, and the button left over from before would take
+  // a press in the new button's list for one elsewhere and close it.
+  private void Follow()
+  {
     Unfollow();
-    if (DataContext is QuickFilterViewModel filter)
+    if (this.IsAttachedToVisualTree() && DataContext is QuickFilterViewModel filter)
     {
       _filter = filter;
       filter.Panel.PropertyChanged += OnPanelChanged;
@@ -57,6 +70,7 @@ public sealed partial class QuickFilterButton : UserControl
   {
     base.OnDetachedFromVisualTree(e);
     _filter?.Panel.Dismiss();
+    Unfollow();
   }
 
   private void Unfollow()
@@ -114,7 +128,9 @@ public sealed partial class QuickFilterButton : UserControl
   {
     SearchFilterKind.DocumentType => new DocumentTypeFilter(),
     SearchFilterKind.Tag => new TagFilter(),
-    SearchFilterKind.Uploaded => new UploadedFilter(),
+    SearchFilterKind.Status => new StatusFilter(),
+    SearchFilterKind.AssignedTo => new AssigneeFilter(),
+    SearchFilterKind.Uploaded => new DateFilter(),
     SearchFilterKind.UploadedBy => new UploaderFilter(),
     _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "This filter has no quick button."),
   };

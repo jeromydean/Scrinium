@@ -1,4 +1,4 @@
-<!-- UI-46: the most used filters above the results: Type, Tags, Date and Uploaded by, each with its own list, then More,
+<!-- UI-46: the most used filters above the results: Type, Status, Assigned to, Tags, Date and Uploaded by, each with its own list, then More,
      which opens the filter overlay with every filter. The row never wraps: buttons that don't fit are left to More, and
      their filters then show as chips. Its data context is the main window's view model. -->
 <UserControl xmlns="https://github.com/avaloniaui"
@@ -10,6 +10,8 @@
              x:DataType="vm:MainWindowViewModel">
   <search:QuickFilterPanel x:Name="QuickFilterButtons" ClipToBounds="True">
     <search:QuickFilterButton x:Name="QuickTypeFilter" DataContext="{Binding Search.QuickFilters.Type}" />
+    <search:QuickFilterButton x:Name="QuickStatusFilter" DataContext="{Binding Search.QuickFilters.Status}" />
+    <search:QuickFilterButton x:Name="QuickAssignedToFilter" DataContext="{Binding Search.QuickFilters.AssignedTo}" />
     <search:QuickFilterButton x:Name="QuickTagsFilter" DataContext="{Binding Search.QuickFilters.Tags}" />
     <search:QuickFilterButton x:Name="QuickDateFilter" DataContext="{Binding Search.QuickFilters.Date}" />
     <search:QuickFilterButton x:Name="QuickUploadedByFilter" DataContext="{Binding Search.QuickFilters.UploadedBy}" />

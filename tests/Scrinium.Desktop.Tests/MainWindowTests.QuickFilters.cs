@@ -176,6 +176,27 @@ public sealed partial class MainWindowTests
     });
 
   [AvaloniaFact]
+  public Task QuickList_AnEarlierSearchViewWasDiscarded_TheFirstClickStillTicks() =>
+    WithQuickFiltersAsync(PanelFacets(), (window, viewModel, _, _) =>
+    {
+      // The search screen as it was before a rebuild: out of the window, but with its data context.
+      Window earlier = new() { Content = new QuickFilterRow { DataContext = viewModel }, Width = 900, Height = 200 };
+      earlier.Show();
+      Dispatcher.UIThread.RunJobs();
+      earlier.Content = null;
+      Dispatcher.UIThread.RunJobs();
+      Click(window, QuickOpen(window, "QuickTypeFilter"));
+      Border list = QuickList(window, "QuickTypeFilter");
+
+      ClickInItsPopup(InList<CheckBox>(list, "Contract"));
+
+      Assert.True(IsOnScreen(list));
+      Assert.Equal("Type: Contract", QuickText(window, "QuickTypeFilter"));
+      earlier.Close();
+      return Task.CompletedTask;
+    });
+
+  [AvaloniaFact]
   public Task QuickClear_Clicked_EmptiesOnlyThatFilterWithoutOpeningTheList() =>
     WithQuickFiltersAsync(PanelFacets(), async (window, viewModel, clock, apiClient) =>
     {

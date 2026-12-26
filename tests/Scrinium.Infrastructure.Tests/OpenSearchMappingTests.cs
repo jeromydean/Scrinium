@@ -27,7 +27,14 @@ public class OpenSearchMappingTests
       new(FileMetadataKeys.CreatorApp, "app"),
     ];
 
-    SheetIndexEntry entry = new(sheet, 1, file, metadata, ["user:alice"], "Signed lease", Identity.FromGuid(Guid.NewGuid()), [Identity.FromGuid(Guid.NewGuid())], PageCount: 3);
+    SheetIndexEntry entry = new(sheet, 1, file, metadata, ["user:alice"], "Signed lease", Identity.FromGuid(Guid.NewGuid()), [Identity.FromGuid(Guid.NewGuid())], PageCount: 3)
+    {
+      StatusId = Identity.FromGuid(Guid.NewGuid()),
+      AssignedToId = TestPrincipals.Alice,
+      DocumentDate = new DateOnly(2026, 11, 2),
+      DueDate = new DateOnly(2026, 12, 2),
+      ExpiresDate = new DateOnly(2027, 11, 2),
+    };
     HashSet<string> written = [.. OpenSearchSheetDocument.From(entry).Keys, .. OpenSearchBundleDocument.From(new BundleIndexEntry(sheet.BundleId, [entry])).Keys];
 
     List<string> mapped = OpenSearchMapping.Fields.Select(f => f.Name).ToList();

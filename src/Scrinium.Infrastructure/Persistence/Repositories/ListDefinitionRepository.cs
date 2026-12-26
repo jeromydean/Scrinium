@@ -8,7 +8,7 @@ using Scrinium.Core.ValueObjects;
 namespace Scrinium.Infrastructure.Persistence.Repositories;
 
 /// <summary>
-/// The EF Core work shared by the tag and document type lists (POC-5): every change and its definition event go
+/// The EF Core work shared by the tag, document type and status lists (POC-5, WORK-1): every change and its definition event go
 /// in one save; names are unique ignoring case (checked first, and by the unique index for races).
 /// </summary>
 /// <typeparam name="T">The entry type.</typeparam>
@@ -47,6 +47,7 @@ public abstract class ListDefinitionRepository<T> : IListDefinitionRepository<T>
   {
     // Small lists, filtered and ordered here (SQLite can't compare the archived DateTimeOffset).
     List<T> all = await Entries.AsNoTracking().ToListAsync(ct);
+    await LoadDetailsAsync(all, ct);
     return all.Where(e => includeArchived || !e.IsArchived).OrderBy(e => e.NameKey, StringComparer.Ordinal).ThenBy(e => e.Id.Value).ToList();
   }
 
@@ -73,6 +74,7 @@ public abstract class ListDefinitionRepository<T> : IListDefinitionRepository<T>
     }
 
     await Entries.AddAsync(entry, ct);
+    await StageDetailsAsync(entry, ct);
     await AddEventAsync(entry.Id, ListChangeAction.Created, null, Snapshot(entry), ct);
     return await SaveAsync(ListSaveStatus.Saved, ct);
   }
@@ -88,6 +90,7 @@ public abstract class ListDefinitionRepository<T> : IListDefinitionRepository<T>
       return (ListSaveStatus.NotFound, null);
     }
 
+    await LoadDetailsAsync([entry], ct);
     object before = Snapshot(entry);
     try
     {
@@ -112,6 +115,7 @@ public abstract class ListDefinitionRepository<T> : IListDefinitionRepository<T>
       return (ListSaveStatus.DuplicateName, null);
     }
 
+    await StageDetailsAsync(entry, ct);
     await AddEventAsync(entry.Id, action, before, after, ct);
     ListSaveStatus status = await SaveAsync(ListSaveStatus.Saved, ct);
     return (status, status == ListSaveStatus.Saved ? entry : null);
@@ -127,12 +131,13 @@ public abstract class ListDefinitionRepository<T> : IListDefinitionRepository<T>
       return ListSaveStatus.NotFound;
     }
 
-    if ((await CountUsesAsync([id], ct)).ContainsKey(id))
+    if (await IsInUseAsync(id, ct))
     {
       DbContext.ChangeTracker.Clear();
       return ListSaveStatus.InUse;
     }
 
+    await LoadDetailsAsync([entry], ct);
     Entries.Remove(entry);
     await AddEventAsync(entry.Id, ListChangeAction.Deleted, Snapshot(entry), null, ct);
 
@@ -145,6 +150,15 @@ public abstract class ListDefinitionRepository<T> : IListDefinitionRepository<T>
 
   /// <summary>Returns <c>true</c> when an entry other than <paramref name="id"/> has the name key.</summary>
   protected abstract Task<bool> NameTakenAsync(string nameKey, Identity id, CancellationToken ct);
+
+  /// <summary>Whether something uses the entry, so it can't be deleted: by default a document.</summary>
+  protected virtual async Task<bool> IsInUseAsync(Identity id, CancellationToken ct) => (await CountUsesAsync([id], ct)).ContainsKey(id);
+
+  /// <summary>Loads what an entry has in other tables; nothing by default.</summary>
+  protected virtual Task LoadDetailsAsync(IReadOnlyCollection<T> entries, CancellationToken ct) => Task.CompletedTask;
+
+  /// <summary>Adds the changes to those other tables to the context, to be saved with the entry; nothing by default.</summary>
+  protected virtual Task StageDetailsAsync(T entry, CancellationToken ct) => Task.CompletedTask;
 
   private async Task AddEventAsync(Identity id, ListChangeAction action, object? before, object? after, CancellationToken ct)
   {

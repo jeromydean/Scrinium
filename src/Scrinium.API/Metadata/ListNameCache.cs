@@ -4,7 +4,7 @@ using Scrinium.Core.Models;
 namespace Scrinium.API.Metadata;
 
 /// <summary>
-/// Keeps the tag and document type lists in memory for search responses (POC-5): the index holds ids, and the API
+/// Keeps the tag, document type and status lists in memory for search responses (POC-5): the index holds ids, and the API
 /// resolves their names here. A copy is at most <see cref="MaxAge"/> old, and is dropped at once when a
 /// definition changes in this process (<see cref="Invalidate"/>). Another API instance's change shows within <see cref="MaxAge"/>.
 /// </summary>
@@ -24,12 +24,13 @@ public sealed class ListNameCache
     _timeProvider = timeProvider;
   }
 
-  /// <summary>Returns the names, reading both lists when the copy is missing or too old.</summary>
+  /// <summary>Returns the names, reading the lists when the copy is missing or too old.</summary>
   /// <exception cref="ArgumentNullException">A repository is null.</exception>
-  public async Task<ListNames> GetAsync(ITagRepository tags, IDocumentTypeRepository documentTypes, CancellationToken ct)
+  public async Task<ListNames> GetAsync(ITagRepository tags, IDocumentTypeRepository documentTypes, IStatusRepository statuses, CancellationToken ct)
   {
     ArgumentNullException.ThrowIfNull(tags);
     ArgumentNullException.ThrowIfNull(documentTypes);
+    ArgumentNullException.ThrowIfNull(statuses);
     DateTimeOffset now = _timeProvider.GetUtcNow();
     Snapshot? current = Volatile.Read(ref _snapshot);
     if (current is not null && now - current.ReadAt < MaxAge)
@@ -39,7 +40,8 @@ public sealed class ListNameCache
 
     IReadOnlyList<Tag> allTags = await tags.ListAsync(includeArchived: true, ct);
     IReadOnlyList<DocumentType> allTypes = await documentTypes.ListAsync(includeArchived: true, ct);
-    ListNames names = new(allTags.ToDictionary(t => t.Id), allTypes.ToDictionary(t => t.Id));
+    IReadOnlyList<Status> allStatuses = await statuses.ListAsync(includeArchived: true, ct);
+    ListNames names = new(allTags.ToDictionary(t => t.Id), allTypes.ToDictionary(t => t.Id)) { Statuses = allStatuses.ToDictionary(s => s.Id) };
     Volatile.Write(ref _snapshot, new Snapshot(names, now));
     return names;
   }

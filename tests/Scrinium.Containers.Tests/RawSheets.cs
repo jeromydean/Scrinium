@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Scrinium.Core.ValueObjects;
@@ -92,7 +93,24 @@ public static class RawSheets
     {
       source[OpenSearchFields.TagsField] = bundle.Tags;
     }
+
+    foreach ((string field, string? value) in new[]
+    {
+      (OpenSearchFields.StatusField, bundle.Status),
+      (OpenSearchFields.AssignedToField, bundle.AssignedTo),
+      (OpenSearchFields.DocumentDateField, DayText(bundle.DocumentDate)),
+      (OpenSearchFields.DueDateField, DayText(bundle.DueDate)),
+      (OpenSearchFields.ExpiresDateField, DayText(bundle.ExpiresDate)),
+    })
+    {
+      if (value is not null)
+      {
+        source[field] = value;
+      }
+    }
   }
+
+  private static string? DayText(DateOnly? day) => day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
   private static void Append(StringBuilder body, string id, string bundleId, Dictionary<string, object> source)
   {

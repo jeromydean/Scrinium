@@ -8,6 +8,7 @@
              x:Class="Scrinium.Desktop.Views.Search.QuickFilterButton"
              x:DataType="vm:QuickFilterViewModel"
              IsEnabled="{Binding IsShown}"
+             IsVisible="{Binding IsAvailable}"
              VerticalAlignment="Center">
   <Panel>
     <ToggleButton x:Name="OpenButton"

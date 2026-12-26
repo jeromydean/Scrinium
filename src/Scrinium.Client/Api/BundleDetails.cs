@@ -21,6 +21,11 @@ namespace Scrinium.Client.Api;
 /// <param name="CanEdit">Whether the user may change the title, type and tags (Write).</param>
 /// <param name="CreatedById">The uploader's principal id (UI-46), or <c>null</c> when unknown.</param>
 /// <param name="CreatedByName">The uploader's name (UI-46), or <c>null</c> when unknown.</param>
+/// <param name="Status">The status (WORK-1), or <c>null</c>.</param>
+/// <param name="AssignedTo">Whom it is assigned to (WORK-1), or <c>null</c>.</param>
+/// <param name="DocumentDate">What the document is dated (WORK-1), or <c>null</c>.</param>
+/// <param name="DueDate">When someone must have acted (WORK-1), or <c>null</c>.</param>
+/// <param name="ExpiresDate">When it stops being valid (WORK-1), or <c>null</c>.</param>
 public sealed record BundleDetails(
   Guid BundleId,
   long DocumentNumber,
@@ -41,7 +46,12 @@ public sealed record BundleDetails(
   string? PropertiesChangedBy = null,
   bool CanEdit = false,
   Guid? CreatedById = null,
-  string? CreatedByName = null)
+  string? CreatedByName = null,
+  BundleStatus? Status = null,
+  BundleAssignee? AssignedTo = null,
+  DateOnly? DocumentDate = null,
+  DateOnly? DueDate = null,
+  DateOnly? ExpiresDate = null)
 {
   /// <summary>The value of <see cref="CreatedBy"/> when the signed-in user uploaded the bundle.</summary>
   public const string CreatedByYou = "you";

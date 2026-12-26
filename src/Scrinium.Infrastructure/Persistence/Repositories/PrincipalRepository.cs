@@ -135,6 +135,21 @@ public sealed class PrincipalRepository : IPrincipalRepository
   }
 
   /// <inheritdoc />
+  public async Task<IReadOnlyDictionary<Identity, IReadOnlyList<Identity>>> GetGroupIdsForAsync(IReadOnlyCollection<Identity> userIds, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(userIds);
+    if (userIds.Count == 0)
+    {
+      return new Dictionary<Identity, IReadOnlyList<Identity>>();
+    }
+
+    List<Identity> wanted = userIds.Distinct().ToList();
+    return (await _dbContext.Memberships.AsNoTracking().Where(m => wanted.Contains(m.PrincipalId)).ToListAsync(ct))
+      .GroupBy(m => m.PrincipalId)
+      .ToDictionary(g => g.Key, g => (IReadOnlyList<Identity>)g.Select(m => m.GroupId).ToList());
+  }
+
+  /// <inheritdoc />
   public async Task<IReadOnlyList<Principal>> SearchAsync(string? query, IReadOnlyCollection<PrincipalKind> kinds, int limit, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(kinds);

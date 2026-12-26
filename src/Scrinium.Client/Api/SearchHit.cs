@@ -20,6 +20,11 @@ namespace Scrinium.Client.Api;
 /// <param name="DocumentType">The bundle's document type (POC-5), or <c>null</c>.</param>
 /// <param name="Tags">The bundle's tags (POC-5); <c>null</c> or empty when it has none.</param>
 /// <param name="PageCount">How many pages the bundle has (UI-30), or <c>null</c> when the server doesn't know it.</param>
+/// <param name="Status">The document's status (WORK-1), or <c>null</c>.</param>
+/// <param name="AssignedTo">Whom it is assigned to (WORK-1), or <c>null</c>.</param>
+/// <param name="DocumentDate">What the document is dated (WORK-1), or <c>null</c>.</param>
+/// <param name="DueDate">When someone must have acted (WORK-1), or <c>null</c>.</param>
+/// <param name="ExpiresDate">When it stops being valid (WORK-1), or <c>null</c>.</param>
 public sealed record SearchHit(
   Guid SheetId,
   Guid BundleId,
@@ -36,4 +41,9 @@ public sealed record SearchHit(
   string? Title = null,
   HitDocumentType? DocumentType = null,
   IReadOnlyList<HitTag>? Tags = null,
-  int? PageCount = null);
+  int? PageCount = null,
+  HitStatus? Status = null,
+  HitAssignee? AssignedTo = null,
+  DateOnly? DocumentDate = null,
+  DateOnly? DueDate = null,
+  DateOnly? ExpiresDate = null);

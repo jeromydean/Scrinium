@@ -27,6 +27,24 @@ public sealed record SheetFacetResult(
   /// <summary>The most frequent authors by exact name (up to the limit), then the selected names beyond them (UI-46).</summary>
   public IReadOnlyList<FacetCount> Authors { get; init; } = [];
 
+  /// <summary>Every status with matches, and "No status" (<see cref="FacetCount.Value"/> <c>null</c>) (WORK-1).</summary>
+  public IReadOnlyList<FacetCount> Statuses { get; init; } = [];
+
+  /// <summary>
+  /// The most frequent assignees, then the selected ones, the caller and the caller's groups beyond them, and "Unassigned"
+  /// (<see cref="FacetCount.Value"/> <c>null</c>) last (WORK-1).
+  /// </summary>
+  public IReadOnlyList<FacetCount> Assignees { get; init; } = [];
+
+  /// <summary>Every named document date choice (<see cref="Search.DayChoices.NameOf"/>) (WORK-1).</summary>
+  public IReadOnlyList<FacetCount> DocumentDates { get; init; } = [];
+
+  /// <summary>Every named due date choice (WORK-1).</summary>
+  public IReadOnlyList<FacetCount> DueDates { get; init; } = [];
+
+  /// <summary>Every named expiry date choice (WORK-1).</summary>
+  public IReadOnlyList<FacetCount> ExpiresDates { get; init; } = [];
+
   /// <summary>How long the index took to answer, in milliseconds.</summary>
   public long TookMs { get; init; }
 

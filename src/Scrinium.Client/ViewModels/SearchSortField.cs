@@ -23,4 +23,10 @@ public enum SearchSortField
 
   /// <summary>The file type label ("DOCX", "PDF").</summary>
   FileType,
+
+  /// <summary>The due date (WORK-1).</summary>
+  Due,
+
+  /// <summary>The document date (WORK-1).</summary>
+  DocumentDate,
 }

@@ -12,7 +12,8 @@ public static class SearchFilterChips
   /// <summary>
   /// Returns one chip per set filter: "File: Excel, DOCX", "Uploaded: last 30 days",
   /// "Uploaded: 1 Dec 2026 – 18 Dec 2026", "Created: from 1 Jan 2020", "Created: until 1 Jan 2020",
-  /// "Document: 10423, 10424", "Author: Alex Morgan", "File name: lease", "Uploaded by: Me, Jordan Lee".
+  /// "Document: 10423, 10424", "Author: Alex Morgan", "File name: lease", "Uploaded by: Me, Jordan Lee",
+  /// "Status: In progress, Approved", "Assigned to: Me", "Due: Overdue".
   /// </summary>
   /// <param name="filters">The filter panel.</param>
   /// <exception cref="ArgumentNullException"><paramref name="filters"/> is null.</exception>
@@ -80,6 +81,21 @@ public static class SearchFilterChips
       chips.Add(new SearchFilterChip(SearchFilterKind.UploadedBy, "Uploaded by: " + string.Join(", ", uploaders)));
     }
 
+    if (filters.Status.SelectedNames is { Count: > 0 } statuses)
+    {
+      chips.Add(new SearchFilterChip(SearchFilterKind.Status, "Status: " + string.Join(", ", statuses)));
+    }
+
+    if (filters.AssignedTo.Selected is { Count: > 0 } assignees)
+    {
+      chips.Add(new SearchFilterChip(SearchFilterKind.AssignedTo, "Assigned to: " + string.Join(", ", assignees.Select(o => o.Label))));
+    }
+
+    foreach (DayFilterViewModel day in filters.DayFilters.Where(d => d.IsSet))
+    {
+      chips.Add(new SearchFilterChip(day.Kind, day.Name + ": " + day.Description));
+    }
+
     return chips;
   }
 
@@ -91,6 +107,21 @@ public static class SearchFilterChips
     return filters.UploadedPreset == UploadedPreset.None
       ? DescribeRange(filters.UploadedFrom, filters.UploadedTo)
       : DescribePreset(filters.UploadedPreset);
+  }
+
+  /// <summary>Returns the upload filter as its choice reads, "Today" or "7 days", or its range; <c>null</c> when it isn't set (WORK-1: "Uploaded: 7 days").</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="filters"/> is null.</exception>
+  public static string? DescribeUploadedShort(SearchFiltersViewModel filters)
+  {
+    ArgumentNullException.ThrowIfNull(filters);
+    return filters.UploadedPreset switch
+    {
+      UploadedPreset.Today => "Today",
+      UploadedPreset.Last7Days => "7 days",
+      UploadedPreset.Last30Days => "30 days",
+      UploadedPreset.ThisYear => "This year",
+      _ => DescribeUploaded(filters),
+    };
   }
 
   /// <summary>Returns "today", "last 7 days", "last 30 days" or "this year"; <c>null</c> for none.</summary>

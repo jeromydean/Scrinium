@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-26: WORK-1 status, assignee and dates on documents
+
+Spec `docs/tasks/WORK-1.md`, all four slices in one go. Passed the Definition of done, container tests included. The full UI live check passed 38 of 38, the new `work-properties` among them (screenshots looked at). The sample set was loaded into a fresh stack and its counts checked for three users. A dev stack from before this needs a reset: `.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`.
+
+- [x] **WORK-1** ([spec](tasks/WORK-1.md)) Each document type picks its statuses from one shared list; a document can also be assigned to a person or group and have a document, due and expiry date. Set in Details, on several results at once, or with S. Filters for all of them, hidden while unused; sorting and table columns for the dates. The sample data has statuses, assignees and dates. Replaces POC-5's "no document date". Found on the way and fixed: a quick filter list could close on its first click (UI-46).
+
 ## 2026-12-26: UI-46 quick filter row, file type groups and click to filter
 
 Spec `docs/tasks/UI-46.md`, all four slices in one go. Passed the Definition of done, container tests included. The full UI live check passed 36 of 37, the new `quick-filters` among them (screenshots looked at); `home` failed once and then passed three of three runs alone (ISSUE-19). Not checked: a quick filter list over the real page preview, which the headless check can't show.

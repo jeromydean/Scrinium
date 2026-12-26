@@ -634,7 +634,7 @@
         name = e.shiftKey ? "Shift+F3" : "F3";
       } else if (!e.shiftKey && (e.key === "F6" || e.key === "F7")) {
         name = e.key;
-      } else if (!e.shiftKey && /^[rty]$/i.test(e.key)) {
+      } else if (!e.shiftKey && /^[rsty]$/i.test(e.key)) {
         name = e.key.toUpperCase();
       } else if (!e.shiftKey && navigationKeys.has(e.key)) {
         name = e.key;

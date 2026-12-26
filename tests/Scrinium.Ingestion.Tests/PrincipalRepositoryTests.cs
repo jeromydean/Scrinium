@@ -173,6 +173,19 @@ public sealed class PrincipalRepositoryTests : IDisposable
   }
 
   [Fact]
+  public async Task GetGroupIdsForAsync_SeveralUsers_ReturnsEachOnesGroups()
+  {
+    Principal ada = await _repository.ResolveUserAsync(Issuer, "sub-1", null, null, TestContext.Current.CancellationToken);
+    Principal bea = await _repository.ResolveUserAsync(Issuer, "sub-2", null, null, TestContext.Current.CancellationToken);
+    IReadOnlyList<Principal> groups = await _repository.ReplaceMembershipsAsync(ada.Id, Issuer, MembershipSource.Claims, [new ExternalGroup("g1", null), new ExternalGroup("g2", null)], TestContext.Current.CancellationToken);
+
+    IReadOnlyDictionary<Identity, IReadOnlyList<Identity>> found = await _repository.GetGroupIdsForAsync([ada.Id, bea.Id], TestContext.Current.CancellationToken);
+
+    Assert.Equal(groups.Select(g => g.Id.Value).Order(), found[ada.Id].Select(g => g.Value).Order());
+    Assert.Empty(found.GetValueOrDefault(bea.Id) ?? []);
+  }
+
+  [Fact]
   public async Task GetByIdsAsync_KnownAndUnknownIds_ReturnsTheKnownOnes()
   {
     Principal user = await _repository.ResolveUserAsync(Issuer, "sub-1", null, null, TestContext.Current.CancellationToken);

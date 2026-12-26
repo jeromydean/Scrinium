@@ -8,4 +8,7 @@ public enum MetadataListKind
 
   /// <summary>The document types (<c>/api/admin/document-types</c>).</summary>
   DocumentTypes,
+
+  /// <summary>The document statuses (<c>/api/admin/statuses</c>, WORK-1).</summary>
+  Statuses,
 }

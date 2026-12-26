@@ -43,4 +43,8 @@ public sealed record BundleDetails(
   long PropertiesVersion = 1,
   DateTimeOffset? PropertiesChangedAt = null,
   Identity? PropertiesChangedBy = null,
-  AccessLevel? CallerLevel = null);
+  AccessLevel? CallerLevel = null)
+{
+  /// <summary>The status, assignee and dates (WORK-1), with the rest of the properties.</summary>
+  public Metadata.BundleProperties? Properties { get; init; }
+}

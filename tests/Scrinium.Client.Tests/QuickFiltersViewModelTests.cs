@@ -52,9 +52,146 @@ public sealed class QuickFiltersViewModelTests
     search.Filters.SelectUploadedPreset(UploadedPreset.Last30Days);
     search.Filters.AddUploaderFilter("p-1", "Dana Smith", isMe: false);
 
-    Assert.Equal(["Type: Invoice", "Tags: 2", "Date: last 30 days", "Uploaded by: Dana Smith"], search.QuickFilters.Buttons.Select(b => b.Text));
+    Assert.Equal(["Type: Invoice", "Tags: 2", "Uploaded: 30 days", "Uploaded by: Dana Smith"], search.QuickFilters.Buttons.Select(b => b.Text));
     Assert.Equal("Tags filter, 2", search.QuickFilters.Tags.AccessibleName);
     Assert.Equal("Clear the Tags filter", search.QuickFilters.Tags.ClearName);
+  }
+
+  // WORK-1
+  [Fact]
+  public void Buttons_StatusAndAssigneeUsed_ShowAfterType()
+  {
+    SearchViewModel search = Create();
+
+    search.Filters.Used = new UsedFilters(true, true, false, true, false);
+
+    Assert.Equal(["Type", "Status", "Assigned to", "Tags", "Date", "Uploaded by"], search.QuickFilters.Buttons.Select(b => b.Text));
+    Assert.Equal(["Uploaded", "Due"], search.QuickFilters.Dates.Select(d => d.Name));
+    Assert.True(search.QuickFilters.HasDates);
+  }
+
+  [Fact]
+  public void Dates_NothingUsed_OffersOnlyUploaded()
+  {
+    QuickFiltersViewModel quick = Create().QuickFilters;
+
+    Assert.False(quick.HasDates);
+    Assert.True(quick.IsUploadedDate);
+    Assert.Null(quick.SelectedDay);
+  }
+
+  [Fact]
+  public void DateText_OneAndTwoDates_NamesTheDateThenHowMany()
+  {
+    SearchViewModel search = Create();
+    search.Filters.Used = new UsedFilters(false, false, true, true, true);
+
+    search.Filters.Due.Choices[0].IsSelected = true;
+    Assert.Equal("Due: Overdue", search.QuickFilters.Date.Text);
+
+    search.Filters.SelectUploadedPreset(UploadedPreset.Last7Days);
+    Assert.Equal("Date: 2", search.QuickFilters.Date.Text);
+    Assert.DoesNotContain(search.FilterChips, c => c.Kind is SearchFilterKind.Due or SearchFilterKind.Uploaded);
+  }
+
+  [Fact]
+  public void DateOpened_DueInUse_OpensOnDue()
+  {
+    SearchViewModel search = Create();
+    search.Filters.Used = new UsedFilters(false, false, true, true, true);
+    search.Filters.Due.Choices[1].IsSelected = true;
+
+    search.QuickFilters.Date.Panel.Toggle();
+
+    Assert.Equal(SearchFilterKind.Due, search.QuickFilters.SelectedDate);
+    Assert.Same(search.Filters.Due, search.QuickFilters.SelectedDay);
+    Assert.True(search.QuickFilters.Dates.Single(d => d.Name == "Due").IsSelected);
+
+    search.QuickFilters.SelectDateCommand.Execute(search.QuickFilters.Dates.Single(d => d.Name == "Expires"));
+    Assert.Same(search.Filters.Expires, search.QuickFilters.SelectedDay);
+  }
+
+  [Fact]
+  public async Task ClearQuickFilterCommand_Date_EmptiesAllFourDatesWithOneSearch()
+  {
+    SearchViewModel search = Create();
+    search.Filters.Used = new UsedFilters(false, false, true, true, true);
+    search.Filters.Due.Choices[0].IsSelected = true;
+    search.Filters.Expires.Choices[0].IsSelected = true;
+    search.Filters.DocumentDate.Choices[0].IsSelected = true;
+    search.Filters.SelectUploadedPreset(UploadedPreset.Last7Days);
+    await search.SearchCommand.ExecuteAsync(null);
+
+    await search.ClearQuickFilterCommand.ExecuteAsync(search.QuickFilters.Date);
+    _time.Advance(SearchViewModel.FilterDebounce);
+    await search.PendingFilterApply;
+
+    Assert.False(search.Filters.HasActiveFilters);
+    Assert.Equal("Date", search.QuickFilters.Date.Text);
+    VerifySearches(2);
+  }
+
+  [Fact]
+  public void SetShownCount_StatusShownTagsNot_TagsGetAChip()
+  {
+    SearchViewModel search = Create();
+    search.Filters.Used = new UsedFilters(true, true, false, false, false);
+    search.Filters.AssignedTo.Unassigned.IsSelected = true;
+    search.Filters.TagOptions[0].IsSelected = true;
+
+    search.QuickFilters.SetShownCount(3);
+
+    Assert.True(search.QuickFilters.AssignedTo.IsShown);
+    Assert.False(search.QuickFilters.Tags.IsShown);
+    Assert.Equal(["Tag: Finance"], search.FilterChips.Select(c => c.Text));
+  }
+
+  [Fact]
+  public async Task FilterByCommand_StatusAndAssignee_SearchWithThem()
+  {
+    SearchViewModel search = Create();
+    await search.SearchCommand.ExecuteAsync(null);
+    Guid status = Guid.NewGuid();
+    Guid dana = Guid.NewGuid();
+
+    await search.FilterByCommand.ExecuteAsync(FilterLink.ForStatus(status, "Approved", StatusCategories.Done));
+    await search.FilterByCommand.ExecuteAsync(FilterLink.ForAssignee(dana, "Dana Smith"));
+
+    Assert.Equal(["Type", "Status: Approved", "Assigned to: Dana Smith", "Tags", "Date", "Uploaded by"], search.QuickFilters.Buttons.Select(b => b.Text));
+    _api.Verify(
+      c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.StatusIds.SequenceEqual(new[] { status }) && f.AssignedTo.SequenceEqual(new[] { dana.ToString() })), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()),
+      Times.Once);
+  }
+
+  [Fact]
+  public async Task RefreshUsedFilters_AnswerThenForget_ShowsAndHidesTheFilters()
+  {
+    SearchViewModel search = Create();
+    _api.Setup(c => c.GetUsedFiltersAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UsedFilters(true, false, false, true, false));
+
+    search.RefreshUsedFilters();
+    await search.PendingUsedFilters;
+
+    Assert.True(search.Filters.IsStatusVisible);
+    Assert.False(search.Filters.IsAssignedToVisible);
+    Assert.Contains(search.SortOptions, o => o.Field == SearchSortField.Due);
+    Assert.DoesNotContain(search.SortOptions, o => o.Field == SearchSortField.DocumentDate);
+
+    search.ForgetUsedFilters();
+    Assert.False(search.Filters.IsStatusVisible);
+  }
+
+  [Fact]
+  public async Task RefreshUsedFilters_Fails_LeavesTheFiltersHidden()
+  {
+    SearchViewModel search = Create();
+    _api.Setup(c => c.GetUsedFiltersAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new ScriniumApiException("Down."));
+
+    search.RefreshUsedFilters();
+    await search.PendingUsedFilters;
+
+    Assert.False(search.Filters.HasWorkColumns);
+    Assert.False(search.HasSearchError);
   }
 
   [Fact]

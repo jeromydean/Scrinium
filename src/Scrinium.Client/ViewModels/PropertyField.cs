@@ -14,4 +14,19 @@ public enum PropertyField
 
   /// <summary>The tags.</summary>
   Tags,
+
+  /// <summary>The status (WORK-1).</summary>
+  Status,
+
+  /// <summary>The person or group it is assigned to (WORK-1).</summary>
+  AssignedTo,
+
+  /// <summary>The document date (WORK-1).</summary>
+  DocumentDate,
+
+  /// <summary>The due date (WORK-1).</summary>
+  DueDate,
+
+  /// <summary>The expiry date (WORK-1).</summary>
+  ExpiresDate,
 }

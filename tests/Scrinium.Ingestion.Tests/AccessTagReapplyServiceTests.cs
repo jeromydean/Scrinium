@@ -37,7 +37,7 @@ public sealed class AccessTagReapplyServiceTests : IDisposable
     _accessTags = new AccessTagRepository(Db, _ids, TestActors.PersonOrigin, _time);
     BundleRepository bundles = new(Db);
     OutboxRepository outbox = new(Db, _ids, _time);
-    _properties = new BundlePropertiesService(Db, bundles, new TagRepository(Db, _ids, TestActors.PersonOrigin, _time), _accessTags, _acls, new DocumentTypeRepository(Db, _ids, TestActors.PersonOrigin, _time), outbox, _ids, TestActors.PersonOrigin, _time);
+    _properties = new BundlePropertiesService(Db, bundles, new TagRepository(Db, _ids, TestActors.PersonOrigin, _time), _accessTags, _acls, new DocumentTypeRepository(Db, _ids, TestActors.PersonOrigin, _time), new StatusRepository(Db, _ids, TestActors.PersonOrigin, _time), new PrincipalRepository(Db, _ids, _time), outbox, _ids, TestActors.PersonOrigin, _time);
     _service = new AccessTagReapplyService(Db, bundles, _accessTags, _acls, outbox, _ids, _time);
   }
 

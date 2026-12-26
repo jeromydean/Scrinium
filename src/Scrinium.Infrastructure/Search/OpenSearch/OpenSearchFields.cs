@@ -54,6 +54,24 @@ public static class OpenSearchFields
   /// <summary>The bundle's document type id (POC-5); names are resolved by the API, so a rename re-indexes nothing.</summary>
   public const string DocumentTypeField = "document_type";
 
+  /// <summary>
+  /// The bundle's status id (WORK-1). Its name and category are resolved by the API, so renaming a status or moving it to
+  /// another category re-indexes nothing.
+  /// </summary>
+  public const string StatusField = "status";
+
+  /// <summary>The principal id of the user or group the bundle is assigned to (WORK-1).</summary>
+  public const string AssignedToField = "assigned_to";
+
+  /// <summary>The bundle's document date (WORK-1), a plain day: no time zone ever shifts it.</summary>
+  public const string DocumentDateField = "document_date";
+
+  /// <summary>The bundle's due date (WORK-1), a plain day.</summary>
+  public const string DueDateField = "due_date";
+
+  /// <summary>The bundle's expiry date (WORK-1), a plain day.</summary>
+  public const string ExpiresDateField = "expires_date";
+
   /// <summary>The bundle's tag ids (POC-5, several values).</summary>
   public const string TagsField = "tags";
 

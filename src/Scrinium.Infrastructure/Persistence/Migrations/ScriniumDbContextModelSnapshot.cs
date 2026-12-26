@@ -191,17 +191,29 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AssignedToId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<DateOnly?>("DocumentDate")
+                        .HasColumnType("date");
+
                     b.Property<long>("DocumentNumber")
                         .HasColumnType("bigint");
 
                     b.Property<Guid?>("DocumentTypeId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ExpiresDate")
+                        .HasColumnType("date");
 
                     b.Property<DateTimeOffset?>("PropertiesChangedAt")
                         .HasColumnType("timestamp with time zone");
@@ -215,6 +227,12 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasDefaultValue(1L);
 
+                    b.Property<DateTimeOffset?>("StatusChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("StatusId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Title")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -224,10 +242,14 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AssignedToId");
+
                     b.HasIndex("DocumentNumber")
                         .IsUnique();
 
                     b.HasIndex("DocumentTypeId");
+
+                    b.HasIndex("StatusId");
 
                     b.ToTable("Bundles");
                 });
@@ -287,6 +309,24 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("DocumentTypes");
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.DocumentTypeStatus", b =>
+                {
+                    b.Property<Guid>("DocumentTypeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StatusId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.HasKey("DocumentTypeId", "StatusId");
+
+                    b.HasIndex("StatusId");
+
+                    b.ToTable("DocumentTypeStatuses");
                 });
 
             modelBuilder.Entity("Scrinium.Core.Models.IngestionJob", b =>
@@ -797,6 +837,47 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.ToTable("SourceFileMetadata");
                 });
 
+            modelBuilder.Entity("Scrinium.Core.Models.Status", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameKey")
+                        .IsUnique();
+
+                    b.ToTable("Statuses");
+                });
+
             modelBuilder.Entity("Scrinium.Core.Models.Tag", b =>
                 {
                     b.Property<Guid>("Id")
@@ -937,9 +1018,19 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Scrinium.Core.Models.Bundle", b =>
                 {
+                    b.HasOne("Scrinium.Core.Models.Principal", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedToId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Scrinium.Core.Models.DocumentType", null)
                         .WithMany()
                         .HasForeignKey("DocumentTypeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Scrinium.Core.Models.Status", null)
+                        .WithMany()
+                        .HasForeignKey("StatusId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
@@ -954,6 +1045,21 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
                     b.HasOne("Scrinium.Core.Models.Tag", null)
                         .WithMany()
                         .HasForeignKey("TagId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Scrinium.Core.Models.DocumentTypeStatus", b =>
+                {
+                    b.HasOne("Scrinium.Core.Models.DocumentType", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentTypeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Scrinium.Core.Models.Status", null)
+                        .WithMany()
+                        .HasForeignKey("StatusId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

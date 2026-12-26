@@ -356,7 +356,7 @@ public sealed class SampleSeederTests : IDisposable
   {
     await RunAsync(new SeedOptions { SpreadDays = 0, Count = Count });
 
-    IEnumerable<string> expected = [.. SampleLabels.TypeNames, .. SampleLabels.Tags.Select(t => t.Name), "finance", "Finance review", "engineering", "Engineering review",
+    IEnumerable<string> expected = [.. SampleWork.Statuses.Select(s => s.Name), .. SampleLabels.TypeNames, .. SampleLabels.Tags.Select(t => t.Name), "finance", "Finance review", "engineering", "Engineering review",
       "legal", "Contract review", "clinical", "Clinical review", "claims", "Claims processing", "auditors", "External audit"];
     Assert.Equal(expected, _api.Created);
     Assert.Equal(SampleLabels.AccessTags.Count, _api.AccessTagBodies.Count);
@@ -413,9 +413,74 @@ public sealed class SampleSeederTests : IDisposable
 
     Assert.Equal(0, await RunAsync(new SeedOptions { SpreadDays = 0, Count = Count }));
 
-    Assert.Equal(["Finance review"], _api.Created);
+    IEnumerable<string> expected = [.. SampleWork.Statuses.Select(s => s.Name), "Finance review", "legal", "clinical", "claims"];
+    Assert.Equal(expected, _api.Created);
     Assert.Contains(finance.ToString(), Assert.Single(_api.AccessTagBodies), StringComparison.Ordinal);
   }
+
+  [Fact]
+  public async Task RunAsync_NewBundles_GetTheirStatusAssigneeAndDatesFromTheirUploader()
+  {
+    const int count = 60;
+
+    Assert.Equal(0, await RunAsync(new SeedOptions { SpreadDays = 0, Count = count }));
+
+    DateOnly today = new(2026, 12, 1);
+    int statuses = 0;
+    foreach (SampleDocument document in SampleCorpus.Enumerate(1, count).Where(d => d.CreatesBundle))
+    {
+      SampleWorkSet expected = SampleWork.For(1, document, SampleLabels.For(1, document), today);
+      JsonElement sent = _api.WorkOf(UploadOf(document).BundleId) ?? throw new InvalidOperationException("Nothing was set.");
+      Assert.Equal(expected.DocumentDate, Day(sent, "documentDate"));
+      Assert.Equal(expected.DueDate, Day(sent, "dueDate"));
+      Assert.Equal(expected.ExpiresDate, Day(sent, "expiresDate"));
+      Assert.Equal(expected.StatusName, sent.TryGetProperty("statusId", out JsonElement status) ? _api.StatusName(status.GetGuid()) : null);
+      Assert.Equal(expected.Assignee, sent.TryGetProperty("assignedToId", out JsonElement assignee) ? NameOf(assignee.GetGuid()) : null);
+      statuses += expected.StatusName is null ? 0 : 1;
+    }
+
+    Assert.True(statuses > 0);
+  }
+
+  [Fact]
+  public async Task RunAsync_SettingValuesFailsOnce_IsTriedAgainWithoutASecondUpload()
+  {
+    _api.WorkOutages = 1;
+
+    Assert.Equal(0, await RunAsync(new SeedOptions { SpreadDays = 0, Count = Count }));
+
+    Assert.Equal(Count, _api.Uploads.Count);
+    Assert.All(_api.Uploads.Where(u => u.CreatedBundle), u => Assert.NotNull(_api.WorkOf(u.BundleId)));
+  }
+
+  [Fact]
+  public async Task RunAsync_ValuesRefused_StopsWithTheReason()
+  {
+    _api.WorkRefusal = "The database is read-only.";
+
+    Assert.Equal(1, await RunAsync(new SeedOptions { SpreadDays = 0, Count = Count }));
+
+    Assert.Contains("The database is read-only.", Output, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task RunAsync_ExistingTypesWithoutStatuses_LoadsWithoutThemAndSaysSo()
+  {
+    _api.AddType("Invoice");
+
+    Assert.Equal(0, await RunAsync(new SeedOptions { SpreadDays = 0, Count = 60 }));
+
+    Assert.Contains("The document type 'Invoice' lacks some of the sample statuses", Output, StringComparison.Ordinal);
+    Assert.All(
+      _api.Uploads.Where(u => u.CreatedBundle && _api.TypeName(u.TypeId) == "Invoice"),
+      u => Assert.False(_api.WorkOf(u.BundleId)?.TryGetProperty("statusId", out _)));
+  }
+
+  private static DateOnly? Day(JsonElement body, string field) => body.TryGetProperty(field, out JsonElement value) ? value.Deserialize<DateOnly>() : null;
+
+  private string? NameOf(Guid principalId) =>
+    principalId == FakeScriniumApi.PrincipalOf(FixedTokenSource.AdminToken) ? SampleWork.Admin
+      : principalId == FakeScriniumApi.PrincipalOf(FixedTokenSource.UserToken) ? SampleWork.User : _api.GroupName(principalId);
 
   [Fact]
   public async Task RunAsync_ArchivedOrOtherKindOfName_IsReportedAndLeftOut()
