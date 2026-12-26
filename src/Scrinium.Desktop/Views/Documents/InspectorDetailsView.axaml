@@ -21,7 +21,7 @@
       <Setter Property="FontSize" Value="12.5" />
       <Setter Property="Foreground" Value="{DynamicResource ScMutedForegroundBrush}" />
     </Style>
-    <Style Selector="Grid.kv > SelectableTextBlock.value">
+    <Style Selector="Grid.kv SelectableTextBlock.value">
       <Setter Property="FontSize" Value="12.5" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
@@ -40,7 +40,14 @@
           <DataTemplate x:DataType="inspecting:InspectorRow">
             <Grid Classes="kv" ColumnDefinitions="118,*">
               <TextBlock Classes="key" Text="{Binding Label}" />
-              <SelectableTextBlock Grid.Column="1" Classes="value" Text="{Binding Value}" />
+              <Panel Grid.Column="1">
+                <SelectableTextBlock Classes="value" Text="{Binding Value}" IsVisible="{Binding !HasLinks}" />
+                <views:DetailPartsPanel Parts="{Binding LinkedParts}"
+                                        LinkCommand="{Binding $parent[UserControl].((vm:InspectorViewModel)DataContext).FilterByCommand}"
+                                        TextElement.FontSize="12.5"
+                                        Wraps="True"
+                                        IsVisible="{Binding HasLinks}" />
+              </Panel>
             </Grid>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
@@ -64,6 +71,17 @@
               <TextBlock x:Name="DocumentTypeText" Text="{Binding DocumentTypeText}" FontSize="12.5" />
               <mi:MaterialIcon Kind="ChevronDown" Width="13" Height="13" />
             </StackPanel>
+          </Button>
+          <!-- UI-46: the type is the picker's button, so filtering by it has its own. -->
+          <Button x:Name="ShowTypeInSearchButton"
+                  Classes="ghost"
+                  Padding="3"
+                  Command="{Binding $parent[UserControl].((vm:InspectorViewModel)DataContext).FilterByCommand}"
+                  CommandParameter="{Binding TypeLink}"
+                  IsVisible="{Binding HasTypeLink}"
+                  ToolTip.Tip="{Binding TypeLink.ToolTip, FallbackValue={x:Null}}"
+                  AutomationProperties.Name="{Binding TypeLink.ToolTip, FallbackValue={x:Null}}">
+            <mi:MaterialIcon Kind="FilterOutline" Width="14" Height="14" />
           </Button>
           <StackPanel x:Name="TypeSavedNotice" Orientation="Horizontal" Spacing="3" IsVisible="{Binding IsTypeSaved}">
             <TextBlock Classes="small muted" Text="Saved ·" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
@@ -195,7 +213,14 @@
           <DataTemplate x:DataType="inspecting:InspectorRow">
             <Grid Classes="kv" ColumnDefinitions="118,*">
               <TextBlock Classes="key" Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
-              <SelectableTextBlock Grid.Column="1" Classes="value" Text="{Binding Value}" MaxLines="3" TextTrimming="CharacterEllipsis" />
+              <Panel Grid.Column="1">
+                <SelectableTextBlock Classes="value" Text="{Binding Value}" MaxLines="3" TextTrimming="CharacterEllipsis" IsVisible="{Binding !HasLinks}" />
+                <views:DetailPartsPanel Parts="{Binding LinkedParts}"
+                                        LinkCommand="{Binding $parent[UserControl].((vm:InspectorViewModel)DataContext).FilterByCommand}"
+                                        TextElement.FontSize="12.5"
+                                        Wraps="True"
+                                        IsVisible="{Binding HasLinks}" />
+              </Panel>
             </Grid>
           </DataTemplate>
         </ItemsControl.ItemTemplate>

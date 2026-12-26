@@ -17,10 +17,10 @@ public sealed class SearchFilterChipsTests
     SearchFiltersViewModel filters = new()
     {
       FileName = " lease ",
-      Author = "Morgan",
       DocumentNumbers = "10423,  10424",
       CreatedFrom = new DateTime(2020, 1, 1),
     };
+    filters.AddAuthorFilter("Alex Morgan");
     filters.FileTypes[0].IsSelected = true;
     filters.FileTypes[5].IsSelected = true;
     filters.SelectUploadedPreset(UploadedPreset.Last30Days);
@@ -33,10 +33,21 @@ public sealed class SearchFilterChipsTests
         (SearchFilterKind.Uploaded, "Uploaded: last 30 days"),
         (SearchFilterKind.Created, "Created: from 1 Jan 2020"),
         (SearchFilterKind.DocumentNumber, "Document: 10423, 10424"),
-        (SearchFilterKind.Author, "Author: Morgan"),
+        (SearchFilterKind.Author, "Author: Alex Morgan"),
         (SearchFilterKind.FileName, "File name: lease"),
       ],
       chips.Select(c => (c.Kind, c.Text)));
+  }
+
+  // UI-46: a whole group goes by its own name, a part of one by its types.
+  [Fact]
+  public void For_WholeGroupAndPartOfAnother_NamesTheGroupAndTheType()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.FileTypeGroups.Single(g => g.Label == "Excel").ToggleCommand.Execute(null);
+    filters.FileTypes.Single(t => t.Label == "DOCX").IsSelected = true;
+
+    Assert.Equal("File: DOCX, Excel", Assert.Single(SearchFilterChips.For(filters)).Text);
   }
 
   [Fact]

@@ -148,7 +148,7 @@ public class ScriniumApiClientTests
       DocumentNumbers = [10423, 7],
       ContentTypes = ["application/pdf"],
       FileName = "invoice 2024",
-      Author = "Doe & Co",
+      AuthorNames = ["Doe & Co", "Ann"],
       CreatedFrom = new DateOnly(2026, 1, 1),
       CreatedTo = new DateOnly(2026, 1, 31),
       UploadedFrom = new DateOnly(2026, 12, 1),
@@ -161,7 +161,7 @@ public class ScriniumApiClientTests
 
     Assert.Equal(
       "http://api.test/api/search?q=x&offset=0&limit=50&documentNumber=10423&documentNumber=7&contentType=application%2Fpdf"
-      + "&fileName=invoice%202024&author=Doe%20%26%20Co&createdFrom=2026-01-01&createdTo=2026-01-31&uploadedFrom=2026-12-01&uploadedTo=2026-12-20"
+      + "&fileName=invoice%202024&authorName=Doe%20%26%20Co&authorName=Ann&createdFrom=2026-01-01&createdTo=2026-01-31&uploadedFrom=2026-12-01&uploadedTo=2026-12-20"
       + "&uploadedBy=alice&fileMeta=dept%3Da%3Db%26c",
       Assert.Single(handler.Requests).Uri.AbsoluteUri);
   }
@@ -174,12 +174,12 @@ public class ScriniumApiClientTests
     time.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("W. Europe Standard Time"));
     SearchFilters filters = new() { UploadedBy = ["p-1", "p-2"], TagIds = [Guid.Parse("11111111-1111-1111-1111-111111111111")], RoutedToMe = true };
 
-    await CreateClient(handler, time).GetSearchFacetsAsync("lease", filters, 200, 10, TestContext.Current.CancellationToken);
+    await CreateClient(handler, time).GetSearchFacetsAsync("lease", filters, new FacetLimits(200, 10, 20), TestContext.Current.CancellationToken);
 
     (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
     Assert.Equal(HttpMethod.Get, method);
     Assert.Equal(
-      "http://api.test/api/search/facets?q=lease&tagLimit=200&uploaderLimit=10&uploadedBy=p-1&uploadedBy=p-2"
+      "http://api.test/api/search/facets?q=lease&tagLimit=200&uploaderLimit=10&authorLimit=20&uploadedBy=p-1&uploadedBy=p-2"
       + "&tag=11111111-1111-1111-1111-111111111111&routedToMe=true&tz=Europe%2FBerlin",
       uri.AbsoluteUri);
   }
@@ -187,7 +187,7 @@ public class ScriniumApiClientTests
   [Fact]
   public async Task GetSearchFacetsAsync_Answer_ReadsEveryFacet()
   {
-    SearchFacets facets = await CreateClient(new RecordingHttpMessageHandler(FacetsBody)).GetSearchFacetsAsync(string.Empty, SearchFilters.None, 10, 10, TestContext.Current.CancellationToken);
+    SearchFacets facets = await CreateClient(new RecordingHttpMessageHandler(FacetsBody)).GetSearchFacetsAsync(string.Empty, SearchFilters.None, new FacetLimits(10, 10, 10), TestContext.Current.CancellationToken);
 
     Assert.Equal([new FacetDocumentType(Guid.Parse("22222222-2222-2222-2222-222222222222"), 402), new FacetDocumentType(null, 3)], facets.DocumentTypes);
     Assert.Equal([new FacetFileType("application/pdf", 400)], facets.FileTypes);
@@ -197,6 +197,8 @@ public class ScriniumApiClientTests
     Assert.Equal(("day", "Europe/Berlin"), (facets.Uploaded.Interval, facets.Uploaded.TimeZone));
     Assert.Equal([new FacetHistogramBucket(new DateOnly(2026, 12, 18), 34)], facets.Uploaded.Buckets);
     Assert.Equal(9, facets.TookMs);
+    Assert.Equal([new FacetFileTypeGroup("pdf", 400)], facets.FileTypeGroups);
+    Assert.Equal([new FacetAuthor("Alex Morgan", 12)], facets.Authors);
   }
 
   [Fact]
@@ -204,7 +206,7 @@ public class ScriniumApiClientTests
   {
     ScriniumApiClient client = CreateClient(new RecordingHttpMessageHandler("""{"documentTypes":[]}"""));
 
-    await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetSearchFacetsAsync("x", SearchFilters.None, 10, 10, TestContext.Current.CancellationToken));
+    await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetSearchFacetsAsync("x", SearchFilters.None, new FacetLimits(10, 10, 10), TestContext.Current.CancellationToken));
   }
 
   private const string FacetsBody = """
@@ -212,6 +214,8 @@ public class ScriniumApiClientTests
      "fileTypes":[{"contentType":"application/pdf","count":400}],
      "tags":[{"id":"11111111-1111-1111-1111-111111111111","count":12}],
      "uploadedBy":[{"principalId":"p-me","displayName":"Robin Diaz","isMe":true,"count":5}],
+     "fileTypeGroups":[{"group":"pdf","count":400}],
+     "authors":[{"name":"Alex Morgan","count":12}],
      "routedToMe":7,
      "uploaded":{"interval":"day","timeZone":"Europe/Berlin","buckets":[{"start":"2026-12-18","count":34}]},
      "tookMs":9}

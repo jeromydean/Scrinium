@@ -19,8 +19,8 @@ public sealed record SearchFilters
   /// <summary>Words that must all occur in the file name (<c>fileName</c>), or <c>null</c>.</summary>
   public string? FileName { get; init; }
 
-  /// <summary>Words that must all occur in the file's author (<c>author</c>), or <c>null</c>.</summary>
-  public string? Author { get; init; }
+  /// <summary>Exact author names (<c>authorName</c>, UI-46), any of which matches.</summary>
+  public IReadOnlyList<string> AuthorNames { get; init; } = [];
 
   /// <summary>The first day the file may have been created on (<c>createdFrom</c>), or <c>null</c>.</summary>
   public DateOnly? CreatedFrom { get; init; }

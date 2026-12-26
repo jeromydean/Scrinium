@@ -11,6 +11,8 @@ namespace Scrinium.Client.Api;
 /// <param name="RoutedToMe">The "Routed to me" count, or <c>null</c> when the caller has no routed tags.</param>
 /// <param name="Uploaded">The uploads histogram.</param>
 /// <param name="TookMs">How long the index took, in milliseconds.</param>
+/// <param name="FileTypeGroups">Every file type group with matches (UI-46), each document counted once per group.</param>
+/// <param name="Authors">The most frequent authors, then the selected ones beyond them (UI-46).</param>
 public sealed record SearchFacets(
   IReadOnlyList<FacetDocumentType> DocumentTypes,
   IReadOnlyList<FacetFileType> FileTypes,
@@ -18,4 +20,6 @@ public sealed record SearchFacets(
   IReadOnlyList<FacetUploader> UploadedBy,
   long? RoutedToMe,
   FacetHistogram Uploaded,
-  long TookMs);
+  long TookMs,
+  IReadOnlyList<FacetFileTypeGroup>? FileTypeGroups = null,
+  IReadOnlyList<FacetAuthor>? Authors = null);

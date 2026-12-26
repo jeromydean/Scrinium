@@ -169,7 +169,9 @@ public sealed partial class MainWindowTests
       foreach ((string headerName, string cellName) in columns)
       {
         Control header = Find<Control>(window, headerName);
+        // A value that filters when clicked (UI-46) is a button inside the cell.
         Control cell = Named(row, cellName);
+        cell = cell.FindAncestorOfType<Button>() is { } link && link.Classes.Contains("valueLink") ? (Control)(link.GetVisualParent() ?? cell) : cell;
         Assert.True(Math.Abs(LeftOf(header, window) - LeftOf(cell, window)) <= 1, headerName + " and " + cellName + " start apart.");
         Assert.True(Math.Abs(header.Bounds.Width - cell.Bounds.Width) <= 1, headerName + " and " + cellName + " differ in width.");
       }

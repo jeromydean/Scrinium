@@ -1,0 +1,54 @@
+<!-- UI-46: the upload presets, the range pickers and the uploads histogram. Used by the filter overlay (FilterPanel) and by the
+     quick filter row's list (QuickFilterButton), over the same view model. Its data context is the main window's view model. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:search="using:Scrinium.Desktop.Views.Search"
+             x:Class="Scrinium.Desktop.Views.Search.UploadedFilter"
+             x:DataType="vm:MainWindowViewModel">
+  <StackPanel>
+    <WrapPanel ItemSpacing="6" LineSpacing="6">
+      <ToggleButton x:Name="UploadedTodayChip" Classes="chipToggle" Content="Today"
+                    IsChecked="{Binding Search.Filters.IsUploadedToday}"
+                    AutomationProperties.Name="Uploaded today" />
+      <ToggleButton x:Name="UploadedLast7DaysChip" Classes="chipToggle" Content="7 days"
+                    IsChecked="{Binding Search.Filters.IsUploadedLast7Days}"
+                    AutomationProperties.Name="Uploaded in the last 7 days" />
+      <ToggleButton x:Name="UploadedLast30DaysChip" Classes="chipToggle" Content="30 days"
+                    IsChecked="{Binding Search.Filters.IsUploadedLast30Days}"
+                    AutomationProperties.Name="Uploaded in the last 30 days" />
+      <ToggleButton x:Name="UploadedThisYearChip" Classes="chipToggle" Content="This year"
+                    IsChecked="{Binding Search.Filters.IsUploadedThisYear}"
+                    AutomationProperties.Name="Uploaded this year" />
+      <ToggleButton x:Name="UploadedRangeChip" Classes="chipToggle"
+                    IsChecked="{Binding Search.Filters.IsUploadedRangeOpen}"
+                    AutomationProperties.Name="Uploaded date range">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <mi:MaterialIcon Kind="CalendarRange" Width="12" Height="12" />
+          <TextBlock Text="Range…" />
+        </StackPanel>
+      </ToggleButton>
+    </WrapPanel>
+    <Grid ColumnDefinitions="*,6,*" Margin="0,8,0,0" IsVisible="{Binding Search.Filters.IsUploadedRangeOpen}">
+      <CalendarDatePicker x:Name="FilterUploadedFrom"
+                          HorizontalAlignment="Stretch"
+                          SelectedDate="{Binding Search.Filters.UploadedFrom}"
+                          PlaceholderText="From"
+                          AutomationProperties.Name="Uploaded from filter" />
+      <CalendarDatePicker x:Name="FilterUploadedTo"
+                          Grid.Column="2"
+                          HorizontalAlignment="Stretch"
+                          SelectedDate="{Binding Search.Filters.UploadedTo}"
+                          PlaceholderText="To"
+                          AutomationProperties.Name="Uploaded to filter" />
+    </Grid>
+    <search:UploadHistogram x:Name="UploadHistogram"
+                            Margin="0,8,0,0"
+                            Bars="{Binding Search.Filters.UploadBars}"
+                            BarCommand="{Binding Search.SelectUploadBarCommand}"
+                            IsVisible="{Binding Search.Filters.HasUploadBars}"
+                            AutomationProperties.Name="{Binding Search.Filters.UploadHistogramSummary}" />
+  </StackPanel>
+</UserControl>

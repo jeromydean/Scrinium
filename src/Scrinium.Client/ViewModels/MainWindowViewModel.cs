@@ -87,6 +87,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Upload.Finished += OnUploadFinished;
     Documents.PropertyChanged += OnDocumentsPropertyChanged;
     Documents.TagFilterRequested += OnDocumentTagFilterRequested;
+    Documents.FilterRequested += OnDocumentFilterRequested;
     Documents.TagCreated += (_, _) => _ = Search.Lists.LoadAsync();
     Documents.DocumentHandedOn += (_, title) => StatusNote = HandedOnNote(title);
     Search.Preview.DocumentHandedOn += (_, title) => StatusNote = HandedOnNote(title);
@@ -97,7 +98,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Home.UploadedDocumentRequested += OnProcessingOpenRequested;
     Home.DocumentRequested += OnHomeDocumentRequested;
     Settings.ProcessingRequested += OnSettingsProcessingRequested;
-    Documents.PagePressed += (_, _) => Search.Filters.Panel.Dismiss();
+    Documents.PagePressed += (_, _) => Search.DismissFilters();
     Search.Filters.Panel.PropertyChanged += OnFilterPanelChanged;
     Account.ProfileLoaded += (_, profile) => Profile = profile;
     RefreshSignedIn();
@@ -208,13 +209,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary>A click elsewhere that the window can't see, e.g. in the preview's page (UI-38): closes the flyouts.</summary>
   public void DismissFlyouts()
   {
-    Search.Filters.Panel.Dismiss();
+    Search.DismissFilters();
     Documents.DismissFlyouts();
   }
 
   /// <summary>Closes the filter flyout and every document's flyout (Escape, or another screen is shown).</summary>
   /// <returns><c>true</c> when a flyout was closed.</returns>
-  public bool CloseFlyouts() => Search.Filters.Panel.Dismiss() | Documents.CloseFlyouts();
+  public bool CloseFlyouts() => Search.DismissFilters() | Documents.CloseFlyouts();
 
   /// <summary><c>true</c> while the Settings area is shown.</summary>
   public bool IsSettingsShown => ActiveArea == AppArea.Settings;
@@ -679,7 +680,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
       Processing.Clear();
       Settings.Clear();
       Search.Lists.Clear();
-      Search.Filters.Panel.Dismiss();
+      Search.DismissFilters();
       Profile = null;
       Account.Clear();
 
@@ -762,6 +763,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
     PendingTagSearch = Search.ShowTagAsync(tag);
   }
 
+  /// <summary>The search a value clicked in a document's inspector started; for tests.</summary>
+  public Task PendingFilterSearch { get; private set; } = Task.CompletedTask;
+
+  // A type, author or uploader in a document's inspector: Search shows with it added to the filters (UI-46); the document stays open.
+  private void OnDocumentFilterRequested(object? sender, FilterLink link)
+  {
+    if (!IsSignedIn)
+    {
+      return;
+    }
+
+    ShowSearch();
+    PendingFilterSearch = Search.ShowFilteredByAsync(link);
+  }
+
   // A page's button that leads to the Processing screen, at the right tab.
   private void OnSettingsProcessingRequested(object? sender, Api.UploadListFilter filter)
   {
@@ -782,7 +798,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
       OnPropertyChanged(nameof(IsRailOpenActive));
       if (!Documents.IsSearchActive)
       {
-        Search.Filters.Panel.Dismiss();
+        Search.DismissFilters();
       }
     }
   }

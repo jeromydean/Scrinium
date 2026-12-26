@@ -248,7 +248,7 @@ public sealed partial class MainWindowTests
       Click(window, window.GetVisualDescendants().OfType<Button>().First(b => b.Name == "InspectorTagChip" && b.IsEffectivelyVisible));
       await WaitForAsync(() => viewModel.PendingTagSearch is { IsCompleted: true } && viewModel.Documents.IsSearchActive);
 
-      Assert.Contains("Tag: Finance", viewModel.Search.FilterChips.Select(c => c.Text));
+      Assert.Equal("Tags: Finance", QuickText(window, "QuickTagsFilter"));
       apiClient.Verify(c => c.SearchAsync(
         It.IsAny<string>(), It.Is<SearchFilters>(f => f.TagIds.Contains(FinanceTagId)), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
     }

@@ -9,8 +9,8 @@ using Scrinium.Client.Metadata;
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>
-/// The search's filter panel: file name, author, document numbers, file types, the upload preset or
-/// range, the creation range, POC-5's document types and tags (<see cref="SetLists"/>) and POC-6's Uploaded by. POC-6 adds
+/// The search's filters, shown by the filter overlay and the quick filter row (UI-46): file name, document numbers, file
+/// types in groups, the authors, the upload preset or range, the creation range, POC-5's document types and tags (<see cref="SetLists"/>) and POC-6's Uploaded by. POC-6 adds
 /// each option's count and the uploads histogram from the facets answer (<see cref="ApplyFacets"/>, merged by
 /// <see cref="FacetOptions"/>). The filters are sent when the search runs, through
 /// <see cref="TryBuild"/>. File types, the upload preset and the dates apply at once
@@ -42,6 +42,12 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// <summary>The panel's text when there are no tags yet.</summary>
   public const string NoTagsText = "No tags yet; a Records manager adds them in Settings → Tags.";
 
+  /// <summary>The Author list's text when no document that matches has an author (UI-46).</summary>
+  public const string NoAuthorsText = "No authors in these documents.";
+
+  /// <summary>Shown in place of the tag chips when no document found has a tag.</summary>
+  public const string NoFoundTagsText = "No tags on these documents.";
+
   /// <summary>"Routed to me"'s tooltip while no Access tag is routed to the user's groups (POC-5b).</summary>
   public const string NoRoutedTagsText = "No Access tag is routed to your groups";
 
@@ -68,9 +74,32 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   // they drop out of the top uploaders) and earlier uploaders.
   private readonly Dictionary<string, UploaderFilterOption> _uploaders = new(StringComparer.Ordinal);
 
+  // Every author option made so far, by exact name, as _uploaders.
+  private readonly Dictionary<string, AuthorFilterOption> _authors = new(StringComparer.Ordinal);
+
+  // True after a Find box asked for a longer list, until the counts answer.
+  private bool _isFindLoading;
+
+  // True while the Find boxes are emptied together.
+  private bool _clearingFinds;
+
   public SearchFiltersViewModel()
   {
     FileTypes = SearchFileTypes.All.Select(t => new SearchFileTypeOption(t)).ToList();
+    FileTypeGroups = SearchFileTypes.Groups
+      .Select(g => new FileTypeGroupOption(g, g.Types.Select(t => FileTypes.Single(o => o.FileType == t)).ToList()))
+      .ToList();
+    DocumentTypeFind = new FilterFind("Find a document type", OnFindChanged);
+    TagFind = new FilterFind("Find a tag", OnFindChanged);
+    UploaderFind = new FilterFind("Find a person", OnFindChanged);
+    AuthorFind = new FilterFind("Find an author", OnFindChanged);
+    Panel.PropertyChanged += (_, _) =>
+    {
+      if (!Panel.IsOpen)
+      {
+        ClearFinds();
+      }
+    };
     foreach (SearchFileTypeOption option in FileTypes)
     {
       option.PropertyChanged += OnFileTypeChanged;
@@ -84,14 +113,14 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// </summary>
   public event EventHandler? AppliesAtOnceChanged;
 
-  /// <summary>Raised when "Show all" (tags) or "Show more" (uploaders) was switched: the counts must be asked again with the new limits.</summary>
+  /// <summary>Raised when "Show all" (tags) or "Show more" (uploaders, authors) was switched: the counts must be asked again with the new limits.</summary>
   public event EventHandler? FacetLimitsChanged;
 
   /// <summary>Whether the filter overlay is open (UI-38); it never docks (UI-44). Closing it keeps the filters.</summary>
   public SidePanelState Panel { get; } = new() { CanDock = false };
 
   /// <summary>
-  /// <c>true</c> when the file name, author or document number text changed since the filters were
+  /// <c>true</c> when the file name or document number text changed since the filters were
   /// last sent (<see cref="MarkApplied"/>).
   /// </summary>
   public bool HasPendingTextChanges { get; private set; }
@@ -139,11 +168,6 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label), nameof(HasActiveFilters))]
   public partial string? FileName { get; set; }
 
-  /// <summary>Words that must all occur in the file's author; blank for none.</summary>
-  [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label), nameof(HasActiveFilters))]
-  public partial string? Author { get; set; }
-
   /// <summary>Document numbers separated by commas or spaces; blank for none.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(ActiveCount), nameof(Label), nameof(HasActiveFilters))]
@@ -172,11 +196,20 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// <summary>One check box per file type (<see cref="SearchFileTypes.All"/>).</summary>
   public IReadOnlyList<SearchFileTypeOption> FileTypes { get; }
 
-  /// <summary>
-  /// The file type check boxes shown (UI-41): the selected types and the <see cref="FacetOptions.ShortCount"/> with the
-  /// most documents, or all of <see cref="FileTypes"/> with <see cref="ShowAllFileTypes"/> or without counts.
-  /// </summary>
-  public ObservableCollection<SearchFileTypeOption> FileTypeOptions { get; } = [];
+  /// <summary>The file types in their groups (UI-46), each with a check box over its types.</summary>
+  public IReadOnlyList<FileTypeGroupOption> FileTypeGroups { get; }
+
+  /// <summary>The Find box over the document types (UI-46).</summary>
+  public FilterFind DocumentTypeFind { get; }
+
+  /// <summary>The Find box over the tags.</summary>
+  public FilterFind TagFind { get; }
+
+  /// <summary>The Find box over the uploaders.</summary>
+  public FilterFind UploaderFind { get; }
+
+  /// <summary>The Find box over the authors.</summary>
+  public FilterFind AuthorFind { get; }
 
   /// <summary>
   /// The document type check boxes shown: the active types, plus archived ones that are selected or, with
@@ -190,6 +223,21 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   /// <summary>The Uploaded by check boxes shown (POC-6, UI-11): "Me" first, then the selected people and the top uploaders.</summary>
   public ObservableCollection<UploaderFilterOption> UploaderOptions { get; } = [];
+
+  /// <summary>The Author check boxes shown (UI-46): the selected names and the most frequent ones.</summary>
+  public ObservableCollection<AuthorFilterOption> AuthorOptions { get; } = [];
+
+  /// <summary>The selected authors, by name.</summary>
+  public IReadOnlyList<AuthorFilterOption> SelectedAuthors =>
+    _authors.Values.Where(o => o.IsSelected).OrderBy(o => o.Name, StringComparer.CurrentCulture).ToList();
+
+  /// <summary>Whether there are tags, but none on the documents found (UI-46): the list then says so instead of being blank.</summary>
+  [ObservableProperty]
+  public partial bool HasNoFoundTags { get; private set; }
+
+  /// <summary>Whether the Author list has nothing to show.</summary>
+  [ObservableProperty]
+  public partial bool HasNoAuthors { get; private set; } = true;
 
   /// <summary>The selected uploaders, "Me" first.</summary>
   public IReadOnlyList<UploaderFilterOption> SelectedUploaders =>
@@ -210,30 +258,37 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   [NotifyPropertyChangedFor(nameof(DocumentTypesMoreText))]
   public partial bool ShowAllDocumentTypes { get; set; }
 
-  /// <summary>"Show all" under File type, as <see cref="ShowAllDocumentTypes"/>.</summary>
+  /// <summary>"Show more" under Author: up to <see cref="FacetOptions.ShowAllLimit"/> names instead of the top 10.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(FileTypesMoreText))]
-  public partial bool ShowAllFileTypes { get; set; }
+  [NotifyPropertyChangedFor(nameof(AuthorsMoreText), nameof(IsAuthorsMoreVisible), nameof(AuthorLimit))]
+  public partial bool ShowAllAuthors { get; set; }
 
   /// <summary>Whether the Document type link shows: the short list leaves some out, also while all are shown.</summary>
   [ObservableProperty]
   public partial bool HasMoreDocumentTypes { get; private set; }
 
-  /// <summary>Whether the File type link shows: the short list leaves some out, also while all are shown.</summary>
-  [ObservableProperty]
-  public partial bool HasMoreFileTypes { get; private set; }
-
   /// <summary>The Document type link: "Show all", or "Show less" while all are shown.</summary>
   public string DocumentTypesMoreText => ShowAllDocumentTypes ? "Show less" : "Show all";
-
-  /// <summary>The File type link: "Show all", or "Show less" while all are shown.</summary>
-  public string FileTypesMoreText => ShowAllFileTypes ? "Show less" : "Show all";
 
   /// <summary>How many tags the facets request asks for.</summary>
   public int TagLimit => FacetOptions.Limit(ShowAllTags);
 
   /// <summary>How many uploaders the facets request asks for.</summary>
   public int UploaderLimit => FacetOptions.Limit(ShowAllUploaders);
+
+  /// <summary>How many authors the facets request asks for.</summary>
+  public int AuthorLimit => FacetOptions.Limit(ShowAllAuthors);
+
+  /// <summary><c>true</c> when there may be more authors than the panel shows.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsAuthorsMoreVisible))]
+  public partial bool HasMoreAuthors { get; private set; }
+
+  /// <summary>The Author link: "Show more", or "Show less" while more are shown.</summary>
+  public string AuthorsMoreText => ShowAllAuthors ? "Show less" : "Show more";
+
+  /// <summary>Whether the Author link shows: there are more, or more are shown (to go back).</summary>
+  public bool IsAuthorsMoreVisible => ShowAllAuthors || HasMoreAuthors;
 
   /// <summary><c>true</c> when the facets answer has more tags than the panel shows.</summary>
   [ObservableProperty]
@@ -319,7 +374,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// </summary>
   public int ActiveCount =>
     Count(!string.IsNullOrWhiteSpace(FileName))
-    + Count(!string.IsNullOrWhiteSpace(Author))
+    + Count(_authors.Values.Any(o => o.IsSelected))
     + Count(!string.IsNullOrWhiteSpace(DocumentNumbers))
     + Count(FileTypes.Any(t => t.IsSelected))
     + Count(UploadedPreset != UploadedPreset.None || UploadedFrom is not null || UploadedTo is not null)
@@ -372,7 +427,11 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
         DocumentNumbers = null;
         break;
       case SearchFilterKind.Author:
-        Author = null;
+        foreach (AuthorFilterOption option in _authors.Values)
+        {
+          option.IsSelected = false;
+        }
+
         break;
       case SearchFilterKind.FileName:
         FileName = null;
@@ -473,6 +532,83 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     option.IsSelected = true;
   }
 
+  /// <summary>Adds an author to the filter (a name was clicked, UI-46), creating the option when no answer named it.</summary>
+  /// <param name="name">The exact name.</param>
+  /// <exception cref="ArgumentException"><paramref name="name"/> is blank.</exception>
+  public void AddAuthorFilter(string name)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(name);
+    if (!_authors.TryGetValue(name, out AuthorFilterOption? option))
+    {
+      option = CreateAuthor(name);
+    }
+
+    option.IsSelected = true;
+    RefreshVisibleOptions();
+  }
+
+  /// <summary>Adds an uploader to the filter (a name was clicked in Details, UI-46), creating the option when no answer named them.</summary>
+  /// <param name="principalId">The uploader's principal id.</param>
+  /// <param name="name">Their name, used when the options don't know them.</param>
+  /// <param name="isMe"><c>true</c> for the caller.</param>
+  /// <exception cref="ArgumentException"><paramref name="principalId"/> is blank.</exception>
+  /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+  public void AddUploaderFilter(string principalId, string name, bool isMe)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(principalId);
+    ArgumentNullException.ThrowIfNull(name);
+    if (!_uploaders.TryGetValue(principalId, out UploaderFilterOption? option))
+    {
+      option = new UploaderFilterOption(principalId, name, isMe);
+      AddUploader(option);
+    }
+
+    option.IsSelected = true;
+    RefreshVisibleOptions();
+  }
+
+  /// <summary>Adds a clicked value to its filter (UI-46).</summary>
+  /// <param name="link">The value.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="link"/> is null.</exception>
+  /// <exception cref="ArgumentException"><paramref name="link"/> is for a filter that has no links.</exception>
+  public void AddFilter(FilterLink link)
+  {
+    ArgumentNullException.ThrowIfNull(link);
+    switch (link.Kind)
+    {
+      case SearchFilterKind.DocumentType:
+        AddDocumentTypeFilter(Guid.Parse(link.Value), link.Text);
+        break;
+      case SearchFilterKind.Author:
+        AddAuthorFilter(link.Value);
+        break;
+      case SearchFilterKind.UploadedBy:
+        AddUploaderFilter(link.Value, link.Text, link.IsMe);
+        break;
+      default:
+        throw new ArgumentException("No link filters by this.", nameof(link));
+    }
+  }
+
+  /// <summary>Empties the Find boxes (a list was closed), so a list never opens narrowed by an old text.</summary>
+  public void ClearFinds()
+  {
+    _clearingFinds = true;
+    try
+    {
+      DocumentTypeFind.Text = null;
+      TagFind.Text = null;
+      UploaderFind.Text = null;
+      AuthorFind.Text = null;
+    }
+    finally
+    {
+      _clearingFinds = false;
+    }
+
+    RefreshVisibleOptions();
+  }
+
   /// <summary>
   /// Shows a facets answer's counts beside the options, the "Routed to me" count and the uploads histogram (POC-6); with
   /// <c>null</c> (no answer, or it failed) the counts and the histogram are hidden and every option is listed as before.
@@ -481,6 +617,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   public void ApplyFacets(SearchFacets? facets)
   {
     _facets = facets;
+    _isFindLoading = false;
     RoutedToMeCount = facets?.RoutedToMe;
     UploadBars = facets is null ? [] : UploadHistogramBar.From(facets.Uploaded);
     RefreshVisibleOptions();
@@ -620,7 +757,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       DocumentNumbers = numbers,
       ContentTypes = FileTypes.Where(t => t.IsSelected).Select(t => t.FileType.ContentType).ToList(),
       FileName = Blank(FileName),
-      Author = Blank(Author),
+      AuthorNames = SelectedAuthors.Select(o => o.Name).ToList(),
       UploadedFrom = uploadedFrom,
       UploadedTo = uploadedTo,
       CreatedFrom = createdFrom,
@@ -681,18 +818,68 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   private void RefreshVisibleOptions()
   {
-    FacetRows<MetadataFilterOption> types = FacetOptions.DocumentTypes(_allTypeOptions, ShowArchived, _facets, ShowAllDocumentTypes);
-    Replace(DocumentTypeOptions, types.Rows);
+    int shownTypes = _allTypeOptions.Count(o => FacetOptions.IsShown(o, ShowArchived));
+    FacetRows<MetadataFilterOption> types = FacetOptions.DocumentTypes(_allTypeOptions, ShowArchived, _facets, ShowAllDocumentTypes || DocumentTypeFind.IsActive);
+    Replace(DocumentTypeOptions, DocumentTypeFind.Apply(types.Rows, o => o.Label, shownTypes > FilterFind.MinEntries));
     HasMoreDocumentTypes = types.HasMore;
-    FacetRows<SearchFileTypeOption> fileTypes = FacetOptions.FileTypes(FileTypes, _facets, ShowAllFileTypes);
-    Replace(FileTypeOptions, fileTypes.Rows);
-    HasMoreFileTypes = fileTypes.HasMore;
+    FacetOptions.CountFileTypes(FileTypeGroups, _facets);
     FacetRows<MetadataFilterOption> tags = FacetOptions.Tags(_allTagOptions, ShowArchived, _facets, ShowAllTags);
-    Replace(TagOptions, tags.Rows);
+    HasNoFoundTags = HasTags && tags.Rows.Count == 0;
+    Replace(TagOptions, TagFind.Apply(tags.Rows, o => o.Label, IsLong(tags), IsCut(ShowAllTags, _facets?.Tags.Count ?? 0), _isFindLoading));
     HasMoreTags = tags.HasMore;
     FacetRows<UploaderFilterOption> uploaders = FacetOptions.Uploaders(_uploaders.Values.ToList(), _facets, ShowAllUploaders, CreateUploader);
-    Replace(UploaderOptions, uploaders.Rows);
+    Replace(UploaderOptions, UploaderFind.Apply(uploaders.Rows, o => o.Label, IsLong(uploaders), IsCut(ShowAllUploaders, _facets?.UploadedBy.Count ?? 0), _isFindLoading));
     HasMoreUploaders = uploaders.HasMore;
+    FacetRows<AuthorFilterOption> authors = FacetOptions.Authors(_authors.Values.ToList(), _facets, ShowAllAuthors, CreateAuthor);
+    Replace(AuthorOptions, AuthorFind.Apply(authors.Rows, o => o.Label, IsLong(authors), IsCut(ShowAllAuthors, _facets?.Authors?.Count ?? 0), _isFindLoading));
+    HasMoreAuthors = authors.HasMore;
+    HasNoAuthors = authors.Rows.Count == 0;
+  }
+
+  private static bool IsLong<T>(FacetRows<T> rows)
+    where T : class => rows.HasMore || rows.Rows.Count > FilterFind.MinEntries;
+
+  // A Find box looks through the whole list, so a list cut to the top ones asks for the rest first.
+  private void OnFindChanged()
+  {
+    if (_clearingFinds)
+    {
+      return;
+    }
+
+    bool tags = TagFind.IsActive && HasMoreTags && !ShowAllTags;
+    bool uploaders = UploaderFind.IsActive && HasMoreUploaders && !ShowAllUploaders;
+    bool authors = AuthorFind.IsActive && HasMoreAuthors && !ShowAllAuthors;
+    _isFindLoading |= tags || uploaders || authors;
+    ShowAllTags |= tags;
+    ShowAllUploaders |= uploaders;
+    ShowAllAuthors |= authors;
+    RefreshVisibleOptions();
+  }
+
+  // Whether the answer's list was full at the largest limit, so more entries exist than are listed.
+  private static bool IsCut(bool showAll, int listed) => showAll && listed >= FacetOptions.ShowAllLimit;
+
+  private AuthorFilterOption CreateAuthor(string name)
+  {
+    AuthorFilterOption option = new(name);
+    _authors[name] = option;
+    option.PropertyChanged += OnAuthorOptionChanged;
+    return option;
+  }
+
+  private void OnAuthorOptionChanged(object? sender, PropertyChangedEventArgs e)
+  {
+    if (e.PropertyName != nameof(AuthorFilterOption.IsSelected))
+    {
+      return;
+    }
+
+    OnPropertyChanged(nameof(ActiveCount));
+    OnPropertyChanged(nameof(Label));
+    OnPropertyChanged(nameof(HasActiveFilters));
+    OnPropertyChanged(nameof(SelectedAuthors));
+    AppliesAtOnceChanged?.Invoke(this, EventArgs.Empty);
   }
 
   // An uploader the facets answer named: a check box that remembers its name while selected.
@@ -730,13 +917,17 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   [RelayCommand]
   private void ToggleShowAllDocumentTypes() => ShowAllDocumentTypes = !ShowAllDocumentTypes;
 
-  /// <summary>"Show all" / "Show less" under File type.</summary>
+  /// <summary>"Show more" / "Show less" under Author.</summary>
   [RelayCommand]
-  private void ToggleShowAllFileTypes() => ShowAllFileTypes = !ShowAllFileTypes;
+  private void ToggleShowAllAuthors() => ShowAllAuthors = !ShowAllAuthors;
 
   partial void OnShowAllDocumentTypesChanged(bool value) => RefreshVisibleOptions();
 
-  partial void OnShowAllFileTypesChanged(bool value) => RefreshVisibleOptions();
+  partial void OnShowAllAuthorsChanged(bool value)
+  {
+    RefreshVisibleOptions();
+    FacetLimitsChanged?.Invoke(this, EventArgs.Empty);
+  }
 
   /// <summary>"Show all" / "Show less" under Tags.</summary>
   [RelayCommand]
@@ -760,16 +951,27 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> items)
   {
+    // Only what changed: a row that stays keeps its control, and with it the keyboard focus (UI-46).
     List<T> wanted = items.ToList();
-    if (wanted.SequenceEqual(target))
+    for (int i = target.Count - 1; i >= 0; i--)
     {
-      return;
+      if (!wanted.Contains(target[i]))
+      {
+        target.RemoveAt(i);
+      }
     }
 
-    target.Clear();
-    foreach (T item in wanted)
+    for (int i = 0; i < wanted.Count; i++)
     {
-      target.Add(item);
+      int current = target.IndexOf(wanted[i]);
+      if (current < 0)
+      {
+        target.Insert(i, wanted[i]);
+      }
+      else if (current != i)
+      {
+        target.Move(current, i);
+      }
     }
   }
 
@@ -840,8 +1042,6 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   }
 
   partial void OnFileNameChanged(string? value) => HasPendingTextChanges = true;
-
-  partial void OnAuthorChanged(string? value) => HasPendingTextChanges = true;
 
   partial void OnDocumentNumbersChanged(string? value) => HasPendingTextChanges = true;
 

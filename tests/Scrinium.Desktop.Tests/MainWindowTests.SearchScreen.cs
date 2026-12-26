@@ -71,7 +71,7 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => !viewModel.Search.IsSearching);
 
       Assert.True(Find<ToggleButton>(window, "UploadedLast30DaysChip").IsChecked);
-      Assert.Contains("Uploaded: last 30 days", TextsIn(Find<ItemsControl>(window, "FilterChips")));
+      Assert.Equal("Date: last 30 days", QuickText(window, "QuickDateFilter"));
       apiClient.Verify(
         c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.UploadedFrom == today.AddDays(-29) && f.UploadedTo == null), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()),
         Times.Once);
@@ -91,7 +91,7 @@ public sealed partial class MainWindowTests
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
-      viewModel.Search.Filters.Author = "doe";
+      viewModel.Search.Filters.AddAuthorFilter("doe");
       await viewModel.Search.SearchCommand.ExecuteAsync(null);
       Dispatcher.UIThread.RunJobs();
 
@@ -100,7 +100,7 @@ public sealed partial class MainWindowTests
       Click(window, remove);
       await WaitForAsync(() => !viewModel.Search.IsSearching);
 
-      Assert.Null(viewModel.Search.Filters.Author);
+      Assert.Empty(viewModel.Search.Filters.SelectedAuthors);
       Assert.False(Find<WrapPanel>(window, "FilterChipsRow").IsVisible);
       apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), SearchFilters.None, It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
@@ -271,7 +271,7 @@ public sealed partial class MainWindowTests
 
       Assert.True(Find<Border>(window, "PreviewPanel").IsVisible);
       Assert.Equal("Document 10423 · Invoice.pdf", Find<TextBlock>(window, "PreviewTitleText").Text);
-      Assert.Equal("No. 10423 · PDF · Page 1 of 2", Find<TextBlock>(window, "PreviewFactsText").Text);
+      Assert.Equal("No. 10423 · PDF · Page 1 of 2", Find<DetailPartsPanel>(window, "PreviewFactsText").Text);
       Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PreviewPageText").Text);
       Assert.Equal(PdfOf(bundleId), Find<PdfPageView>(window, "PreviewPageView").Pdf);
 

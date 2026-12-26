@@ -86,10 +86,10 @@ public sealed partial class MainWindow
     FilterPanelArea.FiltersPanel.MaxHeight = FiltersMaxHeight(area.Height);
   }
 
-  // Escape: closes the filters and moves the focus to the results.
+  // Escape: closes the filters, or the quick filter row's list (UI-46), and moves the focus to the results.
   private bool CloseFilterFlyout()
   {
-    if (_filters?.Dismiss() != true)
+    if (ViewModel?.Search.DismissFilters() != true)
     {
       return false;
     }

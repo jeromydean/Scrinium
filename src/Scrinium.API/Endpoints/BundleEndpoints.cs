@@ -80,6 +80,7 @@ public static class BundleEndpoints
       .ToList();
     BundleDocumentTypeResponse? type = await BundlePropertiesEndpoints.DocumentTypeAsync(details.DocumentTypeId, documentTypes, ct);
     string? changedBy = await BundlePropertiesEndpoints.ChangedByAsync(details.PropertiesChangedBy, caller.PrincipalId, principals, ct);
+    IReadOnlyList<Principal> creator = await principals.GetByIdsAsync([details.CreatedBy], ct);
     context.Response.Headers.ETag = BundlePropertiesEndpoints.ETagOf(details.PropertiesVersion);
     return Results.Ok(ToResponse(details, caller.PrincipalId, caller.Permissions.Contains(Permissions.AccessManageAny)) with
     {
@@ -90,6 +91,8 @@ public static class BundleEndpoints
       PropertiesChangedAt = details.PropertiesChangedAt,
       PropertiesChangedBy = changedBy,
       CanEdit = AccessDecision.Allows(details.CallerLevel, AccessLevel.Write),
+      CreatedById = details.CreatedBy.Value,
+      CreatedByName = creator.Count == 0 ? null : creator[0].DisplayName,
     });
   }
 

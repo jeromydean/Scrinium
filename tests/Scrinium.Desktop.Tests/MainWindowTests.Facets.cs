@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -30,10 +31,12 @@ public sealed partial class MainWindowTests
     [new FacetUploader(MePrincipal, "Robin Diaz", true, 9), new FacetUploader("0198a3b4-0000-7000-8000-0000000000e2", "Jordan Lee", false, 30)],
     7,
     new FacetHistogram("day", "UTC", Enumerable.Range(1, 30).Select(d => new FacetHistogramBucket(new DateOnly(2026, 11, 22).AddDays(d), 5)).ToList()),
-    11);
+    11,
+    [new FacetFileTypeGroup("pdf", 410), new FacetFileTypeGroup("images", 46)],
+    [new FacetAuthor("Alex Morgan", 21), new FacetAuthor("Jo Lee", 4)]);
 
   private static void AnswerFacets(Mock<IScriniumApiClient> apiClient, SearchFacets facets) =>
-    apiClient.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync(facets);
 
   private static async Task<(MainWindow Window, MainWindowViewModel ViewModel, FakeTimeProvider Clock)> ShowWithFacetsAsync(Mock<IScriniumApiClient> apiClient)
@@ -97,10 +100,16 @@ public sealed partial class MainWindowTests
       Assert.Equal(N(402), CountBeside(window, "FilterDocumentTypes", "Contract"));
       Assert.Equal(N(3), CountBeside(window, "FilterDocumentTypes", "No type"));
       Assert.Equal(N(410), CountBeside(window, "FilterFileTypes", "PDF"));
-      Assert.Equal(["PDF", "TIFF"], FileTypeBoxes(window).Select(b => b.Content as string));
+      Assert.Equal(["PDF", "Word and text", "Excel", "PowerPoint", "Images"], FileTypeBoxes(window).Select(b => b.Content as string));
+      Assert.Equal(N(46), CountBeside(window, "FilterFileTypes", "Images"));
       ViewCapture.SavePng(window, "facets-panel-short");
-      Click(window, Find<Button>(window, "FileTypesShowAllButton"));
+      ToggleButton expander = Find<ItemsControl>(window, "FilterFileTypes").GetVisualDescendants().OfType<ToggleButton>()
+        .Single(b => AutomationProperties.GetName(b) == "Show the types of Images");
+      expander.BringIntoView();
+      Click(window, expander);
+      Assert.Equal(N(46), CountBeside(window, "FilterFileTypes", "TIFF"));
       Assert.Equal(N(0), CountBeside(window, "FilterFileTypes", "PNG"));
+      Assert.Equal(N(21), CountBeside(window, "FilterAuthors", "Alex Morgan"));
       Assert.Equal(N(9), CountBeside(window, "FilterUploaders", "Me"));
       Assert.Contains(N(12), TagToggle(window, "Finance").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
       Assert.Equal("Contract, 402 documents, document type filter", AutomationProperties.GetName(DocumentTypeCheckBox(window, "Contract")));
@@ -123,7 +132,6 @@ public sealed partial class MainWindowTests
 
   [AvaloniaTheory]
   [InlineData("DocumentTypesShowAllButton", "FilterDocumentTypes", 5, 9, "document types")]
-  [InlineData("FileTypesShowAllButton", "FilterFileTypes", 2, 15, "file types")]
   public async Task TypesShowAll_ClickedTwice_ListsEveryTypeThenTheShortList(string button, string list, int few, int all, string named)
   {
     List<DocumentTypeSummary> types = Enumerable.Range(1, 8).Select(n => ContractType with { Id = new Guid(n, 0, 0, new byte[8]), Name = $"Type {n:00}" }).ToList();
@@ -172,7 +180,7 @@ public sealed partial class MainWindowTests
       await viewModel.Search.PendingFacets;
 
       apiClient.Verify(
-        c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.DocumentTypeIds.SequenceEqual(new[] { ContractType.Id })), 10, 10, It.IsAny<CancellationToken>()),
+        c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.DocumentTypeIds.SequenceEqual(new[] { ContractType.Id })), new FacetLimits(10, 10, 10), It.IsAny<CancellationToken>()),
         Times.Once);
       Assert.True(DocumentTypeCheckBox(window, "Contract").IsChecked);
       Assert.Equal(N(51), CountBeside(window, "FilterDocumentTypes", "Invoice"));
@@ -203,7 +211,7 @@ public sealed partial class MainWindowTests
       apiClient.Verify(
         c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.UploadedBy.SequenceEqual(new[] { MePrincipal })), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()),
         Times.Once);
-      Assert.Contains("Uploaded by: Me", TextsIn(Find<ItemsControl>(window, "FilterChips")));
+      Assert.Equal("Uploaded by: Me", QuickText(window, "QuickUploadedByFilter"));
       Assert.Equal(["Me", "Jordan Lee"], Find<ItemsControl>(window, "FilterUploaders").GetVisualDescendants().OfType<CheckBox>().Select(c => c.Content as string));
     }
     finally
@@ -232,7 +240,7 @@ public sealed partial class MainWindowTests
       await viewModel.Search.PendingFacets;
       Dispatcher.UIThread.RunJobs();
 
-      apiClient.Verify(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), 200, 10, It.IsAny<CancellationToken>()), Times.Once);
+      apiClient.Verify(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), new FacetLimits(200, 10, 10), It.IsAny<CancellationToken>()), Times.Once);
       Assert.Equal(12, viewModel.Search.Filters.TagOptions.Count);
       Assert.Equal("Show less", showAll.Content);
       TagToggle(window, "Tag 12");
@@ -263,10 +271,10 @@ public sealed partial class MainWindowTests
       window.MouseDown(point, MouseButton.Left);
       window.MouseUp(point, MouseButton.Left);
       Dispatcher.UIThread.RunJobs();
-      await WaitForAsync(() => viewModel.Search.FilterChips.Any(c => c.Kind == SearchFilterKind.Uploaded));
+      await WaitForAsync(() => viewModel.Search.QuickFilters.Date.HasSelection);
       await WaitForAsync(() => !viewModel.Search.IsSearching);
 
-      Assert.Contains("Uploaded: 22 Dec 2026 – 22 Dec 2026", TextsIn(Find<ItemsControl>(window, "FilterChips")));
+      Assert.Equal("Date: 22 Dec 2026 – 22 Dec 2026", QuickText(window, "QuickDateFilter"));
       Assert.True(Find<CalendarDatePicker>(window, "FilterUploadedFrom").IsVisible);
       apiClient.Verify(
         c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.UploadedFrom == new DateOnly(2026, 12, 22) && f.UploadedTo == new DateOnly(2026, 12, 22)), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()),
@@ -284,7 +292,7 @@ public sealed partial class MainWindowTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerLists(apiClient);
-    apiClient.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("The search index did not answer."));
     (MainWindow window, MainWindowViewModel viewModel, FakeTimeProvider clock) = await ShowWithFacetsAsync(apiClient);
     try

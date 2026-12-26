@@ -4,8 +4,8 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// Turns the filter panel's options, their selection and a facets answer into each section's rows with their counts
-/// (POC-6, decision 4). Short lists (document types, file types) keep every option, with 0 when the answer lacks it.
-/// Long lists (tags, uploaders) keep the selected options plus the top <see cref="TopCount"/> by count, or up to
+/// (POC-6, decision 4). Short lists (document types) keep every option, with 0 when the answer lacks it.
+/// Long lists (tags, uploaders, authors) keep the selected options plus the top <see cref="TopCount"/> by count, or up to
 /// <see cref="ShowAllLimit"/> with "Show all". Without an answer every count is <c>null</c> and the lists are as before
 /// counts existed, so the filters keep working. Archived types and tags are shown, and counted, only with "Show archived"
 /// or when selected (decision 8).
@@ -18,7 +18,7 @@ public static class FacetOptions
   /// <summary>How many a long list asks for and shows with "Show all" (or "Show more").</summary>
   public const int ShowAllLimit = 200;
 
-  /// <summary>How many document types and file types show without "Show all", beside the selected ones (UI-41).</summary>
+  /// <summary>How many document types show without "Show all", beside the selected ones (UI-41).</summary>
   public const int ShortCount = 5;
 
   /// <summary>The limit to ask the facets endpoint for: <see cref="ShowAllLimit"/> with "Show all", else <see cref="TopCount"/>.</summary>
@@ -48,42 +48,44 @@ public static class FacetOptions
       option.Count = option.Id is Guid id ? CountOf(counts, id) : untyped;
     }
 
-    return ShortList(rows, o => o.Count, o => o.IsSelected, showAll);
+    return ShortList(rows, showAll);
   }
 
   /// <summary>
-  /// Counts every file type option by its content type (0 when the answer lacks it; <c>null</c> without an answer) and
-  /// returns the rows: the selected types and the <see cref="ShortCount"/> with the most documents, or every type with <paramref name="showAll"/> or
-  /// without an answer (UI-41).
+  /// Counts every file type and group (0 when the answer lacks it; <c>null</c> without an answer). A group's count is the
+  /// server's own (UI-46): adding up its types would count a document with a DOC and a DOCX twice.
   /// </summary>
-  /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
-  public static FacetRows<SearchFileTypeOption> FileTypes(IReadOnlyList<SearchFileTypeOption> options, SearchFacets? facets, bool showAll)
+  /// <exception cref="ArgumentNullException"><paramref name="groups"/> is null.</exception>
+  public static void CountFileTypes(IEnumerable<FileTypeGroupOption> groups, SearchFacets? facets)
   {
-    ArgumentNullException.ThrowIfNull(options);
+    ArgumentNullException.ThrowIfNull(groups);
     Dictionary<string, long>? counts = facets?.FileTypes.GroupBy(t => t.ContentType, StringComparer.OrdinalIgnoreCase)
       .ToDictionary(g => g.Key, g => g.Sum(t => t.Count), StringComparer.OrdinalIgnoreCase);
-    foreach (SearchFileTypeOption option in options)
+    Dictionary<string, long>? groupCounts = facets?.FileTypeGroups?.GroupBy(g => g.Group, StringComparer.Ordinal)
+      .ToDictionary(g => g.Key, g => g.Sum(t => t.Count), StringComparer.Ordinal);
+    foreach (FileTypeGroupOption group in groups)
     {
-      option.Count = CountOf(counts, option.FileType.ContentType);
+      group.Count = CountOf(groupCounts, group.Group.Key);
+      foreach (SearchFileTypeOption type in group.Types)
+      {
+        type.Count = CountOf(counts, type.FileType.ContentType);
+      }
     }
-
-    return ShortList(options, o => o.Count, o => o.IsSelected, showAll);
   }
 
-  // The selected options and the ShortCount with the most documents (count above 0, ties in list order). They keep their
+  // The selected types and the ShortCount with the most documents (count above 0, ties in list order). They keep their
   // list order, so ticking one never moves a row. Without counts nothing is left out. HasMore also says so with showAll,
   // so "Show less" is offered only when it would shorten the list.
-  private static FacetRows<T> ShortList<T>(IReadOnlyList<T> options, Func<T, long?> count, Func<T, bool> isSelected, bool showAll)
-    where T : class
+  private static FacetRows<MetadataFilterOption> ShortList(List<MetadataFilterOption> options, bool showAll)
   {
-    if (options.Any(o => count(o) is null))
+    if (options.Any(o => o.Count is null))
     {
-      return new FacetRows<T>(options, false);
+      return new FacetRows<MetadataFilterOption>(options, false);
     }
 
-    HashSet<T> top = options.Where(o => count(o) > 0).OrderByDescending(count).Take(ShortCount).ToHashSet();
-    List<T> rows = options.Where(o => isSelected(o) || top.Contains(o)).ToList();
-    return new FacetRows<T>(showAll ? options : rows, rows.Count < options.Count);
+    HashSet<MetadataFilterOption> top = options.Where(o => o.Count > 0).OrderByDescending(o => o.Count).Take(ShortCount).ToHashSet();
+    List<MetadataFilterOption> rows = options.Where(o => o.IsSelected || top.Contains(o)).ToList();
+    return new FacetRows<MetadataFilterOption>(showAll ? options : rows, rows.Count < options.Count);
   }
 
   /// <summary>
@@ -182,6 +184,54 @@ public static class FacetOptions
     rows.AddRange(others.Where(o => o.IsSelected).Concat(ranked.Take(limit)).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture));
     bool hasMore = !showAll && (ranked.Count > limit || facets.UploadedBy.Count(u => !u.IsMe && !(options[u.PrincipalId].IsSelected)) >= limit);
     return new FacetRows<UploaderFilterOption>(rows, hasMore);
+  }
+
+  /// <summary>
+  /// The Author rows (UI-46): the selected names and the top <see cref="TopCount"/>, or up to <see cref="ShowAllLimit"/>
+  /// with <paramref name="showAll"/>, most documents first. A selected name the answer lacks stays, with 0. Without an
+  /// answer: the selected names, without counts.
+  /// </summary>
+  /// <param name="known">The options made so far.</param>
+  /// <param name="facets">The facets answer, or <c>null</c>.</param>
+  /// <param name="showAll">Whether "Show more" is on.</param>
+  /// <param name="create">Makes the option of a name <paramref name="known"/> lacks.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="known"/> or <paramref name="create"/> is null.</exception>
+  public static FacetRows<AuthorFilterOption> Authors(IEnumerable<AuthorFilterOption> known, SearchFacets? facets, bool showAll, Func<string, AuthorFilterOption> create)
+  {
+    ArgumentNullException.ThrowIfNull(known);
+    ArgumentNullException.ThrowIfNull(create);
+    Dictionary<string, AuthorFilterOption> options = known.ToDictionary(o => o.Name, StringComparer.Ordinal);
+    if (facets?.Authors is not { } authors)
+    {
+      foreach (AuthorFilterOption option in options.Values)
+      {
+        option.Count = null;
+      }
+
+      return new FacetRows<AuthorFilterOption>(options.Values.Where(o => o.IsSelected).OrderBy(o => o.Name, StringComparer.CurrentCulture).ToList(), false);
+    }
+
+    foreach (AuthorFilterOption option in options.Values)
+    {
+      option.Count = 0;
+    }
+
+    foreach (FacetAuthor author in authors.Where(a => !string.IsNullOrWhiteSpace(a.Name)))
+    {
+      if (!options.TryGetValue(author.Name, out AuthorFilterOption? option))
+      {
+        option = create(author.Name);
+        options[author.Name] = option;
+      }
+
+      option.Count = author.Count;
+    }
+
+    List<AuthorFilterOption> ranked = options.Values.Where(o => !o.IsSelected && o.Count > 0).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
+    int limit = Limit(showAll);
+    List<AuthorFilterOption> rows = options.Values.Where(o => o.IsSelected).Concat(ranked.Take(limit))
+      .OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
+    return new FacetRows<AuthorFilterOption>(rows, !showAll && ranked.Count >= limit);
   }
 
   private static long? CountOf<TKey>(Dictionary<TKey, long>? counts, TKey key)

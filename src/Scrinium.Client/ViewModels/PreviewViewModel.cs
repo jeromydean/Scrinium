@@ -56,6 +56,9 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   /// <summary>Raised when a tag chip in the Details tab was clicked: the search should filter by the tag (POC-5).</summary>
   public event EventHandler<Metadata.TagChipItem>? TagFilterRequested;
 
+  /// <summary>Raised when a document type, author or uploader in the Details tab was clicked: the search should filter by it (UI-46).</summary>
+  public event EventHandler<FilterLink>? FilterRequested;
+
   /// <summary>Raised when a tag was created from the Details tab (POC-5): the app's tag lists should reload.</summary>
   public event EventHandler? TagCreated;
 
@@ -76,9 +79,13 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   /// <summary>The previewed result's title; empty while closed.</summary>
   public string Title => Item?.Title ?? string.Empty;
 
-  /// <summary>"No. 10423 · PDF · Page 3 of 12"; parts not known yet are left out.</summary>
+  /// <summary>"No. 10423 · PDF · Contract · Alex Morgan · Page 3 of 12"; parts not known yet are left out.</summary>
+  public string Facts => DetailPart.TextOf(FactParts);
+
+  /// <summary><see cref="Facts"/> in pieces: the document type and the author filter the search when clicked (UI-46).</summary>
   [ObservableProperty]
-  public partial string Facts { get; private set; } = string.Empty;
+  [NotifyPropertyChangedFor(nameof(Facts))]
+  public partial IReadOnlyList<DetailPart> FactParts { get; private set; } = [];
 
   /// <summary>"Page 3 of 12", or empty while the page list loads.</summary>
   [ObservableProperty]
@@ -183,10 +190,11 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     Item = item;
     Details = new InspectorViewModel(_apiClient, item.BundleId);
     Details.Properties.TagFilterRequested += OnDetailsTagFilterRequested;
+    Details.FilterRequested += (_, link) => FilterRequested?.Invoke(this, link);
     Details.Properties.TagCreated += (_, _) => TagCreated?.Invoke(this, EventArgs.Empty);
     Details.Properties.HandedOn += (_, _) => DocumentHandedOn?.Invoke(this, item.Title);
     Placeholder = placeholder ?? item.Image;
-    Facts = DescribeFacts(item, -1, 0);
+    FactParts = DescribeFacts(item, -1, 0);
     foreach (MatchingPage hit in item.MatchingPages)
     {
       if (hit.PageNumber >= 1)
@@ -224,37 +232,42 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   }
 
   /// <summary>
-  /// Returns "No. 10423 · PDF · Contract · Page 3 of 12"; a missing number, file type, document type (POC-5) or page is left out.
+  /// Returns "No. 10423 · PDF · Contract · Alex Morgan · Page 3 of 12" in pieces; a missing number, file type, document type (POC-5), author or page is left out.
   /// </summary>
   /// <param name="item">The result.</param>
   /// <param name="index">The 0-based page shown, or -1 while unknown.</param>
   /// <param name="count">How many pages the bundle has, or 0 while unknown.</param>
-  public static string DescribeFacts(SearchResultItem item, int index, int count)
+  public static IReadOnlyList<DetailPart> DescribeFacts(SearchResultItem item, int index, int count)
   {
     ArgumentNullException.ThrowIfNull(item);
 
-    List<string> parts = [];
+    List<DetailPart> parts = [];
     if (item.DocumentNumberText.Length > 0)
     {
-      parts.Add(item.DocumentNumberText);
+      parts.Add(new DetailPart(item.DocumentNumberText));
     }
 
     if (item.TypeLabel is string type)
     {
-      parts.Add(type);
+      parts.Add(new DetailPart(type));
     }
 
     if (item.DocumentTypeName is string documentType)
     {
-      parts.Add(documentType);
+      parts.Add(new DetailPart(documentType, item.TypeLink));
+    }
+
+    if (item.AuthorLink is FilterLink author)
+    {
+      parts.Add(new DetailPart(author.Text, author));
     }
 
     if (index >= 0 && count > 0)
     {
-      parts.Add(DocumentViewModel.DescribePage(index, count));
+      parts.Add(new DetailPart(DocumentViewModel.DescribePage(index, count)));
     }
 
-    return string.Join(" · ", parts);
+    return DetailPart.Join(parts);
   }
 
   /// <summary>Shows a matching page from the Hits tab, and goes back to the Preview tab.</summary>
@@ -499,7 +512,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     IsSimilarLoading = false;
     _similarGeneration = -1;
     OnPropertyChanged(nameof(HasHits));
-    Facts = string.Empty;
+    FactParts = [];
     Pdf = null;
     Placeholder = null;
     Error = null;
@@ -513,7 +526,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     PageLabel = _sheets.Count == 0 ? string.Empty : DocumentViewModel.DescribePage(_index, _sheets.Count);
     if (Item is not null)
     {
-      Facts = DescribeFacts(Item, _sheets.Count == 0 ? -1 : _index, _sheets.Count);
+      FactParts = DescribeFacts(Item, _sheets.Count == 0 ? -1 : _index, _sheets.Count);
     }
 
     OnPropertyChanged(nameof(CanGoPrevious));

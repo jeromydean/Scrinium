@@ -356,6 +356,16 @@ public sealed class SearchRequestParserTests
   }
 
   [Fact]
+  public void TryParse_AuthorName_ExactNamesUpToTheLongestStoredAuthor()
+  {
+    string longest = new('a', SearchRequestParser.MaxAuthorNameLength);
+
+    Assert.Equal(["Alex Morgan", longest], Parse([("authorName", "Alex Morgan"), ("authorName", longest)]).Filters.AuthorNames);
+    AssertInvalid([("authorName", longest + "a")], "authorName");
+    AssertInvalid(Enumerable.Repeat(("authorName", "x"), 21).ToArray(), "authorName");
+  }
+
+  [Fact]
   public void TryParse_QueryOver500Characters_ReturnsAnError()
   {
     AssertInvalid([("q", new string('a', 501))], "q");

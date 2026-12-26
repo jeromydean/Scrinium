@@ -55,6 +55,8 @@ public static class PreviousRequests
     }
 
     JsonObject aggregations = body["aggs"]!.AsObject();
+    aggregations.Remove(OpenSearchFacetsQuery.FileTypeGroupsAggregation); // Added later, by UI-46.
+    aggregations.Remove(OpenSearchFacetsQuery.AuthorsAggregation);
     aggregations[OpenSearchFacetsQuery.UploadedAggregation]!["aggs"]!["histogram"]!["date_histogram"]!.AsObject().Remove("hard_bounds");
     foreach (KeyValuePair<string, JsonNode?> facet in aggregations.ToList())
     {

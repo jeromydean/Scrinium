@@ -20,6 +20,9 @@ public sealed record SheetFacetRequest(
   int UploaderLimit,
   string? CallerPrincipalId)
 {
+  /// <summary>How many of the most frequent authors to count (1 or more, UI-46).</summary>
+  public int AuthorLimit { get; init; } = 10;
+
   /// <summary>
   /// The caller's "Routed to me" tags, counted as the Routed to me option; empty when the caller has none, and then
   /// there is no Routed to me count.

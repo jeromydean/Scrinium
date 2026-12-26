@@ -160,7 +160,7 @@ public sealed partial class MainWindowTests
     {
       await OpenWithInspectorAsync(window, viewModel, bundleId);
       List<SelectableTextBlock> values = Find<ItemsControl>(window, "MetadataRowsList").GetVisualDescendants().OfType<SelectableTextBlock>().ToList();
-      double oneLine = values.Single(v => v.Text == "Example Author").Bounds.Height;
+      double oneLine = values.Single(v => v.Text == "Lease agreement").Bounds.Height;
 
       Assert.InRange(values.Single(v => v.Text == value).Bounds.Height, oneLine * 2, (oneLine * 3) + 2);
       Assert.Equal("Open file metadata", Find<Button>(window, "ShowAllMetadataButton").Content);

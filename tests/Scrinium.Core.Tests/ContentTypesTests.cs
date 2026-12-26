@@ -150,4 +150,12 @@ public class ContentTypesTests
   {
     Assert.Null(ContentTypes.ShortLabel(contentType));
   }
+
+  [Fact]
+  public void Groups_EveryAcceptedType_IsInExactlyOneGroup()
+  {
+    IEnumerable<string> accepted = ContentTypes.AllowedUploadTypes.Concat(ContentTypes.ConvertibleTypes);
+
+    Assert.Equal(accepted.Order(StringComparer.Ordinal), ContentTypes.Groups.SelectMany(g => g.ContentTypes).Order(StringComparer.Ordinal));
+  }
 }

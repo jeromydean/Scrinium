@@ -82,12 +82,15 @@ public static class SearchEndpoints
   /// <summary>The facets endpoint's OpenAPI description.</summary>
   public const string FacetsDescription = """
     Counts, for the same `q`, filters, `routedToMe` and `tz` as `GET /api/search`, how many documents each
-    filter option would match: document types (with "No type", `id` null), file types, tags, uploaders,
-    "Routed to me" and uploads per day, week or month. Each facet is counted with every filter except its
+    filter option would match: document types (with "No type", `id` null), file types and their groups, tags,
+    uploaders, authors, "Routed to me" and uploads per day, week or month. Each facet is counted with every filter except its
     own, so picking an option keeps the other options' counts in that facet.
 
-    `tagLimit` and `uploaderLimit` (1 to 200, default 10) are how many of the most used tags and most
-    frequent uploaders are listed; selected values beyond them, and the caller under `uploadedBy`, are
+    `fileTypeGroups` counts `pdf`, `word`, `excel`, `powerpoint` and `images`, each document once per group.
+    `authors` lists exact names, as `authorName` takes them; `author` matches words of a name instead.
+
+    `tagLimit`, `uploaderLimit` and `authorLimit` (1 to 200, default 10) are how many of the most used tags
+    and most frequent uploaders and authors are listed; selected values beyond them, and the caller under `uploadedBy`, are
     listed too. Every count is an exact number of documents. A document of several files or uploads counts
     under each of them. The histogram spans `uploadedFrom` to `uploadedTo`, or the last 30 days: a bar per day up to
     62 days, per week (Monday to Sunday) up to 366, otherwise per month, in `tz`'s days. `offset`, `limit`,
@@ -165,7 +168,7 @@ public static class SearchEndpoints
 
     Dictionary<string, StringValues> query = context.Request.Query.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
     if (!SearchRequestParser.TryParse(query, out SheetSearchRequest? request, out string? errorMessage)
-      || !SearchRequestParser.TryParseFacetLimits(query, out int tagLimit, out int uploaderLimit, out errorMessage))
+      || !SearchRequestParser.TryParseFacetLimits(query, out int tagLimit, out int uploaderLimit, out int authorLimit, out errorMessage))
     {
       return Results.BadRequest(errorMessage);
     }
@@ -199,6 +202,7 @@ public static class SearchEndpoints
     SheetFacetRequest facetRequest = new(request.Query, filters, request.TimeZoneId, span, tagLimit, uploaderLimit, callerId)
     {
       RoutedCountTagIds = routedIds,
+      AuthorLimit = authorLimit,
     };
     SheetFacetResult result = await searchService.GetFacetsAsync(facetRequest, tokens, context.RequestAborted);
 
@@ -283,7 +287,9 @@ public static class SearchEndpoints
         },
         timeZoneId,
         result.Uploaded.Buckets.Select(b => new HistogramBucketResponse(b.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), b.Count)).ToList()),
-      result.TookMs);
+      result.TookMs,
+      result.FileTypeGroups.Where(c => c.Value is not null).Select(c => new FacetFileTypeGroupResponse(c.Value ?? string.Empty, c.Count)).ToList(),
+      result.Authors.Where(c => !string.IsNullOrWhiteSpace(c.Value)).Select(c => new FacetAuthorResponse(c.Value ?? string.Empty, c.Count)).ToList());
   }
 
   /// <summary>The day it is in <paramref name="zone"/> at <paramref name="now"/>: the caller's "today" for the histogram.</summary>

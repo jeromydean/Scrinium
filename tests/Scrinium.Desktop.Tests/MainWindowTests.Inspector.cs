@@ -52,6 +52,9 @@ public sealed partial class MainWindowTests
     }
   }
 
+  private static List<string?> ShownTextsIn(Control control) =>
+    control.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+
   [AvaloniaFact]
   public async Task InspectorDetails_Open_ShowsDocumentFactsAndTheFirstFileMetadataAndOpensTheRest()
   {
@@ -66,7 +69,7 @@ public sealed partial class MainWindowTests
       Assert.Equal(["Number", "10423", "File", "Lease.pdf · 2 KB", "Pages", "2"], facts.Take(6));
       Assert.Contains("Text layer: 1 page · OCR: 1 page", facts);
       Assert.Contains(facts, f => f is not null && f.EndsWith(" by you", StringComparison.Ordinal));
-      List<string?> metadata = TextsIn(Find<ItemsControl>(window, "MetadataRowsList"));
+      List<string?> metadata = ShownTextsIn(Find<ItemsControl>(window, "MetadataRowsList"));
       Assert.Equal(["Title", "Lease agreement", "Author", "Example Author"], metadata.Take(4));
       Assert.Equal(12, metadata.Count);
       Button showAll = Find<Button>(window, "ShowAllMetadataButton");
@@ -76,7 +79,7 @@ public sealed partial class MainWindowTests
 
       FileMetadataWindow all = Assert.IsType<FileMetadataWindow>(Assert.Single(window.OwnedWindows));
       Assert.Equal("8 keys", Named<TextBlock>(all, "MetadataCountText").Text);
-      Assert.Equal(12, TextsIn(Find<ItemsControl>(window, "MetadataRowsList")).Count);
+      Assert.Equal(12, ShownTextsIn(Find<ItemsControl>(window, "MetadataRowsList")).Count);
     }
     finally
     {

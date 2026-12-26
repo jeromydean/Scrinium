@@ -39,8 +39,8 @@ public sealed partial class MainWindowTests
     apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((string _, SearchFilters filters, SearchSort _, int offset, int limit, CancellationToken _) =>
         new SearchPage(empty ? 0 : filters.RoutedToMe ? 23 : filters.UploadedBy.Count > 0 ? 412 : 48_212, offset, limit, hits.Take(limit).ToList()));
-    apiClient.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync((string _, SearchFilters filters, int _, int _, CancellationToken _) => PanelFacets() with
+    apiClient.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((string _, SearchFilters filters, FacetLimits _, CancellationToken _) => PanelFacets() with
       {
         Uploaded = new FacetHistogram("week", "UTC", empty ? [] : Enumerable.Range(0, 26).Select(i => new FacetHistogramBucket(HomeFirstWeek.AddDays(7 * i), filters.DocumentTypeIds.Count > 0 ? 180 + (5 * i) : 700 + (20 * i))).ToList()),
       });
@@ -142,7 +142,7 @@ public sealed partial class MainWindowTests
       Dispatcher.UIThread.RunJobs();
 
       Assert.True(IsShown(window, "ResultsPanel"));
-      Assert.Equal("Uploaded: 21 Dec 2026 \u2013 27 Dec 2026", Assert.Single(viewModel.Search.FilterChips).Text);
+      Assert.Equal("Date: 21 Dec 2026 \u2013 27 Dec 2026", QuickText(window, "QuickDateFilter"));
     }
     finally
     {
@@ -277,7 +277,7 @@ public sealed partial class MainWindowTests
   public async Task Home_ChartFails_TryAgainLoadsIt()
   {
     Mock<IScriniumApiClient> apiClient = HomeApi();
-    apiClient.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    apiClient.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("not now"));
     (MainWindow window, MainWindowViewModel viewModel) = await ShowHomeAsync(apiClient);
     try

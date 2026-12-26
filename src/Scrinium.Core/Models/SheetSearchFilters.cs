@@ -21,6 +21,9 @@ public sealed record SheetSearchFilters
   /// <summary>Words that must all occur in the file's author, or <c>null</c>.</summary>
   public string? Author { get; init; }
 
+  /// <summary>Exact author names, any of which matches (UI-46).</summary>
+  public IReadOnlyList<string> AuthorNames { get; init; } = [];
+
   /// <summary>The first day (in the request's time zone, SEARCH-6) the file may have been created on, or <c>null</c>.</summary>
   public DateOnly? CreatedFrom { get; init; }
 

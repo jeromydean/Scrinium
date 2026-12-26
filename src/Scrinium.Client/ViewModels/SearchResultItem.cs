@@ -47,6 +47,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     ArgumentNullException.ThrowIfNull(detail);
     Title = title;
     Detail = detail;
+    DetailParts = [new DetailPart(detail)];
     SheetId = sheetId;
     BundleId = bundleId;
     AccessibleName = accessibleName ?? string.Format(CultureInfo.InvariantCulture, "{0}, {1}", title, detail);
@@ -106,11 +107,13 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     if (_hit is not null && _zone is not null)
     {
       _hit = _hit with { DocumentType = documentType, Tags = tags };
-      Detail = DescribeDetail(_hit, _zone);
+      DetailParts = DetailPartsOf(_hit, _zone);
+      Detail = DetailPart.TextOf(DetailParts);
       AccessibleName = DescribeAccessibleName(_hit, _zone);
     }
 
     OnPropertyChanged(nameof(DocumentTypeId));
+    OnPropertyChanged(nameof(TypeLink));
   }
 
   /// <summary><c>true</c> when the document has tags.</summary>
@@ -122,6 +125,16 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   /// <summary>The facts: page, file name (unless the title has it), author and upload day.</summary>
   [ObservableProperty]
   public partial string Detail { get; private set; }
+
+  /// <summary><see cref="Detail"/> in pieces: the document type and the author filter the search when clicked (UI-46).</summary>
+  [ObservableProperty]
+  public partial IReadOnlyList<DetailPart> DetailParts { get; private set; }
+
+  /// <summary>The document type as a filter (the table's cell); <c>null</c> for none.</summary>
+  public FilterLink? TypeLink => LinkForType(_hit);
+
+  /// <summary>The author as a filter (the table's cell); <c>null</c> for none.</summary>
+  public FilterLink? AuthorLink => FilterLink.ForAuthor(_hit?.FileAuthor);
 
   /// <summary>The matching sheet's id (opened by the viewer, and the thumbnail shown).</summary>
   public Guid SheetId { get; }
@@ -231,6 +244,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
       hit.DocumentType?.Name,
       TagChips(hit.Tags, accessTip));
     item._hit = hit;
+    item.DetailParts = DetailPartsOf(hit, zone);
     item._zone = zone;
     item._accessTip = accessTip;
     item.PageCount = hit.PageCount;
@@ -343,40 +357,46 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   {
     ArgumentNullException.ThrowIfNull(hit);
     ArgumentNullException.ThrowIfNull(zone);
+    return DetailPart.TextOf(DetailPartsOf(hit, zone));
+  }
 
-    List<string> parts = [];
+  private static FilterLink? LinkForType(SearchHit? hit) => FilterLink.ForDocumentType(hit?.DocumentType?.Id, hit?.DocumentType?.Name);
+
+  private static IReadOnlyList<DetailPart> DetailPartsOf(SearchHit hit, TimeZoneInfo zone)
+  {
+    List<DetailPart> parts = [];
     if (hit.PageNumber is int page)
     {
-      parts.Add(hit.PageCount is int pageCount
+      parts.Add(new DetailPart(hit.PageCount is int pageCount
         ? string.Format(CultureInfo.InvariantCulture, "Page {0} of {1}", page, pageCount)
-        : string.Format(CultureInfo.InvariantCulture, "Page {0}", page));
+        : string.Format(CultureInfo.InvariantCulture, "Page {0}", page)));
     }
     else if (hit.PageCount is int count)
     {
-      parts.Add(PagesText(count));
+      parts.Add(new DetailPart(PagesText(count)));
     }
 
-    if (!string.IsNullOrWhiteSpace(hit.DocumentType?.Name))
+    if (LinkForType(hit) is FilterLink type)
     {
-      parts.Add(hit.DocumentType.Name);
+      parts.Add(new DetailPart(type.Text, type));
     }
 
     if (DocumentTitle.HasTitle(hit.Title, hit.FileTitle) && !string.IsNullOrWhiteSpace(hit.FileName))
     {
-      parts.Add(hit.FileName);
+      parts.Add(new DetailPart(hit.FileName));
     }
 
-    if (!string.IsNullOrWhiteSpace(hit.FileAuthor))
+    if (FilterLink.ForAuthor(hit.FileAuthor) is FilterLink author)
     {
-      parts.Add(hit.FileAuthor.Trim());
+      parts.Add(new DetailPart(author.Text, author));
     }
 
     if (UploadDay(hit, zone) is DateTime day)
     {
-      parts.Add("Uploaded " + day.ToString("d MMM yyyy", CultureInfo.InvariantCulture));
+      parts.Add(new DetailPart("Uploaded " + day.ToString("d MMM yyyy", CultureInfo.InvariantCulture)));
     }
 
-    return string.Join(" · ", parts);
+    return DetailPart.Join(parts);
   }
 
   /// <summary>

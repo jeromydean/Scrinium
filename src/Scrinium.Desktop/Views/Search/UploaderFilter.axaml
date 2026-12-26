@@ -1,0 +1,33 @@
+<!-- UI-46: the Uploaded by check boxes with their counts. Used by the filter overlay (FilterPanel) and by the
+     quick filter row's list (QuickFilterButton), over the same view model. Its data context is the main window's view model. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:search="using:Scrinium.Desktop.Views.Search"
+             x:Class="Scrinium.Desktop.Views.Search.UploaderFilter"
+             x:DataType="vm:MainWindowViewModel">
+  <StackPanel>
+    <search:FilterFindBox x:Name="FilterUploaderFind" DataContext="{Binding Search.Filters.UploaderFind}" />
+    <ItemsControl x:Name="FilterUploaders" ItemsSource="{Binding Search.Filters.UploaderOptions}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:UploaderFilterOption">
+          <Grid>
+            <CheckBox Classes="counted"
+                      Content="{Binding Label}"
+                      MinHeight="28"
+                      IsChecked="{Binding IsSelected}"
+                      AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} uploaded by filter'}" />
+            <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
+          </Grid>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <Button x:Name="UploadersShowMoreButton"
+            Classes="link"
+            Margin="0,6,0,0"
+            Content="{Binding Search.Filters.UploadersMoreText}"
+            Command="{Binding Search.Filters.ToggleShowAllUploadersCommand}"
+            IsVisible="{Binding Search.Filters.IsUploadersMoreVisible}"
+            AutomationProperties.Name="{Binding Search.Filters.UploadersMoreText, StringFormat='{}{0} uploaders'}" />
+  </StackPanel>
+</UserControl>

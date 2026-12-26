@@ -483,6 +483,7 @@ public sealed class OpenSearchSearchService : ISearchService
       (SearchFilterKey.FileType, BuildTermsFilter(OpenSearchFields.ContentTypeField, filters.ContentTypes)),
       (SearchFilterKey.Other, AllWords(OpenSearchFields.FileNameField, filters.FileName)),
       (SearchFilterKey.Other, AllWords(OpenSearchFields.FileAuthorField, filters.Author)),
+      (SearchFilterKey.Author, BuildTermsFilter(OpenSearchFields.FileMetaField, OpenSearchFacetsQuery.AuthorPairs(filters.AuthorNames))),
       (SearchFilterKey.Other, DayRange(OpenSearchFields.FileCreatedField, filters.CreatedFrom, filters.CreatedTo, timeZoneId)),
       (SearchFilterKey.Uploaded, DayRange(OpenSearchFields.UploadedAtField, filters.UploadedFrom, filters.UploadedTo, timeZoneId)),
       (SearchFilterKey.UploadedBy, BuildTermsFilter(OpenSearchFields.UploadedByField, filters.UploadedBy)),

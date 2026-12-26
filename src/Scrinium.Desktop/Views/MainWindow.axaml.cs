@@ -413,7 +413,11 @@ public sealed partial class MainWindow : Window
   // As the Filters button, but closing moves the focus to the results, as Escape does.
   private void ToggleFiltersByKey(MainWindowViewModel viewModel)
   {
-    if (viewModel.CanUseDocuments && !CloseFilterFlyout())
+    if (viewModel.Search.Filters.Panel.IsOpen)
+    {
+      CloseFilterFlyout();
+    }
+    else if (viewModel.CanUseDocuments)
     {
       viewModel.ShowSearchCommand.Execute(null);
       viewModel.Search.Filters.Panel.IsOpen = true;

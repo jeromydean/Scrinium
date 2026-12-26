@@ -1,0 +1,30 @@
+<!-- UI-46: the most used filters above the results: Type, Tags, Date and Uploaded by, each with its own list, then More,
+     which opens the filter overlay with every filter. The row never wraps: buttons that don't fit are left to More, and
+     their filters then show as chips. Its data context is the main window's view model. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:search="using:Scrinium.Desktop.Views.Search"
+             x:Class="Scrinium.Desktop.Views.Search.QuickFilterRow"
+             x:DataType="vm:MainWindowViewModel">
+  <search:QuickFilterPanel x:Name="QuickFilterButtons" ClipToBounds="True">
+    <search:QuickFilterButton x:Name="QuickTypeFilter" DataContext="{Binding Search.QuickFilters.Type}" />
+    <search:QuickFilterButton x:Name="QuickTagsFilter" DataContext="{Binding Search.QuickFilters.Tags}" />
+    <search:QuickFilterButton x:Name="QuickDateFilter" DataContext="{Binding Search.QuickFilters.Date}" />
+    <search:QuickFilterButton x:Name="QuickUploadedByFilter" DataContext="{Binding Search.QuickFilters.UploadedBy}" />
+    <ToggleButton x:Name="QuickMoreButton"
+                  Classes="quickFilter withIcon"
+                  views:ButtonIcon.Kind="FilterVariant"
+                  Content="More"
+                  IsChecked="{Binding Search.Filters.Panel.IsOpen}"
+                  views:SidePanel.ToggleOf="{Binding Search.Filters.Panel}"
+                  ToolTip.Tip="All filters (Ctrl+Shift+F)"
+                  AutomationProperties.Name="All filters" />
+    <Button x:Name="ChipsClearFiltersButton"
+            Classes="link"
+            Content="Clear filters"
+            Command="{Binding Search.ClearFiltersCommand}"
+            IsVisible="{Binding Search.Filters.HasActiveFilters}" />
+  </search:QuickFilterPanel>
+</UserControl>

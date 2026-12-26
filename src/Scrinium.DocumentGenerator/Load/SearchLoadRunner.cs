@@ -179,7 +179,7 @@ public sealed class SearchLoadRunner
       }
 
       int facetLimit = FacetOptions.Limit(false);
-      await SendAsync(() => client.GetSearchFacetsAsync(action.Query, SearchFilters.None, facetLimit, facetLimit, ct));
+      await SendAsync(() => client.GetSearchFacetsAsync(action.Query, SearchFilters.None, new FacetLimits(facetLimit, facetLimit, facetLimit), ct));
       if (action.LoadsNextPage && page?.Total > SearchViewModel.PageSize)
       {
         await SendAsync(() => client.SearchAsync(action.Query, SearchFilters.None, action.Sort, SearchViewModel.PageSize, SearchViewModel.PageSize, ct));

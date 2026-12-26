@@ -18,6 +18,15 @@ public sealed record SheetFacetResult(
   long? RoutedToMe,
   UploadHistogram Uploaded)
 {
+  /// <summary>
+  /// Every group of <see cref="Ingestion.ContentTypes.Groups"/> by key (UI-46). A bundle with two types of one group counts once,
+  /// so a group's count can be lower than its types' counts together.
+  /// </summary>
+  public IReadOnlyList<FacetCount> FileTypeGroups { get; init; } = [];
+
+  /// <summary>The most frequent authors by exact name (up to the limit), then the selected names beyond them (UI-46).</summary>
+  public IReadOnlyList<FacetCount> Authors { get; init; } = [];
+
   /// <summary>How long the index took to answer, in milliseconds.</summary>
   public long TookMs { get; init; }
 

@@ -41,8 +41,8 @@ public sealed class HomeViewModelTests : IDisposable
           : filters.UploadedBy.Count > 0 ? new SearchPage(412, 0, limit, [])
           : new SearchPage(48_212, offset, limit, Enumerable.Range(1, 6).Select(i => new SearchHit(Guid.NewGuid(), Guid.NewGuid(), 1, i)).ToList());
       });
-    _api.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-      .Returns(async (string _, SearchFilters filters, int _, int _, CancellationToken ct) =>
+    _api.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()))
+      .Returns(async (string _, SearchFilters filters, FacetLimits _, CancellationToken ct) =>
       {
         await AnswerAsync(filters.DocumentTypeIds.Count > 0 ? "type" : "totals", ct);
         return Facets(filters.DocumentTypeIds.Count > 0 ? 10 : 100);
@@ -125,7 +125,7 @@ public sealed class HomeViewModelTests : IDisposable
   {
     await ShowAsync();
 
-    _api.Verify(c => c.GetSearchFacetsAsync("", It.Is<SearchFilters>(f => f.UploadedFrom == FirstWeek && f.UploadedTo == null), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Exactly(5));
+    _api.Verify(c => c.GetSearchFacetsAsync("", It.Is<SearchFilters>(f => f.UploadedFrom == FirstWeek && f.UploadedTo == null), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()), Times.Exactly(5));
     _api.Verify(c => c.SearchAsync("", It.Is<SearchFilters>(f => f.UploadedFrom == Monday && f.UploadedTo == Monday.AddDays(6) && f.UploadedBy.SequenceEqual(new[] { Me.ToString() })), It.IsAny<SearchSort>(), 0, 1, It.IsAny<CancellationToken>()), Times.Once);
     _api.Verify(c => c.SearchAsync("", SearchFilters.None, SearchSort.UploadedNewest, 0, 6, It.IsAny<CancellationToken>()), Times.Once);
   }
@@ -414,7 +414,7 @@ public sealed class HomeViewModelTests : IDisposable
 
     Assert.True(_home.Chart?.IsDaily);
     Assert.Equal("Documents added per day", _home.ChartTitle);
-    _api.Verify(c => c.GetSearchFacetsAsync("", It.Is<SearchFilters>(f => f.UploadedFrom == new DateOnly(2026, 11, 28)), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    _api.Verify(c => c.GetSearchFacetsAsync("", It.Is<SearchFilters>(f => f.UploadedFrom == new DateOnly(2026, 11, 28)), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()), Times.Once);
     Assert.Equal(6, _calls);
   }
 

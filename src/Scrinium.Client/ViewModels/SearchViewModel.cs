@@ -105,9 +105,13 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
 
     // Before the subscription: a pinned panel that is open from the start asks for no lists; signing in loads them.
     Filters.Panel.PropertyChanged += OnFiltersPanelChanged;
+    QuickFilters = new QuickFiltersViewModel(Filters);
+    QuickFilters.Opened += (_, _) => PendingListRefresh = Lists.RefreshAsync();
+    QuickFilters.ShownChanged += (_, _) => RefreshFilterChips();
     Thumbnails = new ResultThumbnailLoader(apiClient);
     Preview = new PreviewViewModel(apiClient, timeProvider);
     Preview.TagFilterRequested += (_, tag) => _ = FilterByTagCommand.ExecuteAsync(tag);
+    Preview.FilterRequested += (_, link) => _ = FilterByCommand.ExecuteAsync(link);
     Preview.TagCreated += (_, _) => _ = Lists.LoadAsync();
     Bulk = new BulkEditViewModel(apiClient, lists, () => SelectedItems);
     Tagging = new ResultTaggingViewModel(apiClient, lists, Bulk);
@@ -138,7 +142,14 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   /// <summary>The filter panel. Its values apply when the search runs.</summary>
   public SearchFiltersViewModel Filters { get; } = new();
 
-  /// <summary>One chip per set filter, in the panel's order.</summary>
+  /// <summary>The quick filter row above the results (UI-46), over the same <see cref="Filters"/>.</summary>
+  public QuickFiltersViewModel QuickFilters { get; }
+
+  /// <summary>Closes the filter overlay and the quick filter row's open list.</summary>
+  /// <returns><c>true</c> when one was open.</returns>
+  public bool DismissFilters() => Filters.Panel.Dismiss() | QuickFilters.Close();
+
+  /// <summary>One chip per set filter that no quick filter button shows (UI-46), in the panel's order.</summary>
   public ObservableCollection<SearchFilterChip> FilterChips { get; } = [];
 
   /// <summary><c>true</c> when at least one filter chip is shown.</summary>
@@ -725,7 +736,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
 
   private void RefreshFilterChips()
   {
-    IReadOnlyList<SearchFilterChip> chips = SearchFilterChips.For(Filters);
+    IReadOnlyList<SearchFilterChip> chips = SearchFilterChips.For(Filters).Where(c => !QuickFilters.Shows(c.Kind)).ToList();
     if (chips.SequenceEqual(FilterChips))
     {
       return;
@@ -911,7 +922,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     _facetsKey = FacetsKey(query, filters);
     try
     {
-      SearchFacets facets = await _apiClient.GetSearchFacetsAsync(query, filters, Filters.TagLimit, Filters.UploaderLimit, cancel.Token);
+      SearchFacets facets = await _apiClient.GetSearchFacetsAsync(query, filters, new FacetLimits(Filters.TagLimit, Filters.UploaderLimit, Filters.AuthorLimit), cancel.Token);
       if (generation != _facetsGeneration)
       {
         return;
@@ -968,6 +979,31 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   [RelayCommand]
   private Task FilterByTagAsync(TagChipItem? tag) =>
     tag is null ? Task.CompletedTask : ChangeFiltersAndSearchAsync(() => Filters.AddTagFilter(tag.Id, tag.Name, tag.Swatch.Name));
+
+  /// <summary>Adds a clicked document type, author or uploader to its filter and searches again (UI-46); the row isn't selected or opened.</summary>
+  [RelayCommand]
+  private Task FilterByAsync(FilterLink? link) =>
+    link is null ? Task.CompletedTask : ChangeFiltersAndSearchAsync(() => Filters.AddFilter(link));
+
+  /// <summary>Empties a quick filter button's filter (its ×, UI-46), and searches again when a search has already answered.</summary>
+  [RelayCommand]
+  private Task ClearQuickFilterAsync(QuickFilterViewModel? button) =>
+    button is null ? Task.CompletedTask : ChangeFiltersAndSearchAsync(() => Filters.Remove(button.Kind));
+
+  /// <summary>
+  /// Adds a value clicked in an open document to its filter and searches, whether or not a search has answered yet (UI-46).
+  /// </summary>
+  /// <param name="link">The value.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="link"/> is null.</exception>
+  public async Task ShowFilteredByAsync(FilterLink link)
+  {
+    ArgumentNullException.ThrowIfNull(link);
+    await ChangeFiltersAndSearchAsync(() => Filters.AddFilter(link));
+    if (!_hasResults)
+    {
+      await SearchCommand.ExecuteAsync(null);
+    }
+  }
 
   /// <summary>
   /// Adds a tag to the filter and searches, whether or not a search has answered yet: a tag chip clicked in a

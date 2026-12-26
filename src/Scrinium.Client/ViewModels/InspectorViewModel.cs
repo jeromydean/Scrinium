@@ -67,6 +67,19 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     };
   }
 
+  /// <summary>Raised when the document type, an author or the uploader was clicked: Search should filter by it (UI-46).</summary>
+  public event EventHandler<FilterLink>? FilterRequested;
+
+  /// <summary>A value that filters the search was clicked.</summary>
+  [RelayCommand]
+  private void FilterBy(FilterLink? link)
+  {
+    if (link is not null)
+    {
+      FilterRequested?.Invoke(this, link);
+    }
+  }
+
   /// <summary>The title, type and tags (POC-5), editable with Write.</summary>
   public DocumentPropertiesViewModel Properties { get; }
 
@@ -403,7 +416,7 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     }
 
     DocumentRows.Add(new InspectorRow("Pages", details.PageCount.ToString(CultureInfo.InvariantCulture)));
-    DocumentRows.Add(new InspectorRow("Uploaded", InspectorFormat.Uploaded(details, _zone)));
+    DocumentRows.Add(InspectorRow.Of("Uploaded", InspectorFormat.Uploaded(details, _zone)));
     DocumentRows.Add(new InspectorRow("Text source", InspectorFormat.TextSources(details.Text)));
 
     IReadOnlyList<FileMetadata> files = metadata?.Files ?? [];

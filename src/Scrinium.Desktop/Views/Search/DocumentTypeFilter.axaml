@@ -1,0 +1,38 @@
+<!-- UI-46: the document type check boxes with their counts. Used by the filter overlay (FilterPanel) and by the
+     quick filter row's list (QuickFilterButton), over the same view model. Its data context is the main window's view model. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:search="using:Scrinium.Desktop.Views.Search"
+             x:Class="Scrinium.Desktop.Views.Search.DocumentTypeFilter"
+             x:DataType="vm:MainWindowViewModel">
+  <StackPanel>
+    <search:FilterFindBox x:Name="FilterDocumentTypeFind" DataContext="{Binding Search.Filters.DocumentTypeFind}" />
+    <ItemsControl x:Name="FilterDocumentTypes" ItemsSource="{Binding Search.Filters.DocumentTypeOptions}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:MetadataFilterOption">
+          <Grid>
+            <CheckBox Classes="counted"
+                      Content="{Binding Label}"
+                      MinHeight="28"
+                      IsChecked="{Binding IsSelected}"
+                      AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} document type filter'}" />
+            <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
+          </Grid>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <Button x:Name="DocumentTypesShowAllButton"
+            Classes="link"
+            Margin="0,6,0,0"
+            Content="{Binding Search.Filters.DocumentTypesMoreText}"
+            Command="{Binding Search.Filters.ToggleShowAllDocumentTypesCommand}"
+            IsVisible="{Binding Search.Filters.HasMoreDocumentTypes}"
+            AutomationProperties.Name="{Binding Search.Filters.DocumentTypesMoreText, StringFormat='{}{0} document types'}" />
+    <TextBlock x:Name="FilterNoDocumentTypes"
+               Classes="muted small"
+               TextWrapping="Wrap"
+               Text="{x:Static vm:SearchFiltersViewModel.NoDocumentTypesText}"
+               IsVisible="{Binding !Search.Filters.HasDocumentTypes}" />
+  </StackPanel>
+</UserControl>

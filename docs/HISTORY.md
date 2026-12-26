@@ -2,6 +2,18 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-26: UI-46 quick filter row, file type groups and click to filter
+
+Spec `docs/tasks/UI-46.md`, all four slices in one go. Passed the Definition of done, container tests included. The full UI live check passed 36 of 37, the new `quick-filters` among them (screenshots looked at); `home` failed once and then passed three of three runs alone (ISSUE-19). Not checked: a quick filter list over the real page preview, which the headless check can't show.
+
+- [x] **UI-46** ([spec](tasks/UI-46.md)) Type, Tags, Date, Uploaded by and More above the results, each showing its own selection with an x; buttons that don't fit go into More. File types in five groups, counted on the server. A Find box in long lists. A click on a type, author or, in Details, the uploader (now named) filters by it. Authors are a counted list of exact names instead of a text box. API: `authorName`, `authorLimit`, `authors` and `fileTypeGroups` on the facets, `createdById` and `createdByName` on the document details. No schema or mapping change, so no reset is needed.
+
+## 2026-12-26: TEST-13 more Access tags, users and document types in the sample data
+
+No spec; asked for by the user. The user reset the dev stack, loaded the sample data and looked at it as the new users.
+
+- [x] **TEST-13** Six Access tags chosen by document kind, on about 35% of the bundles; four new groups and five new users in the dev realm (`lawyer`, `clinician`, `claims`, `auditor`, `manager`); six more document types (`docs/SAMPLE_DATA.md`). Seed data only, nothing in the product changed. A dev stack from before this needs a reset, because Keycloak imports the realm only on its first start.
+
 ## 2026-12-26: UI-31 tagging from the keyboard, and more shortcuts
 
 Spec `docs/tasks/UI-31.md`, written together with the code as the user asked. Passed the Definition of done (no container tests: nothing on the server changed) and the full UI live check, 36 of 36, with the new `keyboard` check (screenshots looked at). Keys pressed inside the real web page were not tried by hand; `viewer.js`'s handler was run in Node with simulated key presses.

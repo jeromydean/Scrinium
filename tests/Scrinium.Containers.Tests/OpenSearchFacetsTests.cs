@@ -1,3 +1,4 @@
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Infrastructure.Search.OpenSearch;
 
@@ -240,8 +241,8 @@ public sealed class OpenSearchFacetsTests
           mixed,
           mixed with { Uploader = "p-2", ContentType = "image/png", Pages = 3, UploadedAt = Noon.AddDays(2) },
           new RawBundle(_token, _typeA, [_tagX, _tagY], "p-2", Noon, Pages: 4),
-          new RawBundle(_token, _typeB, [_tagY], "p-1", Noon.AddDays(2)),
-          new RawBundle(_token, null, [], "p-3", Noon, Pages: 2, ContentType: "image/tiff"),
+          new RawBundle(_token, _typeB, [_tagY], "p-1", Noon.AddDays(2)) { FileMeta = ["author=Alex Morgan"] },
+          new RawBundle(_token, null, [], "p-3", Noon, Pages: 2, ContentType: "image/tiff") { FileMeta = ["author=Alex Morgan", "author=Jo Lee"] },
           new RawBundle(_token + "-other", _typeA, [_tagX, _tagY], "p-1", Noon, Pages: 4),
         ], ct);
       OpenSearchSearchService service = TestSearchService.Create(client, _index);
@@ -253,6 +254,7 @@ public sealed class OpenSearchFacetsTests
         new() { TagIds = [routed] },
         new() { ContentTypes = ["image/png"] },
         new() { UploadedBy = ["p-2"], ContentTypes = ["application/pdf"] },
+        new() { AuthorNames = ["Jo Lee"] },
       ];
 
       foreach (string query in new[] { string.Empty, "page", "1 3" })
@@ -286,6 +288,18 @@ public sealed class OpenSearchFacetsTests
           {
             string value = uploader.Value ?? string.Empty;
             Assert.Equal((query, value, await TotalAsync(filters with { UploadedBy = [value] })), (query, value, uploader.Count));
+          }
+
+          foreach (FacetCount author in facets.Authors)
+          {
+            string value = author.Value ?? string.Empty;
+            Assert.Equal((query, value, await TotalAsync(filters with { AuthorNames = [value] })), (query, value, author.Count));
+          }
+
+          foreach (FileTypeGroup types in ContentTypes.Groups)
+          {
+            FacetCount group = Assert.Single(facets.FileTypeGroups, g => g.Value == types.Key);
+            Assert.Equal((query, types.Key, await TotalAsync(filters with { ContentTypes = types.ContentTypes })), (query, group.Value, group.Count));
           }
 
           Assert.Equal(await TotalAsync(filters with { RoutedToMe = true, RoutedTagIds = [routed] }), facets.RoutedToMe);
@@ -343,6 +357,50 @@ public sealed class OpenSearchFacetsTests
       Assert.Contains(new FacetCount(_typeA, 2), result.DocumentTypes);
       Assert.Equal([new FacetCount(_tagX, 2)], result.Tags);
       Assert.Equal([new FacetCount("application/pdf", 1), new FacetCount("image/png", 2)], Sorted(result.FileTypes));
+    }
+  }
+
+  // UI-46: a bundle with two types of one group counts once in that group.
+  [ContainerFact]
+  public async Task GetFacetsAsync_BundleWithTwoTypesOfOneGroup_CountedOnceInTheGroup()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      RawBundle scans = new(_token, null, [], "p-1", Noon, ContentType: "image/png");
+      await RawSheets.WriteAsync(client, _index, [scans, scans with { ContentType = "image/tiff" }, new RawBundle(_token, null, [], "p-1", Noon)], ct);
+
+      SheetFacetResult result = await TestSearchService.Create(client, _index).GetFacetsAsync(Request(new SheetSearchFilters { ContentTypes = ["image/tiff"] }), [_token], ct);
+
+      Assert.Equal(
+        [new FacetCount("excel", 0), new FacetCount("images", 1), new FacetCount("pdf", 1), new FacetCount("powerpoint", 0), new FacetCount("word", 0)],
+        Sorted(result.FileTypeGroups));
+    }
+  }
+
+  // UI-46: authors are the file metadata's author pairs; one only in a document the caller can't see never shows.
+  [ContainerFact]
+  public async Task GetFacetsAsync_Authors_TopAndSelectedOnesOfTheReadableDocumentsOnly()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    using (HttpClient client = await ClientAsync(ct))
+    {
+      await RawSheets.WriteAsync(client, _index,
+        [
+          new RawBundle(_token, _typeA, [], "p-1", Noon, Pages: 3) { FileMeta = ["author=Alex Morgan", "title=author=Nobody", "keyword=Alex Morgan"] },
+          new RawBundle(_token, _typeB, [], "p-1", Noon) { FileMeta = ["author=Alex Morgan"] },
+          new RawBundle(_token, _typeB, [], "p-1", Noon) { FileMeta = ["author=O'Neil (Ops) [x]"] },
+          new RawBundle(_token + "-other", _typeA, [], "p-1", Noon) { FileMeta = ["author=Hidden Person"] },
+        ], ct);
+      OpenSearchSearchService service = TestSearchService.Create(client, _index);
+
+      SheetFacetResult all = await service.GetFacetsAsync(Request(), [_token], ct);
+      SheetFacetResult picked = await service.GetFacetsAsync(
+        Request(new SheetSearchFilters { AuthorNames = ["O'Neil (Ops) [x]", "Hidden Person"] }) with { AuthorLimit = 1 }, [_token], ct);
+
+      Assert.Equal([new FacetCount("Alex Morgan", 2), new FacetCount("O'Neil (Ops) [x]", 1)], all.Authors);
+      Assert.Equal([new FacetCount("Alex Morgan", 2), new FacetCount("O'Neil (Ops) [x]", 1)], picked.Authors);
+      Assert.Equal([new FacetCount(_typeB, 1)], picked.DocumentTypes.Where(t => t.Count > 0));
     }
   }
 

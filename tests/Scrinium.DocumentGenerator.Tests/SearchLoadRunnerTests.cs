@@ -90,7 +90,7 @@ public sealed class SearchLoadRunnerTests : IDisposable
     // 100 actions of 2 requests: 2 failures are exactly 1%.
     int left = failures;
     Mock<IScriniumApiClient> api = ApiMock(Page(0, 0));
-    api.Setup(a => a.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    api.Setup(a => a.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()))
       .Returns(() => left-- > 0 ? throw new ScriniumApiException("The API failed.", HttpStatusCode.InternalServerError) : Task.FromResult(Facets()));
 
     int exit = await RunAsync([api.Object], TimeSpan.FromSeconds(100));
@@ -157,7 +157,7 @@ public sealed class SearchLoadRunnerTests : IDisposable
     {
       SearchAction action = mix.Next();
       calls.Add($"search '{action.Query}' {action.Sort} offset 0 limit 50");
-      calls.Add($"facets '{action.Query}' 10 10");
+      calls.Add($"facets '{action.Query}' 10 10 10");
       if (nextPage(action))
       {
         calls.Add($"search '{action.Query}' {action.Sort} offset 50 limit 50");
@@ -196,8 +196,8 @@ public sealed class SearchLoadRunnerTests : IDisposable
     Mock<IScriniumApiClient> api = new();
     api.Setup(a => a.SearchAsync(It.IsAny<string>(), SearchFilters.None, It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .Returns((string query, SearchFilters _, SearchSort sort, int offset, int limit, CancellationToken ct) => AnswerAsync($"search '{query}' {sort} offset {offset} limit {limit}", page, ct));
-    api.Setup(a => a.GetSearchFacetsAsync(It.IsAny<string>(), SearchFilters.None, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-      .Returns((string query, SearchFilters _, int tags, int uploaders, CancellationToken ct) => AnswerAsync($"facets '{query}' {tags} {uploaders}", Facets(), ct));
+    api.Setup(a => a.GetSearchFacetsAsync(It.IsAny<string>(), SearchFilters.None, It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()))
+      .Returns((string query, SearchFilters _, FacetLimits limits, CancellationToken ct) => AnswerAsync($"facets '{query}' {limits.Tags} {limits.Uploaders} {limits.Authors}", Facets(), ct));
     api.Setup(a => a.GetSimilarAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
       .Returns((Guid bundle, int limit, CancellationToken ct) => AnswerAsync($"similar {bundle} limit {limit}", new SimilarDocuments(bundle, []), ct));
     return api;

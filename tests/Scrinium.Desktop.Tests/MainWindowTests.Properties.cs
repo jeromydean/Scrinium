@@ -42,7 +42,7 @@ public sealed partial class MainWindowTests
       apiClient.Verify(
         c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.TagIds.SequenceEqual(new[] { LegalTag.Id })), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()),
         Times.Once);
-      Assert.Contains("Tag: Legal", TextsIn(Find<ItemsControl>(window, "FilterChips")));
+      Assert.Equal("Tags: Legal", QuickText(window, "QuickTagsFilter"));
     }
     finally
     {
@@ -71,7 +71,7 @@ public sealed partial class MainWindowTests
       apiClient.Verify(
         c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.IncludeUntyped && f.DocumentTypeIds.SequenceEqual(new[] { ContractType.Id })), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()),
         Times.Once);
-      Assert.Contains("Type: Contract, No type", TextsIn(Find<ItemsControl>(window, "FilterChips")));
+      Assert.Equal("Type: 2", QuickText(window, "QuickTypeFilter"));
     }
     finally
     {
@@ -177,7 +177,7 @@ public sealed partial class MainWindowTests
       Dispatcher.UIThread.RunJobs();
 
       Assert.Equal(["Finance", "Legal"], TextsIn(ResultRow(window, 0)).Where(t => t is "Finance" or "Legal"));
-      Assert.Contains("Contract", Find<TextBlock>(window, "PreviewFactsText").Text);
+      Assert.Contains("Contract", Find<DetailPartsPanel>(window, "PreviewFactsText").Text);
       string light = ViewCapture.SavePng(window, "search-properties-light");
 
       window.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;

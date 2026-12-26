@@ -63,10 +63,11 @@ public sealed class FacetOptionsTests
   [Fact]
   public void FileTypes_ShortList_EveryTypeCountedWithZeroWhenAbsent()
   {
-    List<SearchFileTypeOption> options = SearchFileTypes.All.Select(t => new SearchFileTypeOption(t)).ToList();
+    List<FileTypeGroupOption> groups = FileGroups();
+    List<SearchFileTypeOption> options = groups.SelectMany(g => g.Types).ToList();
     string pdf = options[0].FileType.ContentType;
 
-    FacetOptions.FileTypes(options, Facets(files: [new FacetFileType(pdf, 1284)]), showAll: true);
+    FacetOptions.CountFileTypes(groups, Facets(files: [new FacetFileType(pdf, 1284)]));
 
     Assert.Equal(1284, options[0].Count);
     Assert.Equal(1284L.ToString("N0", System.Globalization.CultureInfo.CurrentCulture), options[0].CountText);
@@ -74,44 +75,48 @@ public sealed class FacetOptionsTests
     Assert.Equal(15, options.Count);
   }
 
-  private static List<SearchFileTypeOption> FileOptions() => SearchFileTypes.All.Select(t => new SearchFileTypeOption(t)).ToList();
+  private static List<FileTypeGroupOption> FileGroups() =>
+    SearchFileTypes.Groups.Select(g => new FileTypeGroupOption(g, g.Types.Select(t => new SearchFileTypeOption(t)).ToList())).ToList();
 
-  // Counts for the first types of SearchFileTypes.All, in that order.
-  private static SearchFacets FileCounts(params long[] counts) =>
-    Facets(files: counts.Select((c, i) => new FacetFileType(SearchFileTypes.All[i].ContentType, c)).ToList());
+  // UI-46: a document with a DOC and a DOCX counts once, so the group's count isn't the sum of its types'.
+  [Fact]
+  public void CountFileTypes_GroupCounts_AreTheServersNotTheSumOfTheTypes()
+  {
+    List<FileTypeGroupOption> groups = FileGroups();
+    FileTypeGroupOption word = groups.Single(g => g.Group.Key == "word");
+    SearchFacets facets = Facets(files: [new FacetFileType(word.Types[0].FileType.ContentType, 4), new FacetFileType(word.Types[1].FileType.ContentType, 3)]) with
+    {
+      FileTypeGroups = [new FacetFileTypeGroup("word", 5)],
+    };
+
+    FacetOptions.CountFileTypes(groups, facets);
+
+    Assert.Equal((5L, 4L, 3L), (word.Count, word.Types[0].Count, word.Types[1].Count));
+    Assert.Equal(0, groups.Single(g => g.Group.Key == "excel").Count);
+  }
+
+  private static SearchFacets AuthorFacets(int count) =>
+    Facets() with { Authors = Enumerable.Range(1, count).Select(n => new FacetAuthor($"Author {n:00}", 100 - n)).ToList() };
 
   [Fact]
-  public void FileTypes_SevenWithDocuments_ShowsTheTopFiveInListOrderWithTiesByListOrder()
+  public void Authors_TopTen_MostDocumentsFirstAndMayHaveMore()
   {
-    List<SearchFileTypeOption> options = FileOptions();
+    FacetRows<AuthorFilterOption> rows = FacetOptions.Authors([], AuthorFacets(10), showAll: false, n => new AuthorFilterOption(n));
 
-    FacetRows<SearchFileTypeOption> rows = FacetOptions.FileTypes(options, FileCounts(2, 9, 1, 30, 2, 2, 8), showAll: false);
-
-    Assert.Equal([options[0], options[1], options[3], options[4], options[6]], rows.Rows);
+    Assert.Equal(Enumerable.Range(1, 10).Select(n => $"Author {n:00}"), rows.Rows.Select(o => o.Name));
+    Assert.Equal(99, rows.Rows[0].Count);
     Assert.True(rows.HasMore);
+    Assert.False(FacetOptions.Authors([], AuthorFacets(9), showAll: false, n => new AuthorFilterOption(n)).HasMore);
   }
 
   [Fact]
-  public void FileTypes_SelectedOutsideTheTop_IsKeptEvenWithoutDocuments()
+  public void Authors_SelectedNameMissingFromTheAnswer_StaysWithZero()
   {
-    List<SearchFileTypeOption> options = FileOptions();
-    options[14].IsSelected = true;
-    options[0].IsSelected = true;
+    AuthorFilterOption selected = new("Somebody Else") { IsSelected = true };
 
-    FacetRows<SearchFileTypeOption> rows = FacetOptions.FileTypes(options, FileCounts(6, 5, 4, 3, 2, 1), showAll: false);
+    FacetRows<AuthorFilterOption> rows = FacetOptions.Authors([selected, new AuthorFilterOption("Unticked")], AuthorFacets(2), showAll: false, n => new AuthorFilterOption(n));
 
-    Assert.Equal([.. options.Take(5), options[14]], rows.Rows);
-  }
-
-  [Fact]
-  public void FileTypes_ShowAll_ListsEveryTypeAndStillOffersShowLess()
-  {
-    List<SearchFileTypeOption> options = FileOptions();
-
-    FacetRows<SearchFileTypeOption> rows = FacetOptions.FileTypes(options, FileCounts(3), showAll: true);
-
-    Assert.Equal(options, rows.Rows);
-    Assert.True(rows.HasMore);
+    Assert.Equal([("Author 01", (long?)99), ("Author 02", 98), ("Somebody Else", 0)], rows.Rows.Select(o => (o.Name, o.Count)));
   }
 
   [Fact]
@@ -146,21 +151,24 @@ public sealed class FacetOptionsTests
   {
     List<MetadataFilterOption> types = TypeOptions();
     List<MetadataFilterOption> tags = TagOptions();
-    List<SearchFileTypeOption> files = SearchFileTypes.All.Select(t => new SearchFileTypeOption(t)).ToList();
+    List<FileTypeGroupOption> groups = FileGroups();
+    AuthorFilterOption author = new("Alex Morgan") { IsSelected = true };
     UploaderFilterOption me = new("p-me", "Robin Diaz", isMe: true);
 
     IReadOnlyList<MetadataFilterOption> typeRows = FacetOptions.DocumentTypes(types, showArchived: false, null, showAll: false).Rows;
     FacetRows<MetadataFilterOption> tagRows = FacetOptions.Tags(tags, showArchived: false, null, showAll: false);
-    FacetRows<SearchFileTypeOption> fileRows = FacetOptions.FileTypes(files, null, showAll: false);
+    FacetOptions.CountFileTypes(groups, null);
+    FacetRows<AuthorFilterOption> authorRows = FacetOptions.Authors([author, new AuthorFilterOption("Unticked")], null, showAll: false, n => new AuthorFilterOption(n));
     FacetRows<UploaderFilterOption> uploaderRows = FacetOptions.Uploaders([me], null, showAll: false, Create);
 
     Assert.All(typeRows, o => Assert.Null(o.Count));
     Assert.Equal(12, tagRows.Rows.Count);
     Assert.All(tagRows.Rows, o => Assert.Null(o.Count));
     Assert.False(tagRows.HasMore);
-    Assert.All(files, o => Assert.Equal(string.Empty, o.CountText));
-    Assert.Equal(files, fileRows.Rows);
-    Assert.False(fileRows.HasMore);
+    Assert.All(groups, g => Assert.Equal(string.Empty, g.CountText));
+    Assert.All(groups.SelectMany(g => g.Types), o => Assert.Equal(string.Empty, o.CountText));
+    Assert.Equal([author], authorRows.Rows);
+    Assert.False(authorRows.HasMore);
     Assert.Equal([me], uploaderRows.Rows);
     Assert.Null(me.Count);
   }

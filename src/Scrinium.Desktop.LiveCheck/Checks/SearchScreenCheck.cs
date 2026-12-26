@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using Scrinium.Client;
 using Scrinium.Client.Api;
 using Scrinium.Client.ViewModels;
+using Scrinium.Desktop.Views.Search;
 
 namespace Scrinium.Desktop.LiveCheck.Checks;
 
@@ -43,13 +44,13 @@ public sealed class SearchScreenCheck : ILiveCheck
     session.Click(todayChip);
     await FiltersAppliedAsync(session, ct);
     LiveSession.Expect(search.Results.Count == 1, "'Uploaded today' keeps the row.");
-    LiveSession.Expect(search.FilterChips.Count == 1, $"The results header shows one filter chip (got {search.FilterChips.Count}).");
-    session.Note("Chip: " + search.FilterChips[0].Text);
+    // UI-46: the date shows on its quick filter button instead of a chip.
+    LiveSession.Expect(search.QuickFilters.Date.HasSelection && search.FilterChips.Count == 0, $"The Date button shows the range (got '{search.QuickFilters.Date.Text}', {search.FilterChips.Count} chips).");
 
     session.CloseFilters();
-    session.Click(ChipRemoveButton(session, search.FilterChips[0]));
+    session.Click(ClearDateButton(session));
     await FiltersAppliedAsync(session, ct);
-    LiveSession.Expect(search.FilterChips.Count == 0, "Removing the chip clears its filter.");
+    LiveSession.Expect(!search.QuickFilters.Date.HasSelection, "The button's x clears its filter.");
     LiveSession.Expect(search.Results.Count == 1, "The row is still found without the filter.");
 
     // The sort box searches again in the chosen order.
@@ -117,12 +118,10 @@ public sealed class SearchScreenCheck : ILiveCheck
   private static bool IsPdf(byte[]? pdf) =>
     pdf is { Length: > 4 } && pdf[0] == (byte)'%' && pdf[1] == (byte)'P' && pdf[2] == (byte)'D' && pdf[3] == (byte)'F';
 
-  private static Button ChipRemoveButton(LiveSession session, SearchFilterChip chip)
+  private static Button ClearDateButton(LiveSession session)
   {
     Dispatcher.UIThread.RunJobs();
-    return session.Find<ItemsControl>("FilterChips").GetVisualDescendants().OfType<Button>()
-      .FirstOrDefault(b => AutomationProperties.GetName(b) == chip.RemoveName)
-      ?? throw new LiveCheckFailedException(string.Format(CultureInfo.InvariantCulture, "No remove button for the chip '{0}'.", chip.Text));
+    return session.Find<QuickFilterButton>("QuickDateFilter").GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ClearButton");
   }
 
   private static Control Row(LiveSession session)

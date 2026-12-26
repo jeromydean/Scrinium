@@ -1,5 +1,6 @@
 using Scrinium.Client.Api;
 using Scrinium.Client.Inspecting;
+using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Client.Tests;
 
@@ -151,7 +152,32 @@ public sealed class InspectorFormatTests
   {
     BundleDetails details = new(Guid.NewGuid(), 1, null, "Document 1", new DateTimeOffset(2026, 12, 19, 9, 0, 0, TimeSpan.Zero), createdBy, 1, [], new PageTextCounts(0, 0, 0), new AccessSummary(0, 0, 0, 0));
 
-    Assert.Equal(expected, InspectorFormat.Uploaded(details, Plus2));
+    Assert.Equal(expected, DetailPart.TextOf(InspectorFormat.Uploaded(details, Plus2)));
+  }
+
+  // UI-46: the uploader is named, and a click filters by them.
+  [Theory]
+  [InlineData("you", "Robin Diaz", "you", true)]
+  [InlineData("someone_else", "Dana Smith", "Dana Smith", false)]
+  public void Uploaded_KnownUploader_IsALink(string createdBy, string name, string shown, bool isMe)
+  {
+    Guid uploader = Guid.NewGuid();
+    BundleDetails details = new(Guid.NewGuid(), 1, null, "Document 1", new DateTimeOffset(2026, 12, 19, 9, 0, 0, TimeSpan.Zero), createdBy, 1, [], new PageTextCounts(0, 0, 0), new AccessSummary(0, 0, 0, 0), CreatedById: uploader, CreatedByName: name);
+
+    IReadOnlyList<DetailPart> parts = InspectorFormat.Uploaded(details, Plus2);
+
+    Assert.Equal("19 Dec 2026, 11:00 by " + shown, DetailPart.TextOf(parts));
+    Assert.Equal(new FilterLink(SearchFilterKind.UploadedBy, shown, uploader.ToString(), isMe), parts[^1].Link);
+  }
+
+  [Fact]
+  public void MetadataRows_TwoAuthors_EachIsALinkWithItsExactName()
+  {
+    InspectorRow row = Assert.Single(InspectorFormat.MetadataRows([new MetadataPair("author", "Alex Morgan"), new MetadataPair("author", "Jo Lee ")], Plus2));
+
+    Assert.Equal(new InspectorRow("Author", "Alex Morgan, Jo Lee "), row);
+    Assert.Equal(["Alex Morgan", "Jo Lee "], row.Parts.Select(p => p.Link?.Value).OfType<string>());
+    Assert.True(row.HasLinks);
   }
 
   [Theory]

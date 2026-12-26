@@ -325,9 +325,13 @@ public sealed partial class SearchView : UserControl
     }
   }
 
+  // Two quick clicks on a value filter by it; they don't open the row (UI-46).
   private void OnResultDoubleTapped(object? sender, TappedEventArgs e)
   {
-    OpenSelectedResult();
+    if ((e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true)?.Classes.Contains("valueLink") != true)
+    {
+      OpenSelectedResult();
+    }
   }
 
   // A middle click on a row opens it beside (UI-19), like Ctrl+Enter. A click on a row's check box ticks it
@@ -418,7 +422,7 @@ public sealed partial class SearchView : UserControl
       case ResultKeyAction.Undo:
         search.Bulk.UndoCommand.Execute(null);
         return true;
-      case ResultKeyAction.Dismiss when search.Filters.Panel.Dismiss():
+      case ResultKeyAction.Dismiss when search.DismissFilters():
         return true;
       case ResultKeyAction.Dismiss when search.Preview.IsOpen:
         search.ClosePreviewCommand.Execute(null);

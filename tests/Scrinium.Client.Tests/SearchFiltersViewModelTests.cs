@@ -25,7 +25,6 @@ public sealed class SearchFiltersViewModelTests
     SearchFiltersViewModel filters = new()
     {
       FileName = "  invoice march ",
-      Author = " doe ",
       DocumentNumbers = "10423, 10424 7",
       UploadedFrom = new DateTime(2026, 12, 1, 15, 0, 0),
       UploadedTo = new DateTime(2026, 12, 3),
@@ -34,13 +33,14 @@ public sealed class SearchFiltersViewModelTests
     };
     Option(filters, "PDF").IsSelected = true;
     Option(filters, "TIFF").IsSelected = true;
+    filters.AddAuthorFilter("Jane Doe");
 
     bool valid = filters.TryBuild(new DateOnly(2026, 12, 22), out SearchFilters built, out string? error);
 
     Assert.True(valid);
     Assert.Null(error);
     Assert.Equal("invoice march", built.FileName);
-    Assert.Equal("doe", built.Author);
+    Assert.Equal(["Jane Doe"], built.AuthorNames);
     Assert.Equal([10423L, 10424L, 7L], built.DocumentNumbers);
     Assert.Equal(["application/pdf", "image/tiff"], built.ContentTypes);
     Assert.Equal(new DateOnly(2026, 12, 1), built.UploadedFrom);
@@ -57,12 +57,11 @@ public sealed class SearchFiltersViewModelTests
   [InlineData(null)]
   public void TryBuild_BlankText_IsNotSet(string? text)
   {
-    SearchFiltersViewModel filters = new() { FileName = text, Author = text, DocumentNumbers = text, UploadedTo = new DateTime(2026, 1, 1) };
+    SearchFiltersViewModel filters = new() { FileName = text, DocumentNumbers = text, UploadedTo = new DateTime(2026, 1, 1) };
 
     filters.TryBuild(new DateOnly(2026, 12, 22), out SearchFilters built, out _);
 
     Assert.Null(built.FileName);
-    Assert.Null(built.Author);
     Assert.Empty(built.DocumentNumbers);
     Assert.Equal(1, filters.ActiveCount);
   }
@@ -181,7 +180,6 @@ public sealed class SearchFiltersViewModelTests
     SearchFiltersViewModel filters = new()
     {
       FileName = "a",
-      Author = "b",
       DocumentNumbers = "1",
       UploadedFrom = new DateTime(2026, 1, 1),
       UploadedTo = new DateTime(2026, 1, 2),
@@ -189,6 +187,7 @@ public sealed class SearchFiltersViewModelTests
       CreatedTo = new DateTime(2020, 1, 2),
     };
     Option(filters, "PDF").IsSelected = true;
+    filters.AddAuthorFilter("b");
 
     filters.Clear();
 
@@ -311,15 +310,15 @@ public sealed class SearchFiltersViewModelTests
     filters.AppliesAtOnceChanged += (_, _) => raised++;
 
     filters.FileName = "march";
-    filters.Author = "doe";
     filters.DocumentNumbers = "1";
     Assert.Equal(0, raised);
 
     filters.FileTypes[0].IsSelected = true;
     filters.SelectUploadedPreset(UploadedPreset.Today);
     filters.CreatedTo = new DateTime(2026, 1, 1);
+    filters.AddAuthorFilter("Jane Doe");
 
-    Assert.Equal(3, raised);
+    Assert.Equal(4, raised);
   }
 
   [Fact]
@@ -328,7 +327,7 @@ public sealed class SearchFiltersViewModelTests
     SearchFiltersViewModel filters = new();
     Assert.False(filters.HasPendingTextChanges);
 
-    filters.Author = "doe";
+    filters.FileName = "doe";
     Assert.True(filters.HasPendingTextChanges);
 
     filters.MarkApplied();
@@ -347,10 +346,10 @@ public sealed class SearchFiltersViewModelTests
     SearchFiltersViewModel filters = new()
     {
       FileName = "lease",
-      Author = "doe",
       DocumentNumbers = "1",
       CreatedFrom = new DateTime(2020, 1, 1),
     };
+    filters.AddAuthorFilter("doe");
     filters.FileTypes[0].IsSelected = true;
     filters.SelectUploadedPreset(UploadedPreset.Today);
 
@@ -476,53 +475,144 @@ public sealed class SearchFiltersViewModelTests
     Assert.False(panel.IsPinned);
   }
 
+  // UI-46: the groups replace the short list and "Show all" of UI-41.
   [Fact]
-  public void ToggleShowAllFileTypes_CountsAnswered_SwitchesTheListWithoutAskingAgain()
+  public void FileTypeGroups_Always_HoldEveryTypeOnce()
   {
     SearchFiltersViewModel filters = new();
-    int asked = 0;
-    filters.FacetLimitsChanged += (_, _) => asked++;
-    filters.AppliesAtOnceChanged += (_, _) => asked++;
-    Assert.Equal(SearchFileTypes.All.Count, filters.FileTypeOptions.Count);
-    filters.ApplyFacets(UploaderFacets() with { FileTypes = [new FacetFileType("application/pdf", 3)] });
-    Assert.Equal(["PDF"], filters.FileTypeOptions.Select(o => o.Label));
-    Assert.True(filters.HasMoreFileTypes);
-    Assert.Equal("Show all", filters.FileTypesMoreText);
 
-    filters.ToggleShowAllFileTypesCommand.Execute(null);
-
-    Assert.Equal(SearchFileTypes.All.Count, filters.FileTypeOptions.Count);
-    Assert.Equal("Show less", filters.FileTypesMoreText);
-    filters.ToggleShowAllFileTypesCommand.Execute(null);
-    Assert.Equal(["PDF"], filters.FileTypeOptions.Select(o => o.Label));
-    Assert.Equal(0, asked);
+    Assert.Equal(["PDF", "Word and text", "Excel", "PowerPoint", "Images"], filters.FileTypeGroups.Select(g => g.Label));
+    Assert.Equal(filters.FileTypes.OrderBy(t => t.Label), filters.FileTypeGroups.SelectMany(g => g.Types).OrderBy(t => t.Label));
+    Assert.False(filters.FileTypeGroups[0].CanExpand);
+    Assert.True(filters.FileTypeGroups[1].CanExpand);
   }
 
   [Fact]
-  public void ShowLess_HiddenTypeSelected_StaysListedInTheSearchAndItsChip()
+  public void FileTypeGroup_Toggled_GoesFromNoneOrSomeToAllAndFromAllToNone()
   {
     SearchFiltersViewModel filters = new();
-    filters.ApplyFacets(UploaderFacets() with { FileTypes = [new FacetFileType("application/pdf", 3)] });
-    filters.ToggleShowAllFileTypesCommand.Execute(null);
-    Option(filters, "ODP").IsSelected = true;
+    FileTypeGroupOption excel = filters.FileTypeGroups.Single(g => g.Label == "Excel");
+    Assert.False(excel.IsChecked);
 
-    filters.ToggleShowAllFileTypesCommand.Execute(null);
+    Option(filters, "ODS").IsSelected = true;
+    Assert.Null(excel.IsChecked);
 
-    Assert.Equal(["PDF", "ODP"], filters.FileTypeOptions.Select(o => o.Label));
+    excel.ToggleCommand.Execute(null);
+    Assert.True(excel.IsChecked);
+    Assert.True(filters.TryBuild(new DateOnly(2026, 12, 22), out SearchFilters built, out _));
+    Assert.Equal(3, built.ContentTypes.Count);
     Assert.Equal(1, filters.ActiveCount);
-    Assert.Single(SearchFilterChips.For(filters));
+
+    excel.ToggleCommand.Execute(null);
+    Assert.False(excel.IsChecked);
+    Assert.False(filters.HasActiveFilters);
   }
 
   [Fact]
   public void ApplyFacets_FailedCounts_ShowsEveryTypeWithoutTheLinks()
   {
     SearchFiltersViewModel filters = new();
-    filters.ApplyFacets(UploaderFacets() with { FileTypes = [new FacetFileType("application/pdf", 3)] });
+    filters.ApplyFacets(UploaderFacets() with { FileTypes = [new FacetFileType("application/pdf", 3)], Authors = Authors(12) });
 
     filters.ApplyFacets(null);
 
-    Assert.Equal(SearchFileTypes.All.Count, filters.FileTypeOptions.Count);
-    Assert.False(filters.HasMoreFileTypes);
+    Assert.All(filters.FileTypeGroups, g => Assert.False(g.HasCount));
+    Assert.Empty(filters.AuthorOptions);
+    Assert.False(filters.HasMoreAuthors);
     Assert.False(filters.HasMoreDocumentTypes);
+  }
+
+  private static List<FacetAuthor> Authors(int count) => Enumerable.Range(1, count).Select(n => new FacetAuthor($"Author {n:000}", 1000 - n)).ToList();
+
+  [Fact]
+  public void AuthorTicked_Selected_IsSentExactlyAndAppliesAtOnce()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.ApplyFacets(UploaderFacets() with { Authors = [new FacetAuthor("Alex Morgan", 3), new FacetAuthor("alex morgan ", 1)] });
+    int raised = 0;
+    filters.AppliesAtOnceChanged += (_, _) => raised++;
+
+    filters.AuthorOptions[1].IsSelected = true;
+
+    Assert.Equal(1, raised);
+    Assert.True(filters.TryBuild(new DateOnly(2026, 12, 22), out SearchFilters built, out _));
+    Assert.Equal(["alex morgan "], built.AuthorNames);
+  }
+
+  [Fact]
+  public void AddFilter_UploaderNoAnswerNamed_IsListedAndSelected()
+  {
+    SearchFiltersViewModel filters = new();
+
+    filters.AddFilter(new FilterLink(SearchFilterKind.UploadedBy, "Dana Smith", "p-9"));
+
+    Assert.Equal([("Dana Smith", true)], filters.UploaderOptions.Select(o => (o.Label, o.IsSelected)));
+    Assert.Throws<ArgumentException>(() => filters.AddFilter(new FilterLink(SearchFilterKind.FileName, "x", "x")));
+  }
+
+  // The Find box (UI-46).
+  [Fact]
+  public void AuthorFind_TenOrFewerEntries_IsHidden()
+  {
+    SearchFiltersViewModel filters = new();
+
+    filters.ApplyFacets(UploaderFacets() with { Authors = Authors(9) });
+    Assert.False(filters.AuthorFind.IsVisible);
+
+    filters.ApplyFacets(UploaderFacets() with { Authors = Authors(10) });
+    Assert.True(filters.AuthorFind.IsVisible);
+  }
+
+  [Fact]
+  public void AuthorFind_CutList_AsksForTheRestThenListsTheMatches()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.ApplyFacets(UploaderFacets() with { Authors = Authors(10) });
+    int asked = 0;
+    filters.FacetLimitsChanged += (_, _) => asked++;
+
+    filters.AuthorFind.Text = "THOR 04";
+    filters.AuthorFind.Text = "THOR 042";
+
+    Assert.Equal(1, asked);
+    Assert.Equal(FacetOptions.ShowAllLimit, filters.AuthorLimit);
+    Assert.Empty(filters.AuthorOptions);
+    Assert.Null(filters.AuthorFind.Note);
+
+    filters.ApplyFacets(UploaderFacets() with { Authors = Authors(60) });
+    Assert.Equal(["Author 042"], filters.AuthorOptions.Select(o => o.Name));
+
+    filters.AuthorFind.Text = "nobody";
+    Assert.Equal(FilterFind.NoMatchText, filters.AuthorFind.Note);
+  }
+
+  [Fact]
+  public void AuthorFind_ListFullAtItsLargest_SaysNotEveryEntryIsListed()
+  {
+    SearchFiltersViewModel filters = new() { ShowAllAuthors = true };
+    filters.ApplyFacets(UploaderFacets() with { Authors = Authors(FacetOptions.ShowAllLimit) });
+    Assert.Null(filters.AuthorFind.Note);
+
+    filters.AuthorFind.Text = "nobody";
+
+    Assert.Equal(FilterFind.CutText, filters.AuthorFind.Note);
+  }
+
+  [Fact]
+  public void DocumentTypeFind_ManyTypes_LooksThroughAllOfThemAndClearsWhenThePanelCloses()
+  {
+    SearchFiltersViewModel filters = new();
+    filters.SetLists(Enumerable.Range(1, 12).Select(n => new DocumentTypeSummary(Guid.NewGuid(), $"Type {n:00}", null, false)).ToList(), []);
+    filters.ApplyFacets(UploaderFacets());
+    Assert.Empty(filters.DocumentTypeOptions);
+    Assert.True(filters.DocumentTypeFind.IsVisible);
+    filters.Panel.IsOpen = true;
+
+    filters.DocumentTypeFind.Text = "type 1";
+    Assert.Equal(["Type 10", "Type 11", "Type 12"], filters.DocumentTypeOptions.Select(o => o.Name));
+
+    filters.Panel.IsOpen = false;
+    Assert.Null(filters.DocumentTypeFind.Text);
+    Assert.Empty(filters.DocumentTypeOptions);
   }
 }

@@ -21,6 +21,7 @@ public class OpenSearchFacetsQueryTests
     UploadedFrom = new DateOnly(2026, 12, 1),
     UploadedTo = new DateOnly(2026, 12, 30),
     UploadedBy = ["p-1"],
+    AuthorNames = ["Alex Morgan"],
     DocumentTypeIds = [TypeA],
     IncludeUntyped = true,
     TagIds = [TagA],
@@ -69,6 +70,8 @@ public class OpenSearchFacetsQueryTests
   [Theory]
   [InlineData(OpenSearchFacetsQuery.DocumentTypesAggregation, "document_type")]
   [InlineData(OpenSearchFacetsQuery.FileTypesAggregation, "content_type")]
+  [InlineData(OpenSearchFacetsQuery.FileTypeGroupsAggregation, "content_type")]
+  [InlineData(OpenSearchFacetsQuery.AuthorsAggregation, "author=")]
   [InlineData(OpenSearchFacetsQuery.UploadersAggregation, "uploaded_by")]
   [InlineData(OpenSearchFacetsQuery.TagsAggregation, "0000000000a1")]
   [InlineData(OpenSearchFacetsQuery.RoutedToMeAggregation, "0000000000b1\"]}}")]
@@ -197,6 +200,32 @@ public class OpenSearchFacetsQueryTests
   }
 
   [Fact]
+  public void Build_Authors_TopPairsOfTheAuthorKeyAndTheSelectedNames()
+  {
+    JsonNode? aggs = Build(Request(new SheetSearchFilters { AuthorNames = ["Alex Morgan", " ", "O'Neil (Ops)"] }) with { AuthorLimit = 4 })["aggs"]?[OpenSearchFacetsQuery.AuthorsAggregation]?["aggs"];
+
+    Assert.Equal("""{"field":"file_meta","size":4,"include":"author=.*"}""", aggs?["top"]?["terms"]?.ToJsonString());
+    Assert.Equal(["author=Alex Morgan", "author=O'Neil (Ops)"], aggs?["selected"]?["terms"]?["include"]?.AsArray().Select(v => v?.GetValue<string>()) ?? []);
+  }
+
+  [Fact]
+  public void Build_AuthorNames_FilterTheOtherFacetsByTheExactPairs()
+  {
+    JsonObject body = Build(Request(new SheetSearchFilters { AuthorNames = ["Alex Morgan", "Jo Lee"] }));
+
+    Assert.Equal(["""{"terms":{"file_meta":["author=Alex Morgan","author=Jo Lee"]}}"""], FilterClauses(body, OpenSearchFacetsQuery.TagsAggregation));
+  }
+
+  [Fact]
+  public void Build_FileTypeGroups_OneNamedFilterPerGroup()
+  {
+    JsonObject? groups = Build(Request())["aggs"]?[OpenSearchFacetsQuery.FileTypeGroupsAggregation]?["aggs"]?["values"]?["filters"]?["filters"]?.AsObject();
+
+    Assert.Equal(["pdf", "word", "excel", "powerpoint", "images"], groups?.Select(g => g.Key) ?? []);
+    Assert.Equal("""{"terms":{"content_type":["image/jpeg","image/png","image/tiff"]}}""", groups?["images"]?.ToJsonString());
+  }
+
+  [Fact]
   public void Build_CallerAlsoSelected_IncludedOnce()
   {
     JsonNode? selected = Build(Request(new SheetSearchFilters { UploadedBy = ["p-me"] }, caller: "p-me"))["aggs"]?[OpenSearchFacetsQuery.UploadersAggregation]?["aggs"]?["selected"];
@@ -269,12 +298,21 @@ public class OpenSearchFacetsQueryTests
   }
 
   [Fact]
+  public void Build_AuthorLimitBelowOne_ThrowsArgumentOutOfRangeException()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => OpenSearchFacetsQuery.Build(Request() with { AuthorLimit = 0 }, Tokens));
+  }
+
+  [Fact]
   public void Parse_Response_ReadsEveryFacetAndMergesTopAndSelected()
   {
     const string json = """
       {"took":17,"aggregations":{
         "document_types":{"doc_count":9,"values":{"buckets":[{"key":"t1","doc_count":3}]},"none":{"doc_count":2}},
         "file_types":{"doc_count":9,"values":{"buckets":[{"key":"application/pdf","doc_count":5}]}},
+        "file_type_groups":{"doc_count":9,"values":{"buckets":{"pdf":{"doc_count":5},"word":{"doc_count":0}}}},
+        "authors":{"doc_count":9,"top":{"buckets":[{"key":"author=Alex Morgan","doc_count":3}]},
+                   "selected":{"buckets":[{"key":"author=Alex Morgan","doc_count":3},{"key":"author=a=b","doc_count":1}]}},
         "tags":{"doc_count":9,"top":{"buckets":[{"key":"g1","doc_count":4},{"key":"g2","doc_count":1}]},
                 "selected":{"buckets":[{"key":"g2","doc_count":1},{"key":"g9","doc_count":1}]}},
         "uploaders":{"doc_count":9,"top":{"buckets":[{"key":"p1","doc_count":5}]},"selected":{"buckets":[]}},
@@ -289,6 +327,8 @@ public class OpenSearchFacetsQueryTests
     Assert.Equal([new FacetCount("application/pdf", 5)], result.FileTypes);
     Assert.Equal([new FacetCount("g1", 4), new FacetCount("g2", 1), new FacetCount("g9", 1)], result.Tags);
     Assert.Equal([new FacetCount("p1", 5)], result.Uploaders);
+    Assert.Equal([new FacetCount("pdf", 5), new FacetCount("word", 0)], result.FileTypeGroups);
+    Assert.Equal([new FacetCount("Alex Morgan", 3), new FacetCount("a=b", 1)], result.Authors);
     Assert.Equal(2, result.RoutedToMe);
     Assert.Equal(HistogramInterval.Day, result.Uploaded.Interval);
     Assert.Equal([new HistogramBucket(new DateOnly(2026, 12, 1), 0), new HistogramBucket(new DateOnly(2026, 12, 2), 5)], result.Uploaded.Buckets);

@@ -20,7 +20,7 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// manager) creates a fresh tag and document type and uploads two documents, both with the tag and one with the type. With
 /// the tag ticked, so only the run's two documents count: the type counts 1 and "No type" 1; ticking the type keeps "No
 /// type" at 1 and narrows the tag to 1; "Me" under Uploaded by counts both; today's histogram bar (the PC's time zone)
-/// exists, and a real click on it sets "Uploaded: today – today" and still finds both. Screenshots of the panel in light
+/// exists, and a real click on it sets "Date: today – today" and still finds both. Screenshots of the panel in light
 /// and dark. The run's tag and type are archived at the end.
 /// </summary>
 public sealed class FacetsCheck : ILiveCheck
@@ -105,7 +105,6 @@ public sealed class FacetsCheck : ILiveCheck
     admin.PressKey(Key.Enter, PhysicalKey.Enter);
     await WaitForCountsAsync(admin, () => true, "the blank search's counts", ct);
     admin.OpenFilters();
-    ShowAllTypes(admin, "FileTypesShowAllButton", filters.HasMoreFileTypes, () => filters.FileTypeOptions.Count);
     ShowAllTypes(admin, "DocumentTypesShowAllButton", filters.HasMoreDocumentTypes, () => filters.DocumentTypeOptions.Count);
     LiveSession.Expect(filters.DocumentTypeOptions.Any(o => o.Name == typeName), "The run's type is listed under Show all.");
 
@@ -135,10 +134,9 @@ public sealed class FacetsCheck : ILiveCheck
       admin.Click(lessTypes);
     }
 
-    Button lessFiles = admin.Find<Button>("FileTypesShowAllButton");
-    lessFiles.BringIntoView();
-    admin.Click(lessFiles);
-    LiveSession.Expect(filters.FileTypeOptions.Select(o => o.Label).SequenceEqual(["PDF"]), $"The short File type list is PDF only ({string.Join(", ", filters.FileTypeOptions.Select(o => o.Label))}).");
+    // UI-46: the run's two PDFs count under their group, and no other group has documents.
+    string groups = string.Join(", ", filters.FileTypeGroups.Select(g => g.Label + " " + g.CountText));
+    LiveSession.Expect(filters.FileTypeGroups.All(g => g.Count == (g.Label == "PDF" ? 2 : 0)), $"PDF counts 2 and the other file type groups 0 ({groups}).");
     LiveSession.Expect(TypeCount(filters, typeName) == 1, "The short Document type list keeps the run's type.");
     SaveLightAndDark(admin, "facets-panel-short");
 
@@ -170,8 +168,8 @@ public sealed class FacetsCheck : ILiveCheck
       ?? throw new LiveCheckFailedException("The panel shows no \"Me\" check box.");
     box.BringIntoView();
     admin.Click(box);
-    await WaitForCountsAsync(admin, () => search.FilterChips.Any(c => c.Kind == SearchFilterKind.UploadedBy) && search.Results.Count == 2, "Uploaded by Me to keep both documents", ct);
-    LiveSession.Expect(search.FilterChips.Any(c => c.Text == "Uploaded by: Me"), "The chip says \"Uploaded by: Me\".");
+    await WaitForCountsAsync(admin, () => search.QuickFilters.UploadedBy.HasSelection && search.Results.Count == 2, "Uploaded by Me to keep both documents", ct);
+    LiveSession.Expect(search.QuickFilters.UploadedBy.Text == "Uploaded by: Me", "The quick filter button says \"Uploaded by: Me\".");
     admin.SaveScreenshot("facets-uploaded-by-me");
   }
 
@@ -196,8 +194,8 @@ public sealed class FacetsCheck : ILiveCheck
     Dispatcher.UIThread.RunJobs();
 
     DateTime day = today.ToDateTime(TimeOnly.MinValue);
-    string expected = "Uploaded: " + SearchFilterChips.DescribeRange(day, day);
-    await WaitForCountsAsync(admin, () => search.FilterChips.Any(c => c.Text == expected), $"the chip \"{expected}\"", ct);
+    string expected = "Date: " + SearchFilterChips.DescribeRange(day, day);
+    await WaitForCountsAsync(admin, () => search.QuickFilters.Date.Text == expected, $"the quick filter button \"{expected}\"", ct);
     LiveSession.Expect(search.Results.Count == 2 && uploads.All(u => search.Results.Any(r => r.BundleId == u.BundleId)), $"Today's local filter finds both uploads ({search.Results.Count} results).");
     admin.SaveScreenshot("facets-histogram-today");
   }

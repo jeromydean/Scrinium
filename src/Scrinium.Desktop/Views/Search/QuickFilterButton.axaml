@@ -1,0 +1,48 @@
+<!-- UI-46: one button of the quick filter row: what it filters by and what is selected ("Type: Invoice"), an x to clear it
+     while something is, and the popup with its list, which the code-behind fills while it is open. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             x:Class="Scrinium.Desktop.Views.Search.QuickFilterButton"
+             x:DataType="vm:QuickFilterViewModel"
+             IsEnabled="{Binding IsShown}"
+             VerticalAlignment="Center">
+  <Panel>
+    <ToggleButton x:Name="OpenButton"
+                  Classes="quickFilter"
+                  Classes.selected="{Binding HasSelection}"
+                  IsChecked="{Binding Panel.IsOpen}"
+                  views:SidePanel.ToggleOf="{Binding Panel}"
+                  ToolTip.Tip="{Binding Text}"
+                  AutomationProperties.Name="{Binding AccessibleName}">
+      <StackPanel Orientation="Horizontal" Spacing="4">
+        <TextBlock x:Name="ButtonText" Text="{Binding Text}" MaxWidth="190" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+        <mi:MaterialIcon Kind="ChevronDown" Width="14" Height="14" IsVisible="{Binding !HasSelection}" />
+      </StackPanel>
+    </ToggleButton>
+    <Button x:Name="ClearButton"
+            Classes="ghost"
+            Padding="4"
+            Margin="0,0,4,0"
+            HorizontalAlignment="Right"
+            IsVisible="{Binding HasSelection}"
+            ToolTip.Tip="{Binding ClearName}"
+            AutomationProperties.Name="{Binding ClearName}">
+      <mi:MaterialIcon Kind="Close" Width="12" Height="12" Foreground="{DynamicResource ScAccentBrush}" />
+    </Button>
+    <Popup x:Name="ListPopup" Placement="BottomEdgeAlignedLeft" PlacementTarget="{Binding #OpenButton}" VerticalOffset="4">
+      <Border x:Name="ListCard"
+              Padding="12"
+              Focusable="True"
+              FocusAdorner="{x:Null}"
+              Background="{DynamicResource ScCardBackgroundBrush}"
+              BorderBrush="{DynamicResource ScCardBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6">
+        <ScrollViewer x:Name="ListScroll" MaxHeight="440" VerticalScrollBarVisibility="Auto" />
+      </Border>
+    </Popup>
+  </Panel>
+</UserControl>

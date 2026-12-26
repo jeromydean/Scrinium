@@ -6,7 +6,7 @@ namespace Scrinium.Client.Api;
 /// <param name="FileTitle">The first file's own title, or <c>null</c>.</param>
 /// <param name="DisplayTitle">The title people see: the stored title, else the file's title, else "Document 10423 · Invoice.pdf".</param>
 /// <param name="CreatedAt">When the bundle was uploaded.</param>
-/// <param name="CreatedBy"><see cref="CreatedByYou"/> or <c>someone_else</c>: the API never sends another person's id.</param>
+/// <param name="CreatedBy"><see cref="CreatedByYou"/> or <c>someone_else</c>.</param>
 /// <param name="PageCount">How many pages the bundle has.</param>
 /// <param name="Files">The original files, in the order of their first page.</param>
 /// <param name="Text">How many pages have text from each source.</param>
@@ -19,6 +19,8 @@ namespace Scrinium.Client.Api;
 /// <param name="PropertiesChangedAt">When the title or type last changed, or <c>null</c>.</param>
 /// <param name="PropertiesChangedBy">"You", the person's name, or <c>null</c> when nobody changed them yet.</param>
 /// <param name="CanEdit">Whether the user may change the title, type and tags (Write).</param>
+/// <param name="CreatedById">The uploader's principal id (UI-46), or <c>null</c> when unknown.</param>
+/// <param name="CreatedByName">The uploader's name (UI-46), or <c>null</c> when unknown.</param>
 public sealed record BundleDetails(
   Guid BundleId,
   long DocumentNumber,
@@ -37,7 +39,9 @@ public sealed record BundleDetails(
   long PropertiesVersion = 1,
   DateTimeOffset? PropertiesChangedAt = null,
   string? PropertiesChangedBy = null,
-  bool CanEdit = false)
+  bool CanEdit = false,
+  Guid? CreatedById = null,
+  string? CreatedByName = null)
 {
   /// <summary>The value of <see cref="CreatedBy"/> when the signed-in user uploaded the bundle.</summary>
   public const string CreatedByYou = "you";

@@ -641,7 +641,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable
   }
 
   private Task<(bool Failed, SearchFacets? Answer)> AskFacetsAsync(SearchFilters filters, CancellationToken ct) =>
-    AskAsync(t => _apiClient.GetSearchFacetsAsync(string.Empty, filters, FacetOptions.ShortCount, FacetOptions.ShortCount, t), ct);
+    AskAsync(t => _apiClient.GetSearchFacetsAsync(string.Empty, filters, new FacetLimits(FacetOptions.ShortCount, FacetOptions.ShortCount, 1), t), ct);
 
   // One request, at most Concurrency at a time. No answer without Failed means it was cancelled.
   private async Task<(bool Failed, T? Answer)> AskAsync<T>(Func<CancellationToken, Task<T>> ask, CancellationToken ct)

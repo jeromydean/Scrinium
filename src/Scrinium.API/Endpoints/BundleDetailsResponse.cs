@@ -1,6 +1,6 @@
 namespace Scrinium.API.Endpoints;
 
-/// <summary>The JSON body of <c>GET /api/bundles/{bundleId}</c> (UI-14). It never holds a subject or an access token.</summary>
+/// <summary>The JSON body of <c>GET /api/bundles/{bundleId}</c> (UI-14). It never holds an external subject or an access token.</summary>
 /// <param name="BundleId">The bundle.</param>
 /// <param name="DocumentNumber">The bundle's document number.</param>
 /// <param name="FileTitle">The first file's own title from its metadata, or <c>null</c>.</param>
@@ -19,6 +19,8 @@ namespace Scrinium.API.Endpoints;
 /// <param name="PropertiesChangedAt">When the title or type last changed, or <c>null</c>.</param>
 /// <param name="PropertiesChangedBy">Who changed them: a display name, <c>You</c>, or <c>null</c>.</param>
 /// <param name="CanEdit">Whether the caller may change the title, type and tags (Write on the bundle).</param>
+/// <param name="CreatedById">The creator's principal id, the value of the search's <c>uploadedBy</c> filter (UI-46).</param>
+/// <param name="CreatedByName">The creator's display name, or <c>null</c> when the principal is gone (UI-46). The search's Uploaded by filter shows the same name to the same people.</param>
 public sealed record BundleDetailsResponse(
   Guid BundleId,
   long DocumentNumber,
@@ -37,4 +39,6 @@ public sealed record BundleDetailsResponse(
   long PropertiesVersion = 1,
   DateTimeOffset? PropertiesChangedAt = null,
   string? PropertiesChangedBy = null,
-  bool CanEdit = false);
+  bool CanEdit = false,
+  Guid? CreatedById = null,
+  string? CreatedByName = null);

@@ -300,6 +300,59 @@
     <Setter Property="BorderThickness" Value="1" />
   </Style>
 
+  <!-- A filter option's count, over the right end of its check box (POC-6). -->
+  <Style Selector="TextBlock.facetCount">
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+  <Style Selector="TextBlock.facetCount.zero">
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
+  <Style Selector="CheckBox.counted">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Padding" Value="8,0,44,0" />
+  </Style>
+
+  <!-- UI-46: a button of the quick filter row: a framed pill, tinted while its filter is set (room for the x at its end). -->
+  <Style Selector="ToggleButton.quickFilter">
+    <Setter Property="CornerRadius" Value="13" />
+    <Setter Property="Padding" Value="11,3" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource ScCardBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ScCardBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="ToggleButton.quickFilter.selected">
+    <Setter Property="Padding" Value="11,3,28,3" />
+  </Style>
+  <Style Selector="ToggleButton.quickFilter.selected /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.quickFilter.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.quickFilter.selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource ScAccentSoftBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ScAccentBrush}" />
+  </Style>
+
+  <!-- UI-46: a value that filters the search when clicked: plain text until the pointer is over it. -->
+  <Style Selector="Button.valueLink">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.valueLink:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.valueLink:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.valueLink:pointerover TextBlock, Button.valueLink:focus-visible TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource ScAccentBrush}" />
+    <Setter Property="TextDecorations" Value="Underline" />
+  </Style>
+
   <!-- A tag chip that toggles (POC-5's tag filter): the chip keeps its tag colour; on, it gets an accent ring and a check. -->
   <Style Selector="ToggleButton.tagToggle">
     <Setter Property="Padding" Value="1" />

@@ -1,0 +1,16 @@
+<!-- UI-46: the "Find" box over a long filter list, and what the person should know about the narrowed list. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             x:Class="Scrinium.Desktop.Views.Search.FilterFindBox"
+             x:DataType="vm:FilterFind"
+             IsVisible="{Binding IsVisible}">
+  <StackPanel Spacing="4" Margin="0,0,0,6">
+    <TextBox Text="{Binding Text}" PlaceholderText="{Binding Placeholder}" AutomationProperties.Name="{Binding Placeholder}" />
+    <TextBlock Classes="muted small"
+               Text="{Binding Note}"
+               IsVisible="{Binding HasNote}"
+               TextWrapping="Wrap"
+               AutomationProperties.LiveSetting="Polite" />
+  </StackPanel>
+</UserControl>

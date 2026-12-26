@@ -56,7 +56,7 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
   }
 
   [Fact]
-  public async Task GetDetails_AnyBundle_BodyHoldsNoTokenValuesOrSubjects()
+  public async Task GetDetails_AnyBundle_BodyHoldsNoTokenValuesOrSubjectsAndTheCreatorOnlyAsPrincipalId()
   {
     Identity creator = Identity.FromGuid(Guid.NewGuid());
     Seeded seeded = await SeedAsync(creator, SharedAcl, []);
@@ -69,7 +69,9 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
     Assert.DoesNotContain("dept_", body, StringComparison.Ordinal);
     Assert.DoesNotContain("clerk", body, StringComparison.Ordinal);
     Assert.DoesNotContain("finance", body, StringComparison.Ordinal);
-    Assert.DoesNotContain(creator.Value.ToString(), body, StringComparison.Ordinal);
+    // The creator's principal id is there once, for the Uploaded by filter (UI-46), and nowhere else.
+    Assert.Equal(2, body.Split(creator.Value.ToString()).Length);
+    Assert.Contains("\"createdById\":\"" + creator.Value + "\"", body, StringComparison.Ordinal);
     Assert.DoesNotContain(_factory.DevUserId.Value.ToString(), body, StringComparison.Ordinal);
     Assert.DoesNotContain(TestTokens.DevUserSubject, body, StringComparison.Ordinal);
   }
@@ -82,6 +84,8 @@ public sealed class BundleInspectorEndpointTests : IClassFixture<ScriniumApiFact
     using JsonDocument body = await GetJsonAsync(DetailsPath(seeded.BundleId));
 
     Assert.Equal(PersonRelation.SomeoneElse, body.RootElement.GetProperty("createdBy").GetString());
+    Assert.Equal(_factory.OtherUserId.Value, body.RootElement.GetProperty("createdById").GetGuid());
+    Assert.Equal("other", body.RootElement.GetProperty("createdByName").GetString());
   }
 
   [Fact]

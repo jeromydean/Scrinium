@@ -12,7 +12,7 @@ namespace Scrinium.Core.Models;
 /// <param name="FileTitle">The first file's own title from its metadata, or <c>null</c>.</param>
 /// <param name="DisplayTitle">The title people see (see <see cref="BundleTitle.Display"/>).</param>
 /// <param name="CreatedAt">When the bundle was created.</param>
-/// <param name="CreatedBy">The principal who created it; never sent to another user.</param>
+/// <param name="CreatedBy">The principal who created it.</param>
 /// <param name="PageCount">How many sheets the bundle has.</param>
 /// <param name="Files">The bundle's original files, in the order of their first page.</param>
 /// <param name="Text">How many pages have text from each source.</param>

@@ -10,9 +10,9 @@ public static class SearchFilterChips
   private static readonly char[] NumberSeparators = [',', ' ', '\t', '\r', '\n'];
 
   /// <summary>
-  /// Returns one chip per set filter: "File: PDF, DOCX", "Uploaded: last 30 days",
+  /// Returns one chip per set filter: "File: Excel, DOCX", "Uploaded: last 30 days",
   /// "Uploaded: 1 Dec 2026 – 18 Dec 2026", "Created: from 1 Jan 2020", "Created: until 1 Jan 2020",
-  /// "Document: 10423, 10424", "Author: Morgan", "File name: lease", "Uploaded by: Me, Jordan Lee".
+  /// "Document: 10423, 10424", "Author: Alex Morgan", "File name: lease", "Uploaded by: Me, Jordan Lee".
   /// </summary>
   /// <param name="filters">The filter panel.</param>
   /// <exception cref="ArgumentNullException"><paramref name="filters"/> is null.</exception>
@@ -21,16 +21,16 @@ public static class SearchFilterChips
     ArgumentNullException.ThrowIfNull(filters);
 
     List<SearchFilterChip> chips = [];
-    List<string> types = filters.FileTypes.Where(t => t.IsSelected).Select(t => t.Label).ToList();
+    // A group with every type ticked goes by its own name (UI-46).
+    List<string> types = filters.FileTypeGroups
+      .SelectMany(g => g.IsChecked == true ? [g.Label] : g.Types.Where(t => t.IsSelected).Select(t => t.Label))
+      .ToList();
     if (types.Count > 0)
     {
       chips.Add(new SearchFilterChip(SearchFilterKind.FileType, "File: " + string.Join(", ", types)));
     }
 
-    string? uploaded = filters.UploadedPreset == UploadedPreset.None
-      ? DescribeRange(filters.UploadedFrom, filters.UploadedTo)
-      : DescribePreset(filters.UploadedPreset);
-    if (uploaded is not null)
+    if (DescribeUploaded(filters) is string uploaded)
     {
       chips.Add(new SearchFilterChip(SearchFilterKind.Uploaded, "Uploaded: " + uploaded));
     }
@@ -46,9 +46,10 @@ public static class SearchFilterChips
       chips.Add(new SearchFilterChip(SearchFilterKind.DocumentNumber, "Document: " + numbers));
     }
 
-    if (!string.IsNullOrWhiteSpace(filters.Author))
+    List<string> authors = filters.SelectedAuthors.Select(o => o.Name).ToList();
+    if (authors.Count > 0)
     {
-      chips.Add(new SearchFilterChip(SearchFilterKind.Author, "Author: " + filters.Author.Trim()));
+      chips.Add(new SearchFilterChip(SearchFilterKind.Author, "Author: " + string.Join(", ", authors)));
     }
 
     if (!string.IsNullOrWhiteSpace(filters.FileName))
@@ -80,6 +81,16 @@ public static class SearchFilterChips
     }
 
     return chips;
+  }
+
+  /// <summary>Returns the upload filter in words, a preset or a range; <c>null</c> when it isn't set.</summary>
+  /// <exception cref="ArgumentNullException"><paramref name="filters"/> is null.</exception>
+  public static string? DescribeUploaded(SearchFiltersViewModel filters)
+  {
+    ArgumentNullException.ThrowIfNull(filters);
+    return filters.UploadedPreset == UploadedPreset.None
+      ? DescribeRange(filters.UploadedFrom, filters.UploadedTo)
+      : DescribePreset(filters.UploadedPreset);
   }
 
   /// <summary>Returns "today", "last 7 days", "last 30 days" or "this year"; <c>null</c> for none.</summary>

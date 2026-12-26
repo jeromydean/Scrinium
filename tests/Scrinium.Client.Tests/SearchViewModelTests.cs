@@ -597,11 +597,11 @@ public class SearchViewModelTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerAnySearch(apiClient, Page(total: 1, offset: 0, count: 1));
     SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service()) { Query = "   " };
-    viewModel.Filters.Author = "doe";
+    viewModel.Filters.FileName = "doe";
 
     await viewModel.SearchCommand.ExecuteAsync(null);
 
-    apiClient.Verify(c => c.SearchAsync(string.Empty, It.Is<SearchFilters>(f => f.Author == "doe"), It.IsAny<SearchSort>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
+    apiClient.Verify(c => c.SearchAsync(string.Empty, It.Is<SearchFilters>(f => f.FileName == "doe"), It.IsAny<SearchSort>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
     Assert.Single(viewModel.Results);
   }
 
@@ -643,7 +643,7 @@ public class SearchViewModelTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerAnySearch(apiClient, Page(total: 1, offset: 0, count: 1));
     SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service()) { Query = "tax" };
-    viewModel.Filters.Author = "doe";
+    viewModel.Filters.FileName = "doe";
     await viewModel.SearchCommand.ExecuteAsync(null);
 
     await viewModel.ClearFiltersCommand.ExecuteAsync(null);
@@ -657,7 +657,7 @@ public class SearchViewModelTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service());
-    viewModel.Filters.Author = "doe";
+    viewModel.Filters.FileName = "doe";
 
     await viewModel.ClearFiltersCommand.ExecuteAsync(null);
 
@@ -823,11 +823,11 @@ public class SearchViewModelTests
     AnswerAnySearch(apiClient, Page(total: 1, offset: 0, count: 1));
     SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service());
     await viewModel.SearchCommand.ExecuteAsync(null);
-    viewModel.Filters.Author = "doe";
+    viewModel.Filters.FileName = "doe";
 
     await viewModel.ApplyTextFiltersCommand.ExecuteAsync(null);
 
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.Author == "doe"), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.FileName == "doe"), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
   }
 
   [Fact]
@@ -836,7 +836,7 @@ public class SearchViewModelTests
     Mock<IScriniumApiClient> apiClient = new();
     AnswerAnySearch(apiClient, Page(total: 1, offset: 0, count: 1));
     SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service());
-    viewModel.Filters.Author = "doe";
+    viewModel.Filters.FileName = "doe";
     await viewModel.SearchCommand.ExecuteAsync(null);
 
     await viewModel.ApplyTextFiltersCommand.ExecuteAsync(null);
@@ -850,10 +850,10 @@ public class SearchViewModelTests
     SearchViewModel viewModel = new(new Mock<IScriniumApiClient>().Object, Time, new MetadataLists(new Mock<IScriniumApiClient>().Object, Time), TestPreferences.Service());
 
     viewModel.Filters.FileTypes[0].IsSelected = true;
-    viewModel.Filters.Author = "doe";
+    viewModel.Filters.FileName = "doe";
 
     Assert.True(viewModel.HasFilterChips);
-    Assert.Equal(["File: PDF", "Author: doe"], viewModel.FilterChips.Select(c => c.Text));
+    Assert.Equal(["File: PDF", "File name: doe"], viewModel.FilterChips.Select(c => c.Text));
   }
 
   [Fact]
@@ -864,15 +864,15 @@ public class SearchViewModelTests
     AnswerAnySearch(apiClient, Page(total: 1, offset: 0, count: 1));
     SearchViewModel viewModel = new(apiClient.Object, time, new MetadataLists(apiClient.Object, time), TestPreferences.Service());
     viewModel.Filters.FileTypes[0].IsSelected = true;
-    viewModel.Filters.Author = "doe";
+    viewModel.Filters.FileName = "doe";
     await viewModel.SearchCommand.ExecuteAsync(null);
 
     await viewModel.RemoveFilterChipCommand.ExecuteAsync(viewModel.FilterChips[0]);
     time.Advance(SearchViewModel.FilterDebounce);
     await viewModel.PendingFilterApply;
 
-    Assert.Equal(["Author: doe"], viewModel.FilterChips.Select(c => c.Text));
-    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.ContentTypes.Count == 0 && f.Author == "doe"), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    Assert.Equal(["File name: doe"], viewModel.FilterChips.Select(c => c.Text));
+    apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.ContentTypes.Count == 0 && f.FileName == "doe"), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
     apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
   }
 

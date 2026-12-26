@@ -41,7 +41,8 @@ public sealed class SearchViewModelMetadataTests
     await viewModel.FilterByTagCommand.ExecuteAsync(chip);
 
     api.Verify(c => c.SearchAsync("x", It.Is<SearchFilters>(f => f.TagIds.SequenceEqual(new[] { Finance.Id })), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
-    Assert.Equal(["Tag: Finance"], viewModel.FilterChips.Select(c => c.Text));
+    Assert.Equal("Tags: Finance", viewModel.QuickFilters.Tags.Text);
+    Assert.Empty(viewModel.FilterChips);
     Assert.Null(viewModel.SelectedResult);
   }
 

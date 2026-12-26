@@ -656,7 +656,7 @@ public sealed partial class MainWindowTests
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
       Click(window, FileTypeCheckBox(window, "TIFF"));
-      Click(window, Find<TextBox>(window, "FilterAuthorBox"));
+      Click(window, Find<TextBox>(window, "FilterFileNameBox"));
       window.KeyTextInput("doe");
       Find<CalendarDatePicker>(window, "FilterCreatedFrom").SelectedDate = new DateTime(2020, 1, 1);
       Dispatcher.UIThread.RunJobs();
@@ -664,7 +664,7 @@ public sealed partial class MainWindowTests
       Click(window, Find<Button>(window, "ClearFiltersButton"));
       await WaitForAsync(() => !viewModel.Search.IsSearching);
 
-      Assert.True(string.IsNullOrEmpty(Find<TextBox>(window, "FilterAuthorBox").Text));
+      Assert.True(string.IsNullOrEmpty(Find<TextBox>(window, "FilterFileNameBox").Text));
       Assert.False(FileTypeCheckBox(window, "TIFF").IsChecked);
       Assert.Null(Find<CalendarDatePicker>(window, "FilterCreatedFrom").SelectedDate);
       Assert.Equal("Filters", Find<ToggleButton>(window, "FiltersButton").Content);
@@ -1699,6 +1699,12 @@ public sealed partial class MainWindowTests
 
   private static CheckBox FileTypeCheckBox(Window window, string label)
   {
+    // The exact types are inside their group (UI-46).
+    foreach (FileTypeGroupOption group in ((MainWindowViewModel?)window.DataContext)?.Search.Filters.FileTypeGroups ?? [])
+    {
+      group.IsExpanded |= group.CanExpand && group.Types.Any(t => t.Label == label);
+    }
+
     Dispatcher.UIThread.RunJobs();
     return Find<ItemsControl>(window, "FilterFileTypes").GetVisualDescendants().OfType<CheckBox>().Single(c => Equals(c.Content, label));
   }

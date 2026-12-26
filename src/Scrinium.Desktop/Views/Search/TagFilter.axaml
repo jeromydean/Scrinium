@@ -1,0 +1,55 @@
+<!-- UI-46: the tag chips ("any of these tags") with their counts. Used by the filter overlay (FilterPanel) and by the
+     quick filter row's list (QuickFilterButton), over the same view model. Its data context is the main window's view model. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrinium.Client.ViewModels"
+             xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             xmlns:views="using:Scrinium.Desktop.Views"
+             xmlns:search="using:Scrinium.Desktop.Views.Search"
+             x:Class="Scrinium.Desktop.Views.Search.TagFilter"
+             x:DataType="vm:MainWindowViewModel">
+  <StackPanel>
+    <search:FilterFindBox x:Name="FilterTagFind" DataContext="{Binding Search.Filters.TagFind}" />
+    <ItemsControl x:Name="FilterTags" ItemsSource="{Binding Search.Filters.TagOptions}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel ItemSpacing="6" LineSpacing="6" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:MetadataFilterOption">
+          <ToggleButton Classes="tagToggle"
+                        IsChecked="{Binding IsSelected}"
+                        ToolTip.Tip="{Binding TipText}"
+                        AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} tag filter'}">
+            <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <mi:MaterialIcon Kind="Check" Width="11" Height="11" IsVisible="{Binding IsSelected}" />
+                <mi:MaterialIcon x:Name="FilterTagShield" Kind="ShieldLockOutline" Width="11" Height="11" IsVisible="{Binding IsAccess}" AutomationProperties.Name="Access tag" />
+                <TextBlock Text="{Binding Label}" />
+                <TextBlock x:Name="FilterTagCount" Text="{Binding CountText}" Opacity="0.7" Classes.zero="{Binding IsZeroCount}" IsVisible="{Binding HasCount}" />
+              </StackPanel>
+            </views:TagChipBorder>
+          </ToggleButton>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <Button x:Name="TagsShowAllButton"
+            Classes="link"
+            Margin="0,6,0,0"
+            Content="{Binding Search.Filters.TagsMoreText}"
+            Command="{Binding Search.Filters.ToggleShowAllTagsCommand}"
+            IsVisible="{Binding Search.Filters.IsTagsMoreVisible}"
+            AutomationProperties.Name="{Binding Search.Filters.TagsMoreText, StringFormat='{}{0} tags'}" />
+    <TextBlock x:Name="FilterNoFoundTags"
+               Classes="muted small"
+               TextWrapping="Wrap"
+               Text="{x:Static vm:SearchFiltersViewModel.NoFoundTagsText}"
+               IsVisible="{Binding Search.Filters.HasNoFoundTags}" />
+    <TextBlock x:Name="FilterNoTags"
+               Classes="muted small"
+               TextWrapping="Wrap"
+               Text="{x:Static vm:SearchFiltersViewModel.NoTagsText}"
+               IsVisible="{Binding !Search.Filters.HasTags}" />
+  </StackPanel>
+</UserControl>

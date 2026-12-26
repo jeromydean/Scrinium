@@ -54,6 +54,7 @@ public static class RawSheets
           [OpenSearchFields.UploadedByField] = bundle.Uploader,
           [OpenSearchFields.UploadedAtField] = OpenSearchSheetDocument.FormatDate(bundle.UploadedAt),
           [OpenSearchFields.PageTextField] = "page " + (texts.Count + 1),
+          [OpenSearchFields.FileMetaField] = bundle.FileMeta,
         };
         texts.Add("page " + (texts.Count + 1));
         firstSheet ??= sheetId.ToString("D");
@@ -73,6 +74,7 @@ public static class RawSheets
       [OpenSearchFields.UploadedByField] = uploads.Select(u => u.Uploader).Distinct().ToArray(),
       [OpenSearchFields.UploadedAtField] = uploads.Select(u => OpenSearchSheetDocument.FormatDate(u.UploadedAt)).Distinct().ToArray(),
       [OpenSearchFields.PageCountField] = texts.Count,
+      [OpenSearchFields.FileMetaField] = uploads.SelectMany(u => u.FileMeta).Distinct().ToArray(),
       [OpenSearchFields.BundleTextField] = texts,
     };
     AddProperties(entry, uploads[0]);

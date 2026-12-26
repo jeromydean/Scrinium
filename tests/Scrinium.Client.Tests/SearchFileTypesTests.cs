@@ -1,4 +1,5 @@
 using Scrinium.Client.Api;
+using Scrinium.Core.Ingestion;
 
 namespace Scrinium.Client.Tests;
 
@@ -27,5 +28,15 @@ public class SearchFileTypesTests
     ];
 
     Assert.Equal(expected, SearchFileTypes.All);
+  }
+
+  [Fact]
+  public void Groups_Always_AreTheOnesTheApiCounts()
+  {
+    Assert.Equal(ContentTypes.Groups.Select(g => g.Key), SearchFileTypes.Groups.Select(g => g.Key));
+    foreach ((FileTypeGroup api, SearchFileTypeGroup client) in ContentTypes.Groups.Zip(SearchFileTypes.Groups))
+    {
+      Assert.Equal(api.ContentTypes.Order(StringComparer.Ordinal), client.Types.Select(t => t.ContentType).Order(StringComparer.Ordinal));
+    }
   }
 }

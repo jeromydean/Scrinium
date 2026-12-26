@@ -83,7 +83,11 @@
             <mi:MaterialIcon Kind="Close" />
           </Button>
         </Grid>
-        <TextBlock x:Name="PreviewFactsText" Classes="small muted" Text="{Binding Search.Preview.Facts}" />
+        <views:DetailPartsPanel x:Name="PreviewFactsText"
+                                Classes="small muted"
+                                Parts="{Binding Search.Preview.FactParts}"
+                                LinkCommand="{Binding Search.FilterByCommand}"
+                                Wraps="True" />
         <ItemsControl x:Name="PreviewTags"
                       ItemsSource="{Binding Search.Preview.Item.Tags, FallbackValue={x:Null}}"
                       IsVisible="{Binding Search.Preview.Item.HasTags, FallbackValue=False}">

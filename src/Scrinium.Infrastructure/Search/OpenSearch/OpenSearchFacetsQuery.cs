@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 
 namespace Scrinium.Infrastructure.Search.OpenSearch;
@@ -10,7 +11,7 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// the search's own words and access filter only. Each facet is a <c>filter</c> aggregation holding every request filter except the
 /// facet's own, with its buckets under it, so picking an option keeps the other options' counts in that facet.
 /// There is one entry per bundle, so a bucket's <c>doc_count</c> is its number of bundles; a bundle counts once under each value any
-/// of its files or uploads has. Tags and uploaders list the top values, plus the selected values (and the caller) beyond them.
+/// of its files or uploads has. Tags, uploaders and authors list the top values, plus the selected values (and the caller) beyond them.
 /// </summary>
 public static class OpenSearchFacetsQuery
 {
@@ -25,6 +26,12 @@ public static class OpenSearchFacetsQuery
 
   /// <summary>The aggregation of the file type facet.</summary>
   public const string FileTypesAggregation = "file_types";
+
+  /// <summary>The aggregation of the file type groups (UI-46).</summary>
+  public const string FileTypeGroupsAggregation = "file_type_groups";
+
+  /// <summary>The aggregation of the author facet (UI-46).</summary>
+  public const string AuthorsAggregation = "authors";
 
   /// <summary>The aggregation of the tag facet.</summary>
   public const string TagsAggregation = "tags";
@@ -45,6 +52,13 @@ public static class OpenSearchFacetsQuery
   private const string Histogram = "histogram";
   private const string DayFormat = "yyyy-MM-dd";
 
+  // The authors are the "author=<name>" pairs of file_meta, so they need no field of their own.
+  private static readonly string AuthorPrefix = MetadataPairs.Encode(FileMetadataKeys.Author, string.Empty);
+
+  /// <summary>The <c>file_meta</c> values of the given author names; blank names are left out.</summary>
+  internal static IEnumerable<string> AuthorPairs(IEnumerable<string> names) =>
+    names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => MetadataPairs.Encode(FileMetadataKeys.Author, n));
+
   /// <summary>
   /// Builds the <c>_search</c> body, or <c>null</c> when <paramref name="tokens"/> has no usable token (the
   /// counts must then be empty).
@@ -59,6 +73,7 @@ public static class OpenSearchFacetsQuery
     ArgumentNullException.ThrowIfNull(request.Histogram);
     ArgumentOutOfRangeException.ThrowIfLessThan(request.TagLimit, 1);
     ArgumentOutOfRangeException.ThrowIfLessThan(request.UploaderLimit, 1);
+    ArgumentOutOfRangeException.ThrowIfLessThan(request.AuthorLimit, 1);
 
     JsonObject? accessFilter = OpenSearchSearchService.BuildTermsFilter(OpenSearchFields.AccessTokensField, tokens);
     if (accessFilter is null)
@@ -79,6 +94,12 @@ public static class OpenSearchFacetsQuery
       {
         [Values] = Terms(OpenSearchFields.ContentTypeField, FileTypeSize),
       }),
+      [FileTypeGroupsAggregation] = Facet(clauses, SearchFilterKey.FileType, null, new JsonObject { [Values] = FileTypeGroups() }),
+      [AuthorsAggregation] = Facet(clauses, SearchFilterKey.Author, null, TopAndSelected(
+        OpenSearchFields.FileMetaField,
+        request.AuthorLimit,
+        AuthorPairs(filters.AuthorNames),
+        AuthorPrefix + ".*")),
       [TagsAggregation] = Facet(clauses, SearchFilterKey.Tags, null, TopAndSelected(
         OpenSearchFields.TagsField,
         request.TagLimit,
@@ -147,6 +168,8 @@ public static class OpenSearchFacetsQuery
         routedToMe,
         new UploadHistogram(interval, ReadHistogram(Child(aggregations, UploadedAggregation, Histogram))))
       {
+        FileTypeGroups = ReadNamedFilters(Child(aggregations, FileTypeGroupsAggregation, Values)),
+        Authors = ReadTopAndSelected(Child(aggregations, AuthorsAggregation)).Select(c => c with { Value = c.Value?[AuthorPrefix.Length..] }).ToList(),
         TookMs = root.TryGetProperty("took", out JsonElement took) && took.ValueKind == JsonValueKind.Number ? took.GetInt64() : 0,
       };
     }
@@ -181,16 +204,34 @@ public static class OpenSearchFacetsQuery
     return facet;
   }
 
+  // One named filter per group: each counts a bundle once, however many of the group's types it has.
+  private static JsonObject FileTypeGroups()
+  {
+    JsonObject groups = new();
+    foreach (FileTypeGroup group in ContentTypes.Groups)
+    {
+      groups[group.Key] = OpenSearchSearchService.BuildTermsFilter(OpenSearchFields.ContentTypeField, group.ContentTypes);
+    }
+
+    return new JsonObject { ["filters"] = new JsonObject { ["filters"] = groups } };
+  }
+
   private static JsonObject Terms(string field, int size) =>
     new() { ["terms"] = new JsonObject { ["field"] = field, ["size"] = size } };
 
   // The most used values (OpenSearch's default order: count, then value), and the given values beyond them in a second terms
-  // with "include".
-  private static JsonObject TopAndSelected(string field, int limit, IEnumerable<string> selected)
+  // with "include". A pattern limits the most used values to those it matches.
+  private static JsonObject TopAndSelected(string field, int limit, IEnumerable<string> selected, string? pattern = null)
   {
+    JsonObject top = new() { ["field"] = field, ["size"] = limit };
+    if (pattern is not null)
+    {
+      top["include"] = pattern;
+    }
+
     JsonObject buckets = new()
     {
-      [Top] = Terms(field, limit),
+      [Top] = new JsonObject { ["terms"] = top },
     };
 
     List<string> values = selected.Where(v => !string.IsNullOrWhiteSpace(v)).Distinct(StringComparer.Ordinal).ToList();
@@ -275,6 +316,12 @@ public static class OpenSearchFacetsQuery
 
     return counts;
   }
+
+  // "buckets": { "word": { "doc_count": 3 } }
+  private static List<FacetCount> ReadNamedFilters(JsonElement? filters) =>
+    filters is JsonElement element && Child(element, "buckets") is JsonElement buckets && buckets.ValueKind == JsonValueKind.Object
+      ? buckets.EnumerateObject().Select(b => new FacetCount(b.Name, ReadBundles(b.Value))).ToList()
+      : [];
 
   // "buckets": [ { "key": "x", "doc_count": 3 } ]
   private static List<FacetCount> ReadBuckets(JsonElement? terms)

@@ -112,7 +112,7 @@
       <search:PreviewPane x:Name="PreviewArea" DockPanel.Dock="Right" />
 
       <DockPanel x:Name="ResultsCard" Container.Name="ResultsCard" Container.Sizing="Width">
-        <!-- Results header: count and sort, errors, filter chips. -->
+        <!-- Results header: count and sort, errors, the quick filters, filter chips. -->
         <Border x:Name="ResultsHeader"
                 DockPanel.Dock="Top"
                 Background="{DynamicResource ScCardBackgroundBrush}"
@@ -226,6 +226,8 @@
                          IsVisible="{Binding Search.HasSearchError}"
                          TextWrapping="Wrap" />
             </StackPanel>
+            <search:QuickFilterRow x:Name="QuickFilterRow" />
+            <!-- The filters no button of the row shows (UI-46). -->
             <WrapPanel x:Name="FilterChipsRow" ItemSpacing="6" LineSpacing="6" IsVisible="{Binding Search.HasFilterChips}">
               <ItemsControl x:Name="FilterChips" ItemsSource="{Binding Search.FilterChips}">
                 <ItemsControl.ItemsPanel>
@@ -251,10 +253,6 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <Button x:Name="ChipsClearFiltersButton"
-                      Classes="link"
-                      Content="Clear filters"
-                      Command="{Binding Search.ClearFiltersCommand}" />
             </WrapPanel>
           </StackPanel>
         </Border>
@@ -632,7 +630,10 @@
                                    Margin="10,0,0,0"
                                    Text="{Binding DocumentNumberText}" />
                       </Grid>
-                      <TextBlock x:Name="ResultDetail" Classes="small muted" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                      <views:DetailPartsPanel x:Name="ResultDetail"
+                                              Classes="small muted"
+                                              Parts="{Binding DetailParts}"
+                                              LinkCommand="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByCommand}" />
                       <StackPanel x:Name="ResultMatchingPages" Orientation="Horizontal" IsVisible="{Binding HasMatchingPages}">
                         <TextBlock Classes="small muted" Text="{Binding MatchingPagesPrefix}" VerticalAlignment="Center" />
                         <ItemsControl x:Name="MatchingPageLinks" ItemsSource="{Binding MatchingPageLinks}">
@@ -815,9 +816,27 @@
                           </ItemsControl.ItemTemplate>
                         </ItemsControl>
                       </Grid>
-                      <TextBlock x:Name="TableDocumentTypeCell" Grid.Column="4" Width="140" Classes="cell small colDocType" Text="{Binding DocumentTypeName}" />
+                      <Panel Grid.Column="4" Width="140" Classes="colDocType">
+                        <Button Classes="valueLink"
+                                Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByCommand}"
+                                CommandParameter="{Binding TypeLink}"
+                                IsVisible="{Binding TypeLink, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                ToolTip.Tip="{Binding TypeLink.ToolTip, FallbackValue={x:Null}}"
+                                AutomationProperties.Name="{Binding TypeLink.ToolTip, FallbackValue={x:Null}}">
+                          <TextBlock x:Name="TableDocumentTypeCell" Classes="cell small" Text="{Binding DocumentTypeName}" />
+                        </Button>
+                      </Panel>
                       <TextBlock x:Name="TablePagesCell" Grid.Column="5" Width="64" Classes="cell small" TextAlignment="Right" Text="{Binding PageCountText}" />
-                      <TextBlock x:Name="TableAuthorCell" Grid.Column="6" Width="150" Classes="cell small colAuthor" Text="{Binding Author}" />
+                      <Panel Grid.Column="6" Width="150" Classes="colAuthor">
+                        <Button Classes="valueLink"
+                                Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByCommand}"
+                                CommandParameter="{Binding AuthorLink}"
+                                IsVisible="{Binding AuthorLink, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                ToolTip.Tip="{Binding AuthorLink.ToolTip, FallbackValue={x:Null}}"
+                                AutomationProperties.Name="{Binding AuthorLink.ToolTip, FallbackValue={x:Null}}">
+                          <TextBlock x:Name="TableAuthorCell" Classes="cell small" Text="{Binding Author}" />
+                        </Button>
+                      </Panel>
                       <TextBlock x:Name="TableUploadedCell" Grid.Column="7" Width="104" Classes="cell small muted" Text="{Binding UploadedText}" />
                     </Grid>
                   </DataTemplate>

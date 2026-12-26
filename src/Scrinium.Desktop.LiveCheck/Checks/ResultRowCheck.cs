@@ -73,7 +73,9 @@ public sealed class ResultRowCheck : ILiveCheck
     await FiltersAppliedAsync(session, ct);
     LiveSession.Expect(search.Results.Count == 1, "PDF and 'uploaded from yesterday' keep the row.");
     LiveSession.Expect(session.Find<ToggleButton>("FiltersButton").Content as string == "Filters (2)", "The button reads 'Filters (2)'.");
-    LiveSession.Expect(search.FilterChips.Count == 2, $"The results header shows two filter chips (got {search.FilterChips.Count}).");
+    // UI-46: the date shows on its quick filter button, so only the file type needs a chip.
+    LiveSession.Expect(search.FilterChips.Count == 1, $"The results header shows one filter chip (got {search.FilterChips.Count}).");
+    LiveSession.Expect(search.QuickFilters.Date.HasSelection, "The Date button shows the upload range.");
     session.SaveScreenshot("result-row-filters");
 
     session.Find<CalendarDatePicker>("FilterUploadedFrom").SelectedDate = null;
@@ -104,8 +106,6 @@ public sealed class ResultRowCheck : ILiveCheck
 
   private static CheckBox FileTypeCheckBox(LiveSession session, string label)
   {
-    // The short list may leave the type out (UI-41).
-    session.ViewModel.Search.Filters.ShowAllFileTypes = true;
     Dispatcher.UIThread.RunJobs();
     return session.Find<ItemsControl>("FilterFileTypes").GetVisualDescendants().OfType<CheckBox>().FirstOrDefault(c => Equals(c.Content, label))
       ?? throw new LiveCheckFailedException($"The filter panel has no '{label}' check box.");

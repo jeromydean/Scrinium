@@ -1,5 +1,6 @@
 using System.Globalization;
 using Scrinium.Client.Api;
+using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Client.Inspecting;
 
@@ -27,6 +28,9 @@ public static class InspectorFormat
 
   /// <summary>The date format of the inspector, e.g. "12 Jun 2024, 09:14".</summary>
   public const string DateFormat = "d MMM yyyy, HH:mm";
+
+  // The stored key of a file's author, as the index has it.
+  private const string AuthorKey = "author";
 
   // The barcode types by their API names (ING-8).
   private static readonly Dictionary<string, string> BarcodeTypeNames = new(StringComparer.Ordinal)
@@ -56,7 +60,7 @@ public static class InspectorFormat
   private static readonly (string Key, string Name)[] KnownKeys =
   [
     ("title", "Title"),
-    ("author", "Author"),
+    (AuthorKey, "Author"),
     ("subject", "Subject"),
     ("keyword", "Keywords"),
     ("created", "Created"),
@@ -115,8 +119,31 @@ public static class InspectorFormat
   /// first, as stored), repeated keys joined with ", ", dates of the well-known date keys in local time.
   /// </summary>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
-  public static IReadOnlyList<InspectorRow> MetadataRows(IEnumerable<MetadataPair> pairs, TimeZoneInfo zone) =>
-    FileMetadataRows(string.Empty, pairs, zone).Select(r => new InspectorRow(r.Name, r.Value)).ToList();
+  /// <remarks>Each author filters the search when clicked (UI-46).</remarks>
+  public static IReadOnlyList<InspectorRow> MetadataRows(IEnumerable<MetadataPair> pairs, TimeZoneInfo zone)
+  {
+    ArgumentNullException.ThrowIfNull(pairs);
+    List<MetadataPair> all = pairs.ToList();
+    return FileMetadataRows(string.Empty, all, zone)
+      .Select(r => r.Key == AuthorKey ? InspectorRow.Of(r.Name, AuthorParts(all)) : new InspectorRow(r.Name, r.Value))
+      .ToList();
+  }
+
+  private static List<DetailPart> AuthorParts(IEnumerable<MetadataPair> pairs)
+  {
+    List<DetailPart> parts = [];
+    foreach (string author in pairs.Where(p => p.Key == AuthorKey).Select(p => p.Value))
+    {
+      if (parts.Count > 0)
+      {
+        parts.Add(new DetailPart(", "));
+      }
+
+      parts.Add(new DetailPart(author, FilterLink.ForAuthor(author)));
+    }
+
+    return parts;
+  }
 
   /// <summary>Returns a file's rows of the file metadata window (UI-42): as <see cref="MetadataRows"/>, with the file and the stored key.</summary>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -183,12 +210,19 @@ public static class InspectorFormat
     return file.FileName + " · " + Size(file.SizeBytes);
   }
 
-  /// <summary>Returns the Uploaded line: "19 Dec 2026, 09:00 by you" or "… by someone else".</summary>
+  /// <summary>
+  /// Returns the Uploaded line in pieces: "19 Dec 2026, 09:00 by you" or "… by Dana Smith", where the uploader filters the
+  /// search when clicked (UI-46); "… by someone else" when the name isn't known.
+  /// </summary>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
-  public static string Uploaded(BundleDetails details, TimeZoneInfo zone)
+  public static IReadOnlyList<DetailPart> Uploaded(BundleDetails details, TimeZoneInfo zone)
   {
     ArgumentNullException.ThrowIfNull(details);
-    return Date(details.CreatedAt, zone) + (details.IsCreatedByYou ? " by you" : " by someone else");
+    string? name = details.IsCreatedByYou ? "you" : string.IsNullOrWhiteSpace(details.CreatedByName) ? null : details.CreatedByName;
+    string by = Date(details.CreatedAt, zone) + " by ";
+    return name is not null && details.CreatedById is Guid id
+      ? [new DetailPart(by), new DetailPart(name, new FilterLink(SearchFilterKind.UploadedBy, name, id.ToString(), details.IsCreatedByYou))]
+      : [new DetailPart(by + (name ?? "someone else"))];
   }
 
   /// <summary>Returns the Text source line: "Text layer: 10 pages · OCR: 2 pages · Not extracted yet: 1 page", or "No text yet".</summary>

@@ -103,6 +103,16 @@ public static class ContentTypes
   /// </summary>
   public static IReadOnlyList<string> ConvertibleTypes { get; } = [.. ConversionExtensions.Keys];
 
+  /// <summary>The file type groups of the search filters (UI-46), in the order shown. Every accepted format is in exactly one.</summary>
+  public static IReadOnlyList<FileTypeGroup> Groups { get; } =
+  [
+    new FileTypeGroup("pdf", [Pdf]),
+    new FileTypeGroup("word", [Doc, Docx, Rtf, Odt, PlainText]),
+    new FileTypeGroup("excel", [Xls, Xlsx, Ods]),
+    new FileTypeGroup("powerpoint", [Ppt, Pptx, Odp]),
+    new FileTypeGroup("images", [Jpeg, Png, Tiff]),
+  ];
+
   /// <summary>Every accepted format's display name, in the order shown in error messages, e.g. "PDF", "JPEG", ..., "ODP".</summary>
   public static IReadOnlyList<string> AllAcceptedDisplayNames { get; } = [.. AllAcceptedFormats.Select(f => f.DisplayName)];
 

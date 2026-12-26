@@ -3,7 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>One "Uploaded by" check box of the filter panel (POC-6, UI-11): "Me" or an uploader by name, with a count.</summary>
-public sealed partial class UploaderFilterOption : ObservableObject
+public sealed partial class UploaderFilterOption : CountedFilterOption
 {
   /// <summary>The label of the caller's own option.</summary>
   public const string MeLabel = "Me";
@@ -35,24 +35,7 @@ public sealed partial class UploaderFilterOption : ObservableObject
   public bool IsMe { get; }
 
   /// <summary>The text shown: "Me" for the caller, else the name.</summary>
-  public string Label => IsMe ? MeLabel : Name;
-
-  /// <summary>How many documents of the current results this person uploaded, or <c>null</c> while unknown.</summary>
-  [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(CountText), nameof(HasCount), nameof(IsZeroCount), nameof(AccessibleLabel))]
-  public partial long? Count { get; set; }
-
-  /// <summary>The count beside the option, or empty while unknown.</summary>
-  public string CountText => FacetCountText.Of(Count);
-
-  /// <summary><c>true</c> when a count is known.</summary>
-  public bool HasCount => Count is not null;
-
-  /// <summary><c>true</c> when the count is 0 (shown fainter; the option stays clickable).</summary>
-  public bool IsZeroCount => Count == 0;
-
-  /// <summary>The label for the accessible name, with the count when known (<see cref="FacetCountText.AccessibleLabel"/>).</summary>
-  public string AccessibleLabel => FacetCountText.AccessibleLabel(Label, Count);
+  public override string Label => IsMe ? MeLabel : Name;
 
   /// <summary><c>true</c> when the option is ticked.</summary>
   [ObservableProperty]

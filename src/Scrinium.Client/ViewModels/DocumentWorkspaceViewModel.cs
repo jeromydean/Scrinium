@@ -120,6 +120,8 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
 
   private void OnTagFilterRequested(object? sender, Metadata.TagChipItem tag) => TagFilterRequested?.Invoke(this, tag);
 
+  private void OnFilterRequested(object? sender, FilterLink link) => FilterRequested?.Invoke(this, link);
+
   private void OnTagCreated(object? sender, EventArgs e) => TagCreated?.Invoke(this, EventArgs.Empty);
 
   // The user removed an Access tag and can no longer see the document (POC-5b, choice 9): its tab closes.
@@ -173,6 +175,9 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
 
   /// <summary>Raised when a tag chip in a document's inspector was clicked: Search should open filtered by the tag (POC-5).</summary>
   public event EventHandler<Metadata.TagChipItem>? TagFilterRequested;
+
+  /// <summary>Raised when a document type, author or uploader in a document's inspector was clicked: Search should filter by it (UI-46).</summary>
+  public event EventHandler<FilterLink>? FilterRequested;
 
   /// <summary>The last active document that is still open, or <c>null</c> when none is open.</summary>
   public DocumentViewModel? LastActiveDocument =>
@@ -260,6 +265,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     document.PageFlipped += OnPageFlipped;
     document.PropertyChanged += OnDocumentPropertyChanged;
     document.Inspector.Properties.TagFilterRequested += OnTagFilterRequested;
+    document.Inspector.FilterRequested += OnFilterRequested;
     document.Inspector.Properties.TagCreated += OnTagCreated;
     document.Inspector.Properties.HandedOn += OnHandedOn;
     Documents.Add(document);
@@ -388,6 +394,7 @@ public sealed partial class DocumentWorkspaceViewModel : ObservableObject
     document.DetailsPanel.PropertyChanged -= OnDetailsPanelChanged;
     document.CloseFlyouts();
     document.Inspector.Properties.TagFilterRequested -= OnTagFilterRequested;
+    document.Inspector.FilterRequested -= OnFilterRequested;
     document.Inspector.Properties.TagCreated -= OnTagCreated;
     document.Inspector.Properties.HandedOn -= OnHandedOn;
     Documents.RemoveAt(index);

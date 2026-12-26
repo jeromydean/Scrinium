@@ -157,6 +157,14 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   [ObservableProperty]
   public partial string DocumentTypeText { get; private set; } = DocumentTypeChoice.None.Name;
 
+  /// <summary>The document's type as a filter of the search (UI-46); <c>null</c> without a type.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(HasTypeLink))]
+  public partial FilterLink? TypeLink { get; private set; }
+
+  /// <summary><c>true</c> when the document has a type to filter by.</summary>
+  public bool HasTypeLink => TypeLink is not null;
+
   /// <summary>The type picker's entries matching <see cref="TypeFilterText"/>: "No type", then the active types.</summary>
   public ObservableCollection<DocumentTypeChoice> TypeChoices { get; } = [];
 
@@ -833,6 +841,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     string? oldTitle = _base?.Title;
     bool first = _base is null;
     _base = properties;
+    TypeLink = FilterLink.ForDocumentType(properties.DocumentType?.Id, properties.DocumentType?.Name);
     DocumentTypeText = properties.DocumentType is BundleDocumentType type
       ? new DocumentTypeChoice(type.Id, type.Name, type.Archived).Label
       : DocumentTypeChoice.None.Name;

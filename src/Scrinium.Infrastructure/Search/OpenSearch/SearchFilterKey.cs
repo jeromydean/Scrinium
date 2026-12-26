@@ -5,7 +5,7 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 /// </summary>
 internal enum SearchFilterKey
 {
-  /// <summary>A filter that isn't a facet (document numbers, file name, author, created dates, file metadata); it applies to every facet.</summary>
+  /// <summary>A filter that isn't a facet (document numbers, file name, words of the author, created dates, file metadata); it applies to every facet.</summary>
   Other,
 
   /// <summary>Document type and "No type".</summary>
@@ -19,6 +19,9 @@ internal enum SearchFilterKey
 
   /// <summary>Uploader.</summary>
   UploadedBy,
+
+  /// <summary>Exact author names.</summary>
+  Author,
 
   /// <summary>The Uploaded day range (the histogram's own filter).</summary>
   Uploaded,

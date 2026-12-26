@@ -170,16 +170,18 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     return await SendSearchAsync(parameters, ct);
   }
 
-  public async Task<SearchFacets> GetSearchFacetsAsync(string query, SearchFilters filters, int tagLimit, int uploaderLimit, CancellationToken ct = default)
+  public async Task<SearchFacets> GetSearchFacetsAsync(string query, SearchFilters filters, FacetLimits limits, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(query);
     ArgumentNullException.ThrowIfNull(filters);
+    ArgumentNullException.ThrowIfNull(limits);
 
     List<KeyValuePair<string, string>> parameters =
     [
       new("q", query),
-      new("tagLimit", tagLimit.ToString(CultureInfo.InvariantCulture)),
-      new("uploaderLimit", uploaderLimit.ToString(CultureInfo.InvariantCulture)),
+      new("tagLimit", limits.Tags.ToString(CultureInfo.InvariantCulture)),
+      new("uploaderLimit", limits.Uploaders.ToString(CultureInfo.InvariantCulture)),
+      new("authorLimit", limits.Authors.ToString(CultureInfo.InvariantCulture)),
     ];
     AddFilterParameters(parameters, filters);
     AddTimeZone(parameters);
@@ -1272,7 +1274,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     parameters.AddRange(filters.DocumentNumbers.Select(n => new KeyValuePair<string, string>("documentNumber", n.ToString(CultureInfo.InvariantCulture))));
     parameters.AddRange(filters.ContentTypes.Select(t => new KeyValuePair<string, string>("contentType", t)));
     AddIfSet(parameters, "fileName", filters.FileName);
-    AddIfSet(parameters, "author", filters.Author);
+    parameters.AddRange(filters.AuthorNames.Select(a => new KeyValuePair<string, string>("authorName", a)));
     AddIfSet(parameters, "createdFrom", FormatDay(filters.CreatedFrom));
     AddIfSet(parameters, "createdTo", FormatDay(filters.CreatedTo));
     AddIfSet(parameters, "uploadedFrom", FormatDay(filters.UploadedFrom));

@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Interactivity;
 using Scrinium.Client.ViewModels;
 
@@ -16,27 +15,9 @@ public sealed partial class FilterPanel : UserControl
   {
     InitializeComponent();
     FilterDocumentNumberBox.LostFocus += OnTextFilterLostFocus;
-    FilterAuthorBox.LostFocus += OnTextFilterLostFocus;
     FilterFileNameBox.LostFocus += OnTextFilterLostFocus;
-    foreach (CalendarDatePicker picker in (CalendarDatePicker[])[FilterUploadedFrom, FilterUploadedTo, FilterCreatedFrom, FilterCreatedTo])
-    {
-      KeepEscapeInCalendar(picker);
-    }
-  }
-
-  // The picker closes its calendar on Escape but doesn't mark the key handled.
-  private static void KeepEscapeInCalendar(CalendarDatePicker picker)
-  {
-    bool wasOpen = false;
-    picker.AddHandler(KeyDownEvent, (_, e) => wasOpen = e.Key == Key.Escape && picker.IsDropDownOpen, RoutingStrategies.Tunnel);
-    picker.AddHandler(KeyDownEvent, (_, e) =>
-    {
-      if (wasOpen && e.Key == Key.Escape)
-      {
-        picker.IsDropDownOpen = false;
-        e.Handled = true;
-      }
-    }, RoutingStrategies.Bubble);
+    CalendarKeys.KeepEscape(FilterCreatedFrom);
+    CalendarKeys.KeepEscape(FilterCreatedTo);
   }
 
   private void OnTextFilterLostFocus(object? sender, RoutedEventArgs e)

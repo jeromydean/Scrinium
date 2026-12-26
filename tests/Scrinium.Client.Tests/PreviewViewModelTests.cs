@@ -127,7 +127,7 @@ public sealed class PreviewViewModelTests
   [InlineData(0, 12, "No. 10423 · PDF · Page 1 of 12")]
   public void DescribeFacts_Position_ReturnsTheLine(int index, int count, string expected)
   {
-    Assert.Equal(expected, PreviewViewModel.DescribeFacts(Item(SheetIds[0]), index, count));
+    Assert.Equal(expected, DetailPart.TextOf(PreviewViewModel.DescribeFacts(Item(SheetIds[0]), index, count)));
   }
 
   [Fact]
@@ -135,7 +135,7 @@ public sealed class PreviewViewModelTests
   {
     SearchResultItem item = new("Document ?", string.Empty, SheetIds[0], BundleId);
 
-    Assert.Equal("Page 2 of 3", PreviewViewModel.DescribeFacts(item, 1, 3));
+    Assert.Equal("Page 2 of 3", DetailPart.TextOf(PreviewViewModel.DescribeFacts(item, 1, 3)));
   }
 
   [Fact]

@@ -252,7 +252,8 @@ public class MainWindowViewModelTests
     apiClient.Verify(
       c => c.SearchAsync(It.IsAny<string>(), It.Is<SearchFilters>(f => f.TagIds.SequenceEqual(new[] { tag.Id })), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()),
       Times.Once);
-    Assert.Equal(["Tag: Finance"], viewModel.Search.FilterChips.Select(c => c.Text));
+    Assert.Equal("Tags: Finance", viewModel.Search.QuickFilters.Tags.Text);
+    Assert.Empty(viewModel.Search.FilterChips);
   }
 
   [Fact]
@@ -1492,7 +1493,7 @@ public class MainWindowViewModelTests
     Assert.Equal([type], filters.DocumentTypeIds);
     Assert.False(filters.RoutedToMe);
     Assert.True(viewModel.IsDockShown);
-    Assert.Contains(viewModel.Search.FilterChips, c => c.Text.Contains("Invoice", StringComparison.Ordinal));
+    Assert.Equal("Type: Invoice", viewModel.Search.QuickFilters.Type.Text);
   }
 
   [Fact]

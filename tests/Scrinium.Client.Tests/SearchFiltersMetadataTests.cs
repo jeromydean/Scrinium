@@ -27,6 +27,21 @@ public sealed class SearchFiltersMetadataTests
   }
 
   [Fact]
+  public void ApplyFacets_NoTagOnTheDocumentsFound_SaysSoInsteadOfABlankList()
+  {
+    SearchFiltersViewModel filters = Filters();
+    Assert.False(filters.HasNoFoundTags);
+    SearchFacets facets = new([], [], [], [], null, new FacetHistogram("day", "UTC", []), 1);
+
+    filters.ApplyFacets(facets);
+    Assert.Empty(filters.TagOptions);
+    Assert.True(filters.HasNoFoundTags);
+
+    filters.ApplyFacets(facets with { Tags = [new FacetTag(Legal.Id, 2)] });
+    Assert.False(filters.HasNoFoundTags);
+  }
+
+  [Fact]
   public void ShowArchived_On_AddsArchivedEntriesMarked_Off_HidesThemAgain()
   {
     SearchFiltersViewModel filters = Filters();

@@ -84,7 +84,7 @@ public sealed class HomeCheck : ILiveCheck
 
     SearchViewModel search = session.ViewModel.Search;
     await session.WaitForAsync(() => !session.ViewModel.IsHomeShown && session.ViewModel.PendingHomeSearch.IsCompleted && !search.IsSearching && search.Results.Count > 0, "the week's search", ct);
-    LiveSession.Expect(search.Query.Length == 0 && search.FilterChips.Count == 1, $"Only the week is filtered ({string.Join(", ", search.FilterChips.Select(c => c.Text))}).");
+    LiveSession.Expect(search.Query.Length == 0 && search.Filters.ActiveCount == 1 && search.QuickFilters.Date.HasSelection, $"Only the week is filtered ({search.QuickFilters.Date.Text}, {search.Filters.ActiveCount} filters).");
     while (!search.Results.Any(r => r.BundleId == bundleId) && search.LoadMoreCommand.CanExecute(null))
     {
       int before = search.Results.Count;

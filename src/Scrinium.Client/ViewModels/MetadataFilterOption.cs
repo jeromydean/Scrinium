@@ -5,7 +5,7 @@ using Scrinium.Client.Metadata;
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>One document type check box or tag toggle chip of the filter panel (POC-5).</summary>
-public sealed partial class MetadataFilterOption : ObservableObject
+public sealed partial class MetadataFilterOption : CountedFilterOption
 {
   /// <summary>Creates an option, not selected.</summary>
   /// <param name="id">The type's or tag's id; <c>null</c> for "No type".</param>
@@ -48,24 +48,7 @@ public sealed partial class MetadataFilterOption : ObservableObject
   public TagSwatch? Swatch { get; }
 
   /// <summary>The text shown: the name, with " (archived)" for an archived entry.</summary>
-  public string Label => IsArchived ? string.Format(CultureInfo.InvariantCulture, "{0} (archived)", Name) : Name;
-
-  /// <summary>How many documents the option would match (POC-6), or <c>null</c> while unknown.</summary>
-  [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(CountText), nameof(HasCount), nameof(IsZeroCount), nameof(AccessibleLabel))]
-  public partial long? Count { get; set; }
-
-  /// <summary>The count beside the option ("1,284"), or empty while unknown.</summary>
-  public string CountText => FacetCountText.Of(Count);
-
-  /// <summary><c>true</c> when a count is known.</summary>
-  public bool HasCount => Count is not null;
-
-  /// <summary><c>true</c> when the count is 0 (shown fainter; the option stays clickable).</summary>
-  public bool IsZeroCount => Count == 0;
-
-  /// <summary>The label for the accessible name, with the count when known (<see cref="FacetCountText.AccessibleLabel"/>).</summary>
-  public string AccessibleLabel => FacetCountText.AccessibleLabel(Label, Count);
+  public override string Label => IsArchived ? string.Format(CultureInfo.InvariantCulture, "{0} (archived)", Name) : Name;
 
   /// <summary><c>true</c> when the option is ticked.</summary>
   [ObservableProperty]

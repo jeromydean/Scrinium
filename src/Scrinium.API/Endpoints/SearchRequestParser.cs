@@ -81,6 +81,9 @@ public static class SearchRequestParser
   /// <summary>The error for an unknown <c>scope</c> value.</summary>
   public const string ScopeError = "scope must be document or page.";
 
+  /// <summary>The longest <c>authorName</c> value: the longest author the index can hold.</summary>
+  public const int MaxAuthorNameLength = FileMetadataPolicy.MaxValueLength;
+
   private const string DateFormat = "yyyy-MM-dd";
 
   /// <summary>The <c>documentType</c> value that matches documents without a type.</summary>
@@ -135,6 +138,7 @@ public static class SearchRequestParser
       ContentTypes = reader.Many("contentType", (_, value) => value),
       FileName = reader.Words("fileName"),
       Author = reader.Words("author"),
+      AuthorNames = reader.Many("authorName", (_, value) => value, MaxAuthorNameLength),
       CreatedFrom = reader.Date("createdFrom"),
       CreatedTo = reader.Date("createdTo"),
       UploadedFrom = reader.Date("uploadedFrom"),
@@ -180,19 +184,20 @@ public static class SearchRequestParser
     return true;
   }
 
-  /// <summary>How many tags and uploaders <c>GET /api/search/facets</c> counts when <c>tagLimit</c> or <c>uploaderLimit</c> isn't given.</summary>
+  /// <summary>How many tags, uploaders and authors <c>GET /api/search/facets</c> counts when the limit isn't given.</summary>
   public const int DefaultFacetLimit = 10;
 
-  /// <summary>The largest allowed <c>tagLimit</c> and <c>uploaderLimit</c>.</summary>
+  /// <summary>The largest allowed <c>tagLimit</c>, <c>uploaderLimit</c> and <c>authorLimit</c>.</summary>
   public const int MaxFacetLimit = 200;
 
   /// <summary>
-  /// Reads <c>GET /api/search/facets</c>' own parameters, <c>tagLimit</c> and <c>uploaderLimit</c> (1 to
+  /// Reads <c>GET /api/search/facets</c>' own parameters, <c>tagLimit</c>, <c>uploaderLimit</c> and <c>authorLimit</c> (1 to
   /// <see cref="MaxFacetLimit"/>, default <see cref="DefaultFacetLimit"/>); the rest is <see cref="TryParse"/>'s.
   /// </summary>
   /// <param name="query">The request's query parameters.</param>
   /// <param name="tagLimit">How many tags to count.</param>
   /// <param name="uploaderLimit">How many uploaders to count.</param>
+  /// <param name="authorLimit">How many authors to count.</param>
   /// <param name="errorMessage">A message for a 400 response, when invalid.</param>
   /// <returns><c>true</c> when the parameters are valid.</returns>
   /// <exception cref="ArgumentNullException"><paramref name="query"/> is null.</exception>
@@ -200,12 +205,14 @@ public static class SearchRequestParser
     IReadOnlyDictionary<string, StringValues> query,
     out int tagLimit,
     out int uploaderLimit,
+    out int authorLimit,
     [NotNullWhen(false)] out string? errorMessage)
   {
     ArgumentNullException.ThrowIfNull(query);
     Reader reader = new(query);
     tagLimit = reader.Int("tagLimit", DefaultFacetLimit, 1, MaxFacetLimit);
     uploaderLimit = reader.Int("uploaderLimit", DefaultFacetLimit, 1, MaxFacetLimit);
+    authorLimit = reader.Int("authorLimit", DefaultFacetLimit, 1, MaxFacetLimit);
     errorMessage = reader.Error;
     return errorMessage is null;
   }
@@ -326,7 +333,7 @@ public static class SearchRequestParser
       return null;
     }
 
-    public List<T> Many<T>(string name, Func<string, string, T> parse)
+    public List<T> Many<T>(string name, Func<string, string, T> parse, int maxLength = MaxValueLength)
     {
       List<string> values = NonBlank(name);
       if (values.Count > MaxValuesPerParameter)
@@ -335,9 +342,9 @@ public static class SearchRequestParser
         return [];
       }
 
-      if (values.Any(v => v.Length > MaxValueLength))
+      if (values.Any(v => v.Length > maxLength))
       {
-        Fail($"Each {name} value can be at most {MaxValueLength} characters long.");
+        Fail($"Each {name} value can be at most {maxLength} characters long.");
         return [];
       }
 

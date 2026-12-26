@@ -25,4 +25,17 @@ public static class SearchFileTypes
     new SearchFileType("PPTX", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
     new SearchFileType("ODP", "application/vnd.oasis.opendocument.presentation"),
   ];
+
+  /// <summary>The types in groups (UI-46), as the API's facets count them; every type is in one group.</summary>
+  public static IReadOnlyList<SearchFileTypeGroup> Groups { get; } =
+  [
+    Group("pdf", "PDF", "PDF"),
+    Group("word", "Word and text", "DOC", "DOCX", "RTF", "ODT", "TXT"),
+    Group("excel", "Excel", "XLS", "XLSX", "ODS"),
+    Group("powerpoint", "PowerPoint", "PPT", "PPTX", "ODP"),
+    Group("images", "Images", "JPEG", "PNG", "TIFF"),
+  ];
+
+  private static SearchFileTypeGroup Group(string key, string label, params string[] types) =>
+    new(key, label, types.Select(t => All.Single(f => f.Label == t)).ToList());
 }

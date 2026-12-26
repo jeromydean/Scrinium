@@ -35,7 +35,7 @@ public sealed class SearchViewModelFacetsTests
       9);
 
   private void AnswerFacets(SearchFacets facets) =>
-    _api.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(facets);
+    _api.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>())).ReturnsAsync(facets);
 
   private async Task<SearchViewModel> SearchedAsync(string query = "invoice")
   {
@@ -54,7 +54,7 @@ public sealed class SearchViewModelFacetsTests
 
     SearchViewModel viewModel = await SearchedAsync();
 
-    _api.Verify(c => c.GetSearchFacetsAsync("invoice", SearchFilters.None, 10, 10, It.IsAny<CancellationToken>()), Times.Once);
+    _api.Verify(c => c.GetSearchFacetsAsync("invoice", SearchFilters.None, new FacetLimits(10, 10, 10), It.IsAny<CancellationToken>()), Times.Once);
     Assert.True(viewModel.HasFacets);
     Assert.Equal(402, viewModel.Filters.DocumentTypeOptions.Single(o => o.Name == "Contract").Count);
     Assert.Equal(3, viewModel.Filters.DocumentTypeOptions[^1].Count);
@@ -74,7 +74,7 @@ public sealed class SearchViewModelFacetsTests
     await viewModel.PendingFilterApply;
     await viewModel.PendingFacets;
 
-    _api.Verify(c => c.GetSearchFacetsAsync("invoice", It.Is<SearchFilters>(f => f.DocumentTypeIds.SequenceEqual(new[] { Contract.Id })), 10, 10, It.IsAny<CancellationToken>()), Times.Once);
+    _api.Verify(c => c.GetSearchFacetsAsync("invoice", It.Is<SearchFilters>(f => f.DocumentTypeIds.SequenceEqual(new[] { Contract.Id })), new FacetLimits(10, 10, 10), It.IsAny<CancellationToken>()), Times.Once);
   }
 
   [Fact]
@@ -91,7 +91,7 @@ public sealed class SearchViewModelFacetsTests
     }
 
     await viewModel.PendingFacets;
-    _api.Verify(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    _api.Verify(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()), Times.Once);
     Assert.True(viewModel.HasFacets);
   }
 
@@ -99,7 +99,7 @@ public sealed class SearchViewModelFacetsTests
   public async Task SearchCommand_OlderFacetsAnswerArrivesLast_IsDropped()
   {
     TaskCompletionSource<SearchFacets> first = new();
-    _api.SetupSequence(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    _api.SetupSequence(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()))
       .Returns(first.Task)
       .ReturnsAsync(Facets(contract: 2));
     MetadataLists lists = new(_api.Object, _time);
@@ -120,7 +120,7 @@ public sealed class SearchViewModelFacetsTests
   [Fact]
   public async Task SearchCommand_FacetsFail_CountsHiddenWithTheErrorAndFiltersStillWork()
   {
-    _api.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    _api.Setup(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("The index did not answer."));
 
     SearchViewModel viewModel = await SearchedAsync();
@@ -141,7 +141,7 @@ public sealed class SearchViewModelFacetsTests
   [Fact]
   public async Task SearchCommand_AnswerAfterAFailure_ClearsTheError()
   {
-    _api.SetupSequence(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+    _api.SetupSequence(c => c.GetSearchFacetsAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()))
       .ThrowsAsync(new ScriniumApiException("down"))
       .ReturnsAsync(Facets());
     SearchViewModel viewModel = await SearchedAsync();
@@ -162,8 +162,20 @@ public sealed class SearchViewModelFacetsTests
     viewModel.Filters.ToggleShowAllTagsCommand.Execute(null);
     await viewModel.PendingFacets;
 
-    _api.Verify(c => c.GetSearchFacetsAsync("invoice", SearchFilters.None, 200, 10, It.IsAny<CancellationToken>()), Times.Once);
+    _api.Verify(c => c.GetSearchFacetsAsync("invoice", SearchFilters.None, new FacetLimits(200, 10, 10), It.IsAny<CancellationToken>()), Times.Once);
     Assert.Equal("Show less", viewModel.Filters.TagsMoreText);
+  }
+
+  [Fact]
+  public async Task ShowMoreAuthors_Switched_AsksAgainWithLimit200()
+  {
+    AnswerFacets(Facets());
+    SearchViewModel viewModel = await SearchedAsync();
+
+    viewModel.Filters.ToggleShowAllAuthorsCommand.Execute(null);
+    await viewModel.PendingFacets;
+
+    _api.Verify(c => c.GetSearchFacetsAsync("invoice", SearchFilters.None, new FacetLimits(10, 10, 200), It.IsAny<CancellationToken>()), Times.Once);
   }
 
   [Fact]
@@ -175,7 +187,7 @@ public sealed class SearchViewModelFacetsTests
     viewModel.Filters.ToggleShowAllUploadersCommand.Execute(null);
     await viewModel.PendingFacets;
 
-    _api.Verify(c => c.GetSearchFacetsAsync("invoice", SearchFilters.None, 10, 200, It.IsAny<CancellationToken>()), Times.Once);
+    _api.Verify(c => c.GetSearchFacetsAsync("invoice", SearchFilters.None, new FacetLimits(10, 200, 10), It.IsAny<CancellationToken>()), Times.Once);
   }
 
   [Fact]
@@ -190,7 +202,7 @@ public sealed class SearchViewModelFacetsTests
     Assert.Equal(UploadedPreset.None, viewModel.Filters.UploadedPreset);
     Assert.Equal((new DateTime(2026, 12, 14), new DateTime(2026, 12, 20)), (viewModel.Filters.UploadedFrom, viewModel.Filters.UploadedTo));
     Assert.True(viewModel.Filters.IsUploadedRangeOpen);
-    Assert.Contains(viewModel.FilterChips, c => c.Text == "Uploaded: 14 Dec 2026 – 20 Dec 2026");
+    Assert.Equal("Date: 14 Dec 2026 – 20 Dec 2026", viewModel.QuickFilters.Date.Text);
     _api.Verify(c => c.SearchAsync("invoice", It.Is<SearchFilters>(f => f.UploadedFrom == new DateOnly(2026, 12, 14) && f.UploadedTo == new DateOnly(2026, 12, 20)), It.IsAny<SearchSort>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
   }
 
@@ -205,7 +217,7 @@ public sealed class SearchViewModelFacetsTests
     await viewModel.PendingFilterApply;
 
     _api.Verify(c => c.SearchAsync("invoice", It.Is<SearchFilters>(f => f.UploadedBy.Count == 1 && f.UploadedBy[0] == "p-me"), It.IsAny<SearchSort>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
-    Assert.Contains(viewModel.FilterChips, c => c.Text == "Uploaded by: Me");
+    Assert.Equal("Uploaded by: Me", viewModel.QuickFilters.UploadedBy.Text);
   }
 
   [Fact]

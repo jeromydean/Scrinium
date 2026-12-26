@@ -376,9 +376,9 @@ public sealed partial class MainWindowTests
       Assert.True(Find<ListBox>(window, "ResultsList").IsKeyboardFocusWithin);
 
       viewModel.Search.Filters.AddTagFilter(FinanceTag.Id, FinanceTag.Name, FinanceTag.Color);
-      Assert.True(viewModel.Search.HasFilterChips);
+      Assert.Equal(1, viewModel.Search.Filters.ActiveCount);
       PressKey(window, Key.X, PhysicalKey.X, CtrlShift);
-      Assert.False(viewModel.Search.HasFilterChips);
+      Assert.Equal(0, viewModel.Search.Filters.ActiveCount);
     }
     finally
     {

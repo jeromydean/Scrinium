@@ -12,4 +12,7 @@ public sealed record RawBundle(string Token, string? DocumentType, IReadOnlyList
 {
   /// <summary>The bundle's id. Two with the same id are two uploads into one bundle.</summary>
   public Guid Id { get; init; } = Guid.CreateVersion7();
+
+  /// <summary>Its file's metadata pairs as the index holds them, e.g. <c>author=Alex Morgan</c>.</summary>
+  public IReadOnlyList<string> FileMeta { get; init; } = [];
 }
