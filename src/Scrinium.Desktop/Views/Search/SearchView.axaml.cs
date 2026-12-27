@@ -54,6 +54,7 @@ public sealed partial class SearchView : UserControl
     UpdatePickerTargets();
 
     ResultsCard.SizeChanged += (_, e) => ResultsWidthClasses.Apply(ResultsCard, e.NewSize.Width);
+    ResultsTableHeaderRow.SizeChanged += (_, _) => UpdateTableWidth();
     PreviewArea.PreviewPageView.PagePressed += (_, _) => ViewModel?.DismissFlyouts();
   }
 
@@ -134,12 +135,22 @@ public sealed partial class SearchView : UserControl
     }
 
     _search = ViewModel?.Search;
+    UpdateTableWidth();
     if (_search is not null)
     {
       _search.PropertyChanged += OnSearchPropertyChanged;
     }
 
     UpdateNarrow();
+  }
+
+  // UI-47: how much the table's columns share, the header without its space over the check boxes.
+  private void UpdateTableWidth()
+  {
+    if (ResultsTableHeaderRow.Bounds.Width > 0)
+    {
+      ViewModel?.Search.TableColumns.SetAvailableWidth(ResultsTableHeaderRow.Bounds.Width - HeaderSelectCell.Width);
+    }
   }
 
   // The row the open picker belongs to (UI-31).

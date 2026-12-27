@@ -24,6 +24,9 @@ public sealed record LocalPreferences(
   bool InspectorPinned = false,
   bool PageStripPinned = true)
 {
+  /// <summary>The widths the person gave the results table's columns (UI-47).</summary>
+  public ResultTableColumnWidths TableColumns { get; init; } = ResultTableColumnWidths.Default;
+
   /// <summary>The preferences of a first start.</summary>
   public static LocalPreferences Default { get; } = new();
 

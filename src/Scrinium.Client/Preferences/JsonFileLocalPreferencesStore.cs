@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using Scrinium.Client.ViewModels;
 
 namespace Scrinium.Client.Preferences;
 
@@ -25,6 +26,7 @@ public sealed partial class JsonFileLocalPreferencesStore : ILocalPreferencesSto
   private const string DefaultZoomProperty = "defaultZoom";
   private const string InspectorPinnedProperty = "inspectorPinned";
   private const string PageStripPinnedProperty = "pageStripPinned";
+  private const string TableColumnsProperty = "tableColumns";
 
   private readonly string _filePath;
   private readonly ILogger<JsonFileLocalPreferencesStore> _logger;
@@ -45,7 +47,8 @@ public sealed partial class JsonFileLocalPreferencesStore : ILocalPreferencesSto
   /// <inheritdoc />
   /// <remarks>
   /// Each known property is read on its own (PREF-1): a missing or invalid one gets its default and the others are
-  /// kept. An enum must be a JSON string naming a member exactly; a bool must be JSON <c>true</c> or <c>false</c>.
+  /// kept. An enum must be a JSON string naming a member exactly; a bool must be JSON <c>true</c> or <c>false</c>; a column's
+  /// width must be a whole number within its limits, and each is read on its own (UI-47).
   /// Unknown properties are ignored; a root that isn't an object gives all defaults.
   /// </remarks>
   public LocalPreferences Load()
@@ -81,7 +84,10 @@ public sealed partial class JsonFileLocalPreferencesStore : ILocalPreferencesSto
         ReadBool(root, DefaultSortDescendingProperty, defaults.DefaultSortDescending, invalid),
         ReadEnum(root, DefaultZoomProperty, defaults.DefaultZoom, invalid),
         ReadBool(root, InspectorPinnedProperty, defaults.InspectorPinned, invalid),
-        ReadBool(root, PageStripPinnedProperty, defaults.PageStripPinned, invalid));
+        ReadBool(root, PageStripPinnedProperty, defaults.PageStripPinned, invalid))
+      {
+        TableColumns = ReadColumnWidths(root, invalid),
+      };
       if (invalid.Count > 0)
       {
         LogInvalidProperties(_logger, _filePath, string.Join(", ", invalid));
@@ -123,6 +129,42 @@ public sealed partial class JsonFileLocalPreferencesStore : ILocalPreferencesSto
 
     invalid.Add(name);
     return fallback;
+  }
+
+  // One number per column that isn't at its default width (UI-47).
+  private static ResultTableColumnWidths ReadColumnWidths(JsonElement root, List<string> invalid)
+  {
+    ResultTableColumnWidths widths = ResultTableColumnWidths.Default;
+    if (!root.TryGetProperty(TableColumnsProperty, out JsonElement columns))
+    {
+      return widths;
+    }
+
+    if (columns.ValueKind != JsonValueKind.Object)
+    {
+      invalid.Add(TableColumnsProperty);
+      return widths;
+    }
+
+    foreach (ResultTableColumn column in Enum.GetValues<ResultTableColumn>().Where(c => c != ResultTableColumn.Title))
+    {
+      string name = JsonNamingPolicy.CamelCase.ConvertName(column.ToString());
+      if (!columns.TryGetProperty(name, out JsonElement value) || value.ValueKind == JsonValueKind.Null)
+      {
+        continue;
+      }
+
+      if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int width) && ResultTableColumnLimits.Of(column).Allows(width))
+      {
+        widths = widths.With(column, width);
+      }
+      else
+      {
+        invalid.Add(TableColumnsProperty + "." + name);
+      }
+    }
+
+    return widths;
   }
 
   private static bool ReadBool(JsonElement root, string name, bool fallback, List<string> invalid)

@@ -190,7 +190,7 @@ public sealed class QuickFiltersViewModelTests
     search.RefreshUsedFilters();
     await search.PendingUsedFilters;
 
-    Assert.False(search.Filters.HasWorkColumns);
+    Assert.False(search.Filters.IsStatusVisible || search.Filters.IsAssignedToVisible || search.Filters.IsDueVisible || search.Filters.IsDocumentDateVisible);
     Assert.False(search.HasSearchError);
   }
 

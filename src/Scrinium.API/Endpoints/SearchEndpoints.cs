@@ -128,6 +128,7 @@ public static class SearchEndpoints
 
   private static async Task<IResult> SearchAsync(HttpContext context, ICurrentPrincipal caller, ISearchService searchService, IBundleReader bundleReader, ListNameCache listNames, ITagRepository tags, IDocumentTypeRepository documentTypes, IStatusRepository statuses, IPrincipalRepository principals, IAccessTagRepository accessTags, TimeProvider timeProvider)
   {
+    long started = timeProvider.GetTimestamp();
     IReadOnlyList<string> tokens = caller.Tokens;
     if (tokens.Count == 0)
     {
@@ -146,7 +147,7 @@ public static class SearchEndpoints
       IReadOnlyList<Identity> routed = await accessTags.ListRemovableByAsync(tokens, context.RequestAborted);
       if (routed.Count == 0)
       {
-        return Results.Ok(new SearchResponse(0, request.Offset, request.Limit, [], 0));
+        return Results.Ok(new SearchResponse(0, request.Offset, request.Limit, [], 0, null, Milliseconds(timeProvider.GetElapsedTime(started))));
       }
 
       request = request with { Filters = request.Filters with { RoutedTagIds = routed.Select(id => id.Value).ToList() } };
@@ -171,8 +172,12 @@ public static class SearchEndpoints
       request.Offset,
       request.Limit,
       hits,
-      result.TookMs));
+      result.TookMs,
+      result.RoundTrip is { } roundTrip ? Milliseconds(roundTrip) : null,
+      Milliseconds(timeProvider.GetElapsedTime(started))));
   }
+
+  private static long Milliseconds(TimeSpan time) => (long)Math.Round(time.TotalMilliseconds);
 
   private static async Task<IResult> GetFacetsAsync(HttpContext context, ICurrentPrincipal caller, ISearchService searchService, IAccessTagRepository accessTags, ListNameCache listNames, ITagRepository tags, IDocumentTypeRepository documentTypes, IStatusRepository statuses, IPrincipalRepository principals, TimeProvider timeProvider)
   {

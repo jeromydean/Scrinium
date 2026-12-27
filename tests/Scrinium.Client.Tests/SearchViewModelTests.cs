@@ -1038,12 +1038,13 @@ public class SearchViewModelTests
   [Theory]
   [InlineData(210L, "0.21 s")]
   [InlineData(1234L, "1.23 s")]
-  [InlineData(4L, "0.00 s")]
-  [InlineData(0L, "0.00 s")]
-  [InlineData(-5L, "0.00 s")]
-  public void DescribeSearchTime_Milliseconds_ReturnsSeconds(long tookMs, string expected)
+  [InlineData(10L, "0.01 s")]
+  [InlineData(9L, "< 0.01 s")]
+  [InlineData(0L, "< 0.01 s")]
+  [InlineData(-5L, "< 0.01 s")]
+  public void DescribeSearchTime_Milliseconds_ReturnsSeconds(long milliseconds, string expected)
   {
-    Assert.Equal(expected, SearchViewModel.DescribeSearchTime(tookMs));
+    Assert.Equal(expected, SearchViewModel.DescribeSearchTime(milliseconds));
   }
 
   [Fact]
@@ -1051,8 +1052,14 @@ public class SearchViewModelTests
   {
     Mock<IScriniumApiClient> apiClient = new();
     SearchHit hit = new(Guid.NewGuid(), BundleId, 1, 7, MatchingPages: [new MatchingPage(Guid.NewGuid(), 2)], MatchingPageCount: 1);
-    AnswerAnySearch(apiClient, new SearchPage(1, 0, SearchViewModel.PageSize, [hit], TookMs: 210));
-    SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service()) { Query = " harbor " };
+    FakeTimeProvider time = new();
+    apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() =>
+      {
+        time.Advance(TimeSpan.FromMilliseconds(210));
+        return new SearchPage(1, 0, SearchViewModel.PageSize, [hit], TookMs: 20);
+      });
+    SearchViewModel viewModel = new(apiClient.Object, time, new MetadataLists(apiClient.Object, time), TestPreferences.Service()) { Query = " harbor " };
 
     await viewModel.SearchCommand.ExecuteAsync(null);
 
@@ -1062,7 +1069,7 @@ public class SearchViewModelTests
   }
 
   [Fact]
-  public async Task SearchCommand_BlankQuery_ShowsNoTimeAndNoMatchingPages()
+  public async Task SearchCommand_BlankQuery_ShowsTheTimeAndNoMatchingPages()
   {
     Mock<IScriniumApiClient> apiClient = new();
     SearchHit hit = new(Guid.NewGuid(), BundleId, 1, 7, MatchingPages: [new MatchingPage(Guid.NewGuid(), 1)], MatchingPageCount: 1);
@@ -1071,7 +1078,7 @@ public class SearchViewModelTests
 
     await viewModel.SearchCommand.ExecuteAsync(null);
 
-    Assert.Null(viewModel.SearchTimeText);
+    Assert.Equal("< 0.01 s", viewModel.SearchTimeText);
     Assert.False(viewModel.Results[0].HasMatchingPages);
     Assert.Equal(string.Empty, viewModel.AnsweredQuery);
   }

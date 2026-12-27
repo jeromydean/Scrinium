@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -15,7 +17,9 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// UI-30: the results as a table sorted by the server, and as a grid of thumbnails; the view chosen is saved on the
 /// machine. Uploads four documents whose file names (their titles) sort differently with and without case and accent
 /// folding, sorts the table by Title both ways, switches to the grid, then opens a second window on the same
-/// preferences file (the run's own, under the temp folder) and checks that it opens in the grid.
+/// preferences file (the run's own, under the temp folder) and checks that it opens in the grid. UI-47: it also tags the
+/// documents, searches by a click on the tag alone, reads the search time and its tooltip, and drags the Tags column narrower,
+/// which the second window has too.
 /// </summary>
 public sealed class ResultViewsCheck : ILiveCheck
 {
@@ -25,9 +29,12 @@ public sealed class ResultViewsCheck : ILiveCheck
   /// </summary>
   public static readonly IReadOnlyList<string> TitleWords = ["apple", "Banana", "Éclair", "fig"];
 
+  // How much narrower the Tags column is dragged.
+  private const int DraggedWidth = 60;
+
   public string Name => "result-views";
 
-  public string Description => "the table sorts by Title on the server both ways, the grid shows thumbnails, a new window opens in the saved view";
+  public string Description => "the table sorts by Title on the server both ways, the grid shows thumbnails, a search by tag alone shows its time, a column is dragged, a new window opens in the saved view with that column's width";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -35,16 +42,19 @@ public sealed class ResultViewsCheck : ILiveCheck
     Func<string, ServiceProvider> newClient = session.NewClientServices
       ?? throw new LiveCheckFailedException("The session can't open a second window.");
     SearchViewModel search = session.ViewModel.Search;
+    Guid? tagId = null;
     try
     {
       List<string> runIds = [];
+      List<Guid> bundleIds = [];
       string runBase = "rv" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture)[..12];
       for (int i = 0; i < TitleWords.Count; i++)
       {
         string runId = runBase + (char)('a' + i);
         string fileName = TitleWords[i] + " " + runId + ".pdf";
-        await LiveUpload.CreateAsync(session.ApiClient, runId, fileName, LiveUpload.SyntheticPdf(runId), "application/pdf", session.Clock, ct);
+        LiveUpload upload = await LiveUpload.CreateAsync(session.ApiClient, runId, fileName, LiveUpload.SyntheticPdf(runId), "application/pdf", session.Clock, ct);
         runIds.Add(runId);
+        bundleIds.Add(upload.BundleId);
       }
 
       LiveSession.Expect(!search.Filters.Panel.IsOpen, "The filter panel is closed at the start (UI-38).");
@@ -73,6 +83,12 @@ public sealed class ResultViewsCheck : ILiveCheck
       session.Note("Z to A: " + string.Join(", ", descending));
       LiveSession.Expect(descending.SequenceEqual(ascending.AsEnumerable().Reverse()), "A second click on Title reverses the order.");
 
+      TagSummary tag = (await session.ApiClient.CreateTagAsync(runBase, "teal", ct)).Tag;
+      tagId = tag.Id;
+      await session.ApiClient.ChangeTagsAsync(bundleIds, [tag.Id], [], ct);
+      await SearchByTagAloneAsync(session, string.Join(" OR ", runIds), ct);
+      DragTagsColumn(session);
+
       // The preview open beside the table, as in the screenshots of the unit tests.
       session.Click(Cell(session, "ResultsTable", 0, "TableTitle"));
       await session.WaitForAsync(() => search.Preview.IsOpen && !search.Preview.IsLoading, "the preview of the first row", ct);
@@ -89,13 +105,77 @@ public sealed class ResultViewsCheck : ILiveCheck
     }
     finally
     {
-      // The next checks expect the list.
+      if (tagId is { } created && session.Witness is { } witness)
+      {
+        // Repeated runs mustn't fill the pickers.
+        try
+        {
+          await witness.ApiClient.ArchiveAdminListEntryAsync(MetadataListKind.Tags, created, CancellationToken.None);
+        }
+        catch (ScriniumApiException ex)
+        {
+          session.Note($"Couldn't archive the tag {created}: {ex.Message}");
+        }
+      }
+
+      // The next checks expect the list, the columns' own widths and no filter.
+      search.TableColumns.ResetWidth(ResultTableColumn.Tags);
+      await search.ClearFiltersCommand.ExecuteAsync(null);
       search.ResultView = ResultView.List;
       await session.ViewModel.PreferencesService.PendingSave;
 
       session.Window.RequestedThemeVariant = ThemeVariant.Light;
       Dispatcher.UIThread.RunJobs();
     }
+  }
+
+  // Waits until the index has the tag, empties the search box and clicks a chip: the search has no text, only the tag.
+  private static async Task SearchByTagAloneAsync(LiveSession session, string query, CancellationToken ct)
+  {
+    SearchViewModel search = session.ViewModel.Search;
+    await session.SearchUntilAsync(query, () => search.Results.Count == TitleWords.Count && search.Results.All(r => r.HasTags), "the four rows with their tag", ct);
+    session.Find<TextBox>("SearchBox").Clear();
+    session.Click(Cell(session, "ResultsTable", 0, "ResultTagChip"));
+    await session.WaitForAsync(() => !search.IsSearching && search.Timings?.FilterCountsMs is not null && search.AnsweredQuery.Length == 0, "the search by tag alone and its filter counts", ct);
+    LiveSession.Expect(search.Results.Count == TitleWords.Count, "A click on the tag, without text, finds the four documents.");
+
+    TextBlock time = session.Find<TextBlock>("SearchTimeText");
+    string details = ToolTip.GetTip(time) as string ?? string.Empty;
+    session.Note("Time: " + time.Text + "; " + details.ReplaceLineEndings(" | "));
+    LiveSession.Expect(time.IsEffectivelyVisible && !string.IsNullOrEmpty(time.Text), "A search without text shows its time.");
+    LiveSession.Expect(
+      details.ReplaceLineEndings("\n").Split('\n').Select(l => l.Trim().Split(':')[0]).SequenceEqual(["Total", "Server", "Search index, with its network", "Search index", "Filter counts"]),
+      "The tooltip has the total, the server, the search index with and without its network, and the filter counts.");
+    LiveSession.Expect(
+      search.Timings is { } t && t.TotalMs >= t.ServerMs && t.ServerMs >= t.IndexRoundTripMs && t.IndexRoundTripMs >= t.IndexMs,
+      "Each time contains the one below it.");
+    session.Hover(time);
+    await session.WaitForAsync(() => ToolTip.GetIsOpen(time), "the tooltip to open", ct);
+    session.SaveScreenshot("result-views-time");
+  }
+
+  // Drags the edge between Title and Tags to the right with the real mouse: narrower always works, while wider stops where
+  // Title has no room left, which depends on the columns in use.
+  private static void DragTagsColumn(LiveSession session)
+  {
+    SearchViewModel search = session.ViewModel.Search;
+    SearchSort sort = search.CurrentSort;
+    Control handle = session.Find<Control>("ResizeTags");
+    double before = session.Find<Control>("TagsHeader").Bounds.Width;
+    Avalonia.Point start = LiveSession.SettledPoint(handle, session.Window);
+    session.Window.MouseDown(start, MouseButton.Left);
+    for (int step = 1; step <= 6; step++)
+    {
+      session.Window.MouseMove(start.WithX(start.X + (step * DraggedWidth / 6.0)), RawInputModifiers.LeftMouseButton);
+      Dispatcher.UIThread.RunJobs();
+    }
+
+    session.Window.MouseUp(start.WithX(start.X + DraggedWidth), MouseButton.Left);
+    Dispatcher.UIThread.RunJobs();
+    double header = session.Find<Control>("TagsHeader").Bounds.Width;
+    LiveSession.Expect(Math.Abs(before - header - DraggedWidth) <= 1, $"Dragging the Tags column's edge makes it {DraggedWidth} px narrower (from {before} to {header}).");
+    LiveSession.Expect(search.CurrentSort == sort, "The drag doesn't sort.");
+    SaveLightAndDark(session, "result-views-columns");
   }
 
   /// <summary>
@@ -198,6 +278,9 @@ public sealed class ResultViewsCheck : ILiveCheck
         LiveSession.Expect(viewModel.Search.ResultView == ResultView.Grid, "A new window opens in the grid, the view saved on this machine.");
         LiveSession.Expect(NamedControlFinder.Find<RadioButton>(window, "GridViewButton").IsChecked == true, "The new window's Grid button is checked.");
         LiveSession.Expect(NamedControlFinder.Find<ListBox>(window, "ResultsGrid").IsVisible, "The new window's grid is the visible result view.");
+        LiveSession.Expect(
+          viewModel.Search.TableColumns.Layout.WidthOf(ResultTableColumn.Tags) == ResultTableColumnLimits.Of(ResultTableColumn.Tags).Default - DraggedWidth,
+          "The new window's Tags column has the dragged width.");
       }
       finally
       {

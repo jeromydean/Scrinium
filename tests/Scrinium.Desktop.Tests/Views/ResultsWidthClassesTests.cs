@@ -8,12 +8,10 @@ public sealed class ResultsWidthClassesTests
 {
   [Theory]
   [InlineData(0, "")]
-  [InlineData(1281, "")]
-  [InlineData(1280, "max1280")]
-  [InlineData(1030.5, "max1280 max1130")]
-  [InlineData(801, "max1280 max1130 max1030 max900 max805")]
-  [InlineData(800, "max1280 max1130 max1030 max900 max805 max800")]
-  [InlineData(480, "max1280 max1130 max1030 max900 max805 max800 max690 max665 max650 max480")]
+  [InlineData(691, "")]
+  [InlineData(690, "max690")]
+  [InlineData(480.5, "max690")]
+  [InlineData(480, "max690 max480")]
   public void For_Width_ReturnsEveryLimitItIsWithin(double width, string expected)
   {
     Assert.Equal(expected, string.Join(' ', ResultsWidthClasses.For(width)));
@@ -25,10 +23,10 @@ public sealed class ResultsWidthClassesTests
     Panel column = new();
     column.Classes.Add("own");
 
-    ResultsWidthClasses.Apply(column, 1100);
-    Assert.Equal(["own", "max1280", "max1130"], column.Classes);
+    ResultsWidthClasses.Apply(column, 480);
+    Assert.Equal(["own", "max690", "max480"], column.Classes);
 
-    ResultsWidthClasses.Apply(column, 1300);
+    ResultsWidthClasses.Apply(column, 800);
     Assert.Equal(["own"], column.Classes);
   }
 

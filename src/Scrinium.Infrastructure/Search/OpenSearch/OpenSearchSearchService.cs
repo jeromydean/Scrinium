@@ -123,9 +123,23 @@ public sealed class OpenSearchSearchService : ISearchService
       return SheetSearchResult.Empty;
     }
 
-    return request.WithinOnePage
-      ? await MeasureAsync(SearchCallKind.Search, body, ParseSearchResponse, r => r.TookMs, ct)
-      : await MeasureAsync(SearchCallKind.Search, () => SearchBundlesAsync(request, terms, body, callerTokens, ct), r => r.TookMs, ct);
+    return await MeasureAsync(
+      SearchCallKind.Search,
+      async () =>
+      {
+        (SheetSearchResult result, TimeSpan elapsed) = request.WithinOnePage
+          ? await SearchSheetsAloneAsync(body, ct)
+          : await SearchBundlesAsync(request, terms, body, callerTokens, ct);
+        return (result with { RoundTrip = elapsed }, elapsed);
+      },
+      r => r.TookMs,
+      ct);
+  }
+
+  private async Task<(SheetSearchResult Result, TimeSpan Elapsed)> SearchSheetsAloneAsync(JsonObject body, CancellationToken ct)
+  {
+    (string json, TimeSpan elapsed) = await SendSearchAsync(body, ct);
+    return (ParseSearchResponse(json), elapsed);
   }
 
   // The entries, then the pages of the bundles found (when there are words to find on them).

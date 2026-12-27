@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Client;
 using Scrinium.Client.Api;
@@ -292,19 +293,28 @@ public sealed partial class MainWindowTests
       MatchingPageCount = 7,
     };
     AnswerFind(apiClient, "harbor", 512, sheets, 2, 6, 8, 9);
-    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
+    FakeTimeProvider clock = LocalClock();
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), searchClock: clock);
     try
     {
       await viewModel.SignInCommand.ExecuteAsync(null);
       apiClient.Setup(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-        .ReturnsAsync(new SearchPage(1, 0, 50, [hit], TookMs: 210));
+        .ReturnsAsync(() =>
+        {
+          clock.Advance(TimeSpan.FromMilliseconds(210));
+          return new SearchPage(1, 0, 50, [hit], TookMs: 20, IndexRoundTripMs: 30, ServerMs: 50);
+        });
       viewModel.Search.Query = "harbor";
       await viewModel.Search.SearchCommand.ExecuteAsync(null);
       await WaitForAsync(() => IsShown(window, "ResultMatchingPages"));
 
       Control row = Find<Control>(window, "ResultMatchingPages");
       Assert.Equal("Matches on pages 3, 7, 9 and 4 more", string.Concat(TextsIn(row)));
-      Assert.Equal("0.21 s", Find<TextBlock>(window, "SearchTimeText").Text);
+      TextBlock time = Find<TextBlock>(window, "SearchTimeText");
+      Assert.Equal("0.21 s", time.Text);
+      string details = Assert.IsType<string>(ToolTip.GetTip(time));
+      Assert.StartsWith("Total: 210 ms\n   Server: 50 ms\n", details, StringComparison.Ordinal);
+      Assert.Equal(details, AutomationProperties.GetHelpText(time));
       Button seven = row.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "7"));
       Assert.Equal("Open page 7", AutomationProperties.GetName(seven));
       Click(window, seven);
@@ -321,7 +331,7 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
-  public async Task ResultsHeader_BlankQuery_ShowsNoMatchingPages()
+  public async Task ResultsHeader_BlankQuery_ShowsTheTimeAndNoMatchingPages()
   {
     Mock<IScriniumApiClient> apiClient = new();
     AnswerSearches(apiClient, total: 1, count: 1);
@@ -331,7 +341,8 @@ public sealed partial class MainWindowTests
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 1);
 
-      Assert.False(IsShown(window, "SearchTimeText"));
+      Assert.True(IsShown(window, "SearchTimeText"));
+      Assert.False(IsShown(window, "ResultMatchingPages"));
     }
     finally
     {

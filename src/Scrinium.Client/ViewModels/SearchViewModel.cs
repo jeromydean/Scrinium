@@ -118,6 +118,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Bulk = new BulkEditViewModel(apiClient, lists, () => SelectedItems, timeProvider);
     Bulk.ValueSet += (_, kind) => Filters.MarkUsed(kind);
     Tagging = new ResultTaggingViewModel(apiClient, lists, Bulk);
+    TableColumns = new ResultTableColumnsViewModel(preferences, Filters);
     ApplyDefaultSort();
     Results.CollectionChanged += (_, _) => NotifyResultState();
     Filters.AppliesAtOnceChanged += OnFiltersAppliesAtOnce;
@@ -211,6 +212,9 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
 
   /// <summary>The table's Document date header (WORK-1).</summary>
   public SortColumnHeader DocumentDateHeader { get; } = new(SearchSortField.DocumentDate, "Dated", "document date");
+
+  /// <summary>The table's columns and their widths (UI-47).</summary>
+  public ResultTableColumnsViewModel TableColumns { get; }
 
   /// <summary>
   /// The sort box's entries: the due and the document date only while a document uses them (WORK-1) or the results are sorted by
@@ -536,19 +540,29 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   public string? ResultLimitMessage => _hasResults ? DescribeResultLimitReached(Results.Count, Total) : null;
 
   /// <summary>
-  /// How long the search took, "0.21 s" (UI-18); <c>null</c> until a search has answered, and for a blank query. See
-  /// <see cref="DescribeSearchTime"/>.
+  /// How long the shown answer's first page took (UI-47); <c>null</c> until a search has answered. The filter counts' time is
+  /// added when they have answered; loading more results changes nothing.
   /// </summary>
   [ObservableProperty]
-  public partial string? SearchTimeText { get; private set; }
+  [NotifyPropertyChangedFor(nameof(SearchTimeText), nameof(SearchTimeDetails))]
+  public partial SearchTimings? Timings { get; private set; }
+
+  /// <summary>
+  /// How long the person waited for the results, "0.21 s" (UI-18, UI-47); <c>null</c> until a search has answered. See
+  /// <see cref="DescribeSearchTime"/>.
+  /// </summary>
+  public string? SearchTimeText => Timings is { } timings ? DescribeSearchTime(timings.TotalMs) : null;
+
+  /// <summary>What <see cref="SearchTimeText"/> is made of, line by line, for its tooltip and screen readers.</summary>
+  public string? SearchTimeDetails => Timings?.Describe();
 
   /// <summary>The query of the shown answer (a document opened from it starts find with it); empty while none has answered.</summary>
   public string AnsweredQuery => _hasResults ? _currentQuery : string.Empty;
 
-  /// <summary>Returns the results header's second part: how long the search took, "0.21 s".</summary>
-  /// <param name="tookMs">How long the search took, in milliseconds.</param>
-  public static string DescribeSearchTime(long tookMs) =>
-    string.Format(CultureInfo.InvariantCulture, "{0:0.00} s", Math.Max(tookMs, 0) / 1000.0);
+  /// <summary>Returns the results header's second part: how long the search took, "0.21 s", or "&lt; 0.01 s" below 10 ms.</summary>
+  /// <param name="milliseconds">How long the search took, in milliseconds.</param>
+  public static string DescribeSearchTime(long milliseconds) =>
+    milliseconds < 10 ? "< 0.01 s" : string.Format(CultureInfo.InvariantCulture, "{0:0.00} s", milliseconds / 1000.0);
 
   /// <summary><c>true</c> once a search has answered and the list shows its results.</summary>
   public bool HasAnswered => _hasResults;
@@ -665,7 +679,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     _hasResults = false;
     SetHasSearched(false);
     Total = 0;
-    SearchTimeText = null;
+    Timings = null;
     SearchError = null;
     IsSearching = false;
     IsLoadingMore = false;
@@ -952,21 +966,23 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Results.Clear();
     _hasResults = false;
     Total = 0;
-    SearchTimeText = null;
+    Timings = null;
     SearchError = null;
     IsLoadingMore = false;
     IsSearching = true;
     NotifyResultState();
     try
     {
+      long started = _timeProvider.GetTimestamp();
       SearchPage page = await _apiClient.SearchAsync(_currentQuery, filters, _currentSort, 0, PageSize, ct);
+      long totalMs = MillisecondsSince(started);
       if (generation != _generation)
       {
         return;
       }
 
       Append(page);
-      SearchTimeText = _currentQuery.Length == 0 ? null : DescribeSearchTime(page.TookMs);
+      Timings = new SearchTimings(totalMs, page.ServerMs, page.IndexRoundTripMs, page.TookMs);
       IsSearching = false;
       if (keepSelected is Guid bundleId)
       {
@@ -1024,6 +1040,8 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     CancellationTokenSource cancel = new();
     _facetsCancel = cancel;
     int generation = ++_facetsGeneration;
+    SearchTimings? timings = Timings;
+    long started = _timeProvider.GetTimestamp();
     _facetsKey = FacetsKey(query, filters);
     try
     {
@@ -1031,6 +1049,12 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
       if (generation != _facetsGeneration)
       {
         return;
+      }
+
+      // Not when a sort change has searched again meanwhile, nor for counts asked for again ("Show all").
+      if (timings is { FilterCountsMs: null } && ReferenceEquals(timings, Timings))
+      {
+        Timings = timings with { FilterCountsMs = MillisecondsSince(started) };
       }
 
       Facets = facets;
@@ -1061,6 +1085,8 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
       cancel.Dispose();
     }
   }
+
+  private long MillisecondsSince(long started) => (long)Math.Round(_timeProvider.GetElapsedTime(started).TotalMilliseconds);
 
   // Cancels the facets request in flight and drops its answer.
   private void CancelFacets()

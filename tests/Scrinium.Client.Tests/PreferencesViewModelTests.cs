@@ -157,7 +157,7 @@ public sealed class PreferencesViewModelTests
   [Fact]
   public void ResetCommand_AfterChanges_RestoresTheDefaults()
   {
-    _service.Update(_ => new LocalPreferences(ResultView.Grid, ThemePreference.Dark, SearchSortField.Title, true, ViewerZoom.FitPage, false, true));
+    _service.Update(_ => new LocalPreferences(ResultView.Grid, ThemePreference.Dark, SearchSortField.Title, true, ViewerZoom.FitPage, false, true) { TableColumns = new ResultTableColumnWidths(Tags: 300) });
 
     _viewModel.ResetCommand.Execute(null);
 

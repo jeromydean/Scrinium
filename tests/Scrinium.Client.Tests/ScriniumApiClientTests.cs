@@ -365,6 +365,18 @@ public class ScriniumApiClientTests
     SearchPage page = await CreateClient(new RecordingHttpMessageHandler(EmptyPage)).SearchAsync("a", SearchFilters.None, SearchSort.Relevance, 0, 50, TestContext.Current.CancellationToken);
 
     Assert.Equal(0L, page.TookMs);
+    Assert.Null(page.IndexRoundTripMs);
+    Assert.Null(page.ServerMs);
+  }
+
+  [Fact]
+  public async Task SearchAsync_Timings_AreRead()
+  {
+    string body = """{"total":0,"offset":0,"limit":50,"hits":[],"tookMs":21,"indexRoundTripMs":38,"serverMs":61}""";
+
+    SearchPage page = await CreateClient(new RecordingHttpMessageHandler(body)).SearchAsync("a", SearchFilters.None, SearchSort.Relevance, 0, 50, TestContext.Current.CancellationToken);
+
+    Assert.Equal((21L, 38L, 61L), (page.TookMs, page.IndexRoundTripMs, page.ServerMs));
   }
 
   [Fact]

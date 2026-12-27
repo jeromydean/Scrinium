@@ -88,7 +88,7 @@ public sealed partial class MainWindowTests
   {
     Dispatcher.UIThread.RunJobs();
     return Find<Control>(window, "ResultsTableView").GetVisualDescendants().OfType<Control>()
-      .Where(c => c.Classes.Contains("colAuthor")).Select(c => c.IsVisible).ToList();
+      .Where(c => c is not ColumnResizeHandle && c.IsSet(ResultTableRow.ColumnProperty) && ResultTableRow.GetColumn(c) == ResultTableColumn.Author).Select(c => c.IsVisible).ToList();
   }
 
   [Theory]

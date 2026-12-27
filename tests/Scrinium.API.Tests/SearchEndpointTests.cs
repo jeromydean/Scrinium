@@ -183,6 +183,7 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     ])
     {
       TookMs = 213,
+      RoundTrip = TimeSpan.FromMilliseconds(240.6),
     };
     SetupSearch(result);
 
@@ -194,6 +195,8 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
       JsonElement root = body.RootElement;
       Assert.False(root.TryGetProperty("matchingPageTotal", out _));
       Assert.Equal(213, root.GetProperty("tookMs").GetInt64());
+      Assert.Equal(241, root.GetProperty("indexRoundTripMs").GetInt64());
+      Assert.True(root.GetProperty("serverMs").GetInt64() >= 0);
       JsonElement hit = Assert.Single(root.GetProperty("hits").EnumerateArray().ToList());
       Assert.Equal(25, hit.GetProperty("matchingPageCount").GetInt64());
       Assert.Equal(

@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-27: UI-47 resizable table columns, a Tags column, the search time
+
+Spec `docs/tasks/UI-47.md`. Passed the Definition of done, container tests included. The full UI live check passed 37 of 38, the extended `result-views` among them (screenshots looked at); `document-properties` also fails without this change (TEST-15). No schema or mapping change, so no reset is needed.
+
+- [x] **UI-47** ([spec](tasks/UI-47.md)) The results table's columns are resized by dragging an edge in the header; a double-click resets one, and the widths are kept on the machine with the other preferences. Tags have a column of their own, with "+2" for the ones that don't fit, so they no longer squeeze the title. Title keeps at least 200 px: whole columns give way by the actual widths instead of fixed window sizes. At the smallest window (1,100 px) that now hides Author, which used to show. Every search shows how long the person waited, also without text; the tooltip splits it into server, search index and filter counts. API: `indexRoundTripMs` and `serverMs` on the search answer.
+
 ## 2026-12-27: scrolling the results stalled (bug fix)
 
 Reported by the user; no plan item and no spec (the user's decision).

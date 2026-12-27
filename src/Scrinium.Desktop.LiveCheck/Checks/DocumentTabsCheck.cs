@@ -52,7 +52,7 @@ public sealed class DocumentTabsCheck : ILiveCheck
     LiveSession.Expect(item.MatchingPagesText == "Matches on pages 1 and 3", $"The row reads 'Matches on pages 1 and 3' (got '{item.MatchingPagesText}').");
     string header = session.Find<TextBlock>("SearchTimeText").Text ?? string.Empty;
     session.Note("Header: " + header);
-    LiveSession.Expect(header.Length > 2 && char.IsAsciiDigit(header[0]) && header.EndsWith(" s", StringComparison.Ordinal), $"The header shows only the search time, '0.21 s' (got '{header}').");
+    LiveSession.Expect(header.Length > 2 && (char.IsAsciiDigit(header[0]) || header.StartsWith("< ", StringComparison.Ordinal)) && header.EndsWith(" s", StringComparison.Ordinal), $"The header shows only the search time, '0.21 s' (got '{header}').");
 
     Dispatcher.UIThread.RunJobs();
     Control links = session.Find<Control>("ResultMatchingPages");

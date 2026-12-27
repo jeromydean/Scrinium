@@ -178,21 +178,28 @@ public sealed partial class MainWindowTests
       }
 
       Assert.True(Math.Abs(LeftOf(Find<Control>(window, "SortByTitleHeader"), window) - LeftOf(Named(row, "TableTitleCell"), window)) <= 1);
+      Assert.True(Math.Abs(LeftOf(Find<Control>(window, "TagsHeader"), window) - LeftOf(Named(row, "TableTagsCell"), window)) <= 1);
       Assert.Equal("12", ((TextBlock)Named(row, "TablePagesCell")).Text);
       Assert.Equal("Alex Morgan", ((TextBlock)Named(row, "TableAuthorCell")).Text);
       Assert.Equal("Contract", ((TextBlock)Named(row, "TableDocumentTypeCell")).Text);
 
-      // The filters take no width (UI-44), so at the window's minimum width every column stays.
-      window.Width = 1100;
+      // The filters take no width (UI-44), so at the window's minimum width only Author gives way to keep Title's room (UI-47).
+      window.Width = 1150;
       Dispatcher.UIThread.RunJobs();
       Assert.True(Find<Control>(window, "SortByAuthorHeader").IsEffectivelyVisible);
+      window.Width = 1100;
+      Dispatcher.UIThread.RunJobs();
+      Assert.False(Find<Control>(window, "SortByAuthorHeader").IsEffectivelyVisible);
+      Assert.True(Find<Control>(window, "TagsHeader").IsEffectivelyVisible);
 
-      // With the preview open beside the table, Author gives way.
+      // With the preview open beside the table, Tags gives way too.
       window.Width = 1250;
       Click(window, Named(row, "TableTitle"));
       await WaitForAsync(() => viewModel.Search.Preview.IsOpen && !viewModel.Search.Preview.IsLoading);
       Assert.False(Find<Control>(window, "SortByAuthorHeader").IsEffectivelyVisible);
       Assert.False(Named(ResultIn(window, "ResultsTable", 0), "TableAuthorCell").IsEffectivelyVisible);
+      Assert.False(Find<Control>(window, "TagsHeader").IsEffectivelyVisible);
+      Assert.False(Named(ResultIn(window, "ResultsTable", 0), "TableTagsCell").IsEffectivelyVisible);
       Assert.True(Find<Control>(window, "DocumentTypeHeader").IsEffectivelyVisible);
 
       // At the minimum width, Document type gives way too.

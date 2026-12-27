@@ -74,7 +74,10 @@ public sealed class JsonFileLocalPreferencesStoreTests : IDisposable
   [Fact]
   public async Task SaveAsyncThenLoad_EveryField_RoundTrips()
   {
-    LocalPreferences saved = new(ResultView.Table, ThemePreference.Dark, SearchSortField.Title, true, ViewerZoom.ActualSize, true, false);
+    LocalPreferences saved = new(ResultView.Table, ThemePreference.Dark, SearchSortField.Title, true, ViewerZoom.ActualSize, true, false)
+    {
+      TableColumns = new ResultTableColumnWidths(60, 90, 300, 150, 140, 200, 100, 110, 70, 160, 120),
+    };
 
     await Store().SaveAsync(saved, TestContext.Current.CancellationToken);
 
@@ -131,6 +134,31 @@ public sealed class JsonFileLocalPreferencesStoreTests : IDisposable
     await WriteAsync(content);
 
     Assert.Equal(new LocalPreferences(PageStripPinned: false), Store().Load());
+  }
+
+  // UI-47: one bad width doesn't lose the others.
+  [Theory]
+  [InlineData("\"wide\"")]
+  [InlineData("79")]
+  [InlineData("601")]
+  [InlineData("120.5")]
+  [InlineData("true")]
+  public async Task Load_ColumnWidthInvalid_GivesItsDefaultAndKeepsTheOthers(string tags)
+  {
+    await WriteAsync($$$"""{"view":"Table","tableColumns":{"tags":{{{tags}}},"author":90,"due":null,"title":400}}""");
+
+    LocalPreferences loaded = Store().Load();
+
+    Assert.Equal(ResultView.Table, loaded.View);
+    Assert.Equal(new ResultTableColumnWidths(Author: 90), loaded.TableColumns);
+  }
+
+  [Fact]
+  public async Task Load_ColumnWidthsNotAnObject_GivesTheDefaults()
+  {
+    await WriteAsync("""{"view":"Grid","tableColumns":[100]}""");
+
+    Assert.Equal(new LocalPreferences(ResultView.Grid), Store().Load());
   }
 
   // UI-38: only Pages is pinned on a first start.

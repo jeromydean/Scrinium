@@ -788,6 +788,31 @@ public class OpenSearchSearchServiceTests
     Assert.Equal((SearchGroupTotals.Zero, SearchGroupTotals.Zero), recorded);
   }
 
+  // UI-47: with words, a second request finds the pages; the caller waited for both.
+  [Theory]
+  [InlineData(true, 30)]
+  [InlineData(false, 60)]
+  public async Task SearchSheetsAsync_Answered_ReturnsTheRoundTripOverItsRequests(bool withinOnePage, int expectedMs)
+  {
+    Guid id = Guid.NewGuid();
+    string json = $$$$"""{"took":5,"hits":{"total":{"value":1,"relation":"eq"},"hits":[{"_source":{"sheet_id":"{{{{id}}}}","bundle_id":"{{{{id}}}}","position":1}}]},"aggregations":{"bundles":{"value":1}}}""";
+    SheetSearchResult? result = null;
+
+    await RecordAsync(
+      () => new HttpResponseMessage { Content = new StringContent(json) },
+      async service => result = await service.SearchSheetsAsync(Request("x") with { WithinOnePage = withinOnePage, MatchingPages = 3 }, ["user_1"], TestContext.Current.CancellationToken));
+
+    Assert.Equal(TimeSpan.FromMilliseconds(expectedMs), result?.RoundTrip);
+  }
+
+  [Fact]
+  public async Task SearchSheetsAsync_NoTokens_HasNoRoundTrip()
+  {
+    SheetSearchResult result = await CreateService(new RecordingHttpMessageHandler("{}")).SearchSheetsAsync(Request("x"), [], TestContext.Current.CancellationToken);
+
+    Assert.Null(result.RoundTrip);
+  }
+
   private static Task CallAsync(OpenSearchSearchService service, SearchCallKind kind, string[] tokens, CancellationToken ct) => kind switch
   {
     SearchCallKind.Search => service.SearchSheetsAsync(Request("x"), tokens, ct),

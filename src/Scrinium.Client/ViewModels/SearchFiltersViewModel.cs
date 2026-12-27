@@ -240,7 +240,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   /// <summary>Which of the optional filters a document the user can see uses (WORK-1); one nothing uses is hidden.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(IsStatusVisible), nameof(IsAssignedToVisible), nameof(IsDocumentDateVisible), nameof(IsDueVisible), nameof(IsExpiresVisible), nameof(ShowArchivedText), nameof(HasWorkColumns))]
+  [NotifyPropertyChangedFor(nameof(IsStatusVisible), nameof(IsAssignedToVisible), nameof(IsDocumentDateVisible), nameof(IsDueVisible), nameof(IsExpiresVisible), nameof(ShowArchivedText))]
   public partial UsedFilters Used { get; set; } = UsedFilters.None;
 
   /// <summary>Whether the Status filter shows: a document has a status, or the filter is set.</summary>
@@ -260,9 +260,6 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   /// <summary>The text of the "Show archived" check box; statuses are named once they are used.</summary>
   public string ShowArchivedText => IsStatusVisible ? "Show archived types, statuses and tags" : "Show archived types and tags";
-
-  /// <summary><c>true</c> while the results table shows a column of WORK-1: the status, the assignee, the due date or the document date.</summary>
-  public bool HasWorkColumns => IsStatusVisible || IsAssignedToVisible || IsDueVisible || IsDocumentDateVisible;
 
   /// <summary>
   /// Whether a filter shows (WORK-1): the optional ones only while a document uses them or they are set, every other one always.

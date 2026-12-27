@@ -46,6 +46,18 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="Padding" Value="0,0,10,0" />
     </Style>
+    <!-- UI-47: the line at a column's movable edge. -->
+    <Style Selector="search|ColumnResizeHandle > Border">
+      <Setter Property="Width" Value="1" />
+      <Setter Property="Margin" Value="0,8" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource ScCardBorderBrush}" />
+    </Style>
+    <Style Selector="search|ColumnResizeHandle:pointerover > Border">
+      <Setter Property="Width" Value="2" />
+      <Setter Property="Margin" Value="0,4" />
+      <Setter Property="Background" Value="{DynamicResource ScAccentBrush}" />
+    </Style>
     <Style Selector="Button.columnHeader">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -81,36 +93,9 @@
       <Setter Property="Width" Value="18" />
       <Setter Property="Height" Value="18" />
     </Style>
-    <!-- UI-30: the table's less important columns give way when the results column is narrow.
+    <!-- UI-28: the planned tools and tag give way first when the results column is narrow (UI-27).
          The max… classes come from the column's width (ResultsWidthClasses). Don't use a ContainerQuery here: each one makes
          every control of every row expensive to create, and scrolling the results stalls. -->
-    <Style Selector="DockPanel#ResultsCard.max800 :is(Control).colAuthor">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="DockPanel#ResultsCard.max650 :is(Control).colDocType">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <!-- WORK-1: with the columns for status, assignee and dates, which show only while documents have them, more gives way:
-         first Author, then the document date, the assignee and the due date; the status stays longest. -->
-    <Style Selector="DockPanel#ResultsCard.max1280 DockPanel.hasWork :is(Control).colAuthor">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="DockPanel#ResultsCard.max1130 :is(Control).colDated">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="DockPanel#ResultsCard.max1030 :is(Control).colAssignee">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="DockPanel#ResultsCard.max900 :is(Control).colDue">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="DockPanel#ResultsCard.max805 DockPanel.hasStatus :is(Control).colDocType">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="DockPanel#ResultsCard.max665 :is(Control).colStatus">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <!-- UI-28: the planned tools and tag give way first when the results column is narrow (UI-27). -->
     <Style Selector="DockPanel#ResultsCard.max690 StackPanel#ResultTools">
       <Setter Property="IsVisible" Value="False" />
     </Style>
@@ -151,6 +136,8 @@
                            Classes="small muted"
                            Text="{Binding Search.SearchTimeText}"
                            IsVisible="{Binding Search.SearchTimeText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                           ToolTip.Tip="{Binding Search.SearchTimeDetails}"
+                           AutomationProperties.HelpText="{Binding Search.SearchTimeDetails}"
                            VerticalAlignment="Center" />
               </WrapPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
@@ -798,8 +785,8 @@
             </ListBox>
 
             <!-- UI-30: the table: a header row outside the scroll area, then one line per result. Header and rows
-                 share their columns; every cell but Title has a fixed width, so a hidden column takes no space. -->
-            <DockPanel x:Name="ResultsTableView" Classes.hasWork="{Binding Search.Filters.HasWorkColumns}" Classes.hasStatus="{Binding Search.Filters.IsStatusVisible}" IsVisible="{Binding Search.IsTableView}">
+                 are ResultTableRows with one layout (UI-47): each cell names its column. The handles resize the columns. -->
+            <DockPanel x:Name="ResultsTableView" IsVisible="{Binding Search.IsTableView}">
               <Border x:Name="ResultsTableHeader"
                       DockPanel.Dock="Top"
                       Height="32"
@@ -807,9 +794,9 @@
                       Background="{DynamicResource ScHeaderBackgroundBrush}"
                       BorderBrush="{DynamicResource ScCardBorderBrush}"
                       BorderThickness="0,0,0,1">
-                <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                <search:ResultTableRow x:Name="ResultsTableHeaderRow" Layout="{Binding Search.TableColumns.Layout}">
                   <Border x:Name="HeaderSelectCell" Width="28" />
-                  <Button x:Name="SortByTypeHeader" Grid.Column="1" Width="64" Classes="columnHeader"
+                  <Button x:Name="SortByTypeHeader" search:ResultTableRow.Column="FileType" Classes="columnHeader"
                           DataContext="{Binding Search.TypeHeader}" x:DataType="vm:SortColumnHeader"
                           Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.SortByColumnCommand}"
                           CommandParameter="{Binding Field}"
@@ -820,7 +807,7 @@
                       <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding ShowsDescending}" />
                     </StackPanel>
                   </Button>
-                  <Button x:Name="SortByNumberHeader" Grid.Column="2" Width="80" Classes="columnHeader"
+                  <Button x:Name="SortByNumberHeader" search:ResultTableRow.Column="Number" Classes="columnHeader"
                           DataContext="{Binding Search.NumberHeader}" x:DataType="vm:SortColumnHeader"
                           Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.SortByColumnCommand}"
                           CommandParameter="{Binding Field}"
@@ -831,7 +818,7 @@
                       <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding ShowsDescending}" />
                     </StackPanel>
                   </Button>
-                  <Button x:Name="SortByTitleHeader" Grid.Column="3" MinWidth="160" Classes="columnHeader"
+                  <Button x:Name="SortByTitleHeader" search:ResultTableRow.Column="Title" Classes="columnHeader"
                           DataContext="{Binding Search.TitleHeader}" x:DataType="vm:SortColumnHeader"
                           Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.SortByColumnCommand}"
                           CommandParameter="{Binding Field}"
@@ -842,40 +829,31 @@
                       <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding ShowsDescending}" />
                     </StackPanel>
                   </Button>
-                  <TextBlock x:Name="DocumentTypeHeader" Grid.Column="4" Width="140" Classes="label cell colDocType" Text="Document type" />
-                  <Panel Grid.Column="5" Classes="colStatus">
-                    <TextBlock x:Name="StatusHeader" Width="130" Classes="label cell" Text="Status" IsVisible="{Binding Search.Filters.IsStatusVisible}" />
-                  </Panel>
-                  <Panel Grid.Column="6" Classes="colAssignee">
-                    <TextBlock x:Name="AssignedToHeader" Width="130" Classes="label cell" Text="Assigned to" IsVisible="{Binding Search.Filters.IsAssignedToVisible}" />
-                  </Panel>
-                  <Panel Grid.Column="7" Classes="colDue">
-                    <Button x:Name="SortByDueHeader" Width="96" Classes="columnHeader"
-                            IsVisible="{Binding Search.Filters.IsDueVisible}"
-                            Command="{Binding Search.SortByColumnCommand}"
-                            CommandParameter="{Binding Search.DueHeader.Field}"
-                            AutomationProperties.Name="{Binding Search.DueHeader.AccessibleName}">
-                      <StackPanel Orientation="Horizontal" Spacing="2">
-                        <TextBlock Classes="label" Text="{Binding Search.DueHeader.Label}" VerticalAlignment="Center" />
-                        <mi:MaterialIcon Kind="ArrowUp" Width="12" Height="12" IsVisible="{Binding Search.DueHeader.ShowsAscending}" />
-                        <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding Search.DueHeader.ShowsDescending}" />
-                      </StackPanel>
-                    </Button>
-                  </Panel>
-                  <Panel Grid.Column="8" Classes="colDated">
-                    <Button x:Name="SortByDocumentDateHeader" Width="96" Classes="columnHeader"
-                            IsVisible="{Binding Search.Filters.IsDocumentDateVisible}"
-                            Command="{Binding Search.SortByColumnCommand}"
-                            CommandParameter="{Binding Search.DocumentDateHeader.Field}"
-                            AutomationProperties.Name="{Binding Search.DocumentDateHeader.AccessibleName}">
-                      <StackPanel Orientation="Horizontal" Spacing="2">
-                        <TextBlock Classes="label" Text="{Binding Search.DocumentDateHeader.Label}" VerticalAlignment="Center" />
-                        <mi:MaterialIcon Kind="ArrowUp" Width="12" Height="12" IsVisible="{Binding Search.DocumentDateHeader.ShowsAscending}" />
-                        <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding Search.DocumentDateHeader.ShowsDescending}" />
-                      </StackPanel>
-                    </Button>
-                  </Panel>
-                  <Button x:Name="SortByPagesHeader" Grid.Column="9" Width="64" Classes="columnHeader"
+                  <TextBlock x:Name="TagsHeader" search:ResultTableRow.Column="Tags" Classes="label cell" Text="Tags" />
+                  <TextBlock x:Name="DocumentTypeHeader" search:ResultTableRow.Column="DocumentType" Classes="label cell" Text="Document type" />
+                  <TextBlock x:Name="StatusHeader" search:ResultTableRow.Column="Status" Classes="label cell" Text="Status" />
+                  <TextBlock x:Name="AssignedToHeader" search:ResultTableRow.Column="AssignedTo" Classes="label cell" Text="Assigned to" />
+                  <Button x:Name="SortByDueHeader" search:ResultTableRow.Column="Due" Classes="columnHeader"
+                          Command="{Binding Search.SortByColumnCommand}"
+                          CommandParameter="{Binding Search.DueHeader.Field}"
+                          AutomationProperties.Name="{Binding Search.DueHeader.AccessibleName}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <TextBlock Classes="label" Text="{Binding Search.DueHeader.Label}" VerticalAlignment="Center" />
+                      <mi:MaterialIcon Kind="ArrowUp" Width="12" Height="12" IsVisible="{Binding Search.DueHeader.ShowsAscending}" />
+                      <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding Search.DueHeader.ShowsDescending}" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="SortByDocumentDateHeader" search:ResultTableRow.Column="DocumentDate" Classes="columnHeader"
+                          Command="{Binding Search.SortByColumnCommand}"
+                          CommandParameter="{Binding Search.DocumentDateHeader.Field}"
+                          AutomationProperties.Name="{Binding Search.DocumentDateHeader.AccessibleName}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <TextBlock Classes="label" Text="{Binding Search.DocumentDateHeader.Label}" VerticalAlignment="Center" />
+                      <mi:MaterialIcon Kind="ArrowUp" Width="12" Height="12" IsVisible="{Binding Search.DocumentDateHeader.ShowsAscending}" />
+                      <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding Search.DocumentDateHeader.ShowsDescending}" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="SortByPagesHeader" search:ResultTableRow.Column="Pages" Classes="columnHeader"
                           HorizontalContentAlignment="Right"
                           DataContext="{Binding Search.PagesHeader}" x:DataType="vm:SortColumnHeader"
                           Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.SortByColumnCommand}"
@@ -887,7 +865,7 @@
                       <TextBlock Classes="label" Text="{Binding Label}" VerticalAlignment="Center" />
                     </StackPanel>
                   </Button>
-                  <Button x:Name="SortByAuthorHeader" Grid.Column="10" Width="150" Classes="columnHeader colAuthor"
+                  <Button x:Name="SortByAuthorHeader" search:ResultTableRow.Column="Author" Classes="columnHeader"
                           DataContext="{Binding Search.AuthorHeader}" x:DataType="vm:SortColumnHeader"
                           Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.SortByColumnCommand}"
                           CommandParameter="{Binding Field}"
@@ -898,7 +876,7 @@
                       <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding ShowsDescending}" />
                     </StackPanel>
                   </Button>
-                  <Button x:Name="SortByUploadedHeader" Grid.Column="11" Width="104" Classes="columnHeader"
+                  <Button x:Name="SortByUploadedHeader" search:ResultTableRow.Column="Uploaded" Classes="columnHeader"
                           DataContext="{Binding Search.UploadedHeader}" x:DataType="vm:SortColumnHeader"
                           Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).Search.SortByColumnCommand}"
                           CommandParameter="{Binding Field}"
@@ -909,7 +887,40 @@
                       <mi:MaterialIcon Kind="ArrowDown" Width="12" Height="12" IsVisible="{Binding ShowsDescending}" />
                     </StackPanel>
                   </Button>
-                </Grid>
+                  <search:ColumnResizeHandle x:Name="ResizeFileType" search:ResultTableRow.Column="FileType" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Type, double-click to reset">
+                    <Border />
+                  </search:ColumnResizeHandle>
+                  <search:ColumnResizeHandle x:Name="ResizeNumber" search:ResultTableRow.Column="Number" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize No., double-click to reset">
+                    <Border />
+                  </search:ColumnResizeHandle>
+                  <search:ColumnResizeHandle x:Name="ResizeTags" search:ResultTableRow.Column="Tags" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Tags, double-click to reset">
+                    <Border />
+                  </search:ColumnResizeHandle>
+                  <search:ColumnResizeHandle x:Name="ResizeDocumentType" search:ResultTableRow.Column="DocumentType" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Document type, double-click to reset">
+                    <Border />
+                  </search:ColumnResizeHandle>
+                  <search:ColumnResizeHandle x:Name="ResizeStatus" search:ResultTableRow.Column="Status" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Status, double-click to reset">
+                    <Border />
+                  </search:ColumnResizeHandle>
+                  <search:ColumnResizeHandle x:Name="ResizeAssignedTo" search:ResultTableRow.Column="AssignedTo" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Assigned to, double-click to reset">
+                    <Border />
+                  </search:ColumnResizeHandle>
+                  <search:ColumnResizeHandle x:Name="ResizeDue" search:ResultTableRow.Column="Due" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Due, double-click to reset">
+                    <Border />
+                  </search:ColumnResizeHandle>
+                  <search:ColumnResizeHandle x:Name="ResizeDocumentDate" search:ResultTableRow.Column="DocumentDate" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Dated, double-click to reset">
+                    <Border />
+                  </search:ColumnResizeHandle>
+                  <search:ColumnResizeHandle x:Name="ResizePages" search:ResultTableRow.Column="Pages" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Pages, double-click to reset">
+                    <Border />
+                  </search:ColumnResizeHandle>
+                  <search:ColumnResizeHandle x:Name="ResizeAuthor" search:ResultTableRow.Column="Author" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Author, double-click to reset">
+                    <Border />
+                  </search:ColumnResizeHandle>
+                  <search:ColumnResizeHandle x:Name="ResizeUploaded" search:ResultTableRow.Column="Uploaded" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Uploaded, double-click to reset">
+                    <Border />
+                  </search:ColumnResizeHandle>
+                </search:ResultTableRow>
               </Border>
               <ListBox x:Name="ResultsTable"
                        Classes="results"
@@ -919,7 +930,7 @@
                        Background="Transparent">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:SearchResultItem">
-                    <Grid x:Name="TableRow" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" Height="36">
+                    <search:ResultTableRow x:Name="TableRow" Layout="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.TableColumns.Layout}" Height="36">
                       <CheckBox x:Name="ResultSelectBox"
                                 Width="28"
                                 MinWidth="0"
@@ -928,7 +939,7 @@
                                 IsChecked="{Binding IsSelected, Mode=OneWay}"
                                 ToolTip.Tip="{Binding SelectName}"
                                 AutomationProperties.Name="{Binding SelectName}" />
-                      <Panel x:Name="TableTypeCell" Grid.Column="1" Width="64">
+                      <Panel x:Name="TableTypeCell" search:ResultTableRow.Column="FileType" ClipToBounds="True">
                         <Border Classes="typeBadge" HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="{Binding HasTypeLabel}">
                           <StackPanel Orientation="Horizontal" Spacing="3">
                             <mi:MaterialIcon Kind="{Binding ContentType, Converter={x:Static views:ContentTypeIconConverter.Instance}}"
@@ -938,8 +949,8 @@
                           </StackPanel>
                         </Border>
                       </Panel>
-                      <TextBlock x:Name="TableNumberCell" Grid.Column="2" Width="80" Classes="cell small muted" Text="{Binding DocumentNumber}" />
-                      <Grid x:Name="TableTitleCell" Grid.Column="3" MinWidth="160" ColumnDefinitions="*,Auto" Margin="0,0,10,0">
+                      <TextBlock x:Name="TableNumberCell" search:ResultTableRow.Column="Number" Classes="cell small muted" Text="{Binding DocumentNumber}" />
+                      <Panel x:Name="TableTitleCell" search:ResultTableRow.Column="Title" Margin="0,0,10,0">
                         <TextBlock x:Name="TableTitle"
                                    Classes="cell"
                                    Padding="0"
@@ -947,10 +958,12 @@
                                    Foreground="{DynamicResource ScAccentBrush}"
                                    Text="{Binding TableTitle}"
                                    ToolTip.Tip="{Binding TableTitle}" />
-                        <ItemsControl x:Name="TableTags" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" ItemsSource="{Binding Tags}" IsVisible="{Binding HasTags}">
+                      </Panel>
+                      <Panel x:Name="TableTagsCell" search:ResultTableRow.Column="Tags" Margin="0,0,10,0">
+                        <ItemsControl x:Name="TableTags" HorizontalAlignment="Left" VerticalAlignment="Center" ItemsSource="{Binding Tags}" IsVisible="{Binding HasTags}">
                           <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                              <StackPanel Orientation="Horizontal" Spacing="4" />
+                              <search:TagOverflowPanel />
                             </ItemsPanelTemplate>
                           </ItemsControl.ItemsPanel>
                           <ItemsControl.ItemTemplate>
@@ -962,17 +975,17 @@
                                       ToolTip.Tip="{Binding ToolTip}"
                                       AutomationProperties.Name="{Binding FilterName}">
                                 <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
-                                  <StackPanel Orientation="Horizontal" Spacing="4">
-                                    <mi:MaterialIcon x:Name="ResultTagShield" Kind="ShieldLockOutline" Width="11" Height="11" IsVisible="{Binding IsAccess}" AutomationProperties.Name="Access tag" />
-                                    <TextBlock Text="{Binding Name}" />
-                                  </StackPanel>
+                                  <DockPanel>
+                                    <mi:MaterialIcon x:Name="ResultTagShield" DockPanel.Dock="Left" Margin="0,0,4,0" Kind="ShieldLockOutline" Width="11" Height="11" IsVisible="{Binding IsAccess}" AutomationProperties.Name="Access tag" />
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                  </DockPanel>
                                 </views:TagChipBorder>
                               </Button>
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                      </Grid>
-                      <Panel Grid.Column="4" Width="140" Classes="colDocType">
+                      </Panel>
+                      <Panel search:ResultTableRow.Column="DocumentType">
                         <Button Classes="valueLink"
                                 Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByCommand}"
                                 CommandParameter="{Binding TypeLink}"
@@ -982,46 +995,38 @@
                           <TextBlock x:Name="TableDocumentTypeCell" Classes="cell small" Text="{Binding DocumentTypeName}" />
                         </Button>
                       </Panel>
-                      <Panel Grid.Column="5" Classes="colStatus">
-                        <Panel Width="130" IsVisible="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.Filters.IsStatusVisible}">
-                          <Button x:Name="TableStatus"
-                                  Classes="tagChip"
-                                  HorizontalAlignment="Left"
-                                  VerticalAlignment="Center"
-                                  MaxWidth="122"
-                                  Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByCommand}"
-                                  CommandParameter="{Binding StatusLink}"
-                                  IsVisible="{Binding HasStatus}"
-                                  ToolTip.Tip="{Binding StatusLink.ToolTip, FallbackValue={x:Null}}"
-                                  AutomationProperties.Name="{Binding StatusLink.ToolTip, FallbackValue={x:Null}}">
-                            <views:StatusChip Text="{Binding Status.Name, FallbackValue={x:Null}}" Category="{Binding Status.Category, FallbackValue={x:Null}}" />
-                          </Button>
-                        </Panel>
+                      <Panel search:ResultTableRow.Column="Status">
+                        <Button x:Name="TableStatus"
+                                Classes="tagChip"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center"
+                                Margin="0,0,8,0"
+                                Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByCommand}"
+                                CommandParameter="{Binding StatusLink}"
+                                IsVisible="{Binding HasStatus}"
+                                ToolTip.Tip="{Binding StatusLink.ToolTip, FallbackValue={x:Null}}"
+                                AutomationProperties.Name="{Binding StatusLink.ToolTip, FallbackValue={x:Null}}">
+                          <views:StatusChip Text="{Binding Status.Name, FallbackValue={x:Null}}" Category="{Binding Status.Category, FallbackValue={x:Null}}" />
+                        </Button>
                       </Panel>
-                      <Panel Grid.Column="6" Classes="colAssignee">
-                        <Panel Width="130" IsVisible="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.Filters.IsAssignedToVisible}">
-                          <Button Classes="valueLink"
-                                  Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByCommand}"
-                                  CommandParameter="{Binding AssigneeLink}"
-                                  IsVisible="{Binding AssigneeLink, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                  ToolTip.Tip="{Binding AssigneeLink.ToolTip, FallbackValue={x:Null}}"
-                                  AutomationProperties.Name="{Binding AssigneeLink.ToolTip, FallbackValue={x:Null}}">
-                            <TextBlock x:Name="TableAssigneeCell" Classes="cell small" Text="{Binding AssigneeLink.Text, FallbackValue={x:Null}}" />
-                          </Button>
-                        </Panel>
+                      <Panel search:ResultTableRow.Column="AssignedTo">
+                        <Button Classes="valueLink"
+                                Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByCommand}"
+                                CommandParameter="{Binding AssigneeLink}"
+                                IsVisible="{Binding AssigneeLink, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                ToolTip.Tip="{Binding AssigneeLink.ToolTip, FallbackValue={x:Null}}"
+                                AutomationProperties.Name="{Binding AssigneeLink.ToolTip, FallbackValue={x:Null}}">
+                          <TextBlock x:Name="TableAssigneeCell" Classes="cell small" Text="{Binding AssigneeLink.Text, FallbackValue={x:Null}}" />
+                        </Button>
                       </Panel>
-                      <Panel Grid.Column="7" Classes="colDue">
-                        <Panel Width="96" IsVisible="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.Filters.IsDueVisible}">
-                          <TextBlock x:Name="TableDueCell" Classes="cell small" Text="{Binding DueText}" />
-                        </Panel>
+                      <Panel search:ResultTableRow.Column="Due">
+                        <TextBlock x:Name="TableDueCell" Classes="cell small" Text="{Binding DueText}" />
                       </Panel>
-                      <Panel Grid.Column="8" Classes="colDated">
-                        <Panel Width="96" IsVisible="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.Filters.IsDocumentDateVisible}">
-                          <TextBlock x:Name="TableDatedCell" Classes="cell small muted" Text="{Binding DocumentDateText}" />
-                        </Panel>
+                      <Panel search:ResultTableRow.Column="DocumentDate">
+                        <TextBlock x:Name="TableDatedCell" Classes="cell small muted" Text="{Binding DocumentDateText}" />
                       </Panel>
-                      <TextBlock x:Name="TablePagesCell" Grid.Column="9" Width="64" Classes="cell small" TextAlignment="Right" Text="{Binding PageCountText}" />
-                      <Panel Grid.Column="10" Width="150" Classes="colAuthor">
+                      <TextBlock x:Name="TablePagesCell" search:ResultTableRow.Column="Pages" Classes="cell small" TextAlignment="Right" Text="{Binding PageCountText}" />
+                      <Panel search:ResultTableRow.Column="Author">
                         <Button Classes="valueLink"
                                 Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByCommand}"
                                 CommandParameter="{Binding AuthorLink}"
@@ -1031,8 +1036,8 @@
                           <TextBlock x:Name="TableAuthorCell" Classes="cell small" Text="{Binding Author}" />
                         </Button>
                       </Panel>
-                      <TextBlock x:Name="TableUploadedCell" Grid.Column="11" Width="104" Classes="cell small muted" Text="{Binding UploadedText}" />
-                    </Grid>
+                      <TextBlock x:Name="TableUploadedCell" search:ResultTableRow.Column="Uploaded" Classes="cell small muted" Text="{Binding UploadedText}" />
+                    </search:ResultTableRow>
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>

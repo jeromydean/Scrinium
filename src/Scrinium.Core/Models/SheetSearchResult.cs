@@ -10,4 +10,7 @@ public sealed record SheetSearchResult(long Total, IReadOnlyList<SheetSearchHit>
 
   /// <summary>How long the index took to answer, in milliseconds (its own time over all its requests, without the round trips).</summary>
   public long TookMs { get; init; }
+
+  /// <summary>How long the caller waited for the index, network included, over all its requests; <c>null</c> when it wasn't asked.</summary>
+  public TimeSpan? RoundTrip { get; init; }
 }
