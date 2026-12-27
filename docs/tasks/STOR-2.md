@@ -77,10 +77,7 @@ Settled while writing the spec:
    - `README.md`: remove "signed URLs" from the "Next up" sentence.
    - `PLAN.md`:
      - Move STOR-2 to `docs/HISTORY.md` and update **Current focus**.
-     - AUDIT-1: replace both mentions of signed URLs with renditions served by the API. Its open questions stay open, including whether a thumbnail counts as a view.
-     - STOR-3: note that presigned uploads would expose the store to every client, which STOR-2 rejected for reads, so its spec must weigh that against uploading through the API. Don't decide it here.
-     - STOR-5, point (1): the API sees every rendition request, so "last used" can be recorded there. Remove the signed URL remark.
-     - SHARE-1: drop STOR-2 from "blocked by" and "Needs". AUDIT-1 still blocks it. A share link will be a Scrinium link that the API checks and serves, not a signed storage URL; its spec designs that.
+     - AUDIT-1, STOR-3, STOR-5 and SHARE-1 already follow decision 1 (backlog review, 2026-12-27). AUDIT-1's questions stay open, including whether a thumbnail counts as a view.
 
 ## Done when
 

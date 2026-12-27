@@ -6,6 +6,7 @@ using Scrinium.API.Endpoints;
 using Scrinium.API.Health;
 using Scrinium.API.Metadata;
 using Scrinium.API.Network;
+using Scrinium.API.Swagger;
 using Scrinium.Core.Audit;
 using Scrinium.Core.Health;
 using Scrinium.Core.Interfaces;
@@ -31,9 +32,7 @@ namespace Scrinium.API
       WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
       // Add services to the container.
-      builder.Services.AddOpenApi();
-      builder.Services.AddEndpointsApiExplorer();
-      builder.Services.AddSwaggerGen();
+      builder.Services.AddScriniumSwagger(builder.Configuration);
 
       // 0. Authentication - JWT bearer tokens from the configured OIDC providers (Keycloak in dev), resolved into principals (SEC-3)
       builder.Services.AddScriniumAuthentication(builder.Configuration);

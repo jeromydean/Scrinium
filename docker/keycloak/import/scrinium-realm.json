@@ -305,6 +305,39 @@
       ]
     },
     {
+      "clientId": "scrinium-swagger",
+      "name": "Scrinium Swagger UI",
+      "description": "Public client for the API's Swagger UI in Development: Authorization Code + PKCE",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:5233/swagger/oauth2-redirect.html",
+        "https://localhost:7032/swagger/oauth2-redirect.html"
+      ],
+      "webOrigins": [
+        "http://localhost:5233",
+        "https://localhost:7032"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "scrinium-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "scrinium-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
       "clientId": "scrinium-membership",
       "name": "Scrinium membership reader",
       "description": "The API reads users' group ids with it (realm-management view-users only). kc-admin-api adds the admin API audience Keycloak 26.8 requires. Dev-only secret.",

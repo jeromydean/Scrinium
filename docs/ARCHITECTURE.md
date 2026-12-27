@@ -272,3 +272,58 @@ Settled in one design discussion so the later items don't reopen it. **Status:**
 - **UI-9 result row (done):** thumbnail, `Document <n>`, facts (page, file name, upload date), highlighted snippet, later tags. Accessibility label from the same facts ("Document 10423, page 1, Invoice.pdf, uploaded 1 December 2026"). Whole-bundle downloads are named `<number>.pdf` (ASM-2); originals keep their file name.
 
 An earlier prototype used MinIO, Apache Tika, Gotenberg and Redis. Gotenberg (2026-12-19) and Apache Tika (2026-12-20) are back by the decisions above. Tools that help get more metadata or text out of files are welcome; propose them with a decision row. MinIO stays replaced by SeaweedFS; Redis has no use yet.
+
+## Implementation notes
+
+Key files and traps by area, moved here from `PLAN.md` (2026-12-27). Read the area you are about to change.
+
+### Desktop UI
+
+Key files:
+- Results table columns: `src/Scrinium.Client/ViewModels/ResultTableLayout.cs`, `ResultTableColumnsViewModel.cs`; `src/Scrinium.Desktop/Views/Search/ResultTableRow.cs`.
+- Status, assignee and dates: `src/Scrinium.Infrastructure/Services/BundlePropertiesService.cs`; `src/Scrinium.API/Endpoints/BundleBulkEndpoints.cs`; `src/Scrinium.Client/ViewModels/DocumentPropertiesViewModel.Work.cs`, `BulkEditViewModel.Work.cs`, `AssigneeFilterViewModel.cs`.
+- Quick filters: `src/Scrinium.Desktop/Views/Search/QuickFilterRow.axaml`, `QuickFilterButton.axaml.cs`; `src/Scrinium.Desktop/Views/DetailPartsPanel.cs`; `src/Scrinium.Client/ViewModels/QuickFiltersViewModel.cs`.
+- Keyboard shortcuts: `src/Scrinium.Desktop/Views/ShellKeys.cs`, `Views/Search/ResultKeys.cs`, `Viewer/ViewerKeys.cs`, `Viewer/viewer.js`; `src/Scrinium.Client/Help/KeyboardShortcuts.cs`.
+
+Watch out:
+- No `ContainerQuery` above a list: each one makes every control under it expensive to create. Use width classes, as `ResultsWidthClasses` does; `MainWindowTests.ScrollCost.cs` guards the results.
+- The table's columns hide by `ResultTableLayout`, not by width classes. A new column goes into `ResultTableColumn`, its limits, the saved widths and both `ResultTableRow`s in `SearchView.axaml`.
+- A view that listens to a view model or to every window's clicks must stop when it leaves the window (`QuickFilterButton`): the search screen can be rebuilt while the old one stays alive.
+- A new shortcut goes into its `*Keys` map, `KeyboardShortcuts`, and also `viewer.js` when it must work while the page has the focus: the page is a web view and keeps every key it isn't told to pass on.
+- A `DataGridCollectionView` selects its first row when it is set or refreshed; clear the selection after (`FileMetadataWindow`).
+- Avalonia announces nothing when only a control's accessible name changes, live setting or not: raise the name change on its automation peer (`InspectorPanel.CopyPageTextAsync`).
+- A popup needs its own `Width`, or Avalonia limits it to the main screen's width.
+- A `[RelayCommand]` that code can run again while it runs must not take a `CancellationToken`: the toolkit cancels the previous run's token.
+
+### Desktop tests and UI live checks
+
+- A live check that clicks at a computed place uses `LiveSession.SettledPoint`.
+- A live check that searches for something just uploaded or changed uses `LiveSession.SearchUntilAsync`, which searches again until it is indexed. `LiveUpload` waits until a search for the run id finds the file name, so a value that must be found another way needs its own id (`BarcodeCheck`).
+- The filters cover the results and close on a click elsewhere (UI-44). A test opens them with `Show(..., openFilters: true)`, a live check with `LiveSession.OpenFilters`, and closes them (`CloseFilters`) before using the results.
+- Filters with a shown quick button have no chip (UI-46): look at `Search.QuickFilters`. An open quick list holds a second copy of the overlay's named controls, so look inside its popup.
+- The filter panel leaves out types without documents until "Show all" (UI-41): a test that needs one opens the list first.
+- A check that uses the inspector together with the page pins it first (`LiveSession.PinDetails`).
+- LiveCharts draws a moment after the layout: wait for it (`DrawnHomeChartAsync`, `HomeCheck.DrawAsync`) and turn the growing off (`WeeklyTypeChartView.IsAnimated`).
+- `result-limit` reaches the limit only with more than 10,000 documents: load a `-Fast` sample set.
+
+### Search
+
+Key files: `src/Scrinium.Infrastructure/Search/OpenSearch/OpenSearchBundleQuery.cs`, `OpenSearchBundleDocument.cs`, `SearchQueryTerms.cs`; `src/Scrinium.Worker/Handlers/SearchIndexConsumer.cs`.
+
+- A new search endpoint needs `SearchActivityFilter`.
+
+### Processing
+
+Key files for barcodes: `src/Scrinium.Infrastructure/Services/Processing/BarcodeStage.cs`; `src/Scrinium.Ingestion/Rendering/BarcodeReader.cs`; `src/Scrinium.Core/Ingestion/BarcodeResultFilter.cs`; live check `BarcodeCheck.cs`.
+
+- In `OcrStage` only the stage's own flow may use the `DbContext`; pages run at the same time.
+- Tika reads its config only when it starts: after a config change run `podman restart scrinium-tika` (no reset).
+- ING-10's limits were measured with Tika 4.3.0 (Tesseract 5.5): after a Tika upgrade run `.\docker\container-tests.ps1 -Filter TikaOcrTests`. Documents uploaded before ING-10 aren't read again.
+
+### Sample data
+
+Key files, in `src/Scrinium.DocumentGenerator/Samples/`: `SampleLabels.cs`, `SampleGroups.cs` (ids as in `docker/keycloak/import`), `SampleWork.cs`, `SampleBarcode.cs`.
+
+### Web client
+
+`docs/tasks/LATER-3.md` and the patches in `docs/tasks/web/`. The patches for WEB-1 to WEB-5 fit commit `a6f8c50`; parts of WEB-1 and WEB-2 need handwork after UI-38 and UI-44.

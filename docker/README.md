@@ -75,7 +75,7 @@ Imported from [`keycloak/import/scrinium-realm.json`](keycloak/import/scrinium-r
 | API audience | `scrinium-api` |
 | Dev users | `user` / `password` (groups `scrinium-users`, `engineering`)<br>`admin` / `password` (groups `scrinium-admins`, `scrinium-users`, `finance`)<br>For testing Access tags, outside `scrinium-users` so they don't get the default Read on uploads (and can't upload): `engineer` / `password` (group `engineering`), `accountant` / `password` (group `finance`), `lawyer` / `password` (group `legal`), `clinician` / `password` (group `clinical`), `claims` / `password` (group `claims`), `auditor` / `password` (group `auditors`), `manager` / `password` (groups `finance` and `legal`), `outsider` / `password` (no groups). What each finds in the sample data is in `docs/SAMPLE_DATA.md` |
 | Groups (fixed ids) | `scrinium-admins` `0b1c4d2e-0000-4000-8000-000000000a01` (the bootstrap admin group), `scrinium-users` `…a02` (the default upload group), `engineering` `…a03`, `finance` `…a04`, `legal` `…a05`, `clinical` `…a06`, `claims` `…a07`, `auditors` `…a08` |
-| Clients | `scrinium-api` (bearer-only resource), `scrinium-dev` (public, password grant for scripts), `scrinium-desktop` (public, Authorization Code + PKCE; the desktop client signs in with it in an in-app web dialog, redirect `http://127.0.0.1/signin-callback`), `scrinium-membership` (confidential, service account with only `realm-management` `view-users`; the API reads users' group ids with it), `scrinium-import-dev` (confidential, client credentials, audience `scrinium-api`; a machine client for the Import service) |
+| Clients | `scrinium-api` (bearer-only resource), `scrinium-dev` (public, password grant for scripts), `scrinium-desktop` (public, Authorization Code + PKCE; the desktop client signs in with it in an in-app web dialog, redirect `http://127.0.0.1/signin-callback`), `scrinium-swagger` (public, Authorization Code + PKCE; Swagger UI's Authorize button), `scrinium-membership` (confidential, service account with only `realm-management` `view-users`; the API reads users' group ids with it), `scrinium-import-dev` (confidential, client credentials, audience `scrinium-api`; a machine client for the Import service) |
 
 The API identifies a caller by the token's issuer and `sub` (SEC-3): the first signed-in request creates a row in `Principals`, and its id, as `u_<id>`, is what ACLs and the index store. Keycloak's built-in mappers can only put group names or paths in a token, never group ids, so the API reads each user's groups from Keycloak's admin API (`GET /admin/realms/scrinium/users/{sub}/groups`) as the `scrinium-membership` client, keeps them for 60 seconds, and replaces the user's rows in `Memberships` on every new token; each group becomes `g_<id>` of its own principal. If Keycloak can't be asked, the API answers 503 with `Retry-After` rather than guess. The client's secret is a dev default in the realm file and `.env` (`SCRINIUM_MEMBERSHIP_CLIENT_SECRET`); `up.ps1` stores it as the API's user-secret `Authentication:Providers:0:Keycloak:ClientSecret`. Roles (realm roles, `role`, `department`) are no longer in the token: Scrinium maps groups to its own roles.
 
@@ -90,6 +90,8 @@ $response = .\docker\get-dev-token.ps1 -Raw  # whole response, incl. refresh_tok
 
 The issuer (`iss`) is the URL used to request the token: `http://localhost:8180/...` from your machine, `http://keycloak:8080/...` from inside the container network.
 
+**Swagger UI:** with the API running in Development, open `http://localhost:5233/swagger` (use `localhost`, not `127.0.0.1`: the redirect address must match), click **Authorize**, then **Authorize** again in the dialog, and sign in as a dev user. The client id is `Swagger:ClientId` in `appsettings.Development.json`; without one, or without a Keycloak provider, there is no button.
+
 **Session lifetimes** (set in the realm file): access tokens last 5 minutes (`accessTokenLifespan`), and a session ends after 30 minutes without a token renewal (`ssoSessionIdleTimeout`) or after 10 hours in any case (`ssoSessionMaxLifespan`). Refresh tokens rotate: each renewal returns a new one and the old one stops working (`revokeRefreshToken`, `refreshTokenMaxReuse` 0). The desktop client renews its access token with the refresh token before it expires (UI-6), and "Sign out" revokes the refresh token, which ends the session (Keycloak admin console: realm `scrinium` > Sessions). A realm imported before these settings existed falls back to Keycloak's default 30-minute idle timeout, shorter than the token, and renewal then fails: re-import it as described below.
 
 **Changed the realm file?** Keycloak only imports a realm that doesn't exist yet. Either wipe everything with `.\docker\down.ps1 -Volumes`, or delete just the realm and restart Keycloak:
@@ -98,6 +100,14 @@ The issuer (`iss`) is the URL used to request the token: `http://localhost:8180/
 podman exec scrinium-keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password password
 podman exec scrinium-keycloak /opt/keycloak/bin/kcadm.sh delete realms/scrinium
 podman compose restart keycloak
+```
+
+To add only a new client (here `scrinium-swagger`) and keep everything else, sign `kcadm.sh` in with the first line above, then:
+
+```powershell
+$realm = Get-Content .\docker\keycloak\import\scrinium-realm.json -Raw | ConvertFrom-Json
+$realm.clients | Where-Object clientId -eq 'scrinium-swagger' | ConvertTo-Json -Depth 10 |
+  podman exec -i scrinium-keycloak /opt/keycloak/bin/kcadm.sh create clients -r scrinium -f -
 ```
 
 ## End-to-end smoke test

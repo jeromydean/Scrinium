@@ -2,6 +2,18 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-27: ISSUE-1 OpenAPI clean-up and Swagger sign-in
+
+No spec (the user's decision). Marked verified by the user, who checks Swagger UI and the sign-in in a browser later. The build and the format check passed; no tests were run, at the user's request, so `SwaggerSignInTests` has not run yet. An existing Keycloak realm needs the `scrinium-swagger` client added (`docker/README.md` "Keycloak").
+
+- [x] **ISSUE-1** The unused `AddOpenApi()` registration and the `Microsoft.AspNetCore.OpenApi` package were removed; Swashbuckle serves the document. Swagger UI (Development only) has an Authorize button: Authorization Code + PKCE against the configured Keycloak provider, as the new public client `scrinium-swagger` (`Swagger:ClientId`). Code: `src/Scrinium.API/Swagger/SwaggerSignIn.cs`.
+
+## 2026-12-27: Backlog review, TAG-4 closed
+
+Every blocker and "Needs" note in `PLAN.md` was checked against this file, the specs and the code. Finished dependencies were removed, SHARE-1 no longer waits for STOR-2, and "partly blocked by" marks items of which a part can start. ISSUE-17's suspected cause was corrected. Decided with the user: SEARCH-29 finds any of the words. The feature notes in **Current focus** moved to `docs/ARCHITECTURE.md` "Implementation notes".
+
+- [x] **TAG-4** "Pick one" tag groups, so that only one tag of a group (e.g. "To review", "In progress", "Done") can be on a document. *(Closed 2026-12-27 by the user, not built: WORK-1's built-in status covers the main use, and FIELD-1's pick lists will cover others.)*
+
 ## 2026-12-27: ADMIN-7 remove services that aren't running, and refresh System status
 
 Spec `docs/tasks/ADMIN-7.md`. The UI live check `system-health` passed (screenshots looked at): it refreshed the page and removed a stopped API of the dev stack. No schema or mapping change, so no reset is needed.
