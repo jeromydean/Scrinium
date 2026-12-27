@@ -81,60 +81,42 @@
       <Setter Property="Width" Value="18" />
       <Setter Property="Height" Value="18" />
     </Style>
-    <!-- UI-30: the table's less important columns give way when the results column is narrow. -->
-    <ContainerQuery Name="ResultsCard" Query="max-width:800">
-      <Style Selector=":is(Control).colAuthor">
-        <Setter Property="IsVisible" Value="False" />
-      </Style>
-    </ContainerQuery>
-    <ContainerQuery Name="ResultsCard" Query="max-width:650">
-      <Style Selector=":is(Control).colDocType">
-        <Setter Property="IsVisible" Value="False" />
-      </Style>
-    </ContainerQuery>
+    <!-- UI-30: the table's less important columns give way when the results column is narrow.
+         The max… classes come from the column's width (ResultsWidthClasses). Don't use a ContainerQuery here: each one makes
+         every control of every row expensive to create, and scrolling the results stalls. -->
+    <Style Selector="DockPanel#ResultsCard.max800 :is(Control).colAuthor">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="DockPanel#ResultsCard.max650 :is(Control).colDocType">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
     <!-- WORK-1: with the columns for status, assignee and dates, which show only while documents have them, more gives way:
          first Author, then the document date, the assignee and the due date; the status stays longest. -->
-    <ContainerQuery Name="ResultsCard" Query="max-width:1280">
-      <Style Selector="DockPanel.hasWork :is(Control).colAuthor">
-        <Setter Property="IsVisible" Value="False" />
-      </Style>
-    </ContainerQuery>
-    <ContainerQuery Name="ResultsCard" Query="max-width:1130">
-      <Style Selector=":is(Control).colDated">
-        <Setter Property="IsVisible" Value="False" />
-      </Style>
-    </ContainerQuery>
-    <ContainerQuery Name="ResultsCard" Query="max-width:1030">
-      <Style Selector=":is(Control).colAssignee">
-        <Setter Property="IsVisible" Value="False" />
-      </Style>
-    </ContainerQuery>
-    <ContainerQuery Name="ResultsCard" Query="max-width:900">
-      <Style Selector=":is(Control).colDue">
-        <Setter Property="IsVisible" Value="False" />
-      </Style>
-    </ContainerQuery>
-    <ContainerQuery Name="ResultsCard" Query="max-width:805">
-      <Style Selector="DockPanel.hasStatus :is(Control).colDocType">
-        <Setter Property="IsVisible" Value="False" />
-      </Style>
-    </ContainerQuery>
-    <ContainerQuery Name="ResultsCard" Query="max-width:665">
-      <Style Selector=":is(Control).colStatus">
-        <Setter Property="IsVisible" Value="False" />
-      </Style>
-    </ContainerQuery>
+    <Style Selector="DockPanel#ResultsCard.max1280 DockPanel.hasWork :is(Control).colAuthor">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="DockPanel#ResultsCard.max1130 :is(Control).colDated">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="DockPanel#ResultsCard.max1030 :is(Control).colAssignee">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="DockPanel#ResultsCard.max900 :is(Control).colDue">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="DockPanel#ResultsCard.max805 DockPanel.hasStatus :is(Control).colDocType">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="DockPanel#ResultsCard.max665 :is(Control).colStatus">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
     <!-- UI-28: the planned tools and tag give way first when the results column is narrow (UI-27). -->
-    <ContainerQuery Name="ResultsHeader" Query="max-width:690">
-      <Style Selector="StackPanel#ResultTools">
-        <Setter Property="IsVisible" Value="False" />
-      </Style>
-    </ContainerQuery>
-    <ContainerQuery Name="ResultsHeader" Query="max-width:480">
-      <Style Selector="TextBlock#SearchTimeText">
-        <Setter Property="IsVisible" Value="False" />
-      </Style>
-    </ContainerQuery>
+    <Style Selector="DockPanel#ResultsCard.max690 StackPanel#ResultTools">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="DockPanel#ResultsCard.max480 TextBlock#SearchTimeText">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
     <Style Selector="ListBox.results > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox.results > ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource ScSelectedRowBrush}" />
     </Style>
@@ -143,7 +125,7 @@
     <DockPanel x:Name="SearchLayout">
       <search:PreviewPane x:Name="PreviewArea" DockPanel.Dock="Right" />
 
-      <DockPanel x:Name="ResultsCard" Container.Name="ResultsCard" Container.Sizing="Width">
+      <DockPanel x:Name="ResultsCard">
         <!-- Results header: count and sort, errors, the quick filters, filter chips. -->
         <Border x:Name="ResultsHeader"
                 DockPanel.Dock="Top"
@@ -151,8 +133,6 @@
                 BorderBrush="{DynamicResource ScCardBorderBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="16,10"
-                Container.Name="ResultsHeader"
-                Container.Sizing="Width"
                 IsVisible="{Binding CanUseDocuments}">
           <StackPanel Spacing="8">
             <Grid ColumnDefinitions="*,Auto" MinHeight="30">

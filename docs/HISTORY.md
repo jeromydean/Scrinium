@@ -2,6 +2,13 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-27: scrolling the results stalled (bug fix)
+
+Reported by the user; no plan item and no spec (the user's decision).
+
+- The search view's ten container queries (four before WORK-1) made every control under them allocate about 3 MB when it was created, so each row that scrolled in took about 250 ms and 500 MB (debug build, headless window). The cost grew faster than the number of queries. The same widths now set style classes on the results column (`ResultsWidthClasses`), and a scroll step takes about 19 ms in the list. Nothing else about the columns changed.
+- Tests against it coming back: `Results_Scrolled_NewRowsAreCheapAndOnlyThoseOnScreenExist` scrolls the list, the table and the grid and fails when a new row allocates more than 10 MB, whatever the cause; `SearchView_Styles_HaveNoContainerQuery`. Both fail on the old view. Also `ResultsWidthClassesTests` and `ResultsTable_ColumnNarrowedAndWidened_HidesTheAuthorInHeaderAndRowsThenShowsIt`.
+
 ## 2026-12-26: WORK-1 status, assignee and dates on documents
 
 Spec `docs/tasks/WORK-1.md`, all four slices in one go. Passed the Definition of done, container tests included. The full UI live check passed 38 of 38, the new `work-properties` among them (screenshots looked at). The sample set was loaded into a fresh stack and its counts checked for three users. A dev stack from before this needs a reset: `.\docker\down.ps1 -Volumes`, then `.\docker\up.ps1`.

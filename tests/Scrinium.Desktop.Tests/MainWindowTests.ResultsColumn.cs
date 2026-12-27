@@ -1,5 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Moq;
 using Scrinium.Client;
 using Scrinium.Client.ViewModels;
@@ -42,6 +45,50 @@ public sealed partial class MainWindowTests
     {
       window.Close();
     }
+  }
+
+  // Container queries over the rows made each new row cost about 250 ms, so scrolling stalled.
+  [AvaloniaFact]
+  public void SearchView_Styles_HaveNoContainerQuery()
+  {
+    SearchView view = new();
+
+    Assert.DoesNotContain(view.Styles, s => s is ContainerQuery);
+  }
+
+  [AvaloniaFact]
+  public async Task ResultsTable_ColumnNarrowedAndWidened_HidesTheAuthorInHeaderAndRowsThenShowsIt()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    AnswerSearches(apiClient, total: 2, count: 2);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), resultView: ResultView.Table);
+    try
+    {
+      window.Width = 1440;
+      await viewModel.SignInCommand.ExecuteAsync(null);
+      await WaitForAsync(() => viewModel.Search.Results.Count == 2);
+      Assert.Equal([true, true, true], AuthorCells(window));
+
+      // The window has a minimum width, so the column itself is narrowed, as beside a document.
+      Control column = Find<Control>(window, "ResultsCard");
+      column.MaxWidth = 800;
+      Assert.Equal([false, false, false], AuthorCells(window));
+
+      column.MaxWidth = double.PositiveInfinity;
+      Assert.Equal([true, true, true], AuthorCells(window));
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  // The header's cell and one per row.
+  private static List<bool> AuthorCells(MainWindow window)
+  {
+    Dispatcher.UIThread.RunJobs();
+    return Find<Control>(window, "ResultsTableView").GetVisualDescendants().OfType<Control>()
+      .Where(c => c.Classes.Contains("colAuthor")).Select(c => c.IsVisible).ToList();
   }
 
   [Theory]

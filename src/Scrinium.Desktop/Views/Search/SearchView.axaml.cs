@@ -53,6 +53,7 @@ public sealed partial class SearchView : UserControl
     CalendarKeys.KeepEscape(BulkDuePicker);
     UpdatePickerTargets();
 
+    ResultsCard.SizeChanged += (_, e) => ResultsWidthClasses.Apply(ResultsCard, e.NewSize.Width);
     PreviewArea.PreviewPageView.PagePressed += (_, _) => ViewModel?.DismissFlyouts();
   }
 
