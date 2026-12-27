@@ -269,6 +269,182 @@ public sealed class SystemHealthViewModelTests : IDisposable
   }
 
   [Fact]
+  public async Task RefreshNowCommand_RightAfterARefresh_LoadsTheSlowPartsToo()
+  {
+    await _viewModel.RefreshAsync(ct: Ct);
+
+    await _viewModel.RefreshNowCommand.ExecuteAsync(null);
+
+    _api.Verify(a => a.GetHealthAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+    _api.Verify(a => a.GetOutboxAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+    _api.Verify(a => a.GetUploadStatsAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+  }
+
+  [Fact]
+  public async Task RefreshNowCommand_WhileItRuns_IsDisabled()
+  {
+    TaskCompletionSource<HealthReport> answer = new();
+    _api.Setup(a => a.GetHealthAsync(It.IsAny<CancellationToken>())).Returns(answer.Task);
+
+    Task refresh = _viewModel.RefreshNowCommand.ExecuteAsync(null);
+    Assert.False(_viewModel.RefreshNowCommand.CanExecute(null));
+    answer.SetResult(HealthTestData.Report());
+    await refresh;
+
+    Assert.True(_viewModel.RefreshNowCommand.CanExecute(null));
+  }
+
+  [Fact]
+  public async Task RefreshAsync_OnlyRunningServices_NothingToRemove()
+  {
+    await _viewModel.RefreshAsync(ct: Ct);
+
+    Assert.False(_viewModel.HasRemovableServices);
+    Assert.All(_viewModel.Services, s => Assert.False(s.CanRemove));
+  }
+
+  [Fact]
+  public async Task AskRemoveCommand_WithoutMaintain_DisabledAndSaysWhy()
+  {
+    ListServices(Stopped, Silent);
+    await _viewModel.RefreshAsync(ct: Ct);
+
+    Assert.False(_viewModel.AskRemoveCommand.CanExecute(_viewModel.Services[0]));
+    Assert.False(_viewModel.AskRemoveAllCommand.CanExecute(null));
+    Assert.Equal(HealthText.NeedsMaintain, _viewModel.RemoveToolTip);
+  }
+
+  [Theory]
+  [InlineData("stopped", "Remove the Worker on host-a from the list?")]
+  [InlineData("silent", "Remove the Worker on host-a from the list? It didn't say it was stopping, so it may have crashed.")]
+  public async Task AskRemoveCommand_OneRow_NamesItAndWarnsOfACrash(string state, string question)
+  {
+    ListServices(HealthTestData.Instance("worker", state));
+    _viewModel.CanMaintain = true;
+    await _viewModel.RefreshAsync(ct: Ct);
+
+    _viewModel.AskRemoveCommand.Execute(Assert.Single(_viewModel.Services));
+
+    Assert.Equal(["worker-host-a"], _viewModel.PendingRemove?.InstanceIds);
+    Assert.Equal(question, _viewModel.PendingRemove?.Question);
+  }
+
+  [Fact]
+  public async Task AskRemoveCommand_RunningRow_AsksNothing()
+  {
+    _viewModel.CanMaintain = true;
+    await _viewModel.RefreshAsync(ct: Ct);
+
+    _viewModel.AskRemoveCommand.Execute(_viewModel.Services[0]);
+    _viewModel.AskRemoveAllCommand.Execute(null);
+
+    Assert.False(_viewModel.IsConfirmingRemove);
+  }
+
+  [Fact]
+  public async Task ConfirmRemoveCommand_All_RemovesThoseListedWhenAskedAndRefreshes()
+  {
+    ListServices(Live, Stopped, Silent);
+    _viewModel.CanMaintain = true;
+    await _viewModel.RefreshAsync(ct: Ct);
+    _viewModel.AskRemoveAllCommand.Execute(null);
+    Assert.Equal("Remove 2 services that aren't running from the list? 1 didn't say it was stopping, so it may have crashed.", _viewModel.PendingRemove?.Question);
+
+    // Another one crashes before the admin confirms: it isn't removed unseen.
+    ServiceInstance crashed = HealthTestData.Instance("api", "silent", host: "host-z");
+    ListServices(Live, Stopped, Silent, crashed);
+    await _viewModel.RefreshAsync(ct: Ct);
+    IReadOnlyList<string>? sent = null;
+    _api.Setup(a => a.RemoveInstancesAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+      .Callback((IReadOnlyList<string> ids, CancellationToken _) =>
+      {
+        sent = ids;
+        ListServices(Live, crashed);
+      })
+      .ReturnsAsync(2);
+    await _viewModel.ConfirmRemoveCommand.ExecuteAsync(null);
+
+    Assert.Equal([Stopped.InstanceId, Silent.InstanceId], sent?.Order(StringComparer.Ordinal).Reverse());
+    Assert.Equal([crashed.InstanceId, Live.InstanceId], _viewModel.Services.Select(s => s.Instance.InstanceId));
+    Assert.False(_viewModel.IsConfirmingRemove);
+    Assert.Equal("2 services removed.", _viewModel.RemoveResult);
+  }
+
+  [Fact]
+  public async Task ConfirmRemoveCommand_OneIsRunningAgain_SaysItStayed()
+  {
+    ListServices(Stopped, Silent);
+    _viewModel.CanMaintain = true;
+    await _viewModel.RefreshAsync(ct: Ct);
+    _viewModel.AskRemoveAllCommand.Execute(null);
+    _api.Setup(a => a.RemoveInstancesAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+      .Callback(() => ListServices(Silent with { State = "live" }))
+      .ReturnsAsync(1);
+
+    await _viewModel.ConfirmRemoveCommand.ExecuteAsync(null);
+
+    Assert.Equal("1 service removed. 1 service is running again and stayed.", _viewModel.RemoveResult);
+  }
+
+  [Fact]
+  public async Task ConfirmRemoveCommand_PollAskedBefore_ItsLateAnswerIsDropped()
+  {
+    ListServices(Live, Stopped);
+    _viewModel.CanMaintain = true;
+    await _viewModel.RefreshAsync(ct: Ct);
+    _viewModel.AskRemoveAllCommand.Execute(null);
+    TaskCompletionSource<HealthReport> late = new();
+    _api.Setup(a => a.GetHealthAsync(It.IsAny<CancellationToken>())).Returns(late.Task);
+    Task poll = _viewModel.RefreshAsync(ct: Ct);
+    ListServices(Live);
+    _api.Setup(a => a.RemoveInstancesAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+    await _viewModel.ConfirmRemoveCommand.ExecuteAsync(null);
+    late.SetResult(HealthTestData.Report(instances: [Live, Stopped]));
+    await poll;
+
+    Assert.Equal([Live.InstanceId], _viewModel.Services.Select(s => s.Instance.InstanceId));
+  }
+
+  [Fact]
+  public async Task ConfirmRemoveCommand_ApiFails_SaysWhyAndKeepsTheList()
+  {
+    ListServices(Live, Stopped);
+    _viewModel.CanMaintain = true;
+    await _viewModel.RefreshAsync(ct: Ct);
+    _viewModel.AskRemoveAllCommand.Execute(null);
+    _api.Setup(a => a.RemoveInstancesAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>())).ThrowsAsync(new ScriniumApiException("The API cannot be reached."));
+
+    await _viewModel.ConfirmRemoveCommand.ExecuteAsync(null);
+
+    Assert.Equal("The API cannot be reached.", _viewModel.RemoveResult);
+    Assert.Equal(2, _viewModel.Services.Count);
+  }
+
+  [Fact]
+  public async Task CancelRemoveCommand_Pending_RemovesNothing()
+  {
+    ListServices(Stopped);
+    _viewModel.CanMaintain = true;
+    await _viewModel.RefreshAsync(ct: Ct);
+    _viewModel.AskRemoveAllCommand.Execute(null);
+
+    _viewModel.CancelRemoveCommand.Execute(null);
+    await _viewModel.ConfirmRemoveCommand.ExecuteAsync(null);
+
+    _api.Verify(a => a.RemoveInstancesAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  private static ServiceInstance Live { get; } = HealthTestData.Instance("worker");
+
+  private static ServiceInstance Stopped { get; } = HealthTestData.Instance("worker", "stopped", host: "host-c");
+
+  private static ServiceInstance Silent { get; } = HealthTestData.Instance("processing", "silent", host: "host-b");
+
+  private void ListServices(params ServiceInstance[] instances) =>
+    _api.Setup(a => a.GetHealthAsync(It.IsAny<CancellationToken>())).ReturnsAsync(HealthTestData.Report(instances: instances));
+
+  [Fact]
   public async Task RefreshAsync_Report_FillsTheTables()
   {
     _api.Setup(a => a.GetHealthAsync(It.IsAny<CancellationToken>())).ReturnsAsync(HealthTestData.Report(waiting: 3, running: 1));

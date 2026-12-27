@@ -124,6 +124,19 @@ public sealed class ScriniumApiClientAdminTests
   }
 
   [Fact]
+  public async Task RemoveInstancesAsync_Ids_PostsThemAndReadsTheCount()
+  {
+    RecordingHttpMessageHandler handler = new("""{"removed":2}""");
+
+    int removed = await CreateClient(handler).RemoveInstancesAsync(["worker-1", "api-1"], Ct);
+
+    (HttpMethod method, Uri uri, string? body) = Assert.Single(handler.Requests);
+    Assert.Equal(
+      (HttpMethod.Post, "http://api.test/api/admin/health/instances/remove", """{"instanceIds":["worker-1","api-1"]}""", 2),
+      (method, uri.AbsoluteUri, body, removed));
+  }
+
+  [Fact]
   public async Task GetUploadStatsAsync_DaysAndZone_SendsThemInTheQuery()
   {
     RecordingHttpMessageHandler handler = new("""{"from":"2026-12-10","to":"2026-12-23","days":[{"day":"2026-12-23","uploads":5,"done":3,"failed":1,"running":1}]}""");

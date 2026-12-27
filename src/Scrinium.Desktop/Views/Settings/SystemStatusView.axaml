@@ -73,7 +73,11 @@
           <TextBlock Classes="h1" Text="System status" />
           <TextBlock Classes="muted" Text="What is wrong in the deployment, why it matters and how to fix it." />
         </StackPanel>
-        <TextBlock x:Name="CheckedText" Grid.Column="1" Classes="small muted" VerticalAlignment="Bottom" Text="{Binding CheckedText}" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Bottom">
+          <TextBlock x:Name="CheckedText" Classes="small muted" VerticalAlignment="Center" Text="{Binding CheckedText}" />
+          <Button x:Name="RefreshStatusButton" Classes="outline withIcon" views:ButtonIcon.Kind="Refresh" Content="Refresh"
+                  Command="{Binding RefreshNowCommand}" ToolTip.Tip="Load the whole page again now" />
+        </StackPanel>
       </Grid>
       <TextBlock x:Name="HealthError" Classes="error" TextWrapping="Wrap" IsVisible="{Binding HasError}" Text="{Binding Error}" />
 
@@ -130,7 +134,21 @@
       <!-- Services -->
       <Border x:Name="ServicesCard" Classes="card">
         <StackPanel Spacing="8">
-          <TextBlock Classes="sectionHeader" Text="SERVICES" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="sectionHeader" VerticalAlignment="Center" Text="SERVICES" />
+            <Button x:Name="RemoveAllServicesButton" Grid.Column="1" Classes="outline" Content="Remove all not running"
+                    IsVisible="{Binding HasRemovableServices}"
+                    Command="{Binding AskRemoveAllCommand}"
+                    ToolTip.Tip="{Binding RemoveToolTip}" ToolTip.ShowOnDisabled="True" />
+          </Grid>
+          <Border x:Name="RemoveConfirm" Classes="problem" IsVisible="{Binding IsConfirmingRemove}">
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <TextBlock x:Name="RemoveQuestion" VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding PendingRemove.Question, FallbackValue={x:Null}}" />
+              <Button x:Name="ConfirmRemoveButton" Grid.Column="1" Classes="accent" Margin="12,0,6,0" Content="Remove" Command="{Binding ConfirmRemoveCommand}" />
+              <Button x:Name="CancelRemoveButton" Grid.Column="2" Classes="outline" Content="Cancel" Command="{Binding CancelRemoveCommand}" />
+            </Grid>
+          </Border>
+          <TextBlock x:Name="RemoveResultText" Classes="small muted" TextWrapping="Wrap" IsVisible="{Binding RemoveResult, Converter={x:Static ObjectConverters.IsNotNull}}" Text="{Binding RemoveResult}" />
           <TextBlock Classes="small muted" IsVisible="{Binding !Services.Count}" Text="No process has reported yet." />
           <ItemsControl x:Name="ServiceRows" ItemsSource="{Binding Services}">
             <ItemsControl.ItemsPanel>
@@ -140,7 +158,13 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="health:ServiceRowItem">
-                <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto">
+                <Grid ColumnDefinitions="200,*,Auto" RowDefinitions="Auto,Auto">
+                  <Button Grid.Column="2" Classes="outline removeService" Margin="12,0,0,0" VerticalAlignment="Center" Content="Remove"
+                          IsVisible="{Binding CanRemove}"
+                          Command="{Binding $parent[UserControl].((vm:SystemHealthViewModel)DataContext).AskRemoveCommand, FallbackValue={x:Null}}"
+                          CommandParameter="{Binding}"
+                          ToolTip.Tip="{Binding $parent[UserControl].((vm:SystemHealthViewModel)DataContext).RemoveToolTip, FallbackValue={x:Null}}"
+                          ToolTip.ShowOnDisabled="True" />
                   <StackPanel Spacing="2">
                     <TextBlock FontWeight="SemiBold" Text="{Binding ServiceName}" />
                     <TextBlock Classes="small state" Classes.silent="{Binding IsSilent}" Classes.stopped="{Binding IsStopped}" Text="{Binding StateText}" />

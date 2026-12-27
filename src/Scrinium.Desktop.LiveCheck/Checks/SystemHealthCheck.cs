@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LiveChartsCore.SkiaSharpView.Avalonia;
 using Scrinium.Client.Api;
 using Scrinium.Client.Api.Health;
@@ -16,6 +17,7 @@ namespace Scrinium.Desktop.LiveCheck.Checks;
 /// answering with healthy checks, the charts drawn, no missing service), then Search index: it starts a
 /// rebuild with the dialog's defaults, finds the document while the rebuild runs, waits for it to finish
 /// and checks that the alias moved to a new index that still finds the document and holds every page.
+/// ADMIN-7: Refresh loads the page again, and a process that isn't running, if there is one, can be removed.
 /// </summary>
 public sealed class SystemHealthCheck : ILiveCheck
 {
@@ -91,6 +93,8 @@ public sealed class SystemHealthCheck : ILiveCheck
     LiveSession.Expect(health.UploadDays.Sum(d => d.Uploads) > 0, "Uploads per day counts today's uploads.");
     admin.SaveScreenshot("system-health-status");
 
+    await RefreshAndRemoveAsync(admin, health, ct);
+
     foreach (string name in (string[])["LiveChart", "UploadsChart", "StageTimesChart"])
     {
       CartesianChart chart = admin.Find<CartesianChart>(name);
@@ -103,6 +107,38 @@ public sealed class SystemHealthCheck : ILiveCheck
     // LiveCharts draws on its own throttled timer, not on the dispatcher's queue: let it catch up.
     await SettleAsync(ct);
     admin.SaveScreenshot("system-health-charts");
+  }
+
+  private static async Task RefreshAndRemoveAsync(LiveSession admin, SystemHealthViewModel health, CancellationToken ct)
+  {
+    int points = health.LivePoints.Count;
+    admin.Click(admin.Find<Button>("RefreshStatusButton"));
+    await admin.WaitForAsync(() => health.LivePoints.Count > points && !health.RefreshNowCommand.IsRunning, "Refresh to load the page again", ct);
+    LiveSession.Expect(health.Error is null, "Refresh loaded without an error: " + health.Error);
+
+    LiveSession.Expect(health.CanMaintain, "The admin may remove services.");
+    if (health.Services.FirstOrDefault(r => r.CanRemove) is not { } gone)
+    {
+      admin.Note("Every listed service is running, so there was none to remove.");
+      return;
+    }
+
+    // The rows are made anew by each poll, so the button is looked up right before the click.
+    Button RemoveButton() => admin.Find<ItemsControl>("ServiceRows").GetVisualDescendants().OfType<Button>()
+      .First(b => b.Classes.Contains("removeService") && b.DataContext is ServiceRowItem row && row.Instance.InstanceId == gone.Instance.InstanceId);
+    RemoveButton().BringIntoView();
+    Dispatcher.UIThread.RunJobs();
+    admin.Click(RemoveButton());
+    LiveSession.Expect(health.PendingRemove?.InstanceIds.SequenceEqual([gone.Instance.InstanceId]) == true, "Remove asks about the clicked service.");
+    admin.Find<Control>("RemoveConfirm").BringIntoView();
+    Dispatcher.UIThread.RunJobs();
+    admin.SaveScreenshot("system-health-remove");
+    admin.Click(admin.Find<Button>("ConfirmRemoveButton"));
+    await admin.WaitForAsync(() => health.RemoveResult is not null, "the removal's result", ct);
+    admin.Note($"{gone.ServiceName} {gone.Instance.InstanceId} ({gone.StateText}): {health.RemoveResult}");
+    LiveSession.Expect(health.Services.All(r => r.Instance.InstanceId != gone.Instance.InstanceId), "The removed service left the list.");
+    LiveSession.Expect(health.Services.Any(r => r.IsLive), "The running services stayed.");
+    admin.SaveScreenshot("system-health-removed");
   }
 
   private static async Task SearchIndexAsync(LiveSession admin, LiveUpload upload, CancellationToken ct)

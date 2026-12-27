@@ -74,6 +74,29 @@ public sealed class HeartbeatRepository : IHeartbeatRepository
   }
 
   /// <inheritdoc />
+  public async Task<IReadOnlyList<string>> RemoveNotRunningAsync(IReadOnlyCollection<string> instanceIds, TimeSpan silentAfter, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(instanceIds);
+    ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(silentAfter, TimeSpan.Zero);
+    DateTime cutoff = await GetDatabaseNowAsync(ct) - silentAfter;
+    List<string> removed = [];
+
+    // One by one, to know which went; always in the same order, so two admins removing at once can't deadlock.
+    foreach (string id in instanceIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+    {
+      int deleted = await _dbContext.ServiceHeartbeats
+        .Where(h => h.InstanceId == id && (h.StoppedAt != null || h.LastSeenAt < cutoff))
+        .ExecuteDeleteAsync(ct);
+      if (deleted > 0)
+      {
+        removed.Add(id);
+      }
+    }
+
+    return removed;
+  }
+
+  /// <inheritdoc />
   public async Task<DateTime> GetDatabaseNowAsync(CancellationToken ct = default)
   {
     if (!_dbContext.Database.IsNpgsql())

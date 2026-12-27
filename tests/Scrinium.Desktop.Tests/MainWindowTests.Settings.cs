@@ -209,6 +209,76 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaFact]
+  public async Task SystemStatus_RemoveClickedAndConfirmed_RemovesTheStoppedServiceOnly()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.SystemHealth, UserProfile.SystemMaintain);
+    HealthReport running = HealthReportOf([]);
+    ServiceInstance stopped = running.Instances[1] with { InstanceId = "worker-old", Host = "app-0", State = "stopped" };
+    AnswerHealth(apiClient, running with { Instances = [.. running.Instances, stopped] });
+    apiClient.Setup(c => c.RemoveInstancesAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+      .Callback(() => AnswerHealth(apiClient, running))
+      .ReturnsAsync(1);
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), settingsClock: SettingsClock());
+    try
+    {
+      await OpenSettingsAsync(window, viewModel);
+      await WaitForAsync(() => Find<ItemsControl>(window, "ServiceRows").ItemCount == 4);
+      Button remove = Assert.Single(ServiceRemoveButtons(window), b => b.IsEffectivelyVisible);
+      Assert.True(Find<Button>(window, "RemoveAllServicesButton").IsVisible);
+
+      remove.BringIntoView();
+      Dispatcher.UIThread.RunJobs();
+      Click(window, remove);
+      Assert.Equal("Remove the Worker on app-0 from the list?", Find<TextBlock>(window, "RemoveQuestion").Text);
+      Find<Control>(window, "RemoveConfirm").BringIntoView();
+      Dispatcher.UIThread.RunJobs();
+      ViewCapture.SavePng(window, "system-status-remove-service");
+      Click(window, Find<Button>(window, "ConfirmRemoveButton"));
+      await WaitForAsync(() => Find<TextBlock>(window, "RemoveResultText").IsVisible);
+
+      apiClient.Verify(c => c.RemoveInstancesAsync(It.Is<IReadOnlyList<string>>(ids => ids.Single() == "worker-old"), It.IsAny<CancellationToken>()), Times.Once);
+      Assert.Equal("1 service removed.", Find<TextBlock>(window, "RemoveResultText").Text);
+      Assert.Equal(3, Find<ItemsControl>(window, "ServiceRows").ItemCount);
+      Assert.False(Find<Control>(window, "RemoveConfirm").IsVisible);
+      Assert.False(Find<Button>(window, "RemoveAllServicesButton").IsVisible);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  [AvaloniaFact]
+  public async Task SystemStatus_WithoutMaintain_RemoveButtonsDisabledAndRefreshWorks()
+  {
+    Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.SystemHealth);
+    HealthReport running = HealthReportOf([]);
+    AnswerHealth(apiClient, running with { Instances = [running.Instances[0], running.Instances[1] with { State = "silent" }] });
+    (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow(), settingsClock: SettingsClock());
+    try
+    {
+      await OpenSettingsAsync(window, viewModel);
+      await WaitForAsync(() => Find<ItemsControl>(window, "ServiceRows").ItemCount == 2);
+
+      Button removeAll = Find<Button>(window, "RemoveAllServicesButton");
+      Assert.False(removeAll.IsEffectivelyEnabled);
+      Assert.False(Assert.Single(ServiceRemoveButtons(window), b => b.IsEffectivelyVisible).IsEffectivelyEnabled);
+      Assert.Equal(Client.Health.HealthText.NeedsMaintain, ToolTip.GetTip(removeAll));
+
+      AnswerHealth(apiClient, running);
+      Click(window, Find<Button>(window, "RefreshStatusButton"));
+      await WaitForAsync(() => Find<ItemsControl>(window, "ServiceRows").ItemCount == 3);
+    }
+    finally
+    {
+      window.Close();
+    }
+  }
+
+  private static IEnumerable<Button> ServiceRemoveButtons(MainWindow window) =>
+    Find<ItemsControl>(window, "ServiceRows").GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("removeService"));
+
+  [AvaloniaFact]
   public async Task HealthBadge_CriticalProblem_RedAndOpensSystemStatus()
   {
     Mock<IScriniumApiClient> apiClient = AdminApi(UserProfile.SystemHealth);

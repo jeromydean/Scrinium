@@ -371,6 +371,14 @@ public interface IScriniumApiClient
   /// <exception cref="ScriniumApiException">The call failed.</exception>
   Task<int> RetryDeadLettersAsync(string? group, CancellationToken ct = default);
 
+  /// <summary>
+  /// Removes processes that aren't running from System status (<c>POST /api/admin/health/instances/remove</c>, ADMIN-7;
+  /// needs <c>system.maintain</c>). Those still running are skipped.
+  /// </summary>
+  /// <returns>How many were removed.</returns>
+  /// <exception cref="ScriniumApiException">The call failed.</exception>
+  Task<int> RemoveInstancesAsync(IReadOnlyList<string> instanceIds, CancellationToken ct = default);
+
   /// <summary>Uploads per day for the last <paramref name="days"/> days in <paramref name="timeZone"/>, an IANA id (<c>GET /api/admin/stats/uploads</c>).</summary>
   /// <exception cref="ScriniumApiException">The call failed.</exception>
   Task<UploadStats> GetUploadStatsAsync(int days, string timeZone, CancellationToken ct = default);

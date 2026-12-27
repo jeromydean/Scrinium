@@ -6,6 +6,10 @@ public static class HeartbeatStates
   /// <summary>Missed heartbeats after which a process that didn't say it stopped counts as silent.</summary>
   public const int SilentAfterIntervals = 3;
 
+  /// <summary>How long after its last heartbeat a process that didn't say it stopped counts as silent.</summary>
+  /// <param name="interval">How often processes write heartbeats.</param>
+  public static TimeSpan SilentAfter(TimeSpan interval) => interval * SilentAfterIntervals;
+
   /// <summary>The state of <paramref name="heartbeat"/> at the database time <paramref name="now"/>.</summary>
   /// <param name="heartbeat">The process's last heartbeat.</param>
   /// <param name="now">The database's current time (UTC), the clock <see cref="ServiceHeartbeat.LastSeenAt"/> uses.</param>
@@ -19,6 +23,6 @@ public static class HeartbeatStates
       return InstanceState.Stopped;
     }
 
-    return now - heartbeat.LastSeenAt > interval * SilentAfterIntervals ? InstanceState.Silent : InstanceState.Live;
+    return now - heartbeat.LastSeenAt > SilentAfter(interval) ? InstanceState.Silent : InstanceState.Live;
   }
 }

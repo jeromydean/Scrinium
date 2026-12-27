@@ -29,6 +29,7 @@ public sealed class OutboxSubscriptions
     [OutboxMessageTypes.SearchIndexRebuildFinished] = [],
     [OutboxMessageTypes.SearchIndexSettingsChanged] = [],
     [OutboxMessageTypes.OutboxDeliveriesRetried] = [],
+    [OutboxMessageTypes.ServiceInstancesRemoved] = [],
     [OutboxMessageTypes.TagDefinitionChanged] = [],
     [OutboxMessageTypes.DocumentTypeDefinitionChanged] = [],
     [OutboxMessageTypes.StatusDefinitionChanged] = [],

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Scrinium.Core.Health;
 using Scrinium.Infrastructure.Health;
@@ -63,6 +64,37 @@ public sealed class HeartbeatRepositoryTests
       ServiceHeartbeat row = (await new HeartbeatRepository(context, TimeProvider.System).ListAsync(ct)).Single(h => h.InstanceId == instanceId);
       Assert.NotNull(row.StoppedAt);
       Assert.InRange(row.StoppedAt.Value, DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddMinutes(1));
+    }
+  }
+
+  [ContainerFact]
+  public async Task RemoveNotRunningAsync_StoppedSilentAndLive_KeepsTheLiveOneByTheDatabaseClock()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await _postgres.DatabaseForAsync(GetType(), ct);
+    string suffix = Guid.NewGuid().ToString("N");
+    (string stopped, string silent, string live) = ("a-stopped-" + suffix, "b-silent-" + suffix, "c-live-" + suffix);
+    TimeSpan silentAfter = HeartbeatStates.SilentAfter(new HealthOptions().HeartbeatInterval);
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      HeartbeatRepository repository = new(context, new FakeTimeProvider(WrongClock));
+      foreach (string id in (string[])[stopped, silent, live])
+      {
+        await repository.UpsertAsync(Report(id), ct);
+      }
+
+      await repository.MarkStoppedAsync(stopped, ct);
+      DateTime longAgo = await repository.GetDatabaseNowAsync(ct) - silentAfter - TimeSpan.FromSeconds(5);
+      await context.ServiceHeartbeats.Where(h => h.InstanceId == silent).ExecuteUpdateAsync(s => s.SetProperty(h => h.LastSeenAt, longAgo), ct);
+
+      Assert.Equal([stopped, silent], await repository.RemoveNotRunningAsync([live, silent, stopped], silentAfter, ct));
+    }
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      IReadOnlyList<ServiceHeartbeat> rows = await new HeartbeatRepository(context, TimeProvider.System).ListAsync(ct);
+      Assert.Equal([live], rows.Select(h => h.InstanceId).Where(id => id.EndsWith(suffix, StringComparison.Ordinal)));
     }
   }
 

@@ -85,7 +85,7 @@ public static class HealthProblemDetector
           HealthProblemCodes.NoInstance,
           HealthProblemSeverity.Critical,
           service == ServiceKind.Worker ? "No Worker is running" : "No processing worker is running",
-          impact + " Start the " + ServiceName(service) + (lastSeen is null ? "; none has reported since the system was set up." : "; the last one reported at " + Time(lastSeen.Value) + "."),
+          impact + " Start the " + ServiceName(service) + (lastSeen is null ? "; none has reported recently." : "; the last one reported at " + Time(lastSeen.Value) + "."),
           HealthProblemAction.OpenServices,
           lastSeen));
       }

@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-27: ADMIN-7 remove services that aren't running, and refresh System status
+
+Spec `docs/tasks/ADMIN-7.md`. The UI live check `system-health` passed (screenshots looked at): it refreshed the page and removed a stopped API of the dev stack. No schema or mapping change, so no reset is needed.
+
+- [x] **ADMIN-7** ([spec](tasks/ADMIN-7.md)) Stopped and silent processes on System status have a Remove button, and the list a "Remove all not running" (`system.maintain`, confirmed, recorded as `ServiceInstancesRemoved`). The page refreshes right after, and a poll asked for before the removal can't bring the rows back. A Refresh button loads the whole page, the slow parts included. The server never removes a running process (`POST /api/admin/health/instances/remove`). Retention stays at 1 day, so crashes stay visible (the user's decision). The "No Worker is running" problem no longer claims that none ever reported.
+
 ## 2026-12-27: UI-47 resizable table columns, a Tags column, the search time
 
 Spec `docs/tasks/UI-47.md`. Passed the Definition of done, container tests included. The full UI live check passed 37 of 38, the extended `result-views` among them (screenshots looked at); `document-properties` also fails without this change (TEST-15). No schema or mapping change, so no reset is needed.

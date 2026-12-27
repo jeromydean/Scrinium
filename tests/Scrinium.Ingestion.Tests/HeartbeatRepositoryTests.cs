@@ -1,6 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Scrinium.Core.Constants;
 using Scrinium.Core.Health;
+using Scrinium.Core.Models;
+using Scrinium.Core.Outbox;
+using Scrinium.Infrastructure.Audit;
+using Scrinium.Infrastructure.Health;
 using Scrinium.Infrastructure.Persistence.Repositories;
 
 namespace Scrinium.Ingestion.Tests;
@@ -84,6 +90,86 @@ public sealed class HeartbeatRepositoryTests : IDisposable
   public async Task PruneAsync_ZeroRetention_ThrowsArgumentOutOfRangeException()
   {
     await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _repository.PruneAsync(TimeSpan.Zero, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task RemoveNotRunningAsync_MixedInstances_DeletesOnlyTheNamedStoppedAndSilentOnes()
+  {
+    await AddMixedAsync();
+
+    IReadOnlyList<string> removed = await _repository.RemoveNotRunningAsync(["stopped", "silent", "live", "nobody", "silent"], SilentAfter, TestContext.Current.CancellationToken);
+
+    Assert.Equal(["silent", "stopped"], removed);
+    Assert.Equal(["live", "other-silent"], (await _repository.ListAsync(TestContext.Current.CancellationToken)).Select(h => h.InstanceId));
+  }
+
+  [Theory]
+  [InlineData(90)]
+  [InlineData(91)]
+  public async Task RemoveNotRunningAsync_AroundTheLimit_AgreesWithTheStateShown(int secondsSinceSeen)
+  {
+    await _repository.UpsertAsync(Report("worker-1", null), TestContext.Current.CancellationToken);
+    _time.Advance(TimeSpan.FromSeconds(secondsSinceSeen));
+    ServiceHeartbeat row = Assert.Single(await _repository.ListAsync(TestContext.Current.CancellationToken));
+    InstanceState state = HeartbeatStates.Of(row, _time.GetUtcNow().UtcDateTime, Interval);
+
+    IReadOnlyList<string> removed = await _repository.RemoveNotRunningAsync(["worker-1"], SilentAfter, TestContext.Current.CancellationToken);
+
+    Assert.Equal(state == InstanceState.Silent, removed.Count == 1);
+    Assert.Equal(secondsSinceSeen > 90, removed.Count == 1);
+  }
+
+  [Fact]
+  public async Task RemoveNotRunningAsync_ZeroSilentAfter_ThrowsArgumentOutOfRangeException()
+  {
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _repository.RemoveNotRunningAsync(["a"], TimeSpan.Zero, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task InstanceRemovalService_MixedInstances_RemovesThemAndWritesTheEventWithTheActor()
+  {
+    await AddMixedAsync();
+
+    int removed = await RemovalService().RemoveAsync(["stopped", "silent", "live"], TestContext.Current.CancellationToken);
+
+    Assert.Equal(2, removed);
+    OutboxMessage recorded = Assert.Single(await _database.Context.OutboxMessages.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken));
+    Assert.Equal((OutboxMessageTypes.ServiceInstancesRemoved, OutboxPayload.For(new ServiceInstancesRemoved(["silent", "stopped"]))), (recorded.Type, recorded.Payload));
+    TestActors.AssertRecorded(TestActors.Person, _time.GetUtcNow().UtcDateTime, recorded);
+  }
+
+  [Fact]
+  public async Task InstanceRemovalService_OnlyRunningInstances_RemovesNothingAndWritesNoEvent()
+  {
+    await AddMixedAsync();
+
+    int removed = await RemovalService().RemoveAsync(["live"], TestContext.Current.CancellationToken);
+
+    Assert.Equal(0, removed);
+    Assert.Empty(await _database.Context.OutboxMessages.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken));
+  }
+
+  private static TimeSpan Interval => new HealthOptions().HeartbeatInterval;
+
+  private static TimeSpan SilentAfter => HeartbeatStates.SilentAfter(Interval);
+
+  private InstanceRemovalService RemovalService() =>
+    new(
+      _database.Context,
+      _repository,
+      new AdminEventWriter(_database.Context, new SequentialIdGenerator(), TestActors.PersonOrigin, _time),
+      Options.Create(new HealthOptions()));
+
+  // Two silent, one stopped just now and one live.
+  private async Task AddMixedAsync()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    await _repository.UpsertAsync(Report("silent", null), ct);
+    await _repository.UpsertAsync(Report("other-silent", null), ct);
+    _time.Advance(TimeSpan.FromMinutes(5));
+    await _repository.UpsertAsync(Report("stopped", null), ct);
+    await _repository.MarkStoppedAsync("stopped", ct);
+    await _repository.UpsertAsync(Report("live", null), ct);
   }
 
   private HeartbeatReport Report(string id, string? work, ServiceKind service = ServiceKind.Worker, string host = "host") =>

@@ -22,6 +22,7 @@ namespace Scrinium.API.Tests;
 public sealed class AdminQueueEndpointTests : IDisposable
 {
   private const string AdminSubject = "queue-admin";
+  private const string RemovePath = "/api/admin/health/instances/remove";
   private const string SecretFileName = "secret-salary-review.pdf";
 
   private readonly ScriniumApiFactory _factory = new();
@@ -37,6 +38,7 @@ public sealed class AdminQueueEndpointTests : IDisposable
     { "POST", "/api/admin/outbox/dead-letters/retry" },
     { "GET", "/api/admin/processing" },
     { "GET", "/api/admin/health/summary" },
+    { "POST", "/api/admin/health/instances/remove" },
     { "GET", "/api/admin/stats/uploads" },
     { "GET", "/api/admin/stats/stage-times" },
   };
@@ -170,6 +172,42 @@ public sealed class AdminQueueEndpointTests : IDisposable
   }
 
   [Fact]
+  public async Task RemoveInstances_MixedList_RemovesThoseNotRunningAndWritesTheEventWithTheAdmin()
+  {
+    DateTime now = DateTime.UtcNow;
+    await AddHeartbeatAsync("live", now);
+    await AddHeartbeatAsync("silent", now.AddHours(-1));
+    await AddHeartbeatAsync("unlisted", now.AddHours(-1));
+
+    (HttpStatusCode status, JsonElement body) = await SendAsync("POST", RemovePath, AdminToken(), new RemoveInstancesRequest(["live", "silent", "nobody"]));
+
+    Assert.Equal((HttpStatusCode.OK, 1), (status, body.GetProperty("removed").GetInt32()));
+    OutboxMessage recorded = await AssertEventByAdminAsync(OutboxMessageTypes.ServiceInstancesRemoved);
+    Assert.Equal(OutboxPayload.For(new ServiceInstancesRemoved(["silent"])), recorded.Payload);
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      Assert.Equal(["live", "unlisted"], await db.ServiceHeartbeats.AsNoTracking().Select(h => h.InstanceId).Order().ToListAsync(Ct));
+    }
+  }
+
+  public static TheoryData<string> BadRemovals => new()
+  {
+    """{}""",
+    """{"instanceIds":[]}""",
+    """{"instanceIds":["worker-1"," "]}""",
+    JsonSerializer.Serialize(new { instanceIds = Enumerable.Range(0, AdminHealthEndpoints.MaxRemovedInstances + 1).Select(i => "worker-" + i) }),
+  };
+
+  [Theory]
+  [MemberData(nameof(BadRemovals))]
+  public async Task RemoveInstances_NoBlankOrTooManyIds_Returns400(string json)
+  {
+    (HttpStatusCode status, JsonElement body) = await SendRawAsync("POST", RemovePath, AdminToken(), json);
+
+    Assert.Equal((HttpStatusCode.BadRequest, AdminHealthEndpoints.BadRemovalDetail), (status, body.GetProperty("detail").GetString()));
+  }
+
+  [Fact]
   public async Task GetProcessing_StuckAndFailedJobs_ShowsThemWithoutFileNames()
   {
     using (ScriniumDbContext db = _factory.CreateDbContext())
@@ -288,6 +326,16 @@ public sealed class AdminQueueEndpointTests : IDisposable
       await jobs.AddAsync(job, Ct);
       Assert.Equal(job.Id, (await jobs.ClaimAsync("p/0", TimeSpan.FromMinutes(5), Ct))?.Id);
       Assert.True(await jobs.AdvanceAsync(job.Id, "p/0", IngestionStage.Split, null, TimeSpan.FromMinutes(5), Ct));
+    }
+  }
+
+  private async Task AddHeartbeatAsync(string instanceId, DateTime seenAt)
+  {
+    using (ScriniumDbContext db = _factory.CreateDbContext())
+    {
+      HeartbeatReport report = new(instanceId, ServiceKind.Worker, "host-w", "1.0.0", seenAt.AddHours(-1), seenAt, "20261223000000_Test", [], null);
+      db.ServiceHeartbeats.Add(ServiceHeartbeat.Create(report, seenAt));
+      await db.SaveChangesAsync(Ct);
     }
   }
 

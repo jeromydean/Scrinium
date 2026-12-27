@@ -14,7 +14,7 @@ public static class PermissionText
     ["access.manage-any"] = "Change who can open any document",
     ["roles.manage"] = "Choose which groups get which roles",
     ["system.health"] = "See system status and the search index",
-    ["system.maintain"] = "Rebuild the search index and retry failed background work",
+    ["system.maintain"] = "Rebuild the search index, retry failed background work and clean up the services list",
     ["metadata.manage"] = "Manage tags and document types",
     ["access-tags.manage"] = "Manage Access tags and who they give access to",
   };

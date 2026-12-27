@@ -12,8 +12,8 @@ namespace Scrinium.Client.ViewModels;
 /// stage, the API's searches (ADMIN-4), the processing queue, the outbox with its dead letters, and capacity. While the page is shown
 /// (<see cref="IsShown"/>) it asks for the health snapshot every <see cref="PollInterval"/> and keeps the live chart's
 /// points for <see cref="LiveWindow"/>; the charts by day and the dead letters every <see cref="SlowPollInterval"/>.
-/// Hiding the page stops it and forgets the live chart. Retrying dead letters needs <see cref="CanMaintain"/> and a
-/// confirmation.
+/// Hiding the page stops it and forgets the live chart; <see cref="RefreshNowCommand"/> asks for everything at once. Retrying
+/// dead letters and removing processes that aren't running (ADMIN-7) need <see cref="CanMaintain"/> and a confirmation.
 /// </summary>
 public sealed partial class SystemHealthViewModel : ObservableObject, IDisposable
 {
@@ -35,6 +35,9 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
   /// <summary>The outbox consumer whose backlog is the search index's.</summary>
   public const string SearchIndexer = "search-indexer";
 
+  /// <summary>The most processes one removal takes (the API's limit).</summary>
+  public const int MaxRemovedServices = 500;
+
   // The API's name among the instances' services.
   private const string ApiService = "api";
 
@@ -42,6 +45,9 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
   private readonly TimeProvider _timeProvider;
   private CancellationTokenSource? _polling;
   private DateTimeOffset? _lastSlowRefresh;
+
+  // Counts removals: an answer asked for before one still lists what it removed.
+  private int _removals;
 
   public SystemHealthViewModel(IScriniumApiClient apiClient, TimeProvider timeProvider)
   {
@@ -184,10 +190,10 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
   /// <summary><c>true</c> when <see cref="Error"/> is set.</summary>
   public bool HasError => Error is not null;
 
-  /// <summary><c>true</c> when the caller has <c>system.maintain</c> (set by the shell): the Retry buttons work.</summary>
+  /// <summary><c>true</c> when the caller has <c>system.maintain</c> (set by the shell): the Retry and Remove buttons work.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(RetryToolTip))]
-  [NotifyCanExecuteChangedFor(nameof(AskRetryCommand))]
+  [NotifyPropertyChangedFor(nameof(RetryToolTip), nameof(RemoveToolTip))]
+  [NotifyCanExecuteChangedFor(nameof(AskRetryCommand), nameof(AskRemoveCommand), nameof(AskRemoveAllCommand))]
   public partial bool CanMaintain { get; set; }
 
   /// <summary>The Retry buttons' tooltip: why they are disabled, or what they do.</summary>
@@ -204,6 +210,25 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
   /// <summary>What the last retry did, e.g. "12 deliveries will be tried again.", or <c>null</c>.</summary>
   [ObservableProperty]
   public partial string? RetryResult { get; private set; }
+
+  /// <summary>The Remove buttons' tooltip: why they are disabled, or what they do.</summary>
+  public string RemoveToolTip => CanMaintain ? "Remove from this list; a process that reports again comes back" : HealthText.NeedsMaintain;
+
+  /// <summary><c>true</c> when a listed process isn't running, so there is something to remove.</summary>
+  [ObservableProperty]
+  public partial bool HasRemovableServices { get; private set; }
+
+  /// <summary>The removal waiting for confirmation, or <c>null</c>.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsConfirmingRemove))]
+  public partial RemoveChoice? PendingRemove { get; private set; }
+
+  /// <summary><c>true</c> while a removal waits for confirmation.</summary>
+  public bool IsConfirmingRemove => PendingRemove is not null;
+
+  /// <summary>What the last removal did, e.g. "3 services removed.", or <c>null</c>.</summary>
+  [ObservableProperty]
+  public partial string? RemoveResult { get; private set; }
 
   /// <summary><c>true</c> while the page is shown and the caller may see it (set by the shell); starts and stops the polling.</summary>
   [ObservableProperty]
@@ -227,9 +252,16 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
   public async Task RefreshAsync(bool all = false, CancellationToken ct = default)
   {
     DateTimeOffset now = _timeProvider.GetUtcNow();
+    int removals = _removals;
     try
     {
       HealthReport report = await _apiClient.GetHealthAsync(ct);
+      if (removals != _removals)
+      {
+        // Asked before a removal, so it may still list what is gone. The removal refreshes the page itself.
+        return;
+      }
+
       Show(report, now);
       if (all || _lastSlowRefresh is null || now - _lastSlowRefresh >= SlowPollInterval)
       {
@@ -280,6 +312,9 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
     Error = null;
     PendingRetry = null;
     RetryResult = null;
+    HasRemovableServices = false;
+    PendingRemove = null;
+    RemoveResult = null;
   }
 
   /// <summary>Stops polling.</summary>
@@ -355,6 +390,68 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
   [RelayCommand]
   private void CancelRetry() => PendingRetry = null;
 
+  /// <summary>Loads the whole page again now, the slow parts included (the Refresh button).</summary>
+  [RelayCommand]
+  private Task RefreshNowAsync(CancellationToken ct) => RefreshAsync(all: true, ct);
+
+  /// <summary>Asks to remove one process that isn't running; <see cref="ConfirmRemoveCommand"/> does it.</summary>
+  [RelayCommand(CanExecute = nameof(CanMaintain))]
+  private void AskRemove(ServiceRowItem? row)
+  {
+    if (!CanMaintain || row is not { CanRemove: true })
+    {
+      return;
+    }
+
+    RemoveResult = null;
+    PendingRemove = RemoveChoice.One(row);
+  }
+
+  /// <summary>Asks to remove every listed process that isn't running; <see cref="ConfirmRemoveCommand"/> does it.</summary>
+  [RelayCommand(CanExecute = nameof(CanMaintain))]
+  private void AskRemoveAll()
+  {
+    List<ServiceRowItem> rows = Services.Where(s => s.CanRemove).Take(MaxRemovedServices).ToList();
+    if (!CanMaintain || rows.Count == 0)
+    {
+      return;
+    }
+
+    RemoveResult = null;
+    PendingRemove = RemoveChoice.All(rows);
+  }
+
+  /// <summary>Removes what <see cref="PendingRemove"/> names, then refreshes the page.</summary>
+  [RelayCommand]
+  private async Task ConfirmRemoveAsync(CancellationToken ct)
+  {
+    if (PendingRemove is not { } choice || !CanMaintain)
+    {
+      return;
+    }
+
+    PendingRemove = null;
+    try
+    {
+      int removed = await _apiClient.RemoveInstancesAsync(choice.InstanceIds, ct);
+      _removals++;
+      await RefreshAsync(all: true, ct);
+
+      // What is still listed reported again before it could be removed.
+      int kept = HasError ? 0 : Services.Count(s => choice.InstanceIds.Contains(s.Instance.InstanceId));
+      RemoveResult = HealthText.Services(removed) + " removed."
+        + (kept == 0 ? string.Empty : " " + HealthText.Services(kept) + (kept == 1 ? " is" : " are") + " running again and stayed.");
+    }
+    catch (ScriniumApiException ex)
+    {
+      RemoveResult = ex.Message;
+    }
+  }
+
+  /// <summary>Drops the removal waiting for confirmation.</summary>
+  [RelayCommand]
+  private void CancelRemove() => PendingRemove = null;
+
   private void Show(HealthReport report, DateTimeOffset now)
   {
     TimeZoneInfo zone = _timeProvider.LocalTimeZone;
@@ -368,6 +465,7 @@ public sealed partial class SystemHealthViewModel : ObservableObject, IDisposabl
         .ThenBy(i => i.Host, StringComparer.Ordinal)
         .ThenBy(i => i.InstanceId, StringComparer.Ordinal)
         .Select(i => new ServiceRowItem(i, usual, report.LatestAppliedMigration, now)));
+    HasRemovableServices = Services.Any(s => s.CanRemove);
     Replace(Outbox, report.Outbox);
     Processing = report.Processing;
     Capacity = report.Capacity;

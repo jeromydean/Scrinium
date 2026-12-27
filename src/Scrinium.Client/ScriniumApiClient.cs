@@ -48,6 +48,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   private const string HealthPath = "api/admin/health";
   private const string HealthSummaryPath = "api/admin/health/summary";
   private const string OutboxPath = "api/admin/outbox";
+  private const string RemoveInstancesPath = "api/admin/health/instances/remove";
   private const string DeadLetterRetryPath = "api/admin/outbox/dead-letters/retry";
   private const string UploadStatsPath = "api/admin/stats/uploads";
   private const string StageTimesPath = "api/admin/stats/stage-times";
@@ -967,6 +968,13 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     return answer.Retried;
   }
 
+  public async Task<int> RemoveInstancesAsync(IReadOnlyList<string> instanceIds, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(instanceIds);
+    RemoveInstancesAnswer answer = await SendJsonAsync<RemoveInstancesAnswer>(HttpMethod.Post, RemoveInstancesPath, new { instanceIds }, a => a.Removed >= 0, ct);
+    return answer.Removed;
+  }
+
   public Task<UploadStats> GetUploadStatsAsync(int days, string timeZone, CancellationToken ct = default) =>
     GetJsonAsync<UploadStats>(StatsPath(UploadStatsPath, days, timeZone), s => s.Days is not null, ct);
 
@@ -1429,4 +1437,6 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   }
 
   private sealed record RetryAnswer(int Retried);
+
+  private sealed record RemoveInstancesAnswer(int Removed);
 }

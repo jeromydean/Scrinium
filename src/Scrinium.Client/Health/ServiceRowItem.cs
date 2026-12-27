@@ -40,6 +40,9 @@ public sealed record ServiceRowItem
   /// <summary><c>true</c> when it stopped cleanly.</summary>
   public bool IsStopped => Instance.State == "stopped";
 
+  /// <summary><c>true</c> when an admin may remove it from the list (ADMIN-7): it isn't running.</summary>
+  public bool CanRemove => IsSilent || IsStopped;
+
   /// <summary>"started 2 h ago".</summary>
   public string StartedText { get; }
 

@@ -59,6 +59,12 @@ public static class OutboxMessageTypes
   public const string OutboxDeliveriesRetried = "OutboxDeliveriesRetried";
 
   /// <summary>
+  /// An admin removed stopped or silent processes from System status (ADMIN-7). Kept for the log (AUDIT-1 adds a
+  /// reader). The payload is <see cref="Outbox.OutboxPayload.For{T}"/> with a <see cref="Outbox.ServiceInstancesRemoved"/>.
+  /// </summary>
+  public const string ServiceInstancesRemoved = "ServiceInstancesRemoved";
+
+  /// <summary>
   /// A Records manager created, changed, archived, restored or deleted a tag (POC-5). Kept for the log (AUDIT-1 adds a
   /// reader); renaming re-indexes nothing, since the index holds tag ids. The payload is
   /// <see cref="Outbox.OutboxPayload.For{T}"/> with a <see cref="Metadata.ListDefinitionChange"/>.

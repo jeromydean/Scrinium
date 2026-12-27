@@ -30,6 +30,9 @@ public sealed class HealthProblemDetectorTests
     HealthProblem problem = Single(snapshot, HealthProblemCodes.NoInstance);
 
     Assert.Equal((HealthProblemSeverity.Critical, HealthProblemAction.OpenServices, (DateTime?)null), (problem.Severity, problem.Action, problem.Since));
+
+    // Its rows may have been removed or pruned, so it can't claim that none ever ran (ADMIN-7).
+    Assert.EndsWith("none has reported recently.", problem.Explanation, StringComparison.Ordinal);
   }
 
   [Fact]

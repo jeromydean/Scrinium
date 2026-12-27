@@ -9,7 +9,7 @@ public static class HealthText
   /// <summary>Shown when there is no problem.</summary>
   public const string AllFine = "Everything looks fine";
 
-  /// <summary>The Retry buttons' tooltip without <c>system.maintain</c>.</summary>
+  /// <summary>The tooltip of the Retry and Remove buttons without <c>system.maintain</c>.</summary>
   public const string NeedsMaintain = "You need the system maintenance permission (System administrator) for this.";
 
   /// <summary>"since 14:02" today, otherwise "since 21 Dec 14:02", in <paramref name="zone"/>; <c>null</c> without a time.</summary>
@@ -117,6 +117,10 @@ public static class HealthText
   /// <summary>A number of dead deliveries: "1 delivery", "12 deliveries".</summary>
   public static string Deliveries(int count) =>
     count == 1 ? "1 delivery" : string.Format(CultureInfo.InvariantCulture, "{0} deliveries", count);
+
+  /// <summary>A number of processes: "1 service", "12 services".</summary>
+  public static string Services(int count) =>
+    count == 1 ? "1 service" : string.Format(CultureInfo.InvariantCulture, "{0} services", count);
 
   /// <summary>An instance's state: "Running", "Not answering", "Stopped".</summary>
   public static string State(string state) => state switch

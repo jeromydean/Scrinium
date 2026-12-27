@@ -110,6 +110,7 @@ namespace Scrinium.API
       builder.Services.AddScoped<IDatabaseStatsReader, DatabaseStatsRepository>();
       builder.Services.AddScoped<IUploadStatsReader, UploadStatsRepository>();
       builder.Services.AddScoped<DeadLetterRetryService>();
+      builder.Services.AddScoped<InstanceRemovalService>();
       builder.Services.AddScoped<ISystemHealthService, SystemHealthService>();
 
       WebApplication app = builder.Build();

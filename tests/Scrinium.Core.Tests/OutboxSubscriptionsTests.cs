@@ -11,6 +11,7 @@ public sealed class OutboxSubscriptionsTests
   [InlineData(OutboxMessageTypes.SearchIndexRebuildFinished)]
   [InlineData(OutboxMessageTypes.SearchIndexSettingsChanged)]
   [InlineData(OutboxMessageTypes.OutboxDeliveriesRetried)]
+  [InlineData(OutboxMessageTypes.ServiceInstancesRemoved)]
   [InlineData(OutboxMessageTypes.TagDefinitionChanged)]
   [InlineData(OutboxMessageTypes.DocumentTypeDefinitionChanged)]
   [InlineData(OutboxMessageTypes.StatusDefinitionChanged)]
