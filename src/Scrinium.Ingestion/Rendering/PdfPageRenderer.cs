@@ -1,20 +1,18 @@
 using System.Drawing;
 using System.Runtime.Versioning;
 using System.Text;
-using PdfSharp.Pdf.IO;
 using PDFtoImage;
 using PDFtoImage.Exceptions;
 using Scrinium.Core.Ingestion;
 using SkiaSharp;
 using PdfiumConversion = PDFtoImage.Conversion;
-using PdfSharpDocument = PdfSharp.Pdf.PdfDocument;
 
 namespace Scrinium.Ingestion.Rendering;
 
 /// <summary>
 /// Reads a PDF: PDFium (through PDFtoImage) counts and renders the pages, on white, with annotations
-/// and form fields, as the page is shown (its <c>/Rotate</c> applied); PDFsharp cuts each page out into
-/// a PDF of its own, which stays vector and keeps its text.
+/// and form fields, as the page is shown (its <c>/Rotate</c> applied), and cuts each page out into a PDF of
+/// its own (<see cref="PdfPageCutter"/>), which stays vector and keeps its text.
 /// </summary>
 public sealed class PdfPageRenderer : IPageSource
 {
@@ -25,7 +23,7 @@ public sealed class PdfPageRenderer : IPageSource
 
   private readonly byte[] _pdf;
   private readonly IReadOnlyList<SizeF> _pageSizes;
-  private PdfSharpDocument? _document;
+  private PdfPageCutter? _cutter;
 
   private PdfPageRenderer(byte[] pdf, IReadOnlyList<SizeF> pageSizes)
   {
@@ -51,7 +49,10 @@ public sealed class PdfPageRenderer : IPageSource
         throw new PlatformNotSupportedException(UnsupportedPlatformMessage);
       }
 
-      sizes = PdfiumConversion.GetPageSizes(pdf, password: null).ToList();
+      lock (PdfiumNative.Gate)
+      {
+        sizes = PdfiumConversion.GetPageSizes(pdf, password: null).ToList();
+      }
     }
     catch (PdfPasswordProtectedException ex)
     {
@@ -136,26 +137,22 @@ public sealed class PdfPageRenderer : IPageSource
 
     try
     {
-      _document ??= PdfReader.Open(new MemoryStream(_pdf, writable: false), PdfDocumentOpenMode.Import);
-      using (PdfSharpDocument page = new())
+      _cutter ??= new PdfPageCutter(_pdf);
+      using (MemoryStream output = new())
       {
-        page.AddPage(_document.Pages[sourceIndex]);
-        using (MemoryStream output = new())
-        {
-          page.Save(output, closeStream: false);
-          return output.ToArray();
-        }
+        _cutter.CutPage(sourceIndex, output);
+        return output.ToArray();
       }
     }
-    catch (Exception ex) when (ex is not OutOfMemoryException and not IngestionRejectedException)
+    catch (InvalidDataException ex)
     {
-      // PDFium read the file, but PDFsharp can't cut it up; the same bytes fail the same way next time.
+      // PDFium counted the pages, but can't cut this one out; the same bytes fail the same way next time.
       throw Unreadable(_pdf, ex);
     }
   }
 
   /// <inheritdoc />
-  public void Dispose() => _document?.Dispose();
+  public void Dispose() => _cutter?.Dispose();
 
   /// <summary><c>true</c> when the file has no <c>%%EOF</c> near its end, so it was cut off.</summary>
   public static bool LooksTruncated(ReadOnlySpan<byte> pdf)
@@ -201,21 +198,27 @@ public sealed class PdfPageRenderer : IPageSource
         throw new PlatformNotSupportedException(UnsupportedPlatformMessage);
       }
 
-      bitmaps = PdfiumConversion.ToImages(_pdf, indexes, password: null, options).GetEnumerator();
+      lock (PdfiumNative.Gate)
+      {
+        bitmaps = PdfiumConversion.ToImages(_pdf, indexes, password: null, options).GetEnumerator();
+      }
     }
     catch (PdfException ex)
     {
       throw Unreadable(_pdf, ex);
     }
 
-    using (bitmaps)
+    try
     {
       while (true)
       {
         bool more;
         try
         {
-          more = bitmaps.MoveNext();
+          lock (PdfiumNative.Gate)
+          {
+            more = bitmaps.MoveNext();
+          }
         }
         catch (PdfException ex)
         {
@@ -228,6 +231,14 @@ public sealed class PdfPageRenderer : IPageSource
         }
 
         yield return bitmaps.Current;
+      }
+    }
+    finally
+    {
+      // Closes the document.
+      lock (PdfiumNative.Gate)
+      {
+        bitmaps.Dispose();
       }
     }
   }

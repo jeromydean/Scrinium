@@ -48,6 +48,23 @@ public sealed class TikaOcrTests
   }
 
   [ContainerFact]
+  public async Task RecognizeAsync_PageCutOutOfAScan_ReturnsOnlyThatPagesText()
+  {
+    // ING-13: Tika gets the page PDFs PDFium cuts out of an upload.
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    byte[] cut;
+    using (PdfPageRenderer scan = PdfPageRenderer.Open(SyntheticScans.Document([["A cover sheet about bicycles"], EnglishLines])))
+    {
+      cut = scan.CreatePagePdf(1);
+    }
+
+    string? text = await RecognizeAsync(cut, ct);
+
+    AssertHasWords(EnglishWords, text);
+    Assert.DoesNotContain("bicycles", text, StringComparison.OrdinalIgnoreCase);
+  }
+
+  [ContainerFact]
   public async Task RecognizeAsync_ScanTurnedSideways_ReturnsItsText()
   {
     // The spike found Tesseract's default page segmentation (with osd) turns such pages without any setting.

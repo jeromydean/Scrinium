@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using BitMiracle.LibTiff.Classic;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.IO;
@@ -36,6 +37,56 @@ internal static class TestFiles
       return Save(document);
     }
   }
+
+  /// <summary>A synthetic two-page PDF that opens without a password, but is locked against editing.</summary>
+  public static byte[] EditLockedPdf()
+  {
+    using (PdfDocument document = PdfReader.Open(new MemoryStream(Pdf(2)), PdfDocumentOpenMode.Modify))
+    {
+      document.SecuritySettings.OwnerPassword = "synthetic-owner";
+      document.SecuritySettings.PermitModifyDocument = false;
+      document.SecuritySettings.PermitAssembleDocument = false;
+      document.SecuritySettings.PermitExtractContent = false;
+      return Save(document);
+    }
+  }
+
+  /// <summary>A synthetic PDF whose <c>startxref</c> points nowhere, so a reader has to find the objects itself.</summary>
+  public static byte[] PdfWithoutCrossReferences(int pageCount)
+  {
+    string pdf = Encoding.Latin1.GetString(Pdf(pageCount));
+    int start = pdf.LastIndexOf("startxref", StringComparison.Ordinal);
+    return Encoding.Latin1.GetBytes(pdf[..start] + "startxref\n99999999\n%%EOF\n");
+  }
+
+  /// <summary>
+  /// A PDF of <paramref name="objects"/>, numbered from 1; the first is the catalog. The way to get structures PDFsharp
+  /// doesn't write, such as attributes inherited from the page tree.
+  /// </summary>
+  public static byte[] RawPdf(params string[] objects)
+  {
+    StringBuilder pdf = new("%PDF-1.7\n");
+    List<int> offsets = [];
+    for (int i = 0; i < objects.Length; i++)
+    {
+      offsets.Add(pdf.Length);
+      pdf.Append(CultureInfo.InvariantCulture, $"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+    }
+
+    int xref = pdf.Length;
+    pdf.Append(CultureInfo.InvariantCulture, $"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
+    foreach (int offset in offsets)
+    {
+      pdf.Append(CultureInfo.InvariantCulture, $"{offset:D10} 00000 n \n");
+    }
+
+    pdf.Append(CultureInfo.InvariantCulture, $"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+    return Encoding.ASCII.GetBytes(pdf.ToString());
+  }
+
+  /// <summary>A stream object for <see cref="RawPdf"/>.</summary>
+  public static string RawStream(string content, string entries = "") =>
+    string.Create(CultureInfo.InvariantCulture, $"<< {entries} /Length {content.Length} >>\nstream\n{content}\nendstream");
 
   /// <summary>Opens a page PDF the renderer wrote.</summary>
   public static PdfDocument OpenPdf(byte[] pdf) => PdfReader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import);

@@ -1,12 +1,12 @@
 # ING-13: Cut PDF pages with PDFium
 
-**PLAN item:** Backlog §3, ING-13. **Status:** draft, written 2026-12-25, waiting for the user's review. Measurements: `docs/benchmarks/ING-12.md`.
+**PLAN item:** Backlog §3, ING-13. **Status:** done 2026-12-30 (see docs/HISTORY.md). Written 2026-12-25; the user asked for it to be implemented on 2026-12-30, with the proposed decisions unchanged. Measurements: `docs/benchmarks/ING-12.md`.
 
 **Goal:** A PDF's page PDFs are cut by PDFium instead of PDFsharp. Complex files split much faster, and a PDF that PDFium can read is no longer refused because PDFsharp can't.
 
 **What exists:** `PdfPageRenderer` counts and renders pages with PDFium (through PDFtoImage) and cuts them with PDFsharp. On the 128-page booklet the cutting took 2.5 s with PDFsharp and 0.15–0.19 s with PDFium. A PDF with a broken cross-reference table is rejected as damaged only because of PDFsharp.
 
-## Decisions (proposed; the user reviews them)
+## Decisions
 
 1. **PDFium, not QPDF** (changes the "Rendering libraries" decision of 2026-12-20 for cutting only).
    - QPDF was only slightly faster (0.13 s).
@@ -44,3 +44,10 @@
 **Files:** `src/Scrinium.Ingestion/Rendering/` (`PdfPageRenderer.cs` and the two new files), `Scrinium.Ingestion.csproj`; tests as above.
 
 **Out of scope:** rendering thumbnails without PDFtoImage, upgrading PDFium, reading text with PDFium instead of Tika, removing PDFsharp.
+
+## Decided during build
+
+- **One gate for PDFium per process** (`PdfiumNative.Gate`). The child process uses one thread, but the tests run in parallel in one process, and PDFtoImage's own lock doesn't cover our calls. `PdfPageRenderer` holds the gate around its PDFtoImage calls too. In the child nothing ever waits for it.
+- **`PdfiumDocumentHandle`** (the `SafeHandle`) has a file of its own, as the conventions ask.
+- **`PdfPageCutter.CutPage` writes to a `Stream`,** so a test can make the write fail inside PDFium's callback.
+- **The Linux run** used the Tika image as a plain Linux with glibc: `Scrinium.Processing` published self-contained for linux-x64, `render` on three samples.

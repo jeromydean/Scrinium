@@ -32,3 +32,23 @@ The real samples are blank public forms and a handbook from cms.gov, in the git-
 - **Rendering is fast enough.** 9 to 32 ms a page in one thread, thumbnails included. The child process start comes on top, once per upload; it was not measured here.
 
 If uploads that share one font or image across many pages turn out to be common, D19's fallbacks are to serve page ranges of the original instead of page copies, or to deduplicate shared resources across page PDFs. Neither is part of ING-1.
+
+## After ING-13: pages cut by PDFium
+
+Measured 2026-12-30 with the same command on the same machine (Debug build, one thread, one run each), right before and right after the change from PDFsharp to PDFium.
+
+| Sample | Pages | Original | Page PDFs, PDFsharp | Page PDFs, PDFium | Ratio, PDFium | Per page, PDFsharp | Per page, PDFium |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| generated: 50-page text PDF, one embedded font | 50 | 73 KB | 2,135 KB | 2,060 KB | 28.25× | 6 ms | 5 ms |
+| generated: 20-page PDF, one large image on every page | 20 | 71 KB | 1,277 KB | 1,246 KB | 17.57× | 22 ms | 23 ms |
+| generated: 10-frame bilevel TIFF (CCITT G4; still PDFsharp) | 10 | 74 KB | 48 KB | 48 KB | 0.65× | 26 ms | 27 ms |
+| real: 10050-medicare-and-you.pdf | 128 | 3,587 KB | 7,742 KB | 7,749 KB | 2.16× | 27 ms | 6 ms |
+| real: CMS10106.pdf | 3 | 185 KB | 144 KB | 146 KB | 0.79× | 11 ms | 11 ms |
+| real: cms-l564e.pdf | 2 | 97 KB | 103 KB | 105 KB | 1.08× | 21 ms | 12 ms |
+| real: cms1696.pdf | 3 | 126 KB | 229 KB | 227 KB | 1.80× | 9 ms | 10 ms |
+| real: cms40b-e.pdf | 3 | 106 KB | 142 KB | 144 KB | 1.36× | 9 ms | 11 ms |
+| real: cms855i.pdf | 26 | 486 KB | 996 KB | 1,056 KB | 2.17× | 11 ms | 9 ms |
+
+- **Sizes stay the same** to within 6%, and no real sample passes D19's 3× limit. Thumbnails didn't change.
+- **The complex file is over four times faster** (thumbnails included); the others take about as long as before.
+- **Linux:** the `render` command, published for linux-x64 and run in a container, cut 10050-medicare-and-you, cms1696 and cms855i (157 pages) into page PDFs that equal the Windows ones apart from each file's random `/ID` and creation date.

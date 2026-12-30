@@ -79,6 +79,30 @@ public sealed class OcrTextLayerTests
     AssertMatrix(Words(layered)[0], 1, 0, 0, 1, 122, 748.08);
   }
 
+  [Theory]
+  [InlineData(0, false, 1, 0, 0, 1, 72, 688.08)]
+  [InlineData(90, false, 0, 1, -1, 0, 103.92, 72)]
+  [InlineData(270, false, 0, -1, 1, 0, 508.08, 720)]
+  [InlineData(0, true, 1, 0, 0, 1, 122, 748.08)]
+  public void Apply_PageCutByPdfium_PutsTheWordWhereItIsOnTheOriginalPage(int rotate, bool cropped, double a, double b, double c, double d, double x, double y)
+  {
+    byte[] pdf = cropped
+      ? PagePdf(700, 900, rotate, new PdfRectangle(new XPoint(50, 60), new XPoint(662, 852)))
+      : PagePdf(612, 792, rotate);
+    byte[] cut;
+    using (PdfPageRenderer renderer = PdfPageRenderer.Open(pdf))
+    {
+      cut = renderer.CreatePagePdf(0);
+    }
+
+    bool landscape = rotate is 90 or 270;
+    byte[] layered = OcrTextLayer.Apply(cut, new OcrPage(landscape ? Height : Width, landscape ? Width : Height, [InvoiceLine]));
+
+    Assert.True(OcrTextLayer.HasLayer(layered));
+    AssertMatrix(Words(layered)[0], a, b, c, d, x, y);
+    Assert.Equal(Render(cut), Render(layered));
+  }
+
   [Fact]
   public void Apply_LineWithTextAngle90_RunsTheWordUpFromTheBoxsBottomRight()
   {

@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-30: ING-13 page PDFs cut by PDFium
+
+Spec `docs/tasks/ING-13.md`. The build, all tests, the format check and the container tests (261) passed. The `render` command also ran on Linux (published for linux-x64, in a container): 157 page PDFs of three samples equal the Windows ones apart from random ids and dates. No schema or mapping change, so no reset is needed; page PDFs already stored stay as they are.
+
+- [x] **ING-13** ([spec](tasks/ING-13.md)) `PdfPageCutter` cuts pages with PDFium, called directly through `PdfiumNative`; PDFsharp stays for image and TIFF pages, the OCR text layer and joining. The 128-page booklet takes 6 ms a page instead of 27 ms, thumbnails included; sizes are within 6% (`docs/benchmarks/ING-1.md`). A PDF with a broken cross-reference table is split instead of rejected. PDFium is not thread-safe, so every use in a process holds `PdfiumNative.Gate`. Tests: `PdfPageRendererTests`, `PdfPageCutterTests`, `OcrTextLayerTests`, `TikaOcrTests`.
+
 ## 2026-12-30: STOR-2 lean rendition delivery
 
 Spec `docs/tasks/STOR-2.md`. The build, all tests, the format check and the container tests (260) passed. UI live check: 38 of 39 checks passed, screenshots looked at; `document-properties` failed as described in TEST-15. `e2e-smoke.ps1`: every rendition, sheet list and search API check passed (RENDER-1's missing thumbnail included); two checks of the search index failed because the script predates SEARCH-24 (TEST-16). No schema or mapping change, so no reset is needed.
