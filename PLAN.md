@@ -10,7 +10,7 @@ _Overwrite this block at the end of every task (max 15 lines). Don't append._
 
 - **Updated:** 2026-12-30
 - **Goal:** none set: the user picks individual tasks from the Backlog.
-- **Last done:** SEARCH-23 (leave values out of a search, All / Any for tags, "No tags"; 2026-12-30, `docs/HISTORY.md`). Before it, AUDIT-1's open questions decided with the user and its draft spec written (2026-12-30, no code), and ISSUE-1, ADMIN-7, UI-47 and WORK-1 (`docs/HISTORY.md`).
+- **Last done:** the UI says "bundle" and "sheet" instead of "document" and "page" (2026-12-30, `docs/HISTORY.md`; the rule is in the glossary, Bundle). Before it, SEARCH-23 (leave values out of a search, All / Any for tags, "No tags"; 2026-12-30, `docs/HISTORY.md`), AUDIT-1's open questions decided with the user and its draft spec written (2026-12-30, no code), and ISSUE-1, ADMIN-7, UI-47 and WORK-1 (`docs/HISTORY.md`).
 - **Next:** whichever task the user picks. **Ready to implement:** STOR-2, ADMIN-3. **Draft specs waiting for the user's review:** AUDIT-1 (check points 17 to 22), ADMIN-5, MCP-1 (five questions), ING-13, UI-36, and LATER-3 with WEB-1 to WEB-6 (start with LATER-3). **Suggested, need a spec:** SEARCH-29 (small, decided), SEARCH-27, FIELD-1, REC-1 (after FIELD-1). ING-14 needs a test with real scans first. The user should check once that a quick filter list and the right-click menu of a value (SEARCH-23) open over the page preview (the web view can't be checked headless).
 - **Blockers:** none.
 - **Key files:** by area in `docs/ARCHITECTURE.md` "Implementation notes".

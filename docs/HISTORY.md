@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-30: "bundle" and "sheet" in the UI
+
+No spec: a change the user asked for directly. The build, all tests and the format check passed; no container tests, because nothing in persistence, the outbox, search or storage changed. UI live check: 38 of 39 checks passed (`ocr-search` and `barcodes` after their expected texts were updated); `document-properties` failed as described in TEST-15.
+
+- [x] The desktop app and the API's messages say "bundle" where they said "document" for a bundle (the results header reads "4 bundles"), and "sheet" where they said "page" for a bundle's page ("Sheet 3 of 12", the Sheets column and panel). Kept: Document type, date and number, the title "Document 10423", "Upload documents", "Fit page", and "pages" of a file that is being processed. No API field, parameter or route changed. The rule is in the glossary (`docs/ARCHITECTURE.md`, Bundle).
+
 ## 2026-12-30: SEARCH-23 leave values out, All / Any for tags, "No tags"
 
 Spec `docs/tasks/SEARCH-23.md`. All tests, the container tests and a full UI live check (39 checks, with the new `filter-exclude`) passed; screenshots looked at. Not checked: that the right-click menu opens over the page preview (WebView2, the user checks once). No schema or mapping change, so no reset is needed.

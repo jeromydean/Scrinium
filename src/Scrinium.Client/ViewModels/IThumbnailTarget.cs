@@ -2,7 +2,7 @@ namespace Scrinium.Client.ViewModels;
 
 /// <summary>
 /// Something that shows a sheet's thumbnail and gets it from <see cref="ResultThumbnailLoader"/>: a
-/// result row (<see cref="SearchResultItem"/>) or an entry of a document's page strip (<see cref="ThumbnailItem"/>).
+/// result row (<see cref="SearchResultItem"/>) or an entry of a bundle's sheet strip (<see cref="ThumbnailItem"/>).
 /// </summary>
 public interface IThumbnailTarget
 {

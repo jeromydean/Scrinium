@@ -17,7 +17,7 @@ namespace Scrinium.Client.ViewModels;
 public sealed partial class BulkEditViewModel : ObservableObject
 {
   /// <summary>The reason shown for a document that is gone or no longer visible.</summary>
-  public const string NotFoundReason = "The document is gone or you can no longer see it";
+  public const string NotFoundReason = "The bundle is gone or you can no longer see it";
 
   private readonly IScriniumApiClient _apiClient;
   private readonly MetadataLists _lists;
@@ -85,7 +85,7 @@ public sealed partial class BulkEditViewModel : ObservableObject
   [ObservableProperty]
   public partial bool IsBusy { get; private set; }
 
-  /// <summary>What the last change did, e.g. "Tagged 38 documents"; <c>null</c> before one. Announced to screen readers.</summary>
+  /// <summary>What the last change did, e.g. "Tagged 38 bundles"; <c>null</c> before one. Announced to screen readers.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(HasResult), nameof(HasOutcome))]
   public partial string? ResultText { get; private set; }
@@ -131,8 +131,8 @@ public sealed partial class BulkEditViewModel : ObservableObject
   public const string NothingChangedText = "Nothing changed";
 
   /// <summary>
-  /// Returns the result line of a tag change: "Tagged 3 documents", "Untagged 1 document", "Changed the tags of 2
-  /// documents", or <see cref="NothingChangedText"/>.
+  /// Returns the result line of a tag change: "Tagged 3 bundles", "Untagged 1 bundle", "Changed the tags of 2
+  /// bundles", or <see cref="NothingChangedText"/>.
   /// </summary>
   public static string DescribeTagResult(bool added, bool removed, int changed) =>
     changed == 0 ? NothingChangedText : (added, removed) switch
@@ -142,7 +142,7 @@ public sealed partial class BulkEditViewModel : ObservableObject
       _ => "Changed the tags of " + Documents(changed),
     };
 
-  /// <summary>Returns the result line of a type change: "Set the type of 3 documents", "Cleared the type of 1 document" or <see cref="NothingChangedText"/>.</summary>
+  /// <summary>Returns the result line of a type change: "Set the type of 3 bundles", "Cleared the type of 1 bundle" or <see cref="NothingChangedText"/>.</summary>
   public static string DescribeTypeResult(bool cleared, int changed) =>
     changed == 0 ? NothingChangedText : (cleared ? "Cleared the type of " : "Set the type of ") + Documents(changed);
 
@@ -389,7 +389,7 @@ public sealed partial class BulkEditViewModel : ObservableObject
     rows is [{ IsSelected: false } row] ? row : null;
 
   private static string Documents(int count) =>
-    count == 1 ? "1 document" : string.Format(CultureInfo.InvariantCulture, "{0:N0} documents", count);
+    count == 1 ? "1 bundle" : string.Format(CultureInfo.InvariantCulture, "{0:N0} bundles", count);
 
   private static IEnumerable<SearchResultItem> Rows(IReadOnlyList<SearchResultItem> selected, IEnumerable<Guid> bundleIds)
   {

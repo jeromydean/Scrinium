@@ -8,7 +8,7 @@ namespace Scrinium.Client.Viewing;
 /// <param name="Fit">How the size is chosen.</param>
 /// <param name="Percent">The zoom level when <paramref name="Fit"/> is <see cref="ZoomFit.None"/>.</param>
 /// <param name="Rotation">The extra turn clockwise in degrees: 0, 90, 180 or 270.</param>
-/// <param name="Marks">The words and phrases to mark on the page (see <see cref="FindTerms"/>).</param>
+/// <param name="Marks">The words and phrases to mark on the sheet (see <see cref="FindTerms"/>).</param>
 /// <param name="ShowOcrText">Whether recognized words are tinted.</param>
 public sealed record PageViewState(ZoomFit Fit, int Percent, int Rotation, IReadOnlyList<string> Marks, bool ShowOcrText)
 {

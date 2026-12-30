@@ -124,7 +124,7 @@ public sealed partial class DocumentPropertiesViewModel
   /// <summary>"Saved · Undo" beside the assignee.</summary>
   public bool IsAssigneeSaved => SavedField == PropertyField.AssignedTo;
 
-  /// <summary>"Dana Smith may not be able to open this document.", or <c>null</c>.</summary>
+  /// <summary>"Dana Smith may not be able to open this bundle.", or <c>null</c>.</summary>
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(HasAssigneeWarning), nameof(CanGiveAccess), nameof(MustAskForAccess))]
   public partial string? AssigneeWarning { get; private set; }
@@ -357,7 +357,7 @@ public sealed partial class DocumentPropertiesViewModel
     AssigneeLink = assignee is null ? null : FilterLink.ForAssignee(assignee.Id, assignee.DisplayName, assignee.IsMe);
     IsAssigneeGroup = assignee?.Kind == BundleAccessEntry.GroupKind;
     AssigneeWarning = assignee is { MayOpen: false } && CanEdit
-      ? assignee.DisplayName + " may not be able to open this document."
+      ? assignee.DisplayName + " may not be able to open this bundle."
       : null;
     foreach (DocumentDayItem day in Days)
     {
@@ -400,7 +400,7 @@ public sealed partial class DocumentPropertiesViewModel
     PropertyField.DocumentDate => "document date",
     PropertyField.DueDate => "due date",
     PropertyField.ExpiresDate => "expiry date",
-    _ => "document",
+    _ => "bundle",
   };
 
   private static string? FieldText(BundleProperties properties, PropertyField field) => field switch

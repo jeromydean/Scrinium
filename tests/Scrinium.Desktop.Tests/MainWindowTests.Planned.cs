@@ -155,7 +155,7 @@ public sealed partial class MainWindowTests
       Click(window, Find<Button>(window, "NextPageButton"));
       await WaitForAsync(() => IsDocumentShown(viewModel));
 
-      Assert.Equal("Page 2 of 2", Active(viewModel).PageLabel);
+      Assert.Equal("Sheet 2 of 2", Active(viewModel).PageLabel);
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.False(Find<Button>(window, "DownloadButton").IsEffectivelyEnabled);
     }

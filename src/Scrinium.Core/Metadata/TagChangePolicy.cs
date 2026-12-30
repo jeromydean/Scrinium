@@ -11,7 +11,7 @@ namespace Scrinium.Core.Metadata;
 public static class TagChangePolicy
 {
   /// <summary>The reason given to a caller without Write (or, for an Access tag, without Read).</summary>
-  public const string ReadOnlyReason = "You can view this document but not change it.";
+  public const string ReadOnlyReason = "You can view this bundle but not change it.";
 
   /// <summary>Decides on <paramref name="change"/> of <paramref name="tag"/> for a caller holding <paramref name="callerLevel"/> on the document.</summary>
   /// <param name="tag">The tag.</param>
@@ -48,7 +48,7 @@ public static class TagChangePolicy
 
     string verb = change == TagChange.Add ? "add" : "remove";
     return TagChangeDecision.Refuse(delegates.Count == 0
-      ? $"Only people with Manage on this document may {verb} this tag."
+      ? $"Only people with Manage on this bundle may {verb} this tag."
       : $"Only {JoinNames(delegates.Select(d => d.Name).ToList())} may {verb} this tag.");
   }
 

@@ -48,7 +48,7 @@ public sealed class AccessTagListViewModelTests
     AccessTagRow invoice = page.Rows[0];
     Assert.Equal("AP Clerks · Write · keeps Read", invoice.GrantsText);
     Assert.Equal(("AP Clerks", AccessTagRow.OnlyManageText), (invoice.AddedByText, invoice.RemovedByText));
-    Assert.Equal(("500 documents", "admin · 23 Dec 2026"), (invoice.DocumentsText, invoice.CreatedText));
+    Assert.Equal(("500 bundles", "admin · 23 Dec 2026"), (invoice.DocumentsText, invoice.CreatedText));
     Assert.Equal((true, "Updating 20"), (invoice.IsUpdating, invoice.UpdatingText));
     Assert.False(page.Rows[1].IsUpdating);
   }
@@ -70,7 +70,7 @@ public sealed class AccessTagListViewModelTests
     page.ShowArchived = true;
 
     AccessTagRow old = Assert.Single(page.Rows, r => r.Name == "Old route");
-    Assert.Equal("Edit Access tag Old route, 3 documents, archived", old.AccessibleName);
+    Assert.Equal("Edit Access tag Old route, 3 bundles, archived", old.AccessibleName);
   }
 
   [Fact]
@@ -181,7 +181,7 @@ public sealed class AccessTagListViewModelTests
     await page.SaveCommand.ExecuteAsync(null);
 
     Assert.True(page.IsConfirmingImpact);
-    Assert.Equal("Changing this affects 500 documents. They are brought in line in the background.", page.ImpactText);
+    Assert.Equal("Changing this affects 500 bundles. They are brought in line in the background.", page.ImpactText);
     _api.Verify(a => a.ReplaceAccessTagGrantsAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AccessTagGrantChange>>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
@@ -268,7 +268,7 @@ public sealed class AccessTagListViewModelTests
     page.EditCommand.Execute(page.Rows[0]);
 
     Assert.Equal((false, true, false), (page.CanDelete, page.CanArchive, page.CanRestore));
-    Assert.Equal("Used by 500 documents; archive it instead", page.DeleteToolTip);
+    Assert.Equal("Used by 500 bundles; archive it instead", page.DeleteToolTip);
   }
 
   [Fact]

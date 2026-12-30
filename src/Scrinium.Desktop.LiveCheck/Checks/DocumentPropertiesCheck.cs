@@ -114,7 +114,7 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
     await admin.WaitForAsync(() => !settings.Tags.IsEditorOpen && settings.Tags.Rows.Any(r => r.Name == names.Tag), "the new tag in the list: " + settings.Tags.EditorError, ct);
     MetadataListRow tagRow = settings.Tags.Rows.Single(r => r.Name == names.Tag);
     created.Add((MetadataListKind.Tags, tagRow.Entry.Id));
-    LiveSession.Expect(tagRow.DocumentsText == "0 documents", $"The new tag is on no document ({tagRow.DocumentsText}).");
+    LiveSession.Expect(tagRow.DocumentsText == "0 bundles", $"The new tag is on no document ({tagRow.DocumentsText}).");
     admin.Click(Row(admin, "TagRows", "TagRow", names.Tag));
     admin.SaveScreenshot("properties-settings-tags");
     admin.Click(admin.Find<Button>("TagCancelButton"));
@@ -184,8 +184,8 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
     await admin.OpenAsync(third, ct);
     DocumentPropertiesViewModel properties = admin.ActiveDocument.Inspector.Properties;
     OpenInspector(admin);
-    await admin.WaitForAsync(() => admin.Find<Control>("Inspector").IsEffectivelyVisible && properties.IsLoaded, "the inspector with the document's properties", ct);
-    LiveSession.Expect(properties.CanChange, "The uploader may change the document.");
+    await admin.WaitForAsync(() => admin.Find<Control>("Inspector").IsEffectivelyVisible && properties.IsLoaded, "the inspector with the bundle's properties", ct);
+    LiveSession.Expect(properties.CanChange, "The uploader may change the bundle.");
     string fallback = properties.DisplayTitle;
 
     await SetTitleAsync(admin, properties, names.Title, ct);
@@ -214,7 +214,7 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
     LiveSession.ClickInPopup(admin.InPopup<Button>("AddTagPopup").First(b => b.Name == "TagPickerCreateButton"));
     await admin.WaitForAsync(() => admin.InPopup<Button>("AddTagPopup").Any(b => b.Name == "TagPickerConfirmCreate"), "the colour choice", ct);
     LiveSession.ClickInPopup(admin.InPopup<Button>("AddTagPopup").First(b => b.Name == "TagPickerConfirmCreate"));
-    await admin.WaitForAsync(() => properties.Tags.Any(t => t.Chip.Name == names.CreatedTag), "the created tag on the document", ct);
+    await admin.WaitForAsync(() => properties.Tags.Any(t => t.Chip.Name == names.CreatedTag), "the created tag on the bundle", ct);
     created.Add((MetadataListKind.Tags, properties.Tags.First(t => t.Chip.Name == names.CreatedTag).Id));
 
     // The first tag's name in another case is taken: no Create entry.
@@ -247,7 +247,7 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
     await admin.SearchUntilAsync(
       names.Title,
       () => search.Results.Count == 1 && search.Results[0].DocumentTypeName == names.Type && search.Results[0].Tags.Any(t => t.Name == names.Tag),
-      "the title word to find the document with its type and tag (the Worker re-indexes it after each change)",
+      "the title word to find the bundle with its type and tag (the Worker re-indexes it after each change)",
       ct);
     SearchResultItem row = search.Results[0];
     LiveSession.Expect(row.BundleId == uploads[2].BundleId && row.Title == names.Title, $"The result shows the title ({row.Title}).");
@@ -289,12 +289,12 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
     LiveSession.ClickInPopup(BulkOption(admin, names.Tag) ?? throw new LiveCheckFailedException("No option for the tag."));
     LiveSession.ClickInPopup(admin.InPopup<Button>("BulkTagPopup").First(b => b.Name == "BulkTagApply"));
     await admin.WaitForAsync(() => !search.Bulk.IsBusy && search.Bulk.HasResult, "the bulk result", ct);
-    LiveSession.Expect(search.Bulk.ResultText == "Untagged 3 documents" && !search.Bulk.HasFailures, $"Bulk Tag says 'Untagged 3 documents' (it says '{search.Bulk.ResultText}').");
+    LiveSession.Expect(search.Bulk.ResultText == "Untagged 3 bundles" && !search.Bulk.HasFailures, $"Bulk Tag says 'Untagged 3 bundles' (it says '{search.Bulk.ResultText}').");
     admin.SaveScreenshot("properties-selection-bar");
     foreach (LiveUpload upload in uploads)
     {
       BundleDetails details = await admin.ApiClient.GetBundleDetailsAsync(upload.BundleId, ct);
-      LiveSession.Expect((details.Tags ?? []).All(t => t.Name != names.Tag), "The tag left every document.");
+      LiveSession.Expect((details.Tags ?? []).All(t => t.Name != names.Tag), "The tag left every bundle.");
     }
 
     admin.Click(admin.Find<Button>("BulkUndoButton"));
@@ -302,7 +302,7 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
     foreach (LiveUpload upload in uploads)
     {
       BundleDetails details = await admin.ApiClient.GetBundleDetailsAsync(upload.BundleId, ct);
-      LiveSession.Expect((details.Tags ?? []).Any(t => t.Name == names.Tag), "Undo put the tag back on every document.");
+      LiveSession.Expect((details.Tags ?? []).Any(t => t.Name == names.Tag), "Undo put the tag back on every bundle.");
     }
 
     admin.Click(admin.Find<Button>("ClearSelectionButton"));
@@ -344,7 +344,7 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
     await admin.ViewModel.Settings.Tags.LoadAsync();
     await admin.WaitForAsync(() => admin.ViewModel.Settings.Tags.Rows.Any(r => r.Name == names.CreatedTag), "the created tag on the Tags page", ct);
     MetadataListRow row = admin.ViewModel.Settings.Tags.Rows.Single(r => r.Name == names.CreatedTag);
-    LiveSession.Expect(row.CreatedText.StartsWith(creator, StringComparison.Ordinal) && row.DocumentsText == "1 document", $"The created tag shows its creator and one document ({row.CreatedText}, {row.DocumentsText}).");
+    LiveSession.Expect(row.CreatedText.StartsWith(creator, StringComparison.Ordinal) && row.DocumentsText == "1 bundle", $"The created tag shows its creator and one document ({row.CreatedText}, {row.DocumentsText}).");
     admin.PressKey(Key.Escape, PhysicalKey.Escape);
   }
 
@@ -374,7 +374,7 @@ public sealed class DocumentPropertiesCheck : ILiveCheck
     LiveSession.ClickInPopup(session.InPopup<Button>("BulkTagPopup").First(b => b.Name == "BulkTagApply"));
     BulkEditViewModel bulk = session.ViewModel.Search.Bulk;
     await session.WaitForAsync(() => !bulk.IsBusy && (bulk.HasResult || bulk.HasError), "the user's bulk result", ct);
-    LiveSession.Expect(bulk.HasFailures && bulk.FailureText == "1 couldn't be changed", $"Bulk Tag reports the document as couldn't be changed ({bulk.ResultText}; {bulk.FailureText}; {bulk.ErrorText}).");
+    LiveSession.Expect(bulk.HasFailures && bulk.FailureText == "1 couldn't be changed", $"Bulk Tag reports the bundle as couldn't be changed ({bulk.ResultText}; {bulk.FailureText}; {bulk.ErrorText}).");
     session.Note("Reason: " + string.Join("; ", bulk.Failures.Select(f => f.ToString())));
     session.SaveScreenshot("properties-read-only-bulk");
     session.Click(session.Find<Button>("ClearSelectionButton"));

@@ -33,7 +33,7 @@ public static class FacetOptions
 
   /// <summary>
   /// The document type rows in list order with "No type" last, each counted (0 when the answer lacks it; <c>null</c>
-  /// without an answer): the selected types and the <see cref="ShortCount"/> with the most documents, or every shown type with <paramref name="showAll"/>
+  /// without an answer): the selected types and the <see cref="ShortCount"/> with the most bundles, or every shown type with <paramref name="showAll"/>
   /// or without an answer (UI-41).
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>

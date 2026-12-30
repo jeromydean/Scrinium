@@ -33,12 +33,12 @@ public sealed class ResultLimitCheck : ILiveCheck
 
       TextBlock hint = session.Find<TextBlock>("ResultLimitHintText");
       Border strip = session.Find<Border>("ResultLimitStrip");
-      session.Note(string.Format(CultureInfo.InvariantCulture, "{0:N0} documents match.", search.Total));
+      session.Note(string.Format(CultureInfo.InvariantCulture, "{0:N0} bundles match.", search.Total));
       LiveSession.Expect(!strip.IsEffectivelyVisible, "The strip is hidden while the list hasn't ended.");
       if (search.Total <= SearchViewModel.MaxResults)
       {
         LiveSession.Expect(!hint.IsEffectivelyVisible, "The hint is hidden when every result can be browsed.");
-        session.Note("The limit itself was NOT reached: it needs more than 10,000 documents (docker/README.md \"Sample data\").");
+        session.Note("The limit itself was NOT reached: it needs more than 10,000 bundles (docker/README.md \"Sample data\").");
         return;
       }
 
@@ -50,7 +50,7 @@ public sealed class ResultLimitCheck : ILiveCheck
       await ScrollToTheEndAsync(session, search, ct);
 
       LiveSession.Expect(search.Results.Count == SearchViewModel.MaxResults, $"The list ends at exactly 10,000 results, not {search.Results.Count}.");
-      string expected = string.Format(CultureInfo.InvariantCulture, "Showing the first 10,000 of {0:N0} documents. Narrow your search or change the sort to see others.", search.Total);
+      string expected = string.Format(CultureInfo.InvariantCulture, "Showing the first 10,000 of {0:N0} bundles. Narrow your search or change the sort to see others.", search.Total);
       LiveSession.Expect(strip.IsEffectivelyVisible && session.Find<TextBlock>("ResultLimitText").Text == expected, "The strip says: " + expected);
 
       // At the end of the list nothing more is asked for or added.

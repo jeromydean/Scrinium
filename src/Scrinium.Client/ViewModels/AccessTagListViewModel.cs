@@ -149,7 +149,7 @@ public sealed partial class AccessTagListViewModel : ObservableObject
   /// <summary>The Delete button's tooltip.</summary>
   public string DeleteToolTip => Editing is { Entry.Documents: > 0 } row
     ? string.Concat("Used by ", MetadataListRow.DocumentsCount(row.Entry.Documents), "; archive it instead")
-    : "Delete this Access tag; no document carries it";
+    : "Delete this Access tag; no bundle carries it";
 
   /// <summary>The name in the side panel.</summary>
   [ObservableProperty]
@@ -188,7 +188,7 @@ public sealed partial class AccessTagListViewModel : ObservableObject
   [ObservableProperty]
   public partial bool IsConfirmingImpact { get; private set; }
 
-  /// <summary>The impact confirmation's text, e.g. "Changing this affects 500 documents…".</summary>
+  /// <summary>The impact confirmation's text, e.g. "Changing this affects 500 bundles…".</summary>
   [ObservableProperty]
   public partial string ImpactText { get; private set; } = string.Empty;
 

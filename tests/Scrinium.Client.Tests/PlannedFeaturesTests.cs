@@ -16,7 +16,7 @@ public sealed partial class PlannedFeaturesTests
   [Fact]
   public void ToolTip_TwoPlanItems_ListsBoth()
   {
-    PlannedFeature feature = new("Tags", "Tags and the documents that carry them", ["LATER-1", "UI-22"]);
+    PlannedFeature feature = new("Tags", "Tags and the bundles that carry them", ["LATER-1", "UI-22"]);
 
     Assert.Equal("LATER-1, UI-22", feature.PlanIdText);
     Assert.StartsWith("Coming soon: Tags (LATER-1, UI-22)\n", feature.ToolTip, StringComparison.Ordinal);

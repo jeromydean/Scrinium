@@ -35,7 +35,7 @@ public sealed class ThumbnailStripCheck : ILiveCheck
     {
       Bitmap bitmap = ShownBitmap(list, i);
       (byte red, byte green, byte blue, byte alpha) = PixelProbe.CenterColor(bitmap);
-      session.Note(string.Format(CultureInfo.InvariantCulture, "Page {0} thumbnail: {1}x{2}, centre RGB ({3}, {4}, {5})", i + 1, bitmap.PixelSize.Width, bitmap.PixelSize.Height, red, green, blue));
+      session.Note(string.Format(CultureInfo.InvariantCulture, "Sheet {0} thumbnail: {1}x{2}, centre RGB ({3}, {4}, {5})", i + 1, bitmap.PixelSize.Width, bitmap.PixelSize.Height, red, green, blue));
       LiveSession.Expect(alpha == 255, $"Thumbnail {i + 1} is drawn (its centre is not transparent).");
       string number = (i + 1).ToString(CultureInfo.InvariantCulture);
       LiveSession.Expect(Number(list, i) == number, $"Thumbnail {i + 1} shows its page number '{number}'.");
@@ -57,7 +57,7 @@ public sealed class ThumbnailStripCheck : ILiveCheck
     if (count > 1)
     {
       session.PressKey(Key.Left, PhysicalKey.ArrowLeft);
-      await session.WaitForAsync(() => viewer.CurrentIndex == last - 1 && !viewer.IsLoading, "the previous page after Left", ct);
+      await session.WaitForAsync(() => viewer.CurrentIndex == last - 1 && !viewer.IsLoading, "the previous sheet after Left", ct);
       LiveSession.Expect(IsHighlighted(list, last - 1), "Left moves the highlight to the previous thumbnail.");
     }
   }

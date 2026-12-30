@@ -85,7 +85,7 @@
     <StackPanel x:Name="HomePage" Margin="24,16,24,20" Spacing="16">
       <StackPanel Spacing="1">
         <TextBlock x:Name="HomeGreeting" Classes="h1" Text="{Binding Greeting}" AutomationProperties.HeadingLevel="1" />
-        <TextBlock Classes="muted" Text="What changed in the documents you can see." />
+        <TextBlock Classes="muted" Text="What changed in the bundles you can see." />
       </StackPanel>
 
       <UniformGrid x:Name="HomeFigures" Rows="1" ColumnSpacing="16">
@@ -129,7 +129,7 @@
         <Border x:Name="HomeRecentCard" Classes="card" Padding="16,14">
           <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-              <Button x:Name="HomeShowAll" DockPanel.Dock="Right" Classes="link" Content="Show all" Command="{Binding ShowAllCommand}" AutomationProperties.Name="Show all documents" />
+              <Button x:Name="HomeShowAll" DockPanel.Dock="Right" Classes="link" Content="Show all" Command="{Binding ShowAllCommand}" AutomationProperties.Name="Show all bundles" />
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <mi:MaterialIcon Classes="cardIcon" Kind="ClockPlusOutline" />
                 <TextBlock Classes="h3" Text="Recently added" />
@@ -163,7 +163,7 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <TextBlock x:Name="HomeRecentEmpty" Classes="muted" Text="No documents yet" IsVisible="{Binding IsRecentEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <TextBlock x:Name="HomeRecentEmpty" Classes="muted" Text="No bundles yet" IsVisible="{Binding IsRecentEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" />
               <ContentControl x:Name="HomeRecentState" Content="{Binding RecentPart}" ContentTemplate="{StaticResource PartStateTemplate}"
                               HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsVisible="{Binding !RecentPart.IsShown}" />
             </Panel>

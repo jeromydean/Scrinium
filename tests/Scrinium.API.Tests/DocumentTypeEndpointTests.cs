@@ -82,7 +82,7 @@ public sealed class DocumentTypeEndpointTests : IClassFixture<ScriniumApiFactory
 
     Assert.Equal(HttpStatusCode.Conflict, status);
     Assert.Equal(ListEndpointSupport.InUseDetail(2), problem.GetProperty("detail").GetString());
-    Assert.Equal("Used by 2 documents; archive it instead.", ListEndpointSupport.InUseDetail(2));
+    Assert.Equal("Used by 2 bundles; archive it instead.", ListEndpointSupport.InUseDetail(2));
   }
 
   [Fact]

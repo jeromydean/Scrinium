@@ -40,7 +40,7 @@ public sealed partial class MainWindowTests
 
       Assert.True(Active(viewModel).DetailsPanel.IsFlyout);
       Assert.Equal(DocumentTabView.InspectorWidth, Find<InspectorPanel>(window, "Inspector").Bounds.Width, 1);
-      Assert.Equal("Text: 1 page text layer, 1 OCR", Find<TextBlock>(window, "InspectorStatusText").Text);
+      Assert.Equal("Text: 1 sheet text layer, 1 OCR", Find<TextBlock>(window, "InspectorStatusText").Text);
 
       Click(window, Find<ToggleButton>(window, "DetailsPanelButton"));
       Assert.False(Active(viewModel).DetailsPanel.IsOpen);
@@ -66,8 +66,8 @@ public sealed partial class MainWindowTests
       await OpenWithInspectorAsync(window, viewModel, bundleId);
 
       List<string?> facts = TextsIn(Find<ItemsControl>(window, "DocumentRowsList"));
-      Assert.Equal(["Number", "10423", "File", "Lease.pdf · 2 KB", "Pages", "2"], facts.Take(6));
-      Assert.Contains("Text layer: 1 page · OCR: 1 page", facts);
+      Assert.Equal(["Number", "10423", "File", "Lease.pdf · 2 KB", "Sheets", "2"], facts.Take(6));
+      Assert.Contains("Text layer: 1 sheet · OCR: 1 sheet", facts);
       Assert.Contains(facts, f => f is not null && f.EndsWith(" by you", StringComparison.Ordinal));
       List<string?> metadata = ShownTextsIn(Find<ItemsControl>(window, "MetadataRowsList"));
       Assert.Equal(["Title", "Lease agreement", "Author", "Example Author"], metadata.Take(4));
@@ -223,9 +223,9 @@ public sealed partial class MainWindowTests
 
       Assert.Equal(width, copy.Bounds.Width, 1);
       Assert.Equal(MaterialIconKind.Check, ButtonIcon.GetKind(copy));
-      Assert.Equal("Page text copied", AutomationProperties.GetName(copy));
+      Assert.Equal("Sheet text copied", AutomationProperties.GetName(copy));
       Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(copy));
-      Assert.Equal("Page text copied", Assert.Single(announcedNames));
+      Assert.Equal("Sheet text copied", Assert.Single(announcedNames));
       Assert.Equal(LeaseText, await clipboard.TryGetTextAsync());
     }
     finally

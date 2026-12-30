@@ -22,8 +22,8 @@ public sealed class PreviewViewModelTests
     Assert.Equal("Lease", preview.Title);
     Assert.Equal(PdfOf(SheetIds[1]), preview.Pdf);
     Assert.Equal([5], preview.Placeholder);
-    Assert.Equal("Page 2 of 3", preview.PageLabel);
-    Assert.Equal("No. 10423 · PDF · Page 2 of 3", preview.Facts);
+    Assert.Equal("Sheet 2 of 3", preview.PageLabel);
+    Assert.Equal("No. 10423 · PDF · Sheet 2 of 3", preview.Facts);
     Assert.Equal(SheetIds[1], preview.CurrentSheetId);
     Assert.True(preview.CanGoPrevious);
     Assert.True(preview.CanGoNext);
@@ -40,7 +40,7 @@ public sealed class PreviewViewModelTests
     await preview.NextCommand.ExecuteAsync(null);
 
     Assert.Equal(PdfOf(SheetIds[2]), preview.Pdf);
-    Assert.Equal("Page 3 of 3", preview.PageLabel);
+    Assert.Equal("Sheet 3 of 3", preview.PageLabel);
     Assert.Equal(SheetIds[2], preview.CurrentSheetId);
     Assert.False(preview.CanGoNext);
     Assert.False(preview.NextCommand.CanExecute(null));
@@ -62,12 +62,12 @@ public sealed class PreviewViewModelTests
   public async Task ShowAsync_PageFails_SetsTheError()
   {
     Mock<IScriniumApiClient> apiClient = ThreePages();
-    apiClient.Setup(c => c.GetPagePdfAsync(SheetIds[0], It.IsAny<CancellationToken>())).ThrowsAsync(new ScriniumApiException("The page could not be loaded."));
+    apiClient.Setup(c => c.GetPagePdfAsync(SheetIds[0], It.IsAny<CancellationToken>())).ThrowsAsync(new ScriniumApiException("The sheet could not be loaded."));
     using PreviewViewModel preview = new(apiClient.Object);
 
     await preview.ShowAsync(Item(SheetIds[0]));
 
-    Assert.Equal("The page could not be loaded.", preview.Error);
+    Assert.Equal("The sheet could not be loaded.", preview.Error);
     Assert.True(preview.HasError);
     Assert.Null(preview.Pdf);
     Assert.False(preview.IsLoading);
@@ -103,7 +103,7 @@ public sealed class PreviewViewModelTests
     await first;
 
     Assert.Equal(PdfOf(SheetIds[2]), preview.Pdf);
-    Assert.Equal("Page 3 of 3", preview.PageLabel);
+    Assert.Equal("Sheet 3 of 3", preview.PageLabel);
   }
 
   [Fact]
@@ -124,7 +124,7 @@ public sealed class PreviewViewModelTests
 
   [Theory]
   [InlineData(-1, 0, "No. 10423 · PDF")]
-  [InlineData(0, 12, "No. 10423 · PDF · Page 1 of 12")]
+  [InlineData(0, 12, "No. 10423 · PDF · Sheet 1 of 12")]
   public void DescribeFacts_Position_ReturnsTheLine(int index, int count, string expected)
   {
     Assert.Equal(expected, DetailPart.TextOf(PreviewViewModel.DescribeFacts(Item(SheetIds[0]), index, count)));
@@ -135,7 +135,7 @@ public sealed class PreviewViewModelTests
   {
     SearchResultItem item = new("Document ?", string.Empty, SheetIds[0], BundleId);
 
-    Assert.Equal("Page 2 of 3", DetailPart.TextOf(PreviewViewModel.DescribeFacts(item, 1, 3)));
+    Assert.Equal("Sheet 2 of 3", DetailPart.TextOf(PreviewViewModel.DescribeFacts(item, 1, 3)));
   }
 
   [Fact]
@@ -146,10 +146,10 @@ public sealed class PreviewViewModelTests
     await preview.ShowAsync(ItemWithHits(SheetIds[0], count: 5, 1, 3));
 
     Assert.True(preview.HasHits);
-    Assert.Equal(["Page 1", "Page 3"], preview.Hits.Select(h => h.Label));
+    Assert.Equal(["Sheet 1", "Sheet 3"], preview.Hits.Select(h => h.Label));
     Assert.Equal([SheetIds[0], SheetIds[2]], preview.Hits.Select(h => h.SheetId));
     Assert.True(preview.Hits[0].IsCurrent);
-    Assert.Equal("and 3 more pages match", preview.HitsNote);
+    Assert.Equal("and 3 more sheets match", preview.HitsNote);
     Assert.False(preview.IsHitsTabSelected);
   }
 
@@ -166,7 +166,7 @@ public sealed class PreviewViewModelTests
     Assert.False(preview.IsHitsTabSelected);
     Assert.Equal(SheetIds[2], preview.CurrentSheetId);
     Assert.Equal(PdfOf(SheetIds[2]), preview.Pdf);
-    Assert.Equal("Page 3 of 3", preview.PageLabel);
+    Assert.Equal("Sheet 3 of 3", preview.PageLabel);
     Assert.True(preview.Hits[1].IsCurrent);
     Assert.False(preview.Hits[0].IsCurrent);
   }
@@ -410,12 +410,12 @@ public sealed class PreviewViewModelTests
   }
 
   private static SearchResultItem Item(Guid sheetId) =>
-    new("Lease", "Page 1", sheetId, BundleId, contentType: "application/pdf", documentNumber: 10423);
+    new("Lease", "Sheet 1", sheetId, BundleId, contentType: "application/pdf", documentNumber: 10423);
 
   private static SearchResultItem ItemWithHits(Guid sheetId, long count, params int[] pages) =>
     new(
       "Lease",
-      "Page 1",
+      "Sheet 1",
       sheetId,
       BundleId,
       documentNumber: 10423,

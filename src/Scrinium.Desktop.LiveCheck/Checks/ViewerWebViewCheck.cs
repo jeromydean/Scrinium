@@ -24,7 +24,7 @@ public sealed class ViewerWebViewCheck : ILiveCheck
 
   public string Name => "viewer-webview";
 
-  public string Description => "text layer and find marks, zoom and rotate without a reload, spans stay on the page; a scan's OCR layer is found, marked and tinted, also on a scan that lies 20 degrees off";
+  public string Description => "text layer and find marks, zoom and rotate without a reload, spans stay on the sheet; a scan's OCR layer is found, marked and tinted, also on a scan that lies 20 degrees off";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -41,24 +41,24 @@ public sealed class ViewerWebViewCheck : ILiveCheck
     LiveSession.Expect(!shown.IsOcr && !document.IsOcrPage, "The PDF's own text is not an OCR layer.");
     LiveSession.Expect(document.FindStatus == "1 of 2", $"Find reads '1 of 2' (got '{document.FindStatus}').");
     // UI-18a: the fitted page refits once the vertical scrollbar has taken its width.
-    LiveSession.Expect(shown.Fit == "width", $"The page opens in Fit width (got {shown.Fit ?? "none"}).");
+    LiveSession.Expect(shown.Fit == "width", $"The sheet opens in Fit width (got {shown.Fit ?? "none"}).");
     await WaitForDiagnosticsAsync(session, page, d => !d.OverflowsWidth, "Fit width to fill the pane without a sideways scrollbar", ct);
-    string loadId = shown.LoadId ?? throw new LiveCheckFailedException("The page reports no load id.");
+    string loadId = shown.LoadId ?? throw new LiveCheckFailedException("The sheet reports no load id.");
     await SaveCaptureAsync(session, "viewer-webview-pdf", ct);
     await ExpectPageClickClosesFlyoutAsync(session, document, page, ct);
 
     int before = shown.Percent;
     document.ZoomInCommand.Execute(null);
-    ViewerDiagnostics zoomed = await WaitForDiagnosticsAsync(session, page, d => d.Percent > before, "the page to zoom in", ct);
+    ViewerDiagnostics zoomed = await WaitForDiagnosticsAsync(session, page, d => d.Percent > before, "the sheet to zoom in", ct);
     session.Note(Describe("Zoomed", zoomed));
     LiveSession.Expect(zoomed.Marks > 0, "The mark is drawn again after zooming.");
 
     document.RotateCommand.Execute(null);
-    ViewerDiagnostics rotated = await WaitForDiagnosticsAsync(session, page, d => d.Rotation == 90 && d.Spans > 0, "the page to rotate", ct);
+    ViewerDiagnostics rotated = await WaitForDiagnosticsAsync(session, page, d => d.Rotation == 90 && d.Spans > 0, "the sheet to rotate", ct);
     session.Note(Describe("Rotated", rotated));
     LiveSession.Expect(rotated.SpansOnPage == rotated.Spans, $"Every span sits over the rotated page ({rotated.SpansOnPage} of {rotated.Spans}).");
     LiveSession.Expect(rotated.Marks > 0, "The mark is drawn again after rotating.");
-    LiveSession.Expect(rotated.LoadId == loadId && page.LoadCount == 1, "Zoom and rotate redraw the page without loading it again.");
+    LiveSession.Expect(rotated.LoadId == loadId && page.LoadCount == 1, "Zoom and rotate redraw the sheet without loading it again.");
     await SaveCaptureAsync(session, "viewer-webview-rotated", ct);
 
     string scanRunId = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
@@ -71,7 +71,7 @@ public sealed class ViewerWebViewCheck : ILiveCheck
     LiveSession.Expect(ocr.Text?.Contains(scanWord, StringComparison.OrdinalIgnoreCase) == true, $"The OCR text layer holds '{scanWord}'.");
     LiveSession.Expect(ocr.Marks > 0, "Find marks the word on the scan.");
     LiveSession.Expect(!ocr.Tinted, "The OCR text is not tinted until asked.");
-    await session.WaitForAsync(() => scanDocument.IsOcrPage, "the viewer to learn the page is an OCR page", ct);
+    await session.WaitForAsync(() => scanDocument.IsOcrPage, "the viewer to learn the sheet is an OCR sheet", ct);
     Dispatcher.UIThread.RunJobs();
     LiveSession.Expect(OcrToggle(session).IsEffectivelyEnabled, "'Show OCR text' is enabled on the OCR page.");
 
@@ -118,11 +118,11 @@ public sealed class ViewerWebViewCheck : ILiveCheck
 
     document.DetailsPanel.Toggle();
     Dispatcher.UIThread.RunJobs();
-    LiveSession.Expect(document.DetailsPanel.IsFlyout, "Details opens as a flyout over the page.");
+    LiveSession.Expect(document.DetailsPanel.IsFlyout, "Details opens as a flyout over the sheet.");
     PixelRect area = RealInput.ScreenRect(page);
     await RealInput.ClickAsync(new PixelPoint(area.X + (area.Width / 3), area.Y + (area.Height / 2)));
-    await session.WaitForAsync(() => !document.DetailsPanel.IsOpen, "a click in the page to close the Details flyout", ct);
-    session.Note("A click in the page closed the Details flyout.");
+    await session.WaitForAsync(() => !document.DetailsPanel.IsOpen, "a click in the sheet to close the Details flyout", ct);
+    session.Note("A click in the sheet closed the Details flyout.");
   }
 
   private static async Task<(DocumentViewModel Document, PdfPageView Page)> OpenAsync(LiveSession session, Guid bundleId, string findQuery, CancellationToken ct)
@@ -175,7 +175,7 @@ public sealed class ViewerWebViewCheck : ILiveCheck
   private static string Describe(string step, ViewerDiagnostics d) =>
     string.Format(
       CultureInfo.InvariantCulture,
-      "{0}: {1}% rotation {2}, {3} span(s), {4} on the page, {5} mark(s), OCR {6}, tinted {7}, text {8} chars",
+      "{0}: {1}% rotation {2}, {3} span(s), {4} on the sheet, {5} mark(s), OCR {6}, tinted {7}, text {8} chars",
       step,
       d.Percent,
       d.Rotation,

@@ -140,7 +140,7 @@
 
       <Border x:Name="DocumentsCard" Classes="card">
         <StackPanel Spacing="10">
-          <TextBlock Classes="h2" Text="Documents" />
+          <TextBlock Classes="h2" Text="Bundles" />
           <Grid ColumnDefinitions="150,*">
             <TextBlock Classes="field" Text="Default zoom" />
             <ComboBox x:Name="DefaultZoomBox"
@@ -157,7 +157,7 @@
               </ComboBox.ItemTemplate>
             </ComboBox>
           </Grid>
-          <TextBlock Classes="small muted" Margin="150,0,0,0" Text="For documents you open next." />
+          <TextBlock Classes="small muted" Margin="150,0,0,0" Text="For bundles you open next." />
         </StackPanel>
       </Border>
 

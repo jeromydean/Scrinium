@@ -5,8 +5,8 @@ namespace Scrinium.Client.Tests;
 public sealed class ThumbnailItemTests
 {
   [Theory]
-  [InlineData(0, 1, "Page 1")]
-  [InlineData(11, 12, "Page 12")]
+  [InlineData(0, 1, "Sheet 1")]
+  [InlineData(11, 12, "Sheet 12")]
   public void Constructor_Index_GivesOneBasedPageNumberAndLabel(int index, int pageNumber, string label)
   {
     ThumbnailItem item = new(Guid.NewGuid(), index);

@@ -35,7 +35,7 @@ public sealed class PdfPageView : Decorator
   public static readonly Uri ViewerUri = new(Path.Combine(ViewerDirectory, "viewer.html"));
 
   /// <summary>The text shown in place of the page when <see cref="WebViewFactory"/> gives no web view.</summary>
-  public const string PlaceholderText = "The page is shown here.";
+  public const string PlaceholderText = "The sheet is shown here.";
 
   private NativeWebView? _webView;
   private bool _placeholderShown;

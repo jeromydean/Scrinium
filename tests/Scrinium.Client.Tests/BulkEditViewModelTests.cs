@@ -72,7 +72,7 @@ public sealed class BulkEditViewModelTests
     _api.Setup(c => c.ChangeTagsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync([
         new BulkTagsResult(First, BulkOutcome.Changed, [Urgent.Id], [Legal.Id], null),
-        new BulkTagsResult(Second, BulkOutcome.Forbidden, [], [], "You need Write on this document"),
+        new BulkTagsResult(Second, BulkOutcome.Forbidden, [], [], "You need Write on this bundle"),
       ]);
 
     await search.Bulk.ApplyTagsCommand.ExecuteAsync(null);
@@ -83,9 +83,9 @@ public sealed class BulkEditViewModelTests
       It.Is<IReadOnlyList<Guid>>(remove => remove.SequenceEqual(new[] { Legal.Id })),
       It.IsAny<CancellationToken>()), Times.Once);
     Assert.False(search.Bulk.IsTagPopupOpen);
-    Assert.Equal("Changed the tags of 1 document", search.Bulk.ResultText);
+    Assert.Equal("Changed the tags of 1 bundle", search.Bulk.ResultText);
     Assert.Equal("1 couldn't be changed", search.Bulk.FailureText);
-    Assert.Equal(new BulkFailure("Document 2", "You need Write on this document"), Assert.Single(search.Bulk.Failures));
+    Assert.Equal(new BulkFailure("Document 2", "You need Write on this bundle"), Assert.Single(search.Bulk.Failures));
     Assert.True(search.Bulk.CanUndo);
     Assert.Equal(["Finance", "Urgent"], TagNames(Row(search, First)));
     Assert.Equal(["Legal"], TagNames(Row(search, Second)));
@@ -108,12 +108,12 @@ public sealed class BulkEditViewModelTests
         new BulkTagsResult(Second, BulkOutcome.Changed, [], [Urgent.Id], null),
       ]);
     await search.Bulk.ApplyTagsCommand.ExecuteAsync(null);
-    Assert.Equal("Tagged 2 documents", search.Bulk.ResultText);
+    Assert.Equal("Tagged 2 bundles", search.Bulk.ResultText);
 
     await search.Bulk.UndoCommand.ExecuteAsync(null);
 
     _api.Verify(c => c.ChangeTagsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.Is<IReadOnlyList<Guid>>(add => add.Count == 0), It.Is<IReadOnlyList<Guid>>(remove => remove.SequenceEqual(new[] { Urgent.Id })), It.IsAny<CancellationToken>()), Times.Once);
-    Assert.Equal("Undid the change to 2 documents", search.Bulk.ResultText);
+    Assert.Equal("Undid the change to 2 bundles", search.Bulk.ResultText);
     Assert.False(search.Bulk.CanUndo);
     Assert.Equal(["Finance", "Legal"], TagNames(Row(search, First)));
     Assert.Equal(["Legal"], TagNames(Row(search, Second)));
@@ -162,7 +162,7 @@ public sealed class BulkEditViewModelTests
 
     await search.Bulk.ChooseTypeCommand.ExecuteAsync(search.Bulk.TypeChoices.Single(t => t.Id == Invoice.Id));
 
-    Assert.Equal("Set the type of 2 documents", search.Bulk.ResultText);
+    Assert.Equal("Set the type of 2 bundles", search.Bulk.ResultText);
     Assert.Equal(new BulkFailure("Document 3", BulkEditViewModel.NotFoundReason), Assert.Single(search.Bulk.Failures));
     Assert.Equal("Invoice", Row(search, First).DocumentTypeName);
     Assert.Equal("Invoice", Row(search, Second).DocumentTypeName);
@@ -185,7 +185,7 @@ public sealed class BulkEditViewModelTests
 
     await search.Bulk.ChooseTypeCommand.ExecuteAsync(DocumentTypeChoice.None);
 
-    Assert.Equal("Cleared the type of 1 document", search.Bulk.ResultText);
+    Assert.Equal("Cleared the type of 1 bundle", search.Bulk.ResultText);
     Assert.Null(Row(search, First).DocumentTypeName);
   }
 
@@ -222,9 +222,9 @@ public sealed class BulkEditViewModelTests
   }
 
   [Theory]
-  [InlineData(true, false, 3, "Tagged 3 documents")]
-  [InlineData(false, true, 1, "Untagged 1 document")]
-  [InlineData(true, true, 1200, "Changed the tags of 1,200 documents")]
+  [InlineData(true, false, 3, "Tagged 3 bundles")]
+  [InlineData(false, true, 1, "Untagged 1 bundle")]
+  [InlineData(true, true, 1200, "Changed the tags of 1,200 bundles")]
   [InlineData(true, false, 0, BulkEditViewModel.NothingChangedText)]
   public void DescribeTagResult_Change_SaysWhatHappened(bool added, bool removed, int changed, string expected)
   {

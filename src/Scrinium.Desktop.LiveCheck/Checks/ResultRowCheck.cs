@@ -41,7 +41,7 @@ public sealed class ResultRowCheck : ILiveCheck
     string expectedTitle = string.Format(CultureInfo.InvariantCulture, "Document {0} · {1}", upload.DocumentNumber, upload.FileName);
     LiveSession.Expect(item.Title == expectedTitle, $"The row's title reads '{expectedTitle}' (got '{item.Title}').");
     // UI-30: the page count of the bundle follows the page number.
-    string expectedDetail = string.Format(CultureInfo.InvariantCulture, "Page 1 of {0} · Uploaded {1}", upload.SheetCount, today);
+    string expectedDetail = string.Format(CultureInfo.InvariantCulture, "Sheet 1 of {0} · Uploaded {1}", upload.SheetCount, today);
     LiveSession.Expect(item.Detail == expectedDetail, $"The row's facts read '{expectedDetail}' (got '{item.Detail}').");
     LiveSession.Expect(item.TypeLabel == "PDF", $"The row's type badge reads 'PDF' (got '{item.TypeLabel}').");
     string expectedNumber = string.Format(CultureInfo.InvariantCulture, "No. {0}", upload.DocumentNumber);
@@ -52,14 +52,14 @@ public sealed class ResultRowCheck : ILiveCheck
     // a snippet of page 1's text with the run id highlighted.
     LiveSession.Expect(
       item.Snippet.Any(p => p.Match && p.Text.Contains(upload.RunId, StringComparison.OrdinalIgnoreCase)),
-      "The row's snippet highlights the run id from the page's text.");
+      "The row's snippet highlights the run id from the sheet's text.");
     SnippetTextBlock snippet = row.GetVisualDescendants().OfType<SnippetTextBlock>().Single();
     LiveSession.Expect(snippet.IsVisible, "The row shows its snippet line.");
 
     string? accessibleName = AutomationProperties.GetName(row);
     session.Note("Accessible name: " + accessibleName);
     LiveSession.Expect(
-      accessibleName == string.Format(CultureInfo.InvariantCulture, "{0}, PDF, page 1 of {2}, uploaded {1}", expectedTitle, now.ToString("d MMMM yyyy", CultureInfo.InvariantCulture), upload.SheetCount),
+      accessibleName == string.Format(CultureInfo.InvariantCulture, "{0}, PDF, sheet 1 of {2}, uploaded {1}", expectedTitle, now.ToString("d MMMM yyyy", CultureInfo.InvariantCulture), upload.SheetCount),
       "The row's accessible name is built from the facts.");
     session.SaveScreenshot("result-row");
 
@@ -82,7 +82,7 @@ public sealed class ResultRowCheck : ILiveCheck
     session.Find<CalendarDatePicker>("FilterUploadedTo").SelectedDate = new DateTime(2000, 1, 1);
     await FiltersAppliedAsync(session, ct);
     LiveSession.Expect(search.Results.Count == 0, "'Uploaded to 2000-01-01' drops the row.");
-    LiveSession.Expect(session.Find<TextBlock>("ResultSummaryText").Text == "No documents found.", "The summary reads 'No documents found.'.");
+    LiveSession.Expect(session.Find<TextBlock>("ResultSummaryText").Text == "No bundles found.", "The summary reads 'No bundles found.'.");
 
     session.Click(session.Find<Button>("ClearFiltersButton"));
     await session.WaitForAsync(() => !search.IsSearching && search.Results.Count == 1, "the row to come back after Clear filters", ct);

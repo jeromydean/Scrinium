@@ -116,7 +116,7 @@ public sealed partial class MainWindowTests
       Assert.Contains("The file is password-protected.", TextsIn(Find<ItemsControl>(window, "HomeUploadList")));
 
       WeeklyTypeChartView chart = await DrawnHomeChartAsync(window);
-      Assert.StartsWith("Documents added per week, by type, 29 Jun 2026 to 27 Dec 2026; Contract ", AutomationProperties.GetName(chart), StringComparison.Ordinal);
+      Assert.StartsWith("Bundles added per week, by type, 29 Jun 2026 to 27 Dec 2026; Contract ", AutomationProperties.GetName(chart), StringComparison.Ordinal);
       ViewCapture.SavePng(window, "home-light");
       window.RequestedThemeVariant = ThemeVariant.Dark;
       await DrawnHomeChartAsync(window);
@@ -259,7 +259,7 @@ public sealed partial class MainWindowTests
     (MainWindow window, _) = await ShowHomeAsync(HomeApi(routed: false, empty: true));
     try
     {
-      Assert.Equal("No documents yet", Find<TextBlock>(window, "HomeChartEmptyText").Text);
+      Assert.Equal("No bundles yet", Find<TextBlock>(window, "HomeChartEmptyText").Text);
       Assert.True(IsShown(window, "HomeUploadButton"));
       Assert.True(IsShown(window, "HomeRecentEmpty"));
       Assert.True(IsShown(window, "HomeUploadsEmpty"));

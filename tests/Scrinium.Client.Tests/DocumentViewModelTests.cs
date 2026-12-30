@@ -27,7 +27,7 @@ public sealed class DocumentViewModelTests : IDisposable
 
     Assert.Equal(_bundleId, _viewer.BundleId);
     Assert.Equal("Document 10423", _viewer.Title);
-    Assert.Equal("Page 3 of 5", _viewer.PageLabel);
+    Assert.Equal("Sheet 3 of 5", _viewer.PageLabel);
     Assert.Equal(PdfOf(sheets[2]), _viewer.CurrentPdf);
     Assert.Equal(2, _viewer.CurrentIndex);
     Assert.False(_viewer.IsLoading);
@@ -41,7 +41,7 @@ public sealed class DocumentViewModelTests : IDisposable
 
     await _viewer.OpenAsync(Guid.NewGuid());
 
-    Assert.Equal("Page 1 of 3", _viewer.PageLabel);
+    Assert.Equal("Sheet 1 of 3", _viewer.PageLabel);
     Assert.Equal(PdfOf(sheets[0]), _viewer.CurrentPdf);
   }
 
@@ -56,7 +56,7 @@ public sealed class DocumentViewModelTests : IDisposable
 
     Assert.True(_viewer.IsLoading);
     Assert.Null(_viewer.CurrentPdf);
-    Assert.Equal("Page 1 of 1", _viewer.PageLabel);
+    Assert.Equal("Sheet 1 of 1", _viewer.PageLabel);
     page.SetResult([42]);
     await opening;
     Assert.False(_viewer.IsLoading);
@@ -74,21 +74,21 @@ public sealed class DocumentViewModelTests : IDisposable
     Assert.True(_viewer.CanGoNext);
 
     await _viewer.NextCommand.ExecuteAsync(null);
-    Assert.Equal("Page 2 of 4", _viewer.PageLabel);
+    Assert.Equal("Sheet 2 of 4", _viewer.PageLabel);
     Assert.Equal(PdfOf(sheets[1]), _viewer.CurrentPdf);
 
     await _viewer.LastCommand.ExecuteAsync(null);
-    Assert.Equal("Page 4 of 4", _viewer.PageLabel);
+    Assert.Equal("Sheet 4 of 4", _viewer.PageLabel);
     Assert.False(_viewer.CanGoNext);
     Assert.False(_viewer.NextCommand.CanExecute(null));
     Assert.False(_viewer.LastCommand.CanExecute(null));
     Assert.True(_viewer.CanGoPrevious);
 
     await _viewer.PreviousCommand.ExecuteAsync(null);
-    Assert.Equal("Page 3 of 4", _viewer.PageLabel);
+    Assert.Equal("Sheet 3 of 4", _viewer.PageLabel);
 
     await _viewer.FirstCommand.ExecuteAsync(null);
-    Assert.Equal("Page 1 of 4", _viewer.PageLabel);
+    Assert.Equal("Sheet 1 of 4", _viewer.PageLabel);
     Assert.Equal(PdfOf(sheets[0]), _viewer.CurrentPdf);
   }
 
@@ -99,7 +99,7 @@ public sealed class DocumentViewModelTests : IDisposable
 
     await _viewer.OpenAsync(sheets[0]);
 
-    Assert.Equal("Page 1 of 1", _viewer.PageLabel);
+    Assert.Equal("Sheet 1 of 1", _viewer.PageLabel);
     Assert.False(_viewer.CanGoPrevious);
     Assert.False(_viewer.CanGoNext);
     Assert.False(_viewer.NextCommand.CanExecute(null));
@@ -159,11 +159,11 @@ public sealed class DocumentViewModelTests : IDisposable
   {
     List<Guid> sheets = SetupBundle(10423, 3);
     _apiClient.Setup(c => c.GetPagePdfAsync(sheets[0], It.IsAny<CancellationToken>()))
-      .ThrowsAsync(new ScriniumApiException("This page isn't available.", HttpStatusCode.NotFound));
+      .ThrowsAsync(new ScriniumApiException("This sheet isn't available.", HttpStatusCode.NotFound));
 
     await _viewer.OpenAsync(sheets[0]);
 
-    Assert.Equal("This page isn't available.", _viewer.PageError);
+    Assert.Equal("This sheet isn't available.", _viewer.PageError);
     Assert.True(_viewer.HasPageError);
     Assert.Null(_viewer.CurrentPdf);
     Assert.False(_viewer.IsLoading);
@@ -236,7 +236,7 @@ public sealed class DocumentViewModelTests : IDisposable
     answer.SetResult(new BundleSheets(_bundleId, 2, sheets.Select((id, i) => new BundleSheet(id, i + 1)).ToList()));
     await Task.WhenAll(first, second);
 
-    Assert.Equal("Page 3 of 3", _viewer.PageLabel);
+    Assert.Equal("Sheet 3 of 3", _viewer.PageLabel);
     Assert.Equal(PdfOf(sheets[2]), _viewer.CurrentPdf);
     _apiClient.Verify(c => c.GetBundleSheetsAsync(_bundleId, It.IsAny<CancellationToken>()), Times.Once);
   }
@@ -249,7 +249,7 @@ public sealed class DocumentViewModelTests : IDisposable
 
     await _viewer.OpenAsync(sheets[3]);
 
-    Assert.Equal("Page 4 of 4", _viewer.PageLabel);
+    Assert.Equal("Sheet 4 of 4", _viewer.PageLabel);
     Assert.Equal(PdfOf(sheets[3]), _viewer.CurrentPdf);
     Assert.Equal([3], CurrentThumbnails());
     _apiClient.Verify(c => c.GetBundleSheetsAsync(_bundleId, It.IsAny<CancellationToken>()), Times.Once);
@@ -263,7 +263,7 @@ public sealed class DocumentViewModelTests : IDisposable
 
     await _viewer.OpenAsync(Guid.NewGuid());
 
-    Assert.Equal("Page 2 of 3", _viewer.PageLabel);
+    Assert.Equal("Sheet 2 of 3", _viewer.PageLabel);
   }
 
   [Fact]
@@ -279,7 +279,7 @@ public sealed class DocumentViewModelTests : IDisposable
     await _viewer.OpenAsync(sheets[1]);
 
     Assert.Null(_viewer.PageError);
-    Assert.Equal("Page 2 of 2", _viewer.PageLabel);
+    Assert.Equal("Sheet 2 of 2", _viewer.PageLabel);
   }
 
   [Fact]
@@ -294,7 +294,7 @@ public sealed class DocumentViewModelTests : IDisposable
     slow.SetResult([9, 9, 9]);
     await opening;
 
-    Assert.Equal("Page 2 of 3", _viewer.PageLabel);
+    Assert.Equal("Sheet 2 of 3", _viewer.PageLabel);
     Assert.Equal(PdfOf(sheets[1]), _viewer.CurrentPdf);
   }
 
@@ -359,9 +359,9 @@ public sealed class DocumentViewModelTests : IDisposable
 
     Assert.Collection(
       _viewer.Thumbnails,
-      t => AssertThumbnail(t, sheets[0], "Page 1", isCurrent: false),
-      t => AssertThumbnail(t, sheets[1], "Page 2", isCurrent: true),
-      t => AssertThumbnail(t, sheets[2], "Page 3", isCurrent: false));
+      t => AssertThumbnail(t, sheets[0], "Sheet 1", isCurrent: false),
+      t => AssertThumbnail(t, sheets[1], "Sheet 2", isCurrent: true),
+      t => AssertThumbnail(t, sheets[2], "Sheet 3", isCurrent: false));
   }
 
   [Fact]
@@ -479,7 +479,7 @@ public sealed class DocumentViewModelTests : IDisposable
 
     await _viewer.GoToPageCommand.ExecuteAsync(_viewer.Thumbnails[3]);
 
-    Assert.Equal("Page 4 of 5", _viewer.PageLabel);
+    Assert.Equal("Sheet 4 of 5", _viewer.PageLabel);
     Assert.Equal(PdfOf(sheets[3]), _viewer.CurrentPdf);
     Assert.Equal(3, _viewer.CurrentIndex);
     Assert.Equal([3], CurrentThumbnails());
@@ -495,7 +495,7 @@ public sealed class DocumentViewModelTests : IDisposable
     await _viewer.GoToPageCommand.ExecuteAsync(null);
     await _viewer.GoToPageCommand.ExecuteAsync(new ThumbnailItem(Guid.NewGuid(), 2));
 
-    Assert.Equal("Page 1 of 3", _viewer.PageLabel);
+    Assert.Equal("Sheet 1 of 3", _viewer.PageLabel);
     Assert.Equal([0], CurrentThumbnails());
   }
 
@@ -584,8 +584,8 @@ public sealed class DocumentViewModelTests : IDisposable
   }
 
   [Theory]
-  [InlineData(0, 1, "Page 1 of 1")]
-  [InlineData(4, 12, "Page 5 of 12")]
+  [InlineData(0, 1, "Sheet 1 of 1")]
+  [InlineData(4, 12, "Sheet 5 of 12")]
   public void DescribePage_IndexAndCount_IsOneBased(int index, int count, string expected)
   {
     Assert.Equal(expected, DocumentViewModel.DescribePage(index, count));

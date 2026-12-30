@@ -21,7 +21,7 @@ public sealed class DocumentTabsCheck : ILiveCheck
 {
   public string Name => "document-tabs";
 
-  public string Description => "matching pages on the row, only the search time in the header, a page click opens it with find, Enter and F3 move between matches, strip marks, rail badge";
+  public string Description => "matching sheets on the row, only the search time in the header, a sheet click opens it with find, Enter and F3 move between matches, strip marks, rail badge";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -48,8 +48,8 @@ public sealed class DocumentTabsCheck : ILiveCheck
 
     SearchResultItem item = search.Results[0];
     LiveSession.Expect(item.BundleId == upload.BundleId, "The result is the upload's bundle.");
-    LiveSession.Expect(item.MatchingPages.Select(p => p.PageNumber).SequenceEqual(LiveUpload.FindWordPages), $"The row's matching pages are 1 and 3 (got {string.Join(", ", item.MatchingPages.Select(p => p.PageNumber))}).");
-    LiveSession.Expect(item.MatchingPagesText == "Matches on pages 1 and 3", $"The row reads 'Matches on pages 1 and 3' (got '{item.MatchingPagesText}').");
+    LiveSession.Expect(item.MatchingPages.Select(p => p.PageNumber).SequenceEqual(LiveUpload.FindWordPages), $"The row's matching sheets are 1 and 3 (got {string.Join(", ", item.MatchingPages.Select(p => p.PageNumber))}).");
+    LiveSession.Expect(item.MatchingPagesText == "Matches on sheets 1 and 3", $"The row reads 'Matches on sheets 1 and 3' (got '{item.MatchingPagesText}').");
     string header = session.Find<TextBlock>("SearchTimeText").Text ?? string.Empty;
     session.Note("Header: " + header);
     LiveSession.Expect(header.Length > 2 && (char.IsAsciiDigit(header[0]) || header.StartsWith("< ", StringComparison.Ordinal)) && header.EndsWith(" s", StringComparison.Ordinal), $"The header shows only the search time, '0.21 s' (got '{header}').");
@@ -57,35 +57,35 @@ public sealed class DocumentTabsCheck : ILiveCheck
     Dispatcher.UIThread.RunJobs();
     Control links = session.Find<Control>("ResultMatchingPages");
     Button three = links.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => Equals(b.Content, "3"))
-      ?? throw new LiveCheckFailedException("The row has no link to page 3.");
-    LiveSession.Expect(AutomationProperties.GetName(three) == "Open page 3", "The page 3 link's accessible name is 'Open page 3'.");
+      ?? throw new LiveCheckFailedException("The row has no link to sheet 3.");
+    LiveSession.Expect(AutomationProperties.GetName(three) == "Open sheet 3", "The sheet 3 link's accessible name is 'Open sheet 3'.");
     session.SaveScreenshot("document-tabs-results");
     session.Click(three);
     await session.WaitForAsync(
       () => session.ViewModel.Documents.ActiveDocument is { IsLoading: false, IsFinding: false, HasMatches: true } shown && shown.BundleId == upload.BundleId,
-      "the document to open on page 3 with its matches",
+      "the bundle to open on sheet 3 with its matches",
       ct);
 
     DocumentViewModel viewer = session.ActiveDocument;
-    LiveSession.Expect(viewer.CurrentIndex == 2, $"The link opens page 3 (got page {viewer.CurrentIndex + 1}).");
-    LiveSession.Expect(session.ShownPage() == DocumentViewModel.DescribePage(2, upload.SheetCount), "The toolbar shows page 3.");
+    LiveSession.Expect(viewer.CurrentIndex == 2, $"The link opens sheet 3 (got sheet {viewer.CurrentIndex + 1}).");
+    LiveSession.Expect(session.ShownPage() == DocumentViewModel.DescribePage(2, upload.SheetCount), "The toolbar shows sheet 3.");
     LiveSession.Expect(viewer.FindText == word, $"The find box holds the search's word (got '{viewer.FindText}').");
     LiveSession.Expect(viewer.FindStatus == "2 of 2", $"Find reads '2 of 2' (got '{viewer.FindStatus}').");
     await session.WaitForAsync(() => viewer.Thumbnails.Count == upload.SheetCount, "the strip's entries", ct);
     Dispatcher.UIThread.RunJobs();
     string?[] marks = [.. Enumerable.Range(0, upload.SheetCount).Select(i => FindMark(session, i))];
-    LiveSession.Expect(marks.SequenceEqual(["1", null, "2"]), $"The strip marks pages 1 and 3 (got {string.Join(", ", marks.Select(m => m ?? "-"))}).");
+    LiveSession.Expect(marks.SequenceEqual(["1", null, "2"]), $"The strip marks sheets 1 and 3 (got {string.Join(", ", marks.Select(m => m ?? "-"))}).");
     Border badge = session.Find<Border>("RailOpenBadge");
     string? badgeText = badge.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault()?.Text;
-    LiveSession.Expect(badge.IsEffectivelyVisible && badgeText == session.ViewModel.Documents.DocumentCount.ToString(CultureInfo.InvariantCulture), $"The rail's Open badge counts the open documents (got '{badgeText}').");
+    LiveSession.Expect(badge.IsEffectivelyVisible && badgeText == session.ViewModel.Documents.DocumentCount.ToString(CultureInfo.InvariantCulture), $"The rail's Open badge counts the open bundles (got '{badgeText}').");
 
     TextBox findBox = session.Find<TextBox>("FindInDocumentBox");
     session.Click(findBox);
     session.PressKey(Key.Enter, PhysicalKey.Enter);
-    await session.WaitForAsync(() => viewer.CurrentIndex == 0 && !viewer.IsLoading, "page 1 after Enter in the find box (it wraps)", ct);
+    await session.WaitForAsync(() => viewer.CurrentIndex == 0 && !viewer.IsLoading, "sheet 1 after Enter in the find box (it wraps)", ct);
     LiveSession.Expect(viewer.FindStatus == "1 of 2", $"Find reads '1 of 2' (got '{viewer.FindStatus}').");
     session.PressKey(Key.F3, PhysicalKey.F3);
-    await session.WaitForAsync(() => viewer.CurrentIndex == 2 && !viewer.IsLoading, "page 3 after F3", ct);
+    await session.WaitForAsync(() => viewer.CurrentIndex == 2 && !viewer.IsLoading, "sheet 3 after F3", ct);
     LiveSession.Expect(viewer.FindStatus == "2 of 2", $"Find reads '2 of 2' after F3 (got '{viewer.FindStatus}').");
 
     await session.WaitForAsync(() => viewer.Thumbnails.All(t => t.Image is not null || t.HasFailed), "the strip's thumbnails", ct);

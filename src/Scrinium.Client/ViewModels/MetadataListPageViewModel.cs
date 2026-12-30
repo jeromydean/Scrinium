@@ -128,7 +128,7 @@ public abstract partial class MetadataListPageViewModel : ObservableObject
   /// <summary>The Delete button's tooltip: why it is disabled while documents use the entry.</summary>
   public string DeleteToolTip => Editing is { } row && !CanDelete
     ? string.Concat("Used by ", row.UsedByText, "; archive it instead")
-    : string.Concat("Delete this ", Noun, "; no document uses it");
+    : string.Concat("Delete this ", Noun, "; no bundle uses it");
 
   /// <summary>The name in the side panel.</summary>
   [ObservableProperty]

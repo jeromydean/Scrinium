@@ -63,12 +63,12 @@ public sealed class BulkEditWorkTests
     Answer(
       BundlePropertiesChange.ForStatus(Approved.Id),
       new BulkPropertiesResult(First, BulkOutcome.Changed, BundlePropertiesChange.ForStatus(Received.Id), null),
-      new BulkPropertiesResult(Second, BulkOutcome.Forbidden, null, "This document's type doesn't use this status."));
+      new BulkPropertiesResult(Second, BulkOutcome.Forbidden, null, "This bundle's type doesn't use this status."));
 
     await search.Bulk.ChooseStatusCommand.ExecuteAsync(search.Bulk.StatusChoices.Single(c => c.Id == Approved.Id));
 
-    Assert.Equal("Set the status of 1 document to Approved", search.Bulk.ResultText);
-    Assert.Equal("This document's type doesn't use this status.", Assert.Single(search.Bulk.Failures).Reason);
+    Assert.Equal("Set the status of 1 bundle to Approved", search.Bulk.ResultText);
+    Assert.Equal("This bundle's type doesn't use this status.", Assert.Single(search.Bulk.Failures).Reason);
     Assert.Equal("Approved", Row(search, First).Status?.Name);
     Assert.False(Row(search, Second).HasStatus);
     Assert.True(search.Filters.IsStatusVisible);
@@ -99,7 +99,7 @@ public sealed class BulkEditWorkTests
     await search.Bulk.AssigneePicker.ChooseCommand.ExecuteAsync(search.Bulk.AssigneePicker.Choices[1]);
 
     Assert.False(search.Bulk.IsAssignPopupOpen);
-    Assert.Equal("Set the assignee of 2 documents to Dana Smith. They may not be able to open 1 document", search.Bulk.ResultText);
+    Assert.Equal("Set the assignee of 2 bundles to Dana Smith. They may not be able to open 1 bundle", search.Bulk.ResultText);
     Assert.Equal("Dana Smith", Row(search, Second).AssigneeLink?.Text);
   }
 
@@ -113,7 +113,7 @@ public sealed class BulkEditWorkTests
     Answer(BundlePropertiesChange.ForDueDate(new DateOnly(2027, 1, 15)), new BulkPropertiesResult(First, BulkOutcome.Changed, BundlePropertiesChange.ForDueDate(null), null));
 
     await search.Bulk.SetDueCommand.ExecuteAsync(null);
-    Assert.Equal("Set the due date of 1 document to 15 Jan 2027", search.Bulk.ResultText);
+    Assert.Equal("Set the due date of 1 bundle to 15 Jan 2027", search.Bulk.ResultText);
     Assert.Equal("15 Jan 2027", Row(search, First).DueText);
 
     search.Bulk.OpenDuePopupCommand.Execute(null);

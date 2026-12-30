@@ -28,7 +28,7 @@ public class SearchViewModelTests
     Assert.Equal("Document 0", viewModel.Results[0].Title);
     Assert.False(viewModel.IsSearching);
     Assert.Null(viewModel.SearchError);
-    Assert.Equal("120 documents", viewModel.ResultSummary);
+    Assert.Equal("120 bundles", viewModel.ResultSummary);
   }
 
   [Fact]
@@ -74,7 +74,7 @@ public class SearchViewModelTests
 
     Assert.Equal(70, viewModel.Results.Count);
     Assert.Equal("Document 50", viewModel.Results[50].Title);
-    Assert.Equal("70 documents", viewModel.ResultSummary);
+    Assert.Equal("70 bundles", viewModel.ResultSummary);
     Assert.False(viewModel.IsLoadingMore);
   }
 
@@ -263,9 +263,9 @@ public class SearchViewModelTests
     Assert.Contains(nameof(SearchViewModel.ResultLimitMessage), changed);
     apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 9_950, 50, It.IsAny<CancellationToken>()), Times.Once);
     apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), It.IsInRange(10_000, int.MaxValue, Moq.Range.Inclusive), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
-    Assert.Equal("20,000 documents", viewModel.ResultSummary);
+    Assert.Equal("20,000 bundles", viewModel.ResultSummary);
     Assert.Equal("first 10,000 can be browsed", viewModel.ResultLimitHint);
-    Assert.Equal("Showing the first 10,000 of 20,000 documents. Narrow your search or change the sort to see others.", viewModel.ResultLimitMessage);
+    Assert.Equal("Showing the first 10,000 of 20,000 bundles. Narrow your search or change the sort to see others.", viewModel.ResultLimitMessage);
   }
 
   [Fact]
@@ -367,7 +367,7 @@ public class SearchViewModelTests
     await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
     apiClient.Verify(c => c.SearchAsync(It.IsAny<string>(), It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 50, 50, It.IsAny<CancellationToken>()), Times.Once);
-    Assert.Equal("50 documents", viewModel.ResultSummary);
+    Assert.Equal("50 bundles", viewModel.ResultSummary);
   }
 
   [Fact]
@@ -484,12 +484,12 @@ public class SearchViewModelTests
   }
 
   [Theory]
-  [InlineData(0, 0, "No documents found.")]
-  [InlineData(1, 1, "1 document")]
-  [InlineData(2, 2, "2 documents")]
-  [InlineData(50, 1234, "1,234 documents")]
-  [InlineData(10_000, 20_000, "20,000 documents")]
-  [InlineData(10_000, 10_000, "10,000 documents")]
+  [InlineData(0, 0, "No bundles found.")]
+  [InlineData(1, 1, "1 bundle")]
+  [InlineData(2, 2, "2 bundles")]
+  [InlineData(50, 1234, "1,234 bundles")]
+  [InlineData(10_000, 20_000, "20,000 bundles")]
+  [InlineData(10_000, 10_000, "10,000 bundles")]
   public void Summarize_Counts_ReturnsTheSentence(int shown, long total, string expected)
   {
     Assert.Equal(expected, SearchViewModel.Summarize(shown, total));
@@ -508,8 +508,8 @@ public class SearchViewModelTests
   [InlineData(0, 0, null)]
   [InlineData(9_950, 48_210, null)]
   [InlineData(10_000, 10_000, null)]
-  [InlineData(10_000, 10_001, "Showing the first 10,000 of 10,001 documents. Narrow your search or change the sort to see others.")]
-  [InlineData(10_000, 48_210, "Showing the first 10,000 of 48,210 documents. Narrow your search or change the sort to see others.")]
+  [InlineData(10_000, 10_001, "Showing the first 10,000 of 10,001 bundles. Narrow your search or change the sort to see others.")]
+  [InlineData(10_000, 48_210, "Showing the first 10,000 of 48,210 bundles. Narrow your search or change the sort to see others.")]
   public void DescribeResultLimitReached_Counts_ReturnsTheMessageOnlyAtTheLimit(int shown, long total, string? expected)
   {
     Assert.Equal(expected, SearchViewModel.DescribeResultLimitReached(shown, total));
@@ -555,7 +555,7 @@ public class SearchViewModelTests
 
     await viewModel.SearchCommand.ExecuteAsync(null);
 
-    Assert.Equal("No documents found.", viewModel.ResultSummary);
+    Assert.Equal("No bundles found.", viewModel.ResultSummary);
   }
 
   [Fact]
@@ -571,8 +571,8 @@ public class SearchViewModelTests
 
     Assert.Collection(
       viewModel.Results,
-      r => Assert.Equal(("Document ?", "Page 1", sheetId, BundleId), (r.Title, r.Detail, r.SheetId, r.BundleId)),
-      r => Assert.Equal(("Document 10423", "Page 5"), (r.Title, r.Detail)));
+      r => Assert.Equal(("Document ?", "Sheet 1", sheetId, BundleId), (r.Title, r.Detail, r.SheetId, r.BundleId)),
+      r => Assert.Equal(("Document 10423", "Sheet 5"), (r.Title, r.Detail)));
   }
 
   [Fact]
@@ -689,7 +689,7 @@ public class SearchViewModelTests
 
     await viewModel.SearchCommand.ExecuteAsync(null);
 
-    Assert.Equal("Page 1 · Uploaded 2 Dec 2026", viewModel.Results[0].Detail);
+    Assert.Equal("Sheet 1 · Uploaded 2 Dec 2026", viewModel.Results[0].Detail);
   }
 
   [Fact]
@@ -1077,7 +1077,7 @@ public class SearchViewModelTests
 
     Assert.Equal("0.21 s", viewModel.SearchTimeText);
     Assert.Equal("harbor", viewModel.AnsweredQuery);
-    Assert.Equal("Matches on page 2", viewModel.Results[0].MatchingPagesText);
+    Assert.Equal("Matches on sheet 2", viewModel.Results[0].MatchingPagesText);
   }
 
   [Fact]

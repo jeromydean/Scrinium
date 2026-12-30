@@ -45,7 +45,7 @@ public sealed class DocumentViewModelViewTests : IDisposable
     Assert.True(moved);
     Assert.Equal(6, _viewer.CurrentIndex);
     Assert.Equal("7", _viewer.PageBoxText);
-    Assert.Equal("Page 7 of 12", _viewer.PageLabel);
+    Assert.Equal("Sheet 7 of 12", _viewer.PageLabel);
   }
 
   [Theory]

@@ -209,7 +209,7 @@ public sealed class AccessTagEndpointTests : IClassFixture<ScriniumApiFactory>
     (_, JsonElement impact, _) = await SendAsync(HttpMethod.Get, AdminPath + "/" + id + "/impact", AdminToken());
 
     Assert.Equal(HttpStatusCode.Conflict, status);
-    Assert.Equal("Used by 1 document; archive it instead.", body.GetProperty("detail").GetString());
+    Assert.Equal("Used by 1 bundle; archive it instead.", body.GetProperty("detail").GetString());
     Assert.Equal(1, impact.GetProperty("documents").GetInt32());
   }
 

@@ -317,13 +317,13 @@ public sealed partial class MainWindowTests
       Click(window, Find<Button>(window, "NavSearchIndex"));
       await WaitForAsync(() => Find<TextBlock>(window, "IndexNameText").Text == "scrinium → scrinium-1");
 
-      Assert.Equal("1,204 pages of 1,204 in the database", Find<TextBlock>(window, "SheetsText").Text);
+      Assert.Equal("1,204 sheets of 1,204 in the database", Find<TextBlock>(window, "SheetsText").Text);
       Assert.Equal("Up to date", Find<TextBlock>(window, "MappingText").Text);
       Click(window, Find<Button>(window, "OpenRebuildButton"));
 
       Assert.True(Find<Control>(window, "RebuildDialog").IsVisible);
       Assert.Equal((2m, 1m), (Find<NumericUpDown>(window, "RebuildShardsInput").Value, Find<NumericUpDown>(window, "RebuildReplicasInput").Value));
-      Assert.Equal("It writes 310 documents with 1,204 pages.", Find<TextBlock>(window, "RebuildWillWriteText").Text);
+      Assert.Equal("It writes 310 bundles with 1,204 sheets.", Find<TextBlock>(window, "RebuildWillWriteText").Text);
 
       Click(window, Find<Button>(window, "StartRebuildButton"));
       await WaitForAsync(() => !Find<Control>(window, "RebuildDialog").IsVisible);

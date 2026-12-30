@@ -933,7 +933,7 @@ public sealed class IngestionPipelineTests : IDisposable
 
     IngestionJob job = await Db.IngestionJobs.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
     Assert.Equal(IngestionStage.Failed, job.Stage);
-    Assert.Equal("The document this upload was added to no longer exists.", job.RejectionReason);
+    Assert.Equal("The bundle this upload was added to no longer exists.", job.RejectionReason);
     Assert.Equal(0, await Db.Sheets.CountAsync(TestContext.Current.CancellationToken));
   }
 

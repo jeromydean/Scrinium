@@ -59,7 +59,7 @@ public static class UploadText
     "Text" => "Reading the text layer",
     "Barcodes" => "Reading barcodes",
     "OCR" => "Reading text (OCR)",
-    "Attach" => "Adding to the document",
+    "Attach" => "Adding to the bundle",
     _ => Waiting,
   };
 

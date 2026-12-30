@@ -14,10 +14,10 @@ public static class HomeText
   public const string NoValue = "\u2013";
 
   /// <summary>The chart's text when the user can see no document at all.</summary>
-  public const string NoDocuments = "No documents yet";
+  public const string NoDocuments = "No bundles yet";
 
   /// <summary>The chart's text when every document is older than the chart.</summary>
-  public const string NoRecentDocuments = "No documents were added in the last 26 weeks";
+  public const string NoRecentDocuments = "No bundles were added in the last 26 weeks";
 
   /// <summary>"Good morning, Alex": morning from 5, afternoon from 12, evening from 18 o'clock.</summary>
   /// <param name="hour">The hour in the user's time zone.</param>

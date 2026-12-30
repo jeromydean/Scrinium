@@ -69,10 +69,10 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   public const long MaxPagePdfBytes = 50L * 1024 * 1024;
 
   /// <summary>The sentence shown when a page's rendition is missing (404).</summary>
-  public const string PageNotAvailableMessage = "This page isn't available.";
+  public const string PageNotAvailableMessage = "This sheet isn't available.";
 
   /// <summary>The sentence shown when a page is larger than <see cref="MaxPagePdfBytes"/>.</summary>
-  public const string PageTooLargeMessage = "This page is too large to show (over 50 MB).";
+  public const string PageTooLargeMessage = "This sheet is too large to show (over 50 MB).";
 
   /// <summary>The largest thumbnail the client accepts.</summary>
   public const long MaxThumbnailBytes = 2L * 1024 * 1024;
@@ -1253,7 +1253,7 @@ public sealed class ScriniumApiClient : IScriniumApiClient
   public static string DescribeError(HttpStatusCode statusCode, string? body) => statusCode switch
   {
     HttpStatusCode.Unauthorized => "Sign in again: the API didn't accept your sign-in.",
-    HttpStatusCode.Forbidden => "Your account has no access to Scrinium documents.",
+    HttpStatusCode.Forbidden => "Your account has no access to Scrinium bundles.",
     HttpStatusCode.NotFound => "Not found.",
     HttpStatusCode.BadRequest when ReadServerMessage(body) is { } message => message,
 

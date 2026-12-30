@@ -282,10 +282,10 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaTheory]
-  [InlineData(ResultView.List, "Show documents of type Contract")]
-  [InlineData(ResultView.List, "Show documents by Alex Morgan")]
-  [InlineData(ResultView.Table, "Show documents of type Contract")]
-  [InlineData(ResultView.Table, "Show documents by Alex Morgan")]
+  [InlineData(ResultView.List, "Show bundles of type Contract")]
+  [InlineData(ResultView.List, "Show bundles by Alex Morgan")]
+  [InlineData(ResultView.Table, "Show bundles of type Contract")]
+  [InlineData(ResultView.Table, "Show bundles by Alex Morgan")]
   public async Task ResultValue_ClickedTwice_FiltersWithoutSelectingOrOpeningTheRow(ResultView view, string toolTip)
   {
     Mock<IScriniumApiClient> apiClient = new();
@@ -336,7 +336,7 @@ public sealed partial class MainWindowTests
     {
       window.Width = 1600;
       await viewModel.SignInCommand.ExecuteAsync(null);
-      foreach (string toolTip in (string[])["Show documents of type Contract", "Show documents by Alex Morgan"])
+      foreach (string toolTip in (string[])["Show bundles of type Contract", "Show bundles by Alex Morgan"])
       {
         await WaitForAsync(() => viewModel.Search.Results.Count == 1 && !viewModel.Search.IsSearching);
         viewModel.Search.SelectedResult = viewModel.Search.Results[0];
@@ -355,9 +355,9 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaTheory]
-  [InlineData("Show documents by Example Author", "Author: Example Author")]
-  [InlineData("Show documents uploaded by Dana Smith", null)]
-  [InlineData("Show documents of type Contract", null)]
+  [InlineData("Show bundles by Example Author", "Author: Example Author")]
+  [InlineData("Show bundles uploaded by Dana Smith", null)]
+  [InlineData("Show bundles of type Contract", null)]
   public async Task DetailsValue_ClickedInAnOpenDocument_ShowsTheSearchFilteredAndKeepsTheDocument(string toolTip, string? chip)
   {
     Mock<IScriniumApiClient> apiClient = new();
@@ -399,7 +399,7 @@ public sealed partial class MainWindowTests
 
       TextBlock text = QuickList(window, "QuickTagsFilter").GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "FilterNoFoundTags");
       Assert.True(text.IsEffectivelyVisible);
-      Assert.Equal("No tags on these documents.", text.Text);
+      Assert.Equal("No tags on these bundles.", text.Text);
       return Task.CompletedTask;
     });
 
@@ -417,7 +417,7 @@ public sealed partial class MainWindowTests
       await OpenWithInspectorAsync(window, viewModel, bundleId);
       double oneLine = Find<ItemsControl>(window, "MetadataRowsList").GetVisualDescendants().OfType<SelectableTextBlock>().Single(v => v.Text == "Lease agreement").Bounds.Height;
 
-      Assert.InRange(LinkIn(Find<InspectorDetailsView>(window, "InspectorDetails"), "Show documents by " + author).Bounds.Height, oneLine * 2, (oneLine * 3) + 2);
+      Assert.InRange(LinkIn(Find<InspectorDetailsView>(window, "InspectorDetails"), "Show bundles by " + author).Bounds.Height, oneLine * 2, (oneLine * 3) + 2);
     }
     finally
     {

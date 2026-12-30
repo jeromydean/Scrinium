@@ -31,8 +31,8 @@ public sealed class SearchIndexViewModelTests : IDisposable
     await _viewModel.RefreshAsync(Ct);
 
     Assert.Equal("scrinium → scrinium-1", _viewModel.IndexText);
-    Assert.Equal("1,200 pages of 1,204 in the database", _viewModel.SheetsText);
-    Assert.Equal("300 documents of 310 in the database", _viewModel.BundlesText);
+    Assert.Equal("1,200 sheets of 1,204 in the database", _viewModel.SheetsText);
+    Assert.Equal("300 bundles of 310 in the database", _viewModel.BundlesText);
     Assert.Equal(("Up to date", "2 shards (changes with a rebuild)"), (_viewModel.MappingText, _viewModel.ShardsText));
     Assert.Equal((1, "1s"), (_viewModel.EditReplicas, _viewModel.EditRefreshInterval));
     Assert.Equal("yellow · 1 data node", _viewModel.ClusterText);
@@ -58,7 +58,7 @@ public sealed class SearchIndexViewModelTests : IDisposable
 
     Assert.True(_viewModel.IsRebuildDialogOpen);
     Assert.Equal((2, 1), (_viewModel.RebuildShards, _viewModel.RebuildReplicas));
-    Assert.Equal("It writes 310 documents with 1,204 pages.", _viewModel.RebuildWillWriteText);
+    Assert.Equal("It writes 310 bundles with 1,204 sheets.", _viewModel.RebuildWillWriteText);
   }
 
   [Fact]
@@ -83,7 +83,7 @@ public sealed class SearchIndexViewModelTests : IDisposable
     await _viewModel.RefreshAsync(Ct);
 
     Assert.True(_viewModel.IsRebuilding);
-    Assert.Equal(("Copying", 25d, "50 of 200 pages · 12 pages/s"), (_viewModel.RebuildStateText, _viewModel.RebuildPercent, _viewModel.RebuildProgressText));
+    Assert.Equal(("Copying", 25d, "50 of 200 sheets · 12 sheets/s"), (_viewModel.RebuildStateText, _viewModel.RebuildPercent, _viewModel.RebuildProgressText));
     Assert.False(_viewModel.OpenRebuildDialogCommand.CanExecute(null));
   }
 

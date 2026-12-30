@@ -305,7 +305,7 @@ public sealed class QuickFiltersViewModelTests
 
     Assert.Equal(item.Detail, DetailPart.TextOf(item.DetailParts));
     Assert.Equal([item.TypeLink, item.AuthorLink], item.DetailParts.Where(p => p.Link is not null).Select(p => p.Link));
-    Assert.Equal(("Jo Lee", " Jo Lee ", "Show documents by Jo Lee"), (item.AuthorLink?.Text, item.AuthorLink?.Value, item.AuthorLink?.ToolTip));
+    Assert.Equal(("Jo Lee", " Jo Lee ", "Show bundles by Jo Lee"), (item.AuthorLink?.Text, item.AuthorLink?.Value, item.AuthorLink?.ToolTip));
 
     item.ApplyProperties(null, []);
     Assert.Null(item.TypeLink);

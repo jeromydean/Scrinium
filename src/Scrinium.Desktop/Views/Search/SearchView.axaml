@@ -285,8 +285,8 @@
                           Padding="8,4"
                           Command="{Binding Search.Bulk.OpenTagPopupCommand}"
                           IsEnabled="{Binding !Search.Bulk.IsBusy}"
-                          ToolTip.Tip="Tag the selected documents (T)"
-                          AutomationProperties.Name="Tag the selected documents">
+                          ToolTip.Tip="Tag the selected bundles (T)"
+                          AutomationProperties.Name="Tag the selected bundles">
                     <StackPanel Orientation="Horizontal" Spacing="5">
                       <mi:MaterialIcon Kind="TagPlusOutline" />
                       <TextBlock Text="Tag" Classes="small" />
@@ -297,8 +297,8 @@
                           Padding="8,4"
                           Command="{Binding Search.Bulk.OpenTypePopupCommand}"
                           IsEnabled="{Binding !Search.Bulk.IsBusy}"
-                          ToolTip.Tip="Set the type of the selected documents (Y)"
-                          AutomationProperties.Name="Set the type of the selected documents">
+                          ToolTip.Tip="Set the type of the selected bundles (Y)"
+                          AutomationProperties.Name="Set the type of the selected bundles">
                     <StackPanel Orientation="Horizontal" Spacing="5">
                       <mi:MaterialIcon Kind="FileTreeOutline" />
                       <TextBlock Text="Set type" Classes="small" />
@@ -309,8 +309,8 @@
                           Padding="8,4"
                           Command="{Binding Search.Bulk.OpenStatusPopupCommand}"
                           IsEnabled="{Binding !Search.Bulk.IsBusy}"
-                          ToolTip.Tip="Set the status of the selected documents (S)"
-                          AutomationProperties.Name="Set the status of the selected documents">
+                          ToolTip.Tip="Set the status of the selected bundles (S)"
+                          AutomationProperties.Name="Set the status of the selected bundles">
                     <StackPanel Orientation="Horizontal" Spacing="5">
                       <mi:MaterialIcon Kind="ProgressCheck" />
                       <TextBlock Text="Status" Classes="small" />
@@ -321,8 +321,8 @@
                           Padding="8,4"
                           Command="{Binding Search.Bulk.OpenAssignPopupCommand}"
                           IsEnabled="{Binding !Search.Bulk.IsBusy}"
-                          ToolTip.Tip="Assign the selected documents to a person or group"
-                          AutomationProperties.Name="Assign the selected documents">
+                          ToolTip.Tip="Assign the selected bundles to a person or group"
+                          AutomationProperties.Name="Assign the selected bundles">
                     <StackPanel Orientation="Horizontal" Spacing="5">
                       <mi:MaterialIcon Kind="AccountArrowRightOutline" />
                       <TextBlock Text="Assign" Classes="small" />
@@ -333,8 +333,8 @@
                           Padding="8,4"
                           Command="{Binding Search.Bulk.OpenDuePopupCommand}"
                           IsEnabled="{Binding !Search.Bulk.IsBusy}"
-                          ToolTip.Tip="Set the due date of the selected documents"
-                          AutomationProperties.Name="Set the due date of the selected documents">
+                          ToolTip.Tip="Set the due date of the selected bundles"
+                          AutomationProperties.Name="Set the due date of the selected bundles">
                     <StackPanel Orientation="Horizontal" Spacing="5">
                       <mi:MaterialIcon Kind="CalendarClockOutline" />
                       <TextBlock Text="Due date" Classes="small" />
@@ -583,9 +583,9 @@
                                       SelectedDateFormat="Custom"
                                       CustomDateFormatString="d MMM yyyy"
                                       PlaceholderText="Due date"
-                                      AutomationProperties.Name="Due date for the selected documents" />
+                                      AutomationProperties.Name="Due date for the selected bundles" />
                   <Grid ColumnDefinitions="*,Auto">
-                    <Button x:Name="BulkDueClear" Classes="link" Content="No due date" Command="{Binding Search.Bulk.ClearDueCommand}" AutomationProperties.Name="Clear the due date of the selected documents" />
+                    <Button x:Name="BulkDueClear" Classes="link" Content="No due date" Command="{Binding Search.Bulk.ClearDueCommand}" AutomationProperties.Name="Clear the due date of the selected bundles" />
                     <Button x:Name="BulkDueSet" Grid.Column="1" Classes="accent" Content="Set" Command="{Binding Search.Bulk.SetDueCommand}" AutomationProperties.Name="Set the due date" />
                   </Grid>
                 </StackPanel>
@@ -911,7 +911,7 @@
                   <search:ColumnResizeHandle x:Name="ResizeDocumentDate" search:ResultTableRow.Column="DocumentDate" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Dated, double-click to reset">
                     <Border />
                   </search:ColumnResizeHandle>
-                  <search:ColumnResizeHandle x:Name="ResizePages" search:ResultTableRow.Column="Pages" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Pages, double-click to reset">
+                  <search:ColumnResizeHandle x:Name="ResizePages" search:ResultTableRow.Column="Pages" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Sheets, double-click to reset">
                     <Border />
                   </search:ColumnResizeHandle>
                   <search:ColumnResizeHandle x:Name="ResizeAuthor" search:ResultTableRow.Column="Author" Columns="{Binding Search.TableColumns}" ToolTip.Tip="Drag to resize Author, double-click to reset">
@@ -1111,7 +1111,7 @@
 
             <StackPanel x:Name="SignedOutState" Classes="emptyState" IsVisible="{Binding IsSignedOut}">
               <mi:MaterialIcon Classes="emptyIcon" Kind="LockOutline" />
-              <TextBlock Classes="emptyTitle" Text="Sign in to search your documents" />
+              <TextBlock Classes="emptyTitle" Text="Sign in to search your bundles" />
               <Button x:Name="SignInButton"
                       Classes="accent withIcon"
                       views:ButtonIcon.Kind="Login"
@@ -1151,7 +1151,7 @@
                 </MultiBinding>
               </StackPanel.IsVisible>
               <mi:MaterialIcon Classes="emptyIcon" Kind="TextBoxSearchOutline" />
-              <TextBlock Classes="emptyTitle" Text="No documents found" />
+              <TextBlock Classes="emptyTitle" Text="No bundles found" />
               <Button x:Name="EmptyClearFiltersButton"
                       Classes="withIcon"
                       views:ButtonIcon.Kind="FilterRemoveOutline"

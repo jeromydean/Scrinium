@@ -16,7 +16,7 @@ public sealed class PageTextSearchCheck : ILiveCheck
 {
   public string Name => "page-text-search";
 
-  public string Description => "a word only on page 2's text layer finds the upload on page 2 with a snippet, and opens it there";
+  public string Description => "a word only on sheet 2's text layer finds the upload on sheet 2 with a snippet, and opens it there";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -39,14 +39,14 @@ public sealed class PageTextSearchCheck : ILiveCheck
     searchBox.Clear();
     session.TypeText(word);
     session.PressKey(Key.Enter, PhysicalKey.Enter);
-    await session.WaitForAsync(() => !search.IsSearching && search.Results.Count == 1, "one result for the page-2 word", ct);
+    await session.WaitForAsync(() => !search.IsSearching && search.Results.Count == 1, "one result for the sheet-2 word", ct);
 
     SearchResultItem item = search.Results[0];
     LiveSession.Expect(item.BundleId == upload.BundleId, "The result is the upload's bundle.");
     // UI-17: without a title in the file's metadata, the row's title names the document and the file.
     string expectedTitle = string.Format(CultureInfo.InvariantCulture, "Document {0} · {1}", upload.DocumentNumber, upload.FileName);
     LiveSession.Expect(item.Title == expectedTitle, $"The row's title reads '{expectedTitle}' (got '{item.Title}').");
-    string expectedDetail = string.Format(CultureInfo.InvariantCulture, "Page 2 of {0} · Uploaded ", upload.SheetCount);
+    string expectedDetail = string.Format(CultureInfo.InvariantCulture, "Sheet 2 of {0} · Uploaded ", upload.SheetCount);
     LiveSession.Expect(item.Detail.StartsWith(expectedDetail, StringComparison.Ordinal), $"The row's facts start with '{expectedDetail}' (got '{item.Detail}').");
     session.Note("Snippet: " + string.Concat(item.Snippet.Select(p => p.Match ? "[" + p.Text + "]" : p.Text)));
     LiveSession.Expect(
@@ -64,7 +64,7 @@ public sealed class PageTextSearchCheck : ILiveCheck
       "the upload's tab to open",
       ct);
     DocumentViewModel viewer = session.ActiveDocument;
-    LiveSession.Expect(viewer.CurrentIndex == 1, $"The viewer opens on page 2 (got page {viewer.CurrentIndex + 1}).");
+    LiveSession.Expect(viewer.CurrentIndex == 1, $"The viewer opens on sheet 2 (got sheet {viewer.CurrentIndex + 1}).");
     string expectedLabel = DocumentViewModel.DescribePage(1, upload.SheetCount);
     LiveSession.Expect(session.ShownPage() == expectedLabel, $"The toolbar shows '{expectedLabel}'.");
     session.SaveScreenshot("page-text-search-viewer");

@@ -115,8 +115,8 @@ public sealed class InspectorFormatTests
   }
 
   [Theory]
-  [InlineData(10, 2, 0, "Text layer: 10 pages · OCR: 2 pages")]
-  [InlineData(1, 0, 1, "Text layer: 1 page · Not extracted yet: 1 page")]
+  [InlineData(10, 2, 0, "Text layer: 10 sheets · OCR: 2 sheets")]
+  [InlineData(1, 0, 1, "Text layer: 1 sheet · Not extracted yet: 1 sheet")]
   [InlineData(0, 0, 0, "No text yet")]
   public void TextSources_Counts_ListsTheSourcesWithPages(int textLayer, int ocr, int pending, string expected)
   {
@@ -124,9 +124,9 @@ public sealed class InspectorFormatTests
   }
 
   [Theory]
-  [InlineData(10, 2, 0, "Text: 10 pages text layer, 2 OCR")]
-  [InlineData(0, 1, 0, "Text: 1 page OCR")]
-  [InlineData(0, 0, 3, "Text: 3 pages not extracted yet")]
+  [InlineData(10, 2, 0, "Text: 10 sheets text layer, 2 OCR")]
+  [InlineData(0, 1, 0, "Text: 1 sheet OCR")]
+  [InlineData(0, 0, 3, "Text: 3 sheets not extracted yet")]
   [InlineData(0, 0, 0, "Text: none yet")]
   public void StatusLine_Counts_SaysWhereTheTextComesFrom(int textLayer, int ocr, int pending, string expected)
   {

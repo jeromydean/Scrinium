@@ -21,10 +21,10 @@ namespace Scrinium.Client.ViewModels;
 public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDisposable
 {
   /// <summary>Why a person with Read only can't change anything.</summary>
-  public const string ReadOnlyReason = "You can view this document but not change it";
+  public const string ReadOnlyReason = "You can view this bundle but not change it";
 
   /// <summary>Shown when the document is gone or access was lost.</summary>
-  public const string LostAccessMessage = "You can no longer change this document.";
+  public const string LostAccessMessage = "You can no longer change this bundle.";
 
   /// <summary>The type picker's tooltip while there are no types.</summary>
   public const string NoTypesReason = "No document types yet; a Records manager adds them in Settings → Document types";
@@ -33,7 +33,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   public const string NoTagsReason = "No tags yet; a Records manager adds them in Settings → Tags";
 
   /// <summary>"+ Add"'s tooltip when every tag is on the document.</summary>
-  public const string AllAppliedReason = "Every tag is already on this document";
+  public const string AllAppliedReason = "Every tag is already on this bundle";
 
   /// <summary>How long "Saved · Undo" shows.</summary>
   public static readonly TimeSpan SavedNoticeDuration = TimeSpan.FromSeconds(5);
@@ -905,7 +905,7 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
       CultureInfo.InvariantCulture,
       "{0} also changed the {1} at {2}.",
       other.PropertiesChangedBy ?? "Someone",
-      changed.Count == 0 ? "document" : string.Join(" and the ", changed),
+      changed.Count == 0 ? "bundle" : string.Join(" and the ", changed),
       FormatTime(other.PropertiesChangedAt));
   }
 

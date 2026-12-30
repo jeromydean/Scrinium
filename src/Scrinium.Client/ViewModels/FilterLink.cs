@@ -18,16 +18,16 @@ public sealed record FilterLink(SearchFilterKind Kind, string Text, string Value
   /// <summary>The menu's text for <see cref="FilterLinkAction.LeaveOut"/>.</summary>
   public string LeaveOutText => "Leave out " + Text;
 
-  /// <summary>The tooltip and accessible name, e.g. "Show documents by Smith".</summary>
+  /// <summary>The tooltip and accessible name, e.g. "Show bundles by Smith".</summary>
   public string ToolTip => Kind switch
   {
-    SearchFilterKind.DocumentType => "Show documents of type " + Text,
-    SearchFilterKind.Tag => "Show documents with tag " + Text,
-    SearchFilterKind.Author => "Show documents by " + Text,
-    SearchFilterKind.UploadedBy => IsMe ? "Show documents you uploaded" : "Show documents uploaded by " + Text,
-    SearchFilterKind.Status => "Show documents with status " + Text,
-    SearchFilterKind.AssignedTo => IsMe ? "Show documents assigned to you" : "Show documents assigned to " + Text,
-    _ => "Show documents with " + Text,
+    SearchFilterKind.DocumentType => "Show bundles of type " + Text,
+    SearchFilterKind.Tag => "Show bundles with tag " + Text,
+    SearchFilterKind.Author => "Show bundles by " + Text,
+    SearchFilterKind.UploadedBy => IsMe ? "Show bundles you uploaded" : "Show bundles uploaded by " + Text,
+    SearchFilterKind.Status => "Show bundles with status " + Text,
+    SearchFilterKind.AssignedTo => IsMe ? "Show bundles assigned to you" : "Show bundles assigned to " + Text,
+    _ => "Show bundles with " + Text,
   };
 
   /// <summary>A link for a document type, or <c>null</c> without one.</summary>

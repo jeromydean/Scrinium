@@ -115,7 +115,7 @@ public sealed class HelpViewModelTests
   [Fact]
   public void KeyboardShortcuts_Groups_AreNonEmptyWithKeysAndActions()
   {
-    Assert.Equal(["Anywhere", "Search", "Results", "Document"], KeyboardShortcuts.Groups.Select(g => g.Title));
+    Assert.Equal(["Anywhere", "Search", "Results", "Bundle"], KeyboardShortcuts.Groups.Select(g => g.Title));
     Assert.All(KeyboardShortcuts.Groups.SelectMany(g => g.Shortcuts), s =>
     {
       Assert.False(string.IsNullOrWhiteSpace(s.Keys));

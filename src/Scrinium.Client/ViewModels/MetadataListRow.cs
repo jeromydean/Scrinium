@@ -16,10 +16,10 @@ public sealed record MetadataListRow(AdminListEntry Entry, TagSwatch? Swatch, st
   /// <summary>The description, or an empty text.</summary>
   public string DescriptionText => Entry.Description ?? string.Empty;
 
-  /// <summary>How many documents carry it, e.g. "12 documents".</summary>
+  /// <summary>How many documents carry it, e.g. "12 bundles".</summary>
   public string DocumentsText => DocumentsCount(Entry.Documents);
 
-  /// <summary>What uses it, e.g. "12 documents" or for a status "12 documents and 2 document types" (WORK-1).</summary>
+  /// <summary>What uses it, e.g. "12 bundles" or for a status "12 bundles and 2 document types" (WORK-1).</summary>
   public string UsedByText => (Entry.Documents, Entry.DocumentTypes) switch
   {
     (_, 0) => DocumentsText,
@@ -36,10 +36,10 @@ public sealed record MetadataListRow(AdminListEntry Entry, TagSwatch? Swatch, st
   /// <summary><c>true</c> when archived.</summary>
   public bool IsArchived => Entry.Archived;
 
-  /// <summary>The accessible name of the row's button, e.g. "Edit Finance, 12 documents".</summary>
+  /// <summary>The accessible name of the row's button, e.g. "Edit Finance, 12 bundles".</summary>
   public string AccessibleName => string.Concat("Edit ", Entry.Name, ", ", Entry.Category is null ? DocumentsText : CategoryText + ", " + UsedByText, Entry.Archived ? ", archived" : string.Empty);
 
-  /// <summary>Returns "1 document" or "<paramref name="count"/> documents".</summary>
+  /// <summary>Returns "1 bundle" or "<paramref name="count"/> bundles".</summary>
   public static string DocumentsCount(int count) =>
-    string.Format(CultureInfo.InvariantCulture, count == 1 ? "{0} document" : "{0:N0} documents", count);
+    string.Format(CultureInfo.InvariantCulture, count == 1 ? "{0} bundle" : "{0:N0} bundles", count);
 }

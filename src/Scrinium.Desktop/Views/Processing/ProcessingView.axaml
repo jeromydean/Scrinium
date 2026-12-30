@@ -194,7 +194,7 @@
               <Button x:Name="TimelineOpenButton"
                       Classes="accent withIcon"
                       views:ButtonIcon.Kind="OpenInApp"
-                      Content="Open document"
+                      Content="Open bundle"
                       IsVisible="{Binding Processing.Timeline.CanOpen}"
                       Command="{Binding Processing.OpenSelectedCommand}" />
               <Button x:Name="TimelineRetryButton"

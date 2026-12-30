@@ -66,7 +66,7 @@ public sealed class PanelsCheck : ILiveCheck
   {
     await session.OpenUploadAsync(ct);
     DocumentViewModel document = session.ActiveDocument;
-    await session.WaitForAsync(() => document.Inspector.Details is not null && document.Thumbnails.All(t => t.Image is not null), "the document's facts and thumbnails", ct);
+    await session.WaitForAsync(() => document.Inspector.Details is not null && document.Thumbnails.All(t => t.Image is not null), "the bundle's facts and thumbnails", ct);
     Control page = session.Find<Control>("PageArea");
     LiveSession.Expect(document.PagesPanel.IsDocked && !document.DetailsPanel.IsOpen, "A document opens with Pages docked and Details closed.");
     double besidePages = page.Bounds.Width;
@@ -74,16 +74,16 @@ public sealed class PanelsCheck : ILiveCheck
 
     session.Click(session.Find<Button>("PagesPinButton"));
     Rect area = page.Bounds;
-    LiveSession.Expect(document.PagesPanel.IsFlyout && area.Width > besidePages, "Unpinned, Pages lies over the page, which is wider.");
+    LiveSession.Expect(document.PagesPanel.IsFlyout && area.Width > besidePages, "Unpinned, Sheets lies over the sheet, which is wider.");
     session.SaveScreenshot("panels-pages-flyout");
 
     session.Click(session.Find<ToggleButton>("DetailsPanelButton"));
-    LiveSession.Expect(document.DetailsPanel.IsFlyout && !document.PagesPanel.IsOpen, "Opening Details over the page closes Pages.");
-    LiveSession.Expect(page.Bounds == area, $"The page keeps its place and size ({area}, now {page.Bounds}).");
+    LiveSession.Expect(document.DetailsPanel.IsFlyout && !document.PagesPanel.IsOpen, "Opening Details over the sheet closes Sheets.");
+    LiveSession.Expect(page.Bounds == area, $"The sheet keeps its place and size ({area}, now {page.Bounds}).");
     session.SaveScreenshot("panels-details-flyout");
 
     session.PressKey(Key.Escape, PhysicalKey.Escape);
-    LiveSession.Expect(!document.DetailsPanel.IsOpen && ReferenceEquals(session.ViewModel.Documents.ActiveDocument, document), "Escape closes Details and stays in the document.");
+    LiveSession.Expect(!document.DetailsPanel.IsOpen && ReferenceEquals(session.ViewModel.Documents.ActiveDocument, document), "Escape closes Details and stays in the bundle.");
 
     session.Click(session.Find<ToggleButton>("DetailsPanelButton"));
     session.Click(session.Find<TextBlock>("PageCountText"));
@@ -91,7 +91,7 @@ public sealed class PanelsCheck : ILiveCheck
 
     session.Click(session.Find<ToggleButton>("DetailsPanelButton"));
     session.Click(session.Find<Button>("DetailsPinButton"));
-    LiveSession.Expect(document.DetailsPanel.IsDocked && page.Bounds.Width < area.Width, "The pin docks Details beside the page.");
+    LiveSession.Expect(document.DetailsPanel.IsDocked && page.Bounds.Width < area.Width, "The pin docks Details beside the sheet.");
     session.SaveScreenshot("panels-details-docked");
   }
 

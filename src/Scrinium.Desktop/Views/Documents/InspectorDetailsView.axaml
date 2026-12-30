@@ -34,7 +34,7 @@
     <ProgressBar x:Name="InspectorLoadingIndicator" IsIndeterminate="True" IsVisible="{Binding IsLoading}" />
 
     <StackPanel x:Name="DocumentSection" Spacing="2">
-      <TextBlock Classes="label" Text="DOCUMENT" Margin="0,0,0,4" />
+      <TextBlock Classes="label" Text="BUNDLE" Margin="0,0,0,4" />
       <ItemsControl x:Name="DocumentRowsList" ItemsSource="{Binding DocumentRows}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="inspecting:InspectorRow">
@@ -382,7 +382,7 @@
               Content="Add…"
               Click="OnAddRowClick"
               IsVisible="{Binding CanAddRow}"
-              ToolTip.Tip="Assign the document or give it a date"
+              ToolTip.Tip="Assign the bundle or give it a date"
               AutomationProperties.Name="Add an assignee or a date" />
       <Popup x:Name="AddRowPopup" PlacementTarget="{Binding #AddRowButton}" Placement="BottomEdgeAlignedLeft" IsLightDismissEnabled="True">
         <Border x:Name="AddRowList" Width="180" Padding="6" Background="{DynamicResource ScCardBackgroundBrush}" BorderBrush="{DynamicResource ScCardBorderBrush}" BorderThickness="1" CornerRadius="6">

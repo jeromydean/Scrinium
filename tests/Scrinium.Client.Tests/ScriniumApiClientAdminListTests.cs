@@ -111,14 +111,14 @@ public sealed class ScriniumApiClientAdminListTests
   [Fact]
   public async Task DeleteAdminListEntryAsync_InUse_ThrowsWithTheServersReason()
   {
-    RecordingHttpMessageHandler handler = new("""{"detail":"Used by 12 documents; archive it instead."}""", HttpStatusCode.Conflict);
+    RecordingHttpMessageHandler handler = new("""{"detail":"Used by 12 bundles; archive it instead."}""", HttpStatusCode.Conflict);
 
     ScriniumApiException error = await Assert.ThrowsAsync<ScriniumApiException>(() =>
       CreateClient(handler).DeleteAdminListEntryAsync(MetadataListKind.Tags, TagId, TestContext.Current.CancellationToken));
 
     (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
     Assert.Equal((HttpMethod.Delete, "http://api.test/api/admin/tags/0198a3b4-0000-7000-8000-000000000002"), (method, uri.AbsoluteUri));
-    Assert.Equal("Used by 12 documents; archive it instead.", error.Message);
+    Assert.Equal("Used by 12 bundles; archive it instead.", error.Message);
   }
 
   private static ScriniumApiClient CreateClient(HttpMessageHandler handler) =>

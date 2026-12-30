@@ -24,7 +24,7 @@ public static class DocumentEndpoints
   private const long MaxRequestBodyBytes = UploadValidator.MaxFileSizeBytes + (1024 * 1024);
 
   /// <summary>The 403 detail for a caller with no tokens (a service, which never appears on an ACL).</summary>
-  public const string NoAccessTokensDetail = "A signed-in person is required: services can't read documents.";
+  public const string NoAccessTokensDetail = "A signed-in person is required: services can't read bundles.";
 
   /// <summary>The 409 detail when a service uploads but neither it nor the system has a default group.</summary>
   public const string NoServiceDefaultDetail = "No default access is configured for this service.";

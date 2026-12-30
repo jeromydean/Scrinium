@@ -271,19 +271,19 @@ public sealed partial class MainWindowTests
 
       Assert.True(Find<Border>(window, "PreviewPanel").IsVisible);
       Assert.Equal("Document 10423 · Invoice.pdf", Find<TextBlock>(window, "PreviewTitleText").Text);
-      Assert.Equal("No. 10423 · PDF · Page 1 of 2", Find<DetailPartsPanel>(window, "PreviewFactsText").Text);
-      Assert.Equal("Page 1 of 2", Find<TextBlock>(window, "PreviewPageText").Text);
+      Assert.Equal("No. 10423 · PDF · Sheet 1 of 2", Find<DetailPartsPanel>(window, "PreviewFactsText").Text);
+      Assert.Equal("Sheet 1 of 2", Find<TextBlock>(window, "PreviewPageText").Text);
       Assert.Equal(PdfOf(bundleId), Find<PdfPageView>(window, "PreviewPageView").Pdf);
 
       Click(window, Find<Button>(window, "PreviewNextButton"));
       await WaitForAsync(() => !viewModel.Search.Preview.IsLoading);
-      Assert.Equal("Page 2 of 2", Find<TextBlock>(window, "PreviewPageText").Text);
+      Assert.Equal("Sheet 2 of 2", Find<TextBlock>(window, "PreviewPageText").Text);
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PreviewPageView").Pdf);
 
       Click(window, Find<Button>(window, "PreviewOpenButton"));
       await WaitForAsync(() => IsDocumentShown(viewModel));
 
-      Assert.Equal("Page 2 of 2", Active(viewModel).PageLabel);
+      Assert.Equal("Sheet 2 of 2", Active(viewModel).PageLabel);
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
     }
     finally
@@ -343,7 +343,7 @@ public sealed partial class MainWindowTests
       Flyout flyout = Assert.IsType<Flyout>(help.Flyout);
       Assert.True(flyout.IsOpen);
       StackPanel content = Assert.IsType<StackPanel>(flyout.Content);
-      Assert.Contains("Exact phrase, on one page", TextsIn(content));
+      Assert.Contains("Exact phrase, on one sheet", TextsIn(content));
       Assert.Contains(SearchSyntaxHelp.Note, TextsIn(content));
       Assert.Equal(SearchSyntaxHelp.ToolTip, ToolTip.GetTip(Find<TextBox>(window, "SearchBox")));
       flyout.Hide();

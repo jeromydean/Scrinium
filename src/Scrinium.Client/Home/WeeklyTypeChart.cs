@@ -30,7 +30,7 @@ public sealed record WeeklyTypeChart(IReadOnlyList<DateOnly> Starts, IReadOnlyLi
   public const string OtherName = "Other";
 
   /// <summary>The name of the daily chart's only stack.</summary>
-  public const string DocumentsName = "Documents";
+  public const string DocumentsName = "Bundles";
 
   private const string DayFormat = "d MMM yyyy";
 
@@ -127,7 +127,7 @@ public sealed record WeeklyTypeChart(IReadOnlyList<DateOnly> Starts, IReadOnlyLi
 
     string span = string.Format(
       CultureInfo.InvariantCulture,
-      "Documents added per {0}, {1} to {2}",
+      "Bundles added per {0}, {1} to {2}",
       IsDaily ? "day" : "week, by type",
       Starts[0].ToString(DayFormat, CultureInfo.InvariantCulture),
       RangeOf(Starts.Count - 1).To.ToString(DayFormat, CultureInfo.InvariantCulture));

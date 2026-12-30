@@ -51,7 +51,7 @@
                 MinHeight="36"
                 views:Planned.Feature="{x:Static planned:PlannedFeatures.SearchScope}">
           <StackPanel Orientation="Horizontal" Spacing="6">
-            <TextBlock Classes="small" Text="All documents" VerticalAlignment="Center" />
+            <TextBlock Classes="small" Text="All bundles" VerticalAlignment="Center" />
             <mi:MaterialIcon Kind="ChevronDown" Width="14" Height="14" />
           </StackPanel>
         </Button>

@@ -62,7 +62,7 @@ public static class HealthProblemDetector
       HealthProblemCodes.IndexNeedsRebuild,
       HealthProblemSeverity.Critical,
       "The search index needs a rebuild",
-      "This version of Scrinium stores search fields differently from the current index, so new and changed documents don't show up in search until the index is rebuilt. "
+      "This version of Scrinium stores search fields differently from the current index, so new and changed bundles don't show up in search until the index is rebuilt. "
         + Sentence(mapping.Description)
         + (rebuilding ? "A rebuild is running; changes appear when it finishes." : "Start a rebuild: search keeps working meanwhile, and changes made in between are kept."),
       rebuilding ? HealthProblemAction.OpenSearchIndex : HealthProblemAction.StartRebuild,
@@ -74,7 +74,7 @@ public static class HealthProblemDetector
   {
     foreach ((ServiceKind service, string impact) in new[]
     {
-      (ServiceKind.Worker, "Search won't show new or changed documents, and search index rebuilds won't run."),
+      (ServiceKind.Worker, "Search won't show new or changed bundles, and search index rebuilds won't run."),
       (ServiceKind.Processing, "Uploads won't be processed: they wait as \"in progress\" and their pages can't be searched or opened."),
     })
     {
@@ -163,7 +163,7 @@ public static class HealthProblemDetector
       HealthProblemCodes.IndexBehind,
       critical ? HealthProblemSeverity.Critical : HealthProblemSeverity.Warning,
       "Search is " + Duration(age) + " behind",
-      Count(indexer.Pending, "change") + " to documents wait to reach the search index; the oldest has waited " + Duration(age)
+      Count(indexer.Pending, "change") + " to bundles wait to reach the search index; the oldest has waited " + Duration(age)
         + ". Until then search shows the old state. Check that the Worker is running and that OpenSearch answers.",
       HealthProblemAction.OpenServices,
       oldest));
@@ -192,10 +192,10 @@ public static class HealthProblemDetector
     problems.Add(new HealthProblem(
       HealthProblemCodes.IndexMismatch,
       HealthProblemSeverity.Warning,
-      "The search index doesn't match the documents",
-      "Nothing is waiting to be indexed, yet the index holds " + Count(live.Sheets, "page") + " in " + Count(live.Bundles, "document")
-        + " while the database has " + Count(search.StoredSheets, "page") + " in " + Count(search.StoredBundles, "document")
-        + ". Search may miss documents or show deleted ones. A rebuild fixes it.",
+      "The search index doesn't match the bundles",
+      "Nothing is waiting to be indexed, yet the index holds " + Count(live.Sheets, "sheet") + " in " + Count(live.Bundles, "bundle")
+        + " while the database has " + Count(search.StoredSheets, "sheet") + " in " + Count(search.StoredBundles, "bundle")
+        + ". Search may miss bundles or show deleted ones. A rebuild fixes it.",
       HealthProblemAction.OpenSearchIndex,
       snapshot.CheckedAt));
   }
@@ -214,7 +214,7 @@ public static class HealthProblemDetector
       HealthProblemCodes.DeadLetters,
       HealthProblemSeverity.Warning,
       Count(dead, "change") + " failed for good",
-      "These changes failed too often and are no longer tried, so search may show an old state of some documents"
+      "These changes failed too often and are no longer tried, so search may show an old state of some bundles"
         + (reasons > 0 ? " (" + Count(reasons, "reason") + ")" : string.Empty)
         + ". Fix the cause shown with each group, then retry them.",
       HealthProblemAction.RetryDeadLetters,
@@ -250,7 +250,7 @@ public static class HealthProblemDetector
       HealthProblemCodes.ClusterRed,
       HealthProblemSeverity.Critical,
       "The search cluster is red",
-      "Part of the index has no copy on any node, so search misses documents and changes to them fail. Check the cluster's nodes and the reasons shown for unassigned shards.",
+      "Part of the index has no copy on any node, so search misses bundles and changes to them fail. Check the cluster's nodes and the reasons shown for unassigned shards.",
       HealthProblemAction.OpenSearchIndex,
       snapshot.CheckedAt));
   }
@@ -385,8 +385,8 @@ public static class HealthProblemDetector
   private static string DependencyImpact(string name) => name switch
   {
     DependencyCheckNames.PostgreSql => "Nothing works without the database: sign-in, search, uploads and viewing fail.",
-    DependencyCheckNames.OpenSearch => "Search fails, and changes to documents wait until it is back.",
-    DependencyCheckNames.BlobStorage => "Files can't be stored or read: uploads fail and pages don't open.",
+    DependencyCheckNames.OpenSearch => "Search fails, and changes to bundles wait until it is back.",
+    DependencyCheckNames.BlobStorage => "Files can't be stored or read: uploads fail and sheets don't open.",
     DependencyCheckNames.Tika => "Uploads can't be read for their text and details, so processing waits and then fails.",
     DependencyCheckNames.Gotenberg => "Office and text files can't be turned into pages, so their uploads fail.",
     DependencyCheckNames.OutboxListener => "The Worker notices new changes only every few seconds instead of at once.",

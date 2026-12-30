@@ -44,7 +44,7 @@ public sealed class DockingWebViewCheck : ILiveCheck
 
   public string Name => "docking-webview";
 
-  public string Description => "pages keep their load id through tab switch, split, float, dock back and close; working set with 1 and 10 documents";
+  public string Description => "sheets keep their load id through tab switch, split, float, dock back and close; working set with 1 and 10 bundles";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -197,13 +197,13 @@ public sealed class DockingWebViewCheck : ILiveCheck
     }
 
     await Task.Delay(SettleTime, ct);
-    LiveSession.Expect(workspace.Documents.Count == DocumentCount, $"{DocumentCount} documents are open (got {workspace.Documents.Count}).");
+    LiveSession.Expect(workspace.Documents.Count == DocumentCount, $"{DocumentCount} bundles are open (got {workspace.Documents.Count}).");
     long tenDocuments = NativeDesktop.AppWorkingSet();
     session.Note("Working set with 10 documents: " + Megabytes(tenDocuments));
     SaveCaptures(session, "docking-10-ten-documents");
     LiveSession.Expect(
       tenDocuments <= TenDocumentsLimit,
-      $"Ten documents take {Megabytes(tenDocuments)}, over the {Megabytes(TenDocumentsLimit)} limit: ask the user about a limit on open documents (POC-1).");
+      $"Ten bundles take {Megabytes(tenDocuments)}, over the {Megabytes(TenDocumentsLimit)} limit: ask the user about a limit on open bundles (POC-1).");
   }
 
   private static async Task<DocumentViewModel> OpenAndLoadAsync(LiveSession session, Guid bundleId, CancellationToken ct)
@@ -269,7 +269,7 @@ public sealed class DockingWebViewCheck : ILiveCheck
     }
 
     SaveCaptures(session, step);
-    session.Note(string.Format(CultureInfo.InvariantCulture, "{0}: {1} page(s) shown, load ids kept.", step, shown.Count));
+    session.Note(string.Format(CultureInfo.InvariantCulture, "{0}: {1} sheet(s) shown, load ids kept.", step, shown.Count));
   }
 
   // One PNG per app window (the main window and any floating one), as the screen shows it.

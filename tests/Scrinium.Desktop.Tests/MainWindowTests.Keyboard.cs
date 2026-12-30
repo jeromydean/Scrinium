@@ -143,7 +143,7 @@ public sealed partial class MainWindowTests
       window.KeyTextInput("fin");
       PressKey(window, Key.Enter, PhysicalKey.Enter);
       PressKey(window, Key.Enter, PhysicalKey.Enter);
-      await WaitForAsync(() => viewModel.Search.Bulk.ResultText == "Tagged 3 documents");
+      await WaitForAsync(() => viewModel.Search.Bulk.ResultText == "Tagged 3 bundles");
       Assert.False(tags.IsOpen);
       Assert.False(IsShown(window, "RowChangeBar"));
       Assert.True(Find<ListBox>(window, "ResultsList").IsKeyboardFocusWithin);

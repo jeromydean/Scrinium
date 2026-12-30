@@ -259,5 +259,5 @@ public sealed class ResultThumbnailLoaderTests
     Assert.Throws<ArgumentNullException>(() => loader.Show(null!)); // null! tests the guard.
   }
 
-  private static SearchResultItem Row() => new("Document 1", "Page 1", Guid.NewGuid(), Guid.NewGuid());
+  private static SearchResultItem Row() => new("Document 1", "Sheet 1", Guid.NewGuid(), Guid.NewGuid());
 }

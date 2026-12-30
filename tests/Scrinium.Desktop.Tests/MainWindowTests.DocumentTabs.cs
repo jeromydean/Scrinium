@@ -118,7 +118,7 @@ public sealed partial class MainWindowTests
       TypeInto(window, box, "3");
       PressKey(window, Key.Enter, PhysicalKey.Enter);
       await WaitForAsync(() => IsDocumentShown(viewModel) && Active(viewModel).CurrentIndex == 2);
-      Assert.Equal("Page 3 of 4", ShownPage(window));
+      Assert.Equal("Sheet 3 of 4", ShownPage(window));
 
       TypeInto(window, box, "9");
       PressKey(window, Key.Enter, PhysicalKey.Enter);
@@ -309,18 +309,18 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => IsShown(window, "ResultMatchingPages"));
 
       Control row = Find<Control>(window, "ResultMatchingPages");
-      Assert.Equal("Matches on pages 3, 7, 9 and 4 more", string.Concat(TextsIn(row)));
+      Assert.Equal("Matches on sheets 3, 7, 9 and 4 more", string.Concat(TextsIn(row)));
       TextBlock time = Find<TextBlock>(window, "SearchTimeText");
       Assert.Equal("0.21 s", time.Text);
       string details = Assert.IsType<string>(ToolTip.GetTip(time));
       Assert.StartsWith("Total: 210 ms\n   Server: 50 ms\n", details, StringComparison.Ordinal);
       Assert.Equal(details, AutomationProperties.GetHelpText(time));
       Button seven = row.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "7"));
-      Assert.Equal("Open page 7", AutomationProperties.GetName(seven));
+      Assert.Equal("Open sheet 7", AutomationProperties.GetName(seven));
       Click(window, seven);
       await WaitForAsync(() => IsDocumentShown(viewModel) && IsShown(window, "ViewerPanel") && Active(viewModel).FindStatus.Length > 0);
 
-      Assert.Equal("Page 7 of 10", ShownPage(window));
+      Assert.Equal("Sheet 7 of 10", ShownPage(window));
       Assert.Equal("harbor", Find<TextBox>(window, "FindInDocumentBox").Text);
       Assert.Equal("2 of 4", Find<TextBlock>(window, "FindStatusText").Text);
     }
@@ -377,13 +377,13 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => IsShown(window, "PreviewHitsPanel"));
       Assert.False(IsShown(window, "PreviewPagePanel"));
       List<Button> hits = [.. Find<ItemsControl>(window, "PreviewHitsList").GetVisualDescendants().OfType<Button>()];
-      Assert.Equal(["Page 1", "Page 3"], hits.Select(AutomationProperties.GetName));
+      Assert.Equal(["Sheet 1", "Sheet 3"], hits.Select(AutomationProperties.GetName));
       await WaitForAsync(() => viewModel.Search.Preview.Hits.All(h => h.Image is not null));
       Click(window, hits[1]);
       await WaitForAsync(() => !viewModel.Search.Preview.IsLoading && viewModel.Search.Preview.CurrentSheetId == sheets[2]);
 
       Assert.True(IsShown(window, "PreviewPagePanel"));
-      Assert.Equal("Page 3 of 4", Find<TextBlock>(window, "PreviewPageText").Text);
+      Assert.Equal("Sheet 3 of 4", Find<TextBlock>(window, "PreviewPageText").Text);
       Assert.Contains("selected", Find<Button>(window, "PreviewTabPreview").Classes);
     }
     finally
@@ -416,7 +416,7 @@ public sealed partial class MainWindowTests
       Click(window, open);
 
       Assert.Same(viewModel.Documents.Documents[1], viewModel.Documents.ActiveDocument);
-      Assert.Equal("Open documents", AutomationProperties.GetName(open));
+      Assert.Equal("Open bundles", AutomationProperties.GetName(open));
     }
     finally
     {

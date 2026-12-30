@@ -338,7 +338,7 @@ public sealed partial class MainWindowTests
     {
       await OpenDocumentAsync(window, viewModel, bundleId);
       Click(window, Find<Button>(window, "PagesPinButton"));
-      Assert.True(Active(viewModel).PagesPanel.IsFlyout, "Unpinning leaves the strip open over the page.");
+      Assert.True(Active(viewModel).PagesPanel.IsFlyout, "Unpinning leaves the strip open over the sheet.");
 
       Click(window, Find<ToggleButton>(window, "DetailsPanelButton"));
       Assert.True(IsShown(window, "Inspector"));
@@ -459,7 +459,7 @@ public sealed partial class MainWindowTests
       Click(window, Find<Button>(window, "DetailsPinButton"));
 
       Assert.True(Active(viewModel).DetailsPanel.IsDocked);
-      Assert.True(page.Bounds.Width < width, "Docked, Details takes room from the page.");
+      Assert.True(page.Bounds.Width < width, "Docked, Details takes room from the sheet.");
       Assert.Equal(tab, Active(viewModel).Inspector.SelectedTab);
       Click(window, page);
       Assert.True(IsShown(window, "Inspector"), "A docked panel stays on a click elsewhere.");

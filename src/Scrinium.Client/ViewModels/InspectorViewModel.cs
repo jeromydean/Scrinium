@@ -101,7 +101,7 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
   [ObservableProperty]
   public partial string Title { get; private set; } = PendingTitle;
 
-  /// <summary>The header's status line, e.g. "Text: 10 pages text layer, 2 OCR"; empty before the facts arrive.</summary>
+  /// <summary>The header's status line, e.g. "Text: 10 sheets text layer, 2 OCR"; empty before the facts arrive.</summary>
   [ObservableProperty]
   public partial string StatusLine { get; private set; } = string.Empty;
 
@@ -188,12 +188,12 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
   public string CopyText => IsPageTextCopied ? "Copied" : "Copy";
 
   /// <summary>The copy button's name for screen readers.</summary>
-  public string CopyAccessibleName => IsPageTextCopied ? "Page text copied" : "Copy the page's text";
+  public string CopyAccessibleName => IsPageTextCopied ? "Sheet text copied" : "Copy the sheet's text";
 
   /// <summary>The "Copied" timer; for tests.</summary>
   public Task CopiedExpiry { get; private set; } = Task.CompletedTask;
 
-  /// <summary><c>true</c> when the current page's text is loaded and empty: "This page has no text."</summary>
+  /// <summary><c>true</c> when the current page's text is loaded and empty: "This sheet has no text."</summary>
   [ObservableProperty]
   public partial bool IsPageTextEmpty { get; private set; }
 
@@ -415,7 +415,7 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
       DocumentRows.Add(new InspectorRow(details.Files.Count == 1 ? "File" : "Files", InspectorFormat.FileLine(file)));
     }
 
-    DocumentRows.Add(new InspectorRow("Pages", details.PageCount.ToString(CultureInfo.InvariantCulture)));
+    DocumentRows.Add(new InspectorRow("Sheets", details.PageCount.ToString(CultureInfo.InvariantCulture)));
     DocumentRows.Add(InspectorRow.Of("Uploaded", InspectorFormat.Uploaded(details, _zone)));
     DocumentRows.Add(new InspectorRow("Text source", InspectorFormat.TextSources(details.Text)));
 

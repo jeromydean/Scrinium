@@ -13,7 +13,7 @@ public sealed class BulkEditAccessTagTests
   private static readonly TagSummary Coding = new(Guid.Parse("0198a3b4-0000-7000-8000-0000000000d1"), "Coding", "teal", null, false, TagKinds.Access);
   private static readonly Guid First = Guid.Parse("0198a3b4-0000-7000-8000-0000000000c1");
   private static readonly Guid Second = Guid.Parse("0198a3b4-0000-7000-8000-0000000000c2");
-  private static readonly AccessTagEffectLine Gets = new("gets", "Engineering gets Write on 2 documents", false, "Engineering", "write", 2);
+  private static readonly AccessTagEffectLine Gets = new("gets", "Engineering gets Write on 2 bundles", false, "Engineering", "write", 2);
 
   private readonly FakeTimeProvider _time = new();
   private readonly Mock<IScriniumApiClient> _api = new();
@@ -31,7 +31,7 @@ public sealed class BulkEditAccessTagTests
 
     Assert.True(search.Bulk.Notice.IsOpen);
     Assert.Equal(BulkEditViewModel.NoticeHeading, search.Bulk.Notice.Heading);
-    Assert.Equal(["Engineering gets Write on 2 documents"], search.Bulk.Notice.Lines.Select(l => l.Text));
+    Assert.Equal(["Engineering gets Write on 2 bundles"], search.Bulk.Notice.Lines.Select(l => l.Text));
     VerifyChanged(Times.Never());
     search.Bulk.Notice.ConfirmCommand.Execute(null);
     await applying;

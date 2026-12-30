@@ -12,8 +12,8 @@ public sealed record AccessTagEffectLine(AccessTagEffectKind Kind, string? Group
   /// <summary>The line for one document.</summary>
   public string Text => Kind switch
   {
-    AccessTagEffectKind.CallerLosesSight => "You will no longer see this document",
-    AccessTagEffectKind.CallerLoses => $"You will lose {LevelName} on this document",
+    AccessTagEffectKind.CallerLosesSight => "You will no longer see this bundle",
+    AccessTagEffectKind.CallerLoses => $"You will lose {LevelName} on this bundle",
     AccessTagEffectKind.Gets => $"{GroupName} gets {LevelName} while this tag is on",
     AccessTagEffectKind.AlreadyHas => $"{GroupName} already has {LevelName}",
     AccessTagEffectKind.Loses => $"{GroupName} loses {LevelName}",
@@ -21,10 +21,10 @@ public sealed record AccessTagEffectLine(AccessTagEffectKind Kind, string? Group
     _ => throw new InvalidOperationException("Unknown effect kind."),
   };
 
-  /// <summary>The line summed over <paramref name="documents"/> documents, e.g. "Coding gets Write on 38 documents".</summary>
+  /// <summary>The line summed over <paramref name="documents"/> bundles, e.g. "Coding gets Write on 38 bundles".</summary>
   public string TextFor(int documents)
   {
-    string count = documents == 1 ? "1 document" : $"{documents} documents";
+    string count = documents == 1 ? "1 bundle" : $"{documents} bundles";
     return Kind switch
     {
       AccessTagEffectKind.CallerLosesSight => $"You will no longer see {count}",

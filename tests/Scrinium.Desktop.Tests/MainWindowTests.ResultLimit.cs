@@ -32,7 +32,7 @@ public sealed partial class MainWindowTests
       Assert.True(IsOnScreen(strip));
       Assert.True(IsOnScreen(view));
       Assert.Equal(
-        "Showing the first 10,000 of 48,210 documents. Narrow your search or change the sort to see others.",
+        "Showing the first 10,000 of 48,210 bundles. Narrow your search or change the sort to see others.",
         Find<TextBlock>(window, "ResultLimitText").Text);
       Rect viewArea = AreaOf(view, window);
       Rect stripArea = AreaOf(strip, window);

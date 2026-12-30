@@ -69,7 +69,7 @@
           <TextBlock Classes="label" Text="DESCRIPTION" />
           <TextBox x:Name="TagDescriptionBox" Text="{Binding EditDescription}" MaxLength="200" TextWrapping="Wrap" MinHeight="60" AcceptsReturn="False"
                    PlaceholderText="What the tag is for (optional)" AutomationProperties.Name="Tag description" />
-          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Tag names are visible to everyone. Tags classify documents; they never change who may see them." />
+          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Tag names are visible to everyone. Tags classify bundles; they never change who may see them." />
           <TextBlock x:Name="TagEditorError" Classes="small error" TextWrapping="Wrap" Text="{Binding EditorError}" IsVisible="{Binding HasEditorError}"
                      AutomationProperties.LiveSetting="Assertive" />
           <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
@@ -79,7 +79,7 @@
           <Separator IsVisible="{Binding IsEditingExisting}" Margin="0,6" />
           <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsEditingExisting}">
             <Button x:Name="TagArchiveButton" Classes="outline" Content="Archive" Command="{Binding ArchiveCommand}" IsVisible="{Binding CanArchive}"
-                    ToolTip.Tip="Hide it from pickers; it stays on its documents and in filters" />
+                    ToolTip.Tip="Hide it from pickers; it stays on its bundles and in filters" />
             <Button x:Name="TagRestoreButton" Classes="outline" Content="Restore" Command="{Binding RestoreCommand}" IsVisible="{Binding CanRestore}"
                     ToolTip.Tip="Offer it in pickers again" />
             <Button x:Name="TagDeleteButton" Classes="outline" Content="Delete" Command="{Binding DeleteCommand}" IsEnabled="{Binding CanDelete}"
@@ -94,7 +94,7 @@
         <Grid ColumnDefinitions="*,Auto,Auto">
           <StackPanel Spacing="2">
             <TextBlock Classes="h1" Text="Tags" />
-            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Tags classify documents and filter search. Anyone who can change a document creates tags while tagging; here you rename, recolour, archive and delete them." />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Tags classify bundles and filter search. Anyone who can change a bundle creates tags while tagging; here you rename, recolour, archive and delete them." />
           </StackPanel>
           <Button x:Name="MergeTagsButton" Grid.Column="1" Classes="outline" Margin="12,0,6,0" VerticalAlignment="Top" Content="Merge…"
                   views:Planned.Feature="{x:Static planned:PlannedFeatures.MergeTags}" />
@@ -108,7 +108,7 @@
             <Grid ColumnDefinitions="220,*,120,200" Margin="14,10">
               <TextBlock Classes="label" Text="TAG" />
               <TextBlock Grid.Column="1" Classes="label" Text="DESCRIPTION" />
-              <TextBlock Grid.Column="2" Classes="label" Text="DOCUMENTS" />
+              <TextBlock Grid.Column="2" Classes="label" Text="BUNDLES" />
               <TextBlock Grid.Column="3" Classes="label" Text="CREATED BY" />
             </Grid>
             <Border Height="1" Background="{DynamicResource ScCardBorderBrush}" />

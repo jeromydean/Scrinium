@@ -11,7 +11,7 @@ namespace Scrinium.Client.ViewModels;
 public sealed partial class AccessEntryItem : ObservableObject
 {
   /// <summary>The tooltip of a remove button that is off because the entry is the last Manage.</summary>
-  public const string LastManageTip = "Someone must keep Manage on the document.";
+  public const string LastManageTip = "Someone must keep Manage on the bundle.";
 
   /// <summary>The tooltip of a remove button that is on.</summary>
   public const string RemoveTip = "Remove this access";

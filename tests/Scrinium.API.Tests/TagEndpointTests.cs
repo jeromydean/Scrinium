@@ -240,7 +240,7 @@ public sealed class TagEndpointTests : IClassFixture<ScriniumApiFactory>
     (_, JsonElement list, _) = await SendAsync(HttpMethod.Get, AdminPath, AdminToken());
 
     Assert.Equal(HttpStatusCode.Conflict, status);
-    Assert.Equal("Used by 1 document; archive it instead.", body.GetProperty("detail").GetString());
+    Assert.Equal("Used by 1 bundle; archive it instead.", body.GetProperty("detail").GetString());
     Assert.Equal(1, list.EnumerateArray().Single(t => t.GetProperty("id").GetGuid() == id).GetProperty("documents").GetInt32());
   }
 

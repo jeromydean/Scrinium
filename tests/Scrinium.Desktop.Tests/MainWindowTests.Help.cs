@@ -234,7 +234,7 @@ public sealed partial class MainWindowTests
 
       Button row = Find<Control>(window, "PreviewSimilarList").GetVisualDescendants().OfType<Button>().Single();
       Click(window, row);
-      await WaitForAsync(() => viewModel.Documents.ActiveDocument?.BundleId == otherBundle && viewModel.Documents.ActiveDocument.PageLabel == "Page 2 of 2");
+      await WaitForAsync(() => viewModel.Documents.ActiveDocument?.BundleId == otherBundle && viewModel.Documents.ActiveDocument.PageLabel == "Sheet 2 of 2");
     }
     finally
     {

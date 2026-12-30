@@ -64,7 +64,7 @@ public sealed class ShellCheck : ILiveCheck
     await session.OpenUploadAsync(ct);
     await session.WaitForAsync(() => session.Find<DockPanel>("ViewerPanel").IsFocused, "the viewer to take the focus", ct);
     PressCtrlK(session);
-    LiveSession.Expect(searchBox.IsFocused && session.ViewModel.Documents.Documents.Count == 1, "Ctrl+K in the document focuses the search box and leaves its tab open.");
+    LiveSession.Expect(searchBox.IsFocused && session.ViewModel.Documents.Documents.Count == 1, "Ctrl+K in the bundle focuses the search box and leaves its tab open.");
   }
 
   private static void PressCtrlK(LiveSession session) =>

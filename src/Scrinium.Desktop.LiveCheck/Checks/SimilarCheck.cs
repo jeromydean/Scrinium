@@ -38,7 +38,7 @@ public sealed class SimilarCheck : ILiveCheck
     LiveSession.Expect(search.Preview.Similar.Count > 0 && search.Preview.Similar[0].BundleId == twin.BundleId, "The twin upload is the most similar document.");
     LiveSession.Expect(search.Preview.Similar.All(s => s.BundleId != first.BundleId), "The previewed document is not among its similar documents.");
     LiveSession.Expect(session.Find<Control>("PreviewSimilarPanel").IsEffectivelyVisible, "The Similar panel is shown.");
-    LiveSession.Expect(!session.Find<Control>("PreviewPagePanel").IsEffectivelyVisible, "The page is hidden while Similar is shown.");
+    LiveSession.Expect(!session.Find<Control>("PreviewPagePanel").IsEffectivelyVisible, "The sheet is hidden while Similar is shown.");
     session.SaveScreenshot("similar");
 
     Dispatcher.UIThread.RunJobs();
@@ -59,7 +59,7 @@ public sealed class SimilarCheck : ILiveCheck
       [
         string.Format(CultureInfo.InvariantCulture, "Scrinium UI live check {0}", runId),
         string.Join(' ', words.Select(w => w + pairId)),
-        string.Format(CultureInfo.InvariantCulture, "Synthetic similar page {0}", page),
+        string.Format(CultureInfo.InvariantCulture, "Synthetic similar sheet {0}", page),
       ])
       .ToList();
     return LiveUpload.CreateAsync(

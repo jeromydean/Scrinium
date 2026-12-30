@@ -48,7 +48,7 @@ public sealed class DocumentWorkspaceViewModelTests
     Assert.True(_workspace.HasDocuments);
     Assert.Equal(sheets[0], document.BundleId);
     Assert.Equal("Document 10423", document.Title);
-    Assert.Equal("Page 2 of 3", document.PageLabel);
+    Assert.Equal("Sheet 2 of 3", document.PageLabel);
     Assert.Contains(nameof(DocumentWorkspaceViewModel.ActiveDocument), changed);
     Assert.Contains(nameof(DocumentWorkspaceViewModel.IsSearchActive), changed);
     Assert.Contains(nameof(DocumentWorkspaceViewModel.HasDocuments), changed);
@@ -125,7 +125,7 @@ public sealed class DocumentWorkspaceViewModelTests
     Assert.Equal(2, _workspace.Documents.Count);
     DocumentViewModel document = _workspace.Documents[0];
     Assert.Same(document, _workspace.ActiveDocument);
-    Assert.Equal("Page 4 of 4", document.PageLabel);
+    Assert.Equal("Sheet 4 of 4", document.PageLabel);
     _apiClient.Verify(c => c.GetBundleSheetsAsync(first[0], It.IsAny<CancellationToken>()), Times.Once);
   }
 
@@ -141,9 +141,9 @@ public sealed class DocumentWorkspaceViewModelTests
 
     await a.NextCommand.ExecuteAsync(null);
 
-    Assert.Equal("Page 2 of 3", a.PageLabel);
+    Assert.Equal("Sheet 2 of 3", a.PageLabel);
     Assert.Equal(PdfOf(first[1]), a.CurrentPdf);
-    Assert.Equal("Page 3 of 3", b.PageLabel);
+    Assert.Equal("Sheet 3 of 3", b.PageLabel);
     Assert.Equal(PdfOf(second[2]), b.CurrentPdf);
     // Each page was fetched once: the two documents don't share or clear each other's cache.
     _apiClient.Verify(c => c.GetPagePdfAsync(first[1], It.IsAny<CancellationToken>()), Times.Once);

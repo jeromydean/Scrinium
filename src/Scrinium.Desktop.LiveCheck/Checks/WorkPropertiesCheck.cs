@@ -122,7 +122,7 @@ public sealed class WorkPropertiesCheck : ILiveCheck
     await admin.OpenAsync(upload, ct);
     admin.PinDetails();
     DocumentPropertiesViewModel properties = admin.ActiveDocument.Inspector.Properties;
-    await admin.WaitForAsync(() => properties.CanEdit && admin.Find<Button>("StatusPickerButton").IsEffectivelyVisible, "the document's values", ct);
+    await admin.WaitForAsync(() => properties.CanEdit && admin.Find<Button>("StatusPickerButton").IsEffectivelyVisible, "the bundle's values", ct);
 
     admin.PressKey(Key.S, PhysicalKey.S);
     await admin.WaitForAsync(() => admin.InPopup<TextBox>("StatusPopup").Any(b => b.IsKeyboardFocusWithin), "S to open the status picker with the focus in its box", ct);
@@ -136,7 +136,7 @@ public sealed class WorkPropertiesCheck : ILiveCheck
     admin.SaveScreenshot("work-details-assignee");
     LiveSession.ClickInPopup(admin.InPopup<Button>("AssigneePopup").Single(b => b.DataContext is AssigneeChoice { IsMe: true }));
     await admin.WaitForAsync(() => properties.IsAssigneeSaved, "the assignee to be saved", ct);
-    LiveSession.Expect(!properties.HasAssigneeWarning, "The uploader can open the document, so there is no warning.");
+    LiveSession.Expect(!properties.HasAssigneeWarning, "The uploader can open the bundle, so there is no warning.");
 
     admin.Click(admin.Find<Button>("AddRowButton"));
     LiveSession.ClickInPopup(admin.InPopup<Button>("AddRowPopup").Single(b => b.DataContext is DocumentDayItem { Field: PropertyField.DueDate }));
@@ -171,7 +171,7 @@ public sealed class WorkPropertiesCheck : ILiveCheck
     LiveSession.ClickInPopup(Option<RadioButton>(dates, "Due"));
     LiveSession.ClickInPopup(Option<ToggleButton>(dates, "Overdue"));
     await AppliedAsync(admin, ct);
-    LiveSession.Expect(search.Results.Count == 1 && search.QuickFilters.Date.Text == "Due: Overdue", $"The document is overdue ({search.Results.Count} results).");
+    LiveSession.Expect(search.Results.Count == 1 && search.QuickFilters.Date.Text == "Due: Overdue", $"The bundle is overdue ({search.Results.Count} results).");
     LiveSession.Expect(search.Filters.Due.Choices.Single(c => c.Label == "Overdue").Count == 1, "Overdue counts 1.");
     SaveLightAndDark(admin, "work-filters");
     CloseList(admin, dates);

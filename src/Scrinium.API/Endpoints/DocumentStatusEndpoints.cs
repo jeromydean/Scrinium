@@ -38,7 +38,7 @@ public static class DocumentStatusEndpoints
     List<string> users = [];
     if (documents > 0)
     {
-      users.Add(string.Format(CultureInfo.InvariantCulture, documents == 1 ? "{0} document" : "{0} documents", documents));
+      users.Add(string.Format(CultureInfo.InvariantCulture, documents == 1 ? "{0} bundle" : "{0} bundles", documents));
     }
 
     if (types > 0)

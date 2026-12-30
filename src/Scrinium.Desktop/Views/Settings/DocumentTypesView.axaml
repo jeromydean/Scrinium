@@ -40,7 +40,7 @@
           <TextBox x:Name="TypeDescriptionBox" Text="{Binding EditDescription}" MaxLength="200" TextWrapping="Wrap" MinHeight="60" AcceptsReturn="False"
                    PlaceholderText="What the type is for (optional)" AutomationProperties.Name="Document type description" />
           <TextBlock Classes="label" Text="STATUSES" />
-          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="What documents of this type can be, in order. A new document starts at the first." />
+          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="What bundles of this type can be, in order. A new bundle starts at the first." />
           <ItemsControl x:Name="TypeStatuses" ItemsSource="{Binding EditStatuses}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:TypeStatusItem">
@@ -107,7 +107,7 @@
           <Separator IsVisible="{Binding IsEditingExisting}" Margin="0,6" />
           <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsEditingExisting}">
             <Button x:Name="TypeArchiveButton" Classes="outline" Content="Archive" Command="{Binding ArchiveCommand}" IsVisible="{Binding CanArchive}"
-                    ToolTip.Tip="Hide it from pickers; it stays on its documents and in filters" />
+                    ToolTip.Tip="Hide it from pickers; it stays on its bundles and in filters" />
             <Button x:Name="TypeRestoreButton" Classes="outline" Content="Restore" Command="{Binding RestoreCommand}" IsVisible="{Binding CanRestore}"
                     ToolTip.Tip="Offer it in pickers again" />
             <Button x:Name="TypeDeleteButton" Classes="outline" Content="Delete" Command="{Binding DeleteCommand}" IsEnabled="{Binding CanDelete}"
@@ -122,7 +122,7 @@
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Spacing="2">
             <TextBlock Classes="h1" Text="Document types" />
-            <TextBlock Classes="muted" TextWrapping="Wrap" Text="The types a document can have. People who can change a document pick one from this list; only you add to it." />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="The types a bundle can have. People who can change a bundle pick one from this list; only you add to it." />
           </StackPanel>
           <Button x:Name="NewDocumentTypeButton" Grid.Column="1" Classes="accent withIcon" views:ButtonIcon.Kind="Plus" VerticalAlignment="Top"
                   Content="{Binding NewEntryText}" Command="{Binding NewEntryCommand}" />
@@ -134,7 +134,7 @@
             <Grid ColumnDefinitions="220,*,120,200" Margin="14,10">
               <TextBlock Classes="label" Text="DOCUMENT TYPE" />
               <TextBlock Grid.Column="1" Classes="label" Text="DESCRIPTION" />
-              <TextBlock Grid.Column="2" Classes="label" Text="DOCUMENTS" />
+              <TextBlock Grid.Column="2" Classes="label" Text="BUNDLES" />
               <TextBlock Grid.Column="3" Classes="label" Text="CREATED BY" />
             </Grid>
             <Border Height="1" Background="{DynamicResource ScCardBorderBrush}" />

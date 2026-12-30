@@ -56,7 +56,7 @@
           <Separator IsVisible="{Binding IsEditingExisting}" Margin="0,6" />
           <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsEditingExisting}">
             <Button x:Name="StatusArchiveButton" Classes="outline" Content="Archive" Command="{Binding ArchiveCommand}" IsVisible="{Binding CanArchive}"
-                    ToolTip.Tip="Hide it from pickers; it stays on its documents, its document types and in filters" />
+                    ToolTip.Tip="Hide it from pickers; it stays on its bundles, its document types and in filters" />
             <Button x:Name="StatusRestoreButton" Classes="outline" Content="Restore" Command="{Binding RestoreCommand}" IsVisible="{Binding CanRestore}"
                     ToolTip.Tip="Offer it in pickers again" />
             <Button x:Name="StatusDeleteButton" Classes="outline" Content="Delete" Command="{Binding DeleteCommand}" IsEnabled="{Binding CanDelete}"
@@ -71,7 +71,7 @@
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Spacing="2">
             <TextBlock Classes="h1" Text="Statuses" />
-            <TextBlock Classes="muted" TextWrapping="Wrap" Text="How far a document has got. Each document type picks its statuses from this list in Settings → Document types; the category sets the colour, and says whether the document is finished." />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="How far a bundle has got. Each document type picks its statuses from this list in Settings → Document types; the category sets the colour, and says whether the bundle is finished." />
           </StackPanel>
           <Button x:Name="NewStatusButton" Grid.Column="1" Classes="accent withIcon" views:ButtonIcon.Kind="Plus" VerticalAlignment="Top"
                   Content="{Binding NewEntryText}" Command="{Binding NewEntryCommand}" />

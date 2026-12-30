@@ -14,14 +14,14 @@
                    Classes="dateChoice tagMode"
                    Content="All"
                    IsChecked="{Binding Search.Filters.MatchAllTags}"
-                   ToolTip.Tip="Documents with every picked tag"
-                   AutomationProperties.Name="All: documents with every picked tag" />
+                   ToolTip.Tip="Bundles with every picked tag"
+                   AutomationProperties.Name="All: bundles with every picked tag" />
       <RadioButton x:Name="TagModeAny"
                    Classes="dateChoice tagMode"
                    Content="Any"
                    IsChecked="{Binding Search.Filters.IsAnyTag}"
-                   ToolTip.Tip="Documents with any of the picked tags"
-                   AutomationProperties.Name="Any: documents with any of the picked tags" />
+                   ToolTip.Tip="Bundles with any of the picked tags"
+                   AutomationProperties.Name="Any: bundles with any of the picked tags" />
     </StackPanel>
     <search:FilterFindBox x:Name="FilterTagFind" DataContext="{Binding Search.Filters.TagFind}" />
     <ItemsControl x:Name="FilterTags" ItemsSource="{Binding Search.Filters.TagOptions}">

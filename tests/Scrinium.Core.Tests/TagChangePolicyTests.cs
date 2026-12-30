@@ -37,6 +37,6 @@ public sealed class TagChangePolicyTests
   [Fact]
   public void ReadOnlyReason_Always_IsTheInspectorsWording()
   {
-    Assert.Equal("You can view this document but not change it.", TagChangePolicy.ReadOnlyReason);
+    Assert.Equal("You can view this bundle but not change it.", TagChangePolicy.ReadOnlyReason);
   }
 }

@@ -28,17 +28,17 @@ public static class SearchIndexText
     _ => "Not checked yet",
   };
 
-  /// <summary>"1,204 pages of 1,204 in the database".</summary>
+  /// <summary>"1,204 sheets of 1,204 in the database".</summary>
   public static string Count(long indexed, long stored, string noun) =>
     string.Format(CultureInfo.InvariantCulture, "{0:N0} {2} of {1:N0} in the database", indexed, stored, noun);
 
-  /// <summary>"1,000 of 1,204 pages · 120 pages/s".</summary>
+  /// <summary>"1,000 of 1,204 sheets · 120 sheets/s".</summary>
   public static string Progress(SearchIndexRebuild rebuild)
   {
     ArgumentNullException.ThrowIfNull(rebuild);
-    string text = string.Format(CultureInfo.InvariantCulture, "{0:N0} of {1:N0} pages", rebuild.Done, rebuild.Total);
+    string text = string.Format(CultureInfo.InvariantCulture, "{0:N0} of {1:N0} sheets", rebuild.Done, rebuild.Total);
     return rebuild.RatePerSecond > 0
-      ? text + string.Format(CultureInfo.InvariantCulture, " · {0:N0} pages/s", rebuild.RatePerSecond)
+      ? text + string.Format(CultureInfo.InvariantCulture, " · {0:N0} sheets/s", rebuild.RatePerSecond)
       : text;
   }
 
@@ -49,9 +49,9 @@ public static class SearchIndexText
     return rebuild.Total <= 0 ? 0 : Math.Clamp(100d * rebuild.Done / rebuild.Total, 0, 100);
   }
 
-  /// <summary>The rebuild dialog's sentence: "It writes 310 documents with 1,204 pages."</summary>
+  /// <summary>The rebuild dialog's sentence: "It writes 310 bundles with 1,204 sheets."</summary>
   public static string WillWrite(long bundles, long sheets) =>
-    string.Format(CultureInfo.InvariantCulture, "It writes {0:N0} documents with {1:N0} pages.", bundles, sheets);
+    string.Format(CultureInfo.InvariantCulture, "It writes {0:N0} bundles with {1:N0} sheets.", bundles, sheets);
 
   /// <summary>
   /// The hint when <paramref name="replicas"/> can't all be placed on <paramref name="dataNodes"/>, or <c>null</c>.

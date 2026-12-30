@@ -38,7 +38,7 @@ public sealed class AccessTagEffectTests
   {
     IReadOnlyList<AccessTagEffectLine> lines = AccessTagEffect.Describe(CodingRule(keepRead: true), TagChange.Remove, [AliceManage(), CodingGrantRow()], [Coding]);
 
-    Assert.Equal(["You will lose Write on this document", "Coding loses Write", "Coding keeps Read"], lines.Select(l => l.Text));
+    Assert.Equal(["You will lose Write on this bundle", "Coding loses Write", "Coding keeps Read"], lines.Select(l => l.Text));
     Assert.True(lines[0].AboutCaller);
   }
 
@@ -47,7 +47,7 @@ public sealed class AccessTagEffectTests
   {
     IReadOnlyList<AccessTagEffectLine> lines = AccessTagEffect.Describe(CodingRule(), TagChange.Remove, [AliceManage(), CodingGrantRow()], [Coding]);
 
-    Assert.Equal(["You will no longer see this document", "Coding loses Write"], lines.Select(l => l.Text));
+    Assert.Equal(["You will no longer see this bundle", "Coding loses Write"], lines.Select(l => l.Text));
   }
 
   [Fact]
@@ -67,7 +67,7 @@ public sealed class AccessTagEffectTests
 
     IReadOnlyList<AccessTagEffectLine> lines = AccessTagEffect.Describe(changes, [AliceManage(), CodingGrantRow()], [Coding]);
 
-    Assert.Equal(["You will lose Write on this document", "Coding loses Write", "Coding gets Read while this tag is on"], lines.Select(l => l.Text));
+    Assert.Equal(["You will lose Write on this bundle", "Coding loses Write", "Coding gets Read while this tag is on"], lines.Select(l => l.Text));
   }
 
   [Fact]
@@ -78,7 +78,7 @@ public sealed class AccessTagEffectTests
 
     IReadOnlyList<AccessTagEffectCount> counts = AccessTagEffect.Sum([[gets], [gets, loses], [gets]]);
 
-    Assert.Equal(["You will lose Write on 1 document", "Coding gets Write on 3 documents"], counts.Select(c => c.Text));
+    Assert.Equal(["You will lose Write on 1 bundle", "Coding gets Write on 3 bundles"], counts.Select(c => c.Text));
   }
 
   [Fact]
@@ -88,10 +88,10 @@ public sealed class AccessTagEffectTests
   }
 
   [Theory]
-  [InlineData(AccessTagEffectKind.CallerLosesSight, null, "You will no longer see 2 documents")]
-  [InlineData(AccessTagEffectKind.AlreadyHas, AccessLevel.Read, "Coding already has Read on 2 documents")]
-  [InlineData(AccessTagEffectKind.Loses, AccessLevel.Write, "Coding loses Write on 2 documents")]
-  [InlineData(AccessTagEffectKind.Keeps, AccessLevel.Read, "Coding keeps Read on 2 documents")]
+  [InlineData(AccessTagEffectKind.CallerLosesSight, null, "You will no longer see 2 bundles")]
+  [InlineData(AccessTagEffectKind.AlreadyHas, AccessLevel.Read, "Coding already has Read on 2 bundles")]
+  [InlineData(AccessTagEffectKind.Loses, AccessLevel.Write, "Coding loses Write on 2 bundles")]
+  [InlineData(AccessTagEffectKind.Keeps, AccessLevel.Read, "Coding keeps Read on 2 bundles")]
   public void TextFor_EachKind_SaysTheCount(AccessTagEffectKind kind, AccessLevel? level, string text)
   {
     AccessTagEffectLine line = new(kind, kind == AccessTagEffectKind.CallerLosesSight ? null : "Coding", level);

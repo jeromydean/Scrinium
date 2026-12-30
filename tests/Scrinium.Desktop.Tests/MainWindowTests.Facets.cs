@@ -112,7 +112,7 @@ public sealed partial class MainWindowTests
       Assert.Equal(N(21), CountBeside(window, "FilterAuthors", "Alex Morgan"));
       Assert.Equal(N(9), CountBeside(window, "FilterUploaders", "Me"));
       Assert.Contains(N(12), TagToggle(window, "Finance").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
-      Assert.Equal("Contract, 402 documents, document type filter", AutomationProperties.GetName(DocumentTypeCheckBox(window, "Contract")));
+      Assert.Equal("Contract, 402 bundles, document type filter", AutomationProperties.GetName(DocumentTypeCheckBox(window, "Contract")));
       Assert.Equal("Routed to me (7)", Find<ToggleSwitch>(window, "RoutedToMeToggle").OnContent);
       Assert.True(Find<UploadHistogram>(window, "UploadHistogram").IsVisible);
       Assert.False(Find<TextBlock>(window, "FacetsUnavailable").IsVisible);

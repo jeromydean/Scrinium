@@ -23,7 +23,7 @@ public static class ListEndpointSupport
 
   /// <summary>Returns the 409 detail for a delete refused while <paramref name="documents"/> documents use the entry.</summary>
   public static string InUseDetail(int documents) =>
-    string.Format(CultureInfo.InvariantCulture, documents == 1 ? "Used by {0} document; archive it instead." : "Used by {0} documents; archive it instead.", documents);
+    string.Format(CultureInfo.InvariantCulture, documents == 1 ? "Used by {0} bundle; archive it instead." : "Used by {0} bundles; archive it instead.", documents);
 
   /// <summary>
   /// Answers a list read: <c>304</c> when the request's <c>If-None-Match</c> holds the list's ETag (a hash of its

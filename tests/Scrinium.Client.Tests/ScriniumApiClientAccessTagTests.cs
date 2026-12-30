@@ -113,14 +113,14 @@ public sealed class ScriniumApiClientAccessTagTests
   [Fact]
   public async Task DeleteAccessTagAsync_Used_ThrowsWithTheServersReason()
   {
-    RecordingHttpMessageHandler handler = new("""{"detail":"Used by 500 documents; archive it instead."}""", HttpStatusCode.Conflict);
+    RecordingHttpMessageHandler handler = new("""{"detail":"Used by 500 bundles; archive it instead."}""", HttpStatusCode.Conflict);
 
     ScriniumApiException error = await Assert.ThrowsAsync<ScriniumApiException>(() =>
       CreateClient(handler).DeleteAccessTagAsync(TagId, TestContext.Current.CancellationToken));
 
     (HttpMethod method, Uri uri, _) = Assert.Single(handler.Requests);
     Assert.Equal((HttpMethod.Delete, TagPath), (method, uri.AbsoluteUri));
-    Assert.Equal("Used by 500 documents; archive it instead.", error.Message);
+    Assert.Equal("Used by 500 bundles; archive it instead.", error.Message);
   }
 
   [Fact]

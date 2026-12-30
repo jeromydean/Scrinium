@@ -24,7 +24,7 @@ public sealed class SearchResultItemTests
 
     Assert.Equal("Office lease", item.Title);
     Assert.Equal("Contract", item.DocumentTypeName);
-    Assert.Equal("Page 2 · Contract · Lease.pdf", item.Detail);
+    Assert.Equal("Sheet 2 · Contract · Lease.pdf", item.Detail);
     Assert.Equal([("Audit", "slate"), ("finance", "teal")], item.Tags.Select(t => (t.Name, t.Swatch.Name)));
     Assert.Equal([audit, finance], item.Tags.Select(t => t.Id));
     Assert.True(item.HasTags);
@@ -56,10 +56,10 @@ public sealed class SearchResultItemTests
     SearchResultItem item = SearchResultItem.From(new SearchHit(SheetId, BundleId, 3, 10423, "Invoice_2024-03.pdf"), TimeZoneInfo.Utc);
 
     Assert.Equal("Document 10423 · Invoice_2024-03.pdf", item.Title);
-    Assert.Equal("Page 3", item.Detail);
+    Assert.Equal("Sheet 3", item.Detail);
     Assert.Equal(SheetId, item.SheetId);
     Assert.Equal(BundleId, item.BundleId);
-    Assert.Equal("Document 10423 · Invoice_2024-03.pdf, page 3", item.AccessibleName);
+    Assert.Equal("Document 10423 · Invoice_2024-03.pdf, sheet 3", item.AccessibleName);
     Assert.Equal("No. 10423", item.DocumentNumberText);
     Assert.Empty(item.Snippet);
     Assert.False(item.HasSnippet);
@@ -75,15 +75,15 @@ public sealed class SearchResultItemTests
   {
     SearchResultItem item = SearchResultItem.From(new SearchHit(SheetId, BundleId, 1, null, fileName), TimeZoneInfo.Utc);
 
-    Assert.Equal(("Document ?", "Page 1"), (item.Title, item.Detail));
+    Assert.Equal(("Document ?", "Sheet 1"), (item.Title, item.Detail));
   }
 
   [Theory]
-  [InlineData("Lease", "Invoice.pdf", "Alex Morgan", true, "Page 3 · Invoice.pdf · Alex Morgan · Uploaded 1 Dec 2026")]
-  [InlineData(null, "Invoice.pdf", "Alex Morgan", true, "Page 3 · Alex Morgan · Uploaded 1 Dec 2026")]
-  [InlineData("Lease", null, null, true, "Page 3 · Uploaded 1 Dec 2026")]
-  [InlineData("Lease", "Invoice.pdf", " ", false, "Page 3 · Invoice.pdf")]
-  [InlineData(null, null, null, false, "Page 3")]
+  [InlineData("Lease", "Invoice.pdf", "Alex Morgan", true, "Sheet 3 · Invoice.pdf · Alex Morgan · Uploaded 1 Dec 2026")]
+  [InlineData(null, "Invoice.pdf", "Alex Morgan", true, "Sheet 3 · Alex Morgan · Uploaded 1 Dec 2026")]
+  [InlineData("Lease", null, null, true, "Sheet 3 · Uploaded 1 Dec 2026")]
+  [InlineData("Lease", "Invoice.pdf", " ", false, "Sheet 3 · Invoice.pdf")]
+  [InlineData(null, null, null, false, "Sheet 3")]
   public void DescribeDetail_Facts_LeavesOutMissingParts(string? fileTitle, string? fileName, string? author, bool hasUploadTime, string expected)
   {
     SearchHit hit = new(SheetId, BundleId, 3, 10423, fileName, UploadedAt: hasUploadTime ? Noon : null, FileTitle: fileTitle, FileAuthor: author);
@@ -107,15 +107,15 @@ public sealed class SearchResultItemTests
   {
     SearchHit hit = new(SheetId, BundleId, 1, 1, UploadedAt: new DateTimeOffset(2026, 12, 1, 23, 30, 0, TimeSpan.Zero));
 
-    Assert.Equal("Page 1 · Uploaded 2 Dec 2026", SearchResultItem.DescribeDetail(hit, PlusTwo));
-    Assert.Equal("Page 1 · Uploaded 1 Dec 2026", SearchResultItem.DescribeDetail(hit, TimeZoneInfo.Utc));
+    Assert.Equal("Sheet 1 · Uploaded 2 Dec 2026", SearchResultItem.DescribeDetail(hit, PlusTwo));
+    Assert.Equal("Sheet 1 · Uploaded 1 Dec 2026", SearchResultItem.DescribeDetail(hit, TimeZoneInfo.Utc));
   }
 
   [Theory]
-  [InlineData(null, "Invoice.pdf", true, "Document 10423 · Invoice.pdf, page 3, uploaded 1 December 2026")]
-  [InlineData(null, null, true, "Document 10423, page 3, uploaded 1 December 2026")]
-  [InlineData(null, null, false, "Document 10423, page 3")]
-  [InlineData("Lease agreement", "Lease.pdf", true, "Lease agreement, document 10423, page 3, Lease.pdf, uploaded 1 December 2026")]
+  [InlineData(null, "Invoice.pdf", true, "Document 10423 · Invoice.pdf, sheet 3, uploaded 1 December 2026")]
+  [InlineData(null, null, true, "Document 10423, sheet 3, uploaded 1 December 2026")]
+  [InlineData(null, null, false, "Document 10423, sheet 3")]
+  [InlineData("Lease agreement", "Lease.pdf", true, "Lease agreement, document 10423, sheet 3, Lease.pdf, uploaded 1 December 2026")]
   public void DescribeAccessibleName_Facts_LeavesOutMissingParts(string? fileTitle, string? fileName, bool hasUploadTime, string expected)
   {
     SearchHit hit = new(SheetId, BundleId, 3, 10423, fileName, UploadedAt: hasUploadTime ? Noon : null, FileTitle: fileTitle);
@@ -175,9 +175,9 @@ public sealed class SearchResultItemTests
   [Fact]
   public void Constructor_NoAccessibleName_UsesTitleAndDetail()
   {
-    SearchResultItem item = new("Document 7", "Page 1", SheetId, BundleId);
+    SearchResultItem item = new("Document 7", "Sheet 1", SheetId, BundleId);
 
-    Assert.Equal("Document 7, Page 1", item.AccessibleName);
+    Assert.Equal("Document 7, Sheet 1", item.AccessibleName);
     Assert.False(item.HasSnippet);
   }
 
@@ -206,7 +206,7 @@ public sealed class SearchResultItemTests
   [Fact]
   public void Constructor_NoContentType_IsNull()
   {
-    SearchResultItem item = new("Document 1", "Page 1", SheetId, BundleId);
+    SearchResultItem item = new("Document 1", "Sheet 1", SheetId, BundleId);
 
     Assert.Null(item.ContentType);
   }
@@ -219,11 +219,11 @@ public sealed class SearchResultItemTests
     SearchResultItem item = SearchResultItem.From(hit, TimeZoneInfo.Utc);
 
     Assert.Equal("Lease agreement", item.Title);
-    Assert.Equal("Page 3 · Lease.pdf · Alex Morgan · Uploaded 1 Dec 2026", item.Detail);
+    Assert.Equal("Sheet 3 · Lease.pdf · Alex Morgan · Uploaded 1 Dec 2026", item.Detail);
     Assert.Equal("PDF", item.TypeLabel);
     Assert.True(item.HasTypeLabel);
     Assert.Equal(10423, item.DocumentNumber);
-    Assert.Equal("Lease agreement, PDF, document 10423, page 3, Lease.pdf, Alex Morgan, uploaded 1 December 2026", item.AccessibleName);
+    Assert.Equal("Lease agreement, PDF, document 10423, sheet 3, Lease.pdf, Alex Morgan, uploaded 1 December 2026", item.AccessibleName);
   }
 
   [Theory]
@@ -243,7 +243,7 @@ public sealed class SearchResultItemTests
   [Fact]
   public void DocumentNumberText_NoNumber_IsEmpty()
   {
-    SearchResultItem item = new("Document ?", "Page 1", SheetId, BundleId);
+    SearchResultItem item = new("Document ?", "Sheet 1", SheetId, BundleId);
 
     Assert.Equal(string.Empty, item.DocumentNumberText);
     Assert.False(item.HasTypeLabel);
@@ -251,13 +251,13 @@ public sealed class SearchResultItemTests
 
   [Theory]
   [InlineData(new int[0], 0L, "")]
-  [InlineData(new[] { 3 }, 1L, "Matches on page 3")]
-  [InlineData(new[] { 3, 7 }, 2L, "Matches on pages 3 and 7")]
-  [InlineData(new[] { 3, 7, 9 }, 3L, "Matches on pages 3, 7 and 9")]
-  [InlineData(new[] { 3, 7, 9, 10, 11, 12, 15 }, 10L, "Matches on pages 3, 7, 9 and 7 more")]
-  [InlineData(new[] { 3 }, 5L, "Matches on pages 3 and 4 more")]
-  [InlineData(new[] { 3, 7, 9 }, 1L, "Matches on pages 3, 7 and 9")]
-  [InlineData(new[] { 3, 7, 9 }, 12_345L, "Matches on pages 3, 7, 9 and 12,342 more")]
+  [InlineData(new[] { 3 }, 1L, "Matches on sheet 3")]
+  [InlineData(new[] { 3, 7 }, 2L, "Matches on sheets 3 and 7")]
+  [InlineData(new[] { 3, 7, 9 }, 3L, "Matches on sheets 3, 7 and 9")]
+  [InlineData(new[] { 3, 7, 9, 10, 11, 12, 15 }, 10L, "Matches on sheets 3, 7, 9 and 7 more")]
+  [InlineData(new[] { 3 }, 5L, "Matches on sheets 3 and 4 more")]
+  [InlineData(new[] { 3, 7, 9 }, 1L, "Matches on sheets 3, 7 and 9")]
+  [InlineData(new[] { 3, 7, 9 }, 12_345L, "Matches on sheets 3, 7, 9 and 12,342 more")]
   public void DescribeMatchingPages_PagesAndCount_ReturnsTheRowText(int[] pages, long count, string expected)
   {
     Assert.Equal(expected, SearchResultItem.DescribeMatchingPages(pages, count));
@@ -271,17 +271,17 @@ public sealed class SearchResultItemTests
     SearchResultItem item = SearchResultItem.From(hit, TimeZoneInfo.Utc);
 
     Assert.True(item.HasMatchingPages);
-    Assert.Equal("Matches on pages ", item.MatchingPagesPrefix);
+    Assert.Equal("Matches on sheets ", item.MatchingPagesPrefix);
     Assert.Collection(
       item.MatchingPageLinks,
       l => Assert.Equal(("3", ", ", BundleId), (l.Text, l.Separator, l.BundleId)),
       l => Assert.Equal(("7", ", "), (l.Text, l.Separator)),
       l => Assert.Equal(("9", ""), (l.Text, l.Separator)));
     Assert.Equal(" and 7 more", item.MoreMatchingPagesText);
-    Assert.Equal("Matches on pages 3, 7, 9 and 7 more", item.MatchingPagesText);
+    Assert.Equal("Matches on sheets 3, 7, 9 and 7 more", item.MatchingPagesText);
     Assert.Equal(7, item.MatchingPages.Count);
     Assert.Equal(10, item.MatchingPageCount);
-    Assert.Equal("Open page 3", item.MatchingPageLinks[0].AccessibleName);
+    Assert.Equal("Open sheet 3", item.MatchingPageLinks[0].AccessibleName);
   }
 
   [Fact]
@@ -355,9 +355,9 @@ public sealed class SearchResultItemTests
   }
 
   [Theory]
-  [InlineData(10423L, 1, "No. 10423 · 1 page")]
-  [InlineData(10423L, 12, "No. 10423 · 12 pages")]
-  [InlineData(null, 12, "12 pages")]
+  [InlineData(10423L, 1, "No. 10423 · 1 sheet")]
+  [InlineData(10423L, 12, "No. 10423 · 12 sheets")]
+  [InlineData(null, 12, "12 sheets")]
   [InlineData(10423L, null, "No. 10423")]
   [InlineData(null, null, "")]
   public void DescribeTileFacts_NumberAndPages_DropsAMissingPart(long? number, int? pages, string expected)
@@ -368,14 +368,14 @@ public sealed class SearchResultItemTests
   [Fact]
   public void From_HitWithPageCount_TileFactsShowTheNumberAndPages()
   {
-    Assert.Equal("No. 10423 · 12 pages", SearchResultItem.From(new SearchHit(SheetId, BundleId, 3, 10423, PageCount: 12), TimeZoneInfo.Utc).TileFacts);
+    Assert.Equal("No. 10423 · 12 sheets", SearchResultItem.From(new SearchHit(SheetId, BundleId, 3, 10423, PageCount: 12), TimeZoneInfo.Utc).TileFacts);
   }
 
   [Theory]
-  [InlineData(3, 12, "Page 3 of 12")]
-  [InlineData(3, null, "Page 3")]
-  [InlineData(null, 12, "12 pages")]
-  [InlineData(null, 1, "1 page")]
+  [InlineData(3, 12, "Sheet 3 of 12")]
+  [InlineData(3, null, "Sheet 3")]
+  [InlineData(null, 12, "12 sheets")]
+  [InlineData(null, 1, "1 sheet")]
   public void DescribeDetail_PageAndCount_SaysPageOfCount(int? page, int? count, string expected)
   {
     Assert.Equal(expected, SearchResultItem.DescribeDetail(new SearchHit(SheetId, BundleId, page, 1, PageCount: count), TimeZoneInfo.Utc));
@@ -386,7 +386,7 @@ public sealed class SearchResultItemTests
   {
     string name = SearchResultItem.DescribeAccessibleName(new SearchHit(SheetId, BundleId, 3, 10423, "a.pdf", FileTitle: "Lease", PageCount: 12), TimeZoneInfo.Utc);
 
-    Assert.Equal("Lease, document 10423, page 3 of 12, a.pdf", name);
+    Assert.Equal("Lease, document 10423, sheet 3 of 12, a.pdf", name);
   }
 
   private static List<MatchingPage> PagesOf(params int[] pages) => pages.Select(p => new MatchingPage(Guid.NewGuid(), p)).ToList();

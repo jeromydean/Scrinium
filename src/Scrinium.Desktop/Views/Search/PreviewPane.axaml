@@ -146,21 +146,21 @@
                   Content="Hits"
                   Command="{Binding Search.Preview.SelectHitsTabCommand}"
                   IsEnabled="{Binding Search.Preview.HasHits}"
-                  ToolTip.Tip="The matching pages of this document"
+                  ToolTip.Tip="The matching sheets of this bundle"
                   AutomationProperties.Name="Hits tab" />
           <Button x:Name="PreviewTabDetails"
                   Classes="tab"
                   Classes.selected="{Binding Search.Preview.IsDetailsTabSelected}"
                   Content="Details"
                   Command="{Binding Search.Preview.SelectDetailsTabCommand}"
-                  ToolTip.Tip="Document facts and file metadata"
+                  ToolTip.Tip="Bundle facts and file metadata"
                   AutomationProperties.Name="Details tab" />
           <Button x:Name="PreviewTabSimilar"
                   Classes="tab"
                   Classes.selected="{Binding Search.Preview.IsSimilarTabSelected}"
                   Content="Similar"
                   Command="{Binding Search.Preview.SelectSimilarTabCommand}"
-                  ToolTip.Tip="Documents like this one, by their page text"
+                  ToolTip.Tip="Bundles like this one, by their sheet text"
                   AutomationProperties.Name="Similar tab" />
         </StackPanel>
       </StackPanel>
@@ -170,8 +170,8 @@
         <Button x:Name="PreviewPreviousButton"
                 Classes="ghost"
                 Command="{Binding Search.Preview.PreviousCommand}"
-                ToolTip.Tip="Previous page"
-                AutomationProperties.Name="Previous page">
+                ToolTip.Tip="Previous sheet"
+                AutomationProperties.Name="Previous sheet">
           <mi:MaterialIcon Kind="ChevronLeft" />
         </Button>
         <TextBlock x:Name="PreviewPageText"
@@ -184,8 +184,8 @@
                 Grid.Column="2"
                 Classes="ghost"
                 Command="{Binding Search.Preview.NextCommand}"
-                ToolTip.Tip="Next page"
-                AutomationProperties.Name="Next page">
+                ToolTip.Tip="Next sheet"
+                AutomationProperties.Name="Next sheet">
           <mi:MaterialIcon Kind="ChevronRight" />
         </Button>
       </Grid>
@@ -236,7 +236,7 @@
                     <Button Classes="hit"
                             Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).OpenSimilarCommand}"
                             CommandParameter="{Binding}"
-                            ToolTip.Tip="Open this document"
+                            ToolTip.Tip="Open this bundle"
                             AutomationProperties.Name="{Binding AccessibleName}">
                       <Grid ColumnDefinitions="Auto,*">
                         <mi:MaterialIcon Kind="{Binding ContentType, Converter={x:Static views:ContentTypeIconConverter.Instance}}"

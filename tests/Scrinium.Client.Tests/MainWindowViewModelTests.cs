@@ -222,13 +222,13 @@ public class MainWindowViewModelTests
     MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
     await viewModel.SignInCommand.ExecuteAsync(null);
 
-    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 2", childId, bundleId));
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Sheet 2", childId, bundleId));
 
     DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
     Assert.Same(document, viewModel.Documents.ActiveDocument);
     Assert.Equal(bundleId, document.BundleId);
     Assert.Equal("Document 10423", document.Title);
-    Assert.Equal("Page 2 of 2", document.PageLabel);
+    Assert.Equal("Sheet 2 of 2", document.PageLabel);
   }
 
   [Fact]
@@ -241,7 +241,7 @@ public class MainWindowViewModelTests
     apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
     MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
     await viewModel.SignInCommand.ExecuteAsync(null);
-    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Sheet 1", bundleId, bundleId));
     PropertyTagItem tag = new(Guid.NewGuid(), "Finance", TagPalette.Find("teal"), CanRemove: true);
 
     viewModel.Documents.Documents[0].Inspector.FilterByCommand.Execute(tag.Chip.Link);
@@ -282,7 +282,7 @@ public class MainWindowViewModelTests
 
     DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
     Assert.Same(document, viewModel.Documents.ActiveDocument);
-    Assert.Equal("Page 2 of 2", document.PageLabel);
+    Assert.Equal("Sheet 2 of 2", document.PageLabel);
     Assert.Equal("harbor", document.FindText);
     Assert.Equal("1 of 1", document.FindStatus);
   }
@@ -313,11 +313,11 @@ public class MainWindowViewModelTests
     viewModel.Search.Query = "harbor";
     await viewModel.Search.SearchCommand.ExecuteAsync(null);
 
-    await viewModel.OpenSimilarCommand.ExecuteAsync(new SearchResultItem("Document 10500", "Page 2", childId, bundleId));
+    await viewModel.OpenSimilarCommand.ExecuteAsync(new SearchResultItem("Document 10500", "Sheet 2", childId, bundleId));
 
     DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
     Assert.Same(document, viewModel.Documents.ActiveDocument);
-    Assert.Equal("Page 2 of 2", document.PageLabel);
+    Assert.Equal("Sheet 2 of 2", document.PageLabel);
     Assert.True(string.IsNullOrEmpty(document.FindText));
   }
 
@@ -327,7 +327,7 @@ public class MainWindowViewModelTests
     Mock<IScriniumApiClient> apiClient = new();
     MainWindowViewModel viewModel = CreateViewModel(apiClient, new Mock<ISignInFlow>());
 
-    await viewModel.OpenSimilarCommand.ExecuteAsync(new SearchResultItem("Document 10500", "Page 1", Guid.NewGuid(), Guid.NewGuid()));
+    await viewModel.OpenSimilarCommand.ExecuteAsync(new SearchResultItem("Document 10500", "Sheet 1", Guid.NewGuid(), Guid.NewGuid()));
     await viewModel.OpenSimilarCommand.ExecuteAsync(null);
 
     Assert.Empty(viewModel.Documents.Documents);
@@ -339,7 +339,7 @@ public class MainWindowViewModelTests
     Mock<IScriniumApiClient> apiClient = new();
     MainWindowViewModel viewModel = CreateViewModel(apiClient, new Mock<ISignInFlow>());
 
-    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", Guid.NewGuid(), Guid.NewGuid()));
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Sheet 1", Guid.NewGuid(), Guid.NewGuid()));
     await viewModel.OpenResultCommand.ExecuteAsync(null);
 
     Assert.Empty(viewModel.Documents.Documents);
@@ -358,14 +358,14 @@ public class MainWindowViewModelTests
     apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
     MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
     await viewModel.SignInCommand.ExecuteAsync(null);
-    await viewModel.Search.Preview.ShowAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
+    await viewModel.Search.Preview.ShowAsync(new SearchResultItem("Document 10423", "Sheet 1", bundleId, bundleId));
     await viewModel.Search.Preview.NextCommand.ExecuteAsync(null);
 
     await viewModel.OpenPreviewCommand.ExecuteAsync(null);
 
     DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
     Assert.Same(document, viewModel.Documents.ActiveDocument);
-    Assert.Equal("Page 2 of 2", document.PageLabel);
+    Assert.Equal("Sheet 2 of 2", document.PageLabel);
   }
 
   // UI-19: Open beside and New window ask the dock for their placement.
@@ -382,7 +382,7 @@ public class MainWindowViewModelTests
     List<DocumentPlacement> placements = [];
     viewModel.Documents.PlacementRequested += (_, e) => placements.Add(e.Placement);
 
-    await viewModel.OpenResultBesideCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
+    await viewModel.OpenResultBesideCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Sheet 1", bundleId, bundleId));
     await viewModel.OpenResultBesideCommand.ExecuteAsync(null);
 
     Assert.Equal([DocumentPlacement.Beside], placements);
@@ -395,7 +395,7 @@ public class MainWindowViewModelTests
     Mock<IScriniumApiClient> apiClient = new();
     MainWindowViewModel viewModel = CreateViewModel(apiClient, new Mock<ISignInFlow>());
 
-    await viewModel.OpenResultBesideCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", Guid.NewGuid(), Guid.NewGuid()));
+    await viewModel.OpenResultBesideCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Sheet 1", Guid.NewGuid(), Guid.NewGuid()));
 
     Assert.Empty(viewModel.Documents.Documents);
   }
@@ -411,7 +411,7 @@ public class MainWindowViewModelTests
     apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
     MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
     await viewModel.SignInCommand.ExecuteAsync(null);
-    await viewModel.Search.Preview.ShowAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
+    await viewModel.Search.Preview.ShowAsync(new SearchResultItem("Document 10423", "Sheet 1", bundleId, bundleId));
     await viewModel.Search.Preview.NextCommand.ExecuteAsync(null);
     List<DocumentPlacement> placements = [];
     viewModel.Documents.PlacementRequested += (_, e) => placements.Add(e.Placement);
@@ -421,7 +421,7 @@ public class MainWindowViewModelTests
 
     Assert.Equal([DocumentPlacement.Beside, DocumentPlacement.NewWindow], placements);
     DocumentViewModel document = Assert.Single(viewModel.Documents.Documents);
-    Assert.Equal("Page 2 of 2", document.PageLabel);
+    Assert.Equal("Sheet 2 of 2", document.PageLabel);
   }
 
   // UI-19: a narrow search shows the selected result in the beside pane.
@@ -441,7 +441,7 @@ public class MainWindowViewModelTests
     viewModel.IsSearchNarrow = narrow;
     viewModel.Documents.HasBesidePane = besidePane;
 
-    viewModel.Search.SelectedResult = new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId);
+    viewModel.Search.SelectedResult = new SearchResultItem("Document 10423", "Sheet 1", bundleId, bundleId);
 
     Assert.Equal(expectShownBeside, viewModel.Documents.Documents.Count == 1);
     Assert.True(viewModel.Documents.IsSearchActive);
@@ -472,7 +472,7 @@ public class MainWindowViewModelTests
     apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
     MainWindowViewModel viewModel = CreateViewModel(apiClient, SignedInFlow());
     await viewModel.SignInCommand.ExecuteAsync(null);
-    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Sheet 1", bundleId, bundleId));
     Assert.Single(viewModel.Documents.Documents);
 
     await viewModel.SignOutCommand.ExecuteAsync(null);
@@ -782,7 +782,7 @@ public class MainWindowViewModelTests
     apiClient.Setup(c => c.GetPagePdfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([1]);
     MainWindowViewModel viewModel = CreateViewModel(apiClient, auth);
     await viewModel.SignInCommand.ExecuteAsync(null);
-    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Sheet 1", bundleId, bundleId));
     time.Advance(TimeSpan.FromMinutes(10));
 
     // An API call needs the token; Keycloak refuses to renew it.

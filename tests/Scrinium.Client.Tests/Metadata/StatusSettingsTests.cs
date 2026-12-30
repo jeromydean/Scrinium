@@ -37,7 +37,7 @@ public sealed class StatusSettingsTests
 
     Assert.Equal(["Received", "Checking", "Approved"], page.Rows.Select(r => r.Name));
     Assert.Equal(["New", "In progress", "Done"], page.Rows.Select(r => r.CategoryText));
-    Assert.Equal(["1 document type", "0 documents", "12 documents and 2 document types"], page.Rows.Select(r => r.UsedByText));
+    Assert.Equal(["1 document type", "0 bundles", "12 bundles and 2 document types"], page.Rows.Select(r => r.UsedByText));
   }
 
   [Fact]

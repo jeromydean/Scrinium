@@ -167,7 +167,7 @@ public sealed class DocumentPropertiesWorkTests
     await properties.AssigneePicker.ChooseCommand.ExecuteAsync(properties.AssigneePicker.Choices.Single(c => c.Name == "Dana Smith"));
 
     VerifySaved(BundlePropertiesChange.ForAssignee(Dana.Id));
-    Assert.Equal("Dana Smith may not be able to open this document.", properties.AssigneeWarning);
+    Assert.Equal("Dana Smith may not be able to open this bundle.", properties.AssigneeWarning);
     Assert.True(properties.CanGiveAccess);
     Assert.False(properties.MustAskForAccess);
     bool shared = false;

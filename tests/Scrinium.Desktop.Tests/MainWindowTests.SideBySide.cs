@@ -389,7 +389,7 @@ public sealed partial class MainWindowTests
       Control panel = Find<Control>(window, "FiltersPanel");
       ListBox results = Find<ListBox>(window, "ResultsList");
       Control area = Find<Control>(window, "ContentArea");
-      Assert.True(panel.Bounds.Width > results.Bounds.Width, "The panel lies over the document beside the search too.");
+      Assert.True(panel.Bounds.Width > results.Bounds.Width, "The panel lies over the bundle beside the search too.");
       Assert.Equal(area.Bounds.Width, panel.Bounds.Width);
       Assert.Equal(LeftOf(window, area), LeftOf(window, panel));
       Assert.Equal(TopOf(window, area), TopOf(window, panel));

@@ -40,7 +40,7 @@
         <Button x:Name="RailHome" Classes="rail" Classes.active="{Binding IsHomeShown}"
                 Command="{Binding ShowHomeCommand}"
                 IsEnabled="{Binding CanUseDocuments}"
-                ToolTip.Tip="Home: what changed in the documents you can see (Ctrl+1)" ToolTip.ShowOnDisabled="True"
+                ToolTip.Tip="Home: what changed in the bundles you can see (Ctrl+1)" ToolTip.ShowOnDisabled="True"
                 AutomationProperties.Name="Home">
           <StackPanel><mi:MaterialIcon Kind="ViewDashboardOutline" /><TextBlock Text="Home" /></StackPanel>
         </Button>
@@ -53,8 +53,8 @@
         <Button x:Name="RailOpen" Classes="rail" Classes.active="{Binding IsRailOpenActive}"
                 Command="{Binding ShowOpenDocumentsCommand}"
                 IsEnabled="{Binding Documents.HasDocuments}"
-                ToolTip.Tip="Open documents (Ctrl+3)" ToolTip.ShowOnDisabled="True"
-                AutomationProperties.Name="Open documents">
+                ToolTip.Tip="Open bundles (Ctrl+3)" ToolTip.ShowOnDisabled="True"
+                AutomationProperties.Name="Open bundles">
           <Panel>
             <StackPanel><mi:MaterialIcon Kind="FileDocumentMultipleOutline" /><TextBlock Text="Open" /></StackPanel>
             <Border x:Name="RailOpenBadge" Classes="badge"

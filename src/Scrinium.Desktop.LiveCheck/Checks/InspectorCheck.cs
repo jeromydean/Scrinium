@@ -23,7 +23,7 @@ public sealed class InspectorCheck : ILiveCheck
 
   public string Name => "inspector";
 
-  public string Description => "the inspector shows an uploaded PDF's title, author, facts, page text (following the page) and access summary";
+  public string Description => "the inspector shows an uploaded PDF's title, author, facts, sheet text (following the sheet) and access summary";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -41,7 +41,7 @@ public sealed class InspectorCheck : ILiveCheck
 
     await session.OpenAsync(upload, ct);
     DocumentViewModel document = session.ActiveDocument;
-    await session.WaitForAsync(() => document.Inspector.Details is not null, "the document's facts", ct);
+    await session.WaitForAsync(() => document.Inspector.Details is not null, "the bundle's facts", ct);
     string expectedTab = upload.DocumentNumber.ToString(CultureInfo.InvariantCulture) + " · " + title;
     LiveSession.Expect(document.Title == expectedTab, $"The tab reads '{expectedTab}' (got '{document.Title}').");
 
@@ -73,11 +73,11 @@ public sealed class InspectorCheck : ILiveCheck
 
     // Docked from here on (UI-38): turning the page is a click elsewhere, which closes a flyout.
     session.Click(session.Find<Button>("DetailsPinButton"));
-    LiveSession.Expect(document.DetailsPanel.IsDocked, "The pin docks the inspector beside the page.");
+    LiveSession.Expect(document.DetailsPanel.IsDocked, "The pin docks the inspector beside the sheet.");
 
     session.Click(session.Find<Button>("InspectorTabText"));
-    await session.WaitForAsync(() => document.Inspector.PageText.Contains("First page of the inspector check.", StringComparison.Ordinal), "page 1's text in the Text tab", ct);
-    LiveSession.Expect(document.Inspector.PageTextSource == InspectorFormat.FromTextLayer, $"Page 1's text comes from the text layer (got '{document.Inspector.PageTextSource}').");
+    await session.WaitForAsync(() => document.Inspector.PageText.Contains("First page of the inspector check.", StringComparison.Ordinal), "sheet 1's text in the Text tab", ct);
+    LiveSession.Expect(document.Inspector.PageTextSource == InspectorFormat.FromTextLayer, $"Sheet 1's text comes from the text layer (got '{document.Inspector.PageTextSource}').");
 
     Button copy = session.Find<Button>("CopyPageTextButton");
     double copyWidth = copy.Bounds.Width;
@@ -90,7 +90,7 @@ public sealed class InspectorCheck : ILiveCheck
 
     // Focus is on the tab just clicked, where the arrows move between tabs; the toolbar turns the page.
     session.Click(session.Find<Button>("NextPageButton"));
-    await session.WaitForAsync(() => document.Inspector.PageText.Contains("Second page of the inspector check.", StringComparison.Ordinal), "page 2's text after the next page button", ct);
+    await session.WaitForAsync(() => document.Inspector.PageText.Contains("Second page of the inspector check.", StringComparison.Ordinal), "sheet 2's text after the next sheet button", ct);
     session.SaveScreenshot("inspector-text");
 
     session.Click(session.Find<Button>("InspectorTabAccess"));

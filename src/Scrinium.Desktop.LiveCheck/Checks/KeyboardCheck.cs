@@ -21,7 +21,7 @@ public sealed class KeyboardCheck : ILiveCheck
 
   public string Name => "keyboard";
 
-  public string Description => "tags a result, sets its type and undoes it with keys only (T, Y, Ctrl+Z, Shift+T), then T and Y in the document; keyboard-* screenshots";
+  public string Description => "tags a result, sets its type and undoes it with keys only (T, Y, Ctrl+Z, Shift+T), then T and Y in the bundle; keyboard-* screenshots";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -94,7 +94,7 @@ public sealed class KeyboardCheck : ILiveCheck
     admin.TypeText(upload.RunId);
     admin.PressKey(Key.Enter, PhysicalKey.Enter);
     SearchViewModel search = admin.ViewModel.Search;
-    await admin.WaitForAsync(() => !search.IsSearching && search.Results.Count == 1 && search.Results[0].BundleId == upload.BundleId, "the document in the results", ct);
+    await admin.WaitForAsync(() => !search.IsSearching && search.Results.Count == 1 && search.Results[0].BundleId == upload.BundleId, "the bundle in the results", ct);
     admin.PressKey(Key.Down, PhysicalKey.ArrowDown);
     LiveSession.Expect(admin.Find<ListBox>("ResultsList").IsKeyboardFocusWithin, "Down goes from the search box to the results.");
   }
@@ -162,7 +162,7 @@ public sealed class KeyboardCheck : ILiveCheck
   private static async Task DocumentKeysAsync(LiveSession admin, LiveUpload upload, CancellationToken ct)
   {
     admin.PressKey(Key.Enter, PhysicalKey.Enter);
-    await admin.WaitForAsync(() => admin.ViewModel.Documents.ActiveDocument is { IsLoading: false } document && document.BundleId == upload.BundleId, "Enter to open the document", ct);
+    await admin.WaitForAsync(() => admin.ViewModel.Documents.ActiveDocument is { IsLoading: false } document && document.BundleId == upload.BundleId, "Enter to open the bundle", ct);
     DocumentPropertiesViewModel properties = admin.ActiveDocument.Inspector.Properties;
     admin.PressKey(Key.T, PhysicalKey.T);
     await admin.WaitForAsync(() => IsFocused(admin, "AddTagPopup", "TagPickerFilterBox"), "T to open the inspector's tag picker", ct);

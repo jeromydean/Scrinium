@@ -35,8 +35,8 @@ public sealed class MetadataListPageViewModelTests
 
     Assert.Equal(["Archive me", "Finance"], page.Rows.Select(r => r.Name));
     MetadataListRow finance = page.Rows[1];
-    Assert.Equal(("12 documents", "admin · 23 Dec 2026", "teal"), (finance.DocumentsText, finance.CreatedText, finance.Swatch?.Name));
-    Assert.Equal("0 documents", page.Rows[0].DocumentsText);
+    Assert.Equal(("12 bundles", "admin · 23 Dec 2026", "teal"), (finance.DocumentsText, finance.CreatedText, finance.Swatch?.Name));
+    Assert.Equal("0 bundles", page.Rows[0].DocumentsText);
     Assert.Equal("23 Dec 2026", page.Rows[0].CreatedText);
   }
 
@@ -58,7 +58,7 @@ public sealed class MetadataListPageViewModelTests
 
     MetadataListRow old = Assert.Single(page.Rows, r => r.Name == "Old");
     Assert.True(old.IsArchived);
-    Assert.Equal("Edit Old, 3 documents, archived", old.AccessibleName);
+    Assert.Equal("Edit Old, 3 bundles, archived", old.AccessibleName);
   }
 
   [Fact]
@@ -201,7 +201,7 @@ public sealed class MetadataListPageViewModelTests
     await page.DeleteCommand.ExecuteAsync(null);
 
     Assert.False(page.CanDelete);
-    Assert.Equal("Used by 12 documents; archive it instead", page.DeleteToolTip);
+    Assert.Equal("Used by 12 bundles; archive it instead", page.DeleteToolTip);
     _api.Verify(a => a.DeleteAdminListEntryAsync(It.IsAny<MetadataListKind>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
@@ -222,13 +222,13 @@ public sealed class MetadataListPageViewModelTests
   public async Task Delete_RefusedByTheServer_ShowsItsReason()
   {
     _api.Setup(a => a.DeleteAdminListEntryAsync(MetadataListKind.Tags, Unused.Id, It.IsAny<CancellationToken>()))
-      .ThrowsAsync(new ScriniumApiException("Used by 1 document; archive it instead.", HttpStatusCode.Conflict));
+      .ThrowsAsync(new ScriniumApiException("Used by 1 bundle; archive it instead.", HttpStatusCode.Conflict));
     TagListViewModel page = await LoadedTagsAsync();
     page.EditCommand.Execute(page.Rows.Single(r => r.Name == "Archive me"));
 
     await page.DeleteCommand.ExecuteAsync(null);
 
-    Assert.Equal("Used by 1 document; archive it instead.", page.EditorError);
+    Assert.Equal("Used by 1 bundle; archive it instead.", page.EditorError);
     Assert.True(page.IsEditorOpen);
   }
 

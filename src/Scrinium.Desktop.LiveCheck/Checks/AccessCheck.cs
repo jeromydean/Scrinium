@@ -25,7 +25,7 @@ public sealed class AccessCheck : ILiveCheck
 
   public string Name => "access";
 
-  public string Description => "removing the upload group hides the document from a second user; adding them with Read shows it again";
+  public string Description => "removing the upload group hides the bundle from a second user; adding them with Read shows it again";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -38,12 +38,12 @@ public sealed class AccessCheck : ILiveCheck
     Guid firstSheet = sheets.Sheets[0].SheetId;
     session.Note($"Witness: {witness.UserName}; document {upload.DocumentNumber}.");
 
-    await PollAsync(() => WitnessFindsAsync(witness, upload, ct), true, "the witness to find the document through the upload group", ct);
+    await PollAsync(() => WitnessFindsAsync(witness, upload, ct), true, "the witness to find the bundle through the upload group", ct);
 
     await session.OpenAsync(upload, ct);
     DocumentViewModel document = session.ActiveDocument;
-    await session.WaitForAsync(() => document.Inspector.Details is not null, "the document's facts", ct);
-    LiveSession.Expect(document.Inspector.CanManageAccess, "The uploader may manage the document's access.");
+    await session.WaitForAsync(() => document.Inspector.Details is not null, "the bundle's facts", ct);
+    LiveSession.Expect(document.Inspector.CanManageAccess, "The uploader may manage the bundle's access.");
     session.Click(session.Find<ToggleButton>("DetailsPanelButton"));
     await session.WaitForAsync(() => session.Find<Control>("Inspector").IsEffectivelyVisible, "the inspector to open", ct);
     session.Click(session.Find<Button>("InspectorTabAccess"));
@@ -63,9 +63,9 @@ public sealed class AccessCheck : ILiveCheck
     BundleAccess stored = await session.ApiClient.GetBundleAccessAsync(upload.BundleId, ct);
     LiveSession.Expect(stored.Entries.All(e => e.Kind != BundleAccessEntry.GroupKind), "The server's list has no group left.");
 
-    await PollAsync(() => WitnessFindsAsync(witness, upload, ct), false, "the document to leave the witness's search", ct);
-    LiveSession.Expect(await StatusOfAsync(() => witness.ApiClient.GetBundleDetailsAsync(upload.BundleId, ct)) == HttpStatusCode.NotFound, "The document's details answer the witness 404.");
-    LiveSession.Expect(await StatusOfAsync(() => witness.ApiClient.GetPagePdfAsync(firstSheet, ct)) == HttpStatusCode.NotFound, "The document's first page answers the witness 404.");
+    await PollAsync(() => WitnessFindsAsync(witness, upload, ct), false, "the bundle to leave the witness's search", ct);
+    LiveSession.Expect(await StatusOfAsync(() => witness.ApiClient.GetBundleDetailsAsync(upload.BundleId, ct)) == HttpStatusCode.NotFound, "The bundle's details answer the witness 404.");
+    LiveSession.Expect(await StatusOfAsync(() => witness.ApiClient.GetPagePdfAsync(firstSheet, ct)) == HttpStatusCode.NotFound, "The bundle's first sheet answers the witness 404.");
 
     session.Click(session.Find<TextBox>("AccessSearchBox"));
     session.TypeText(witness.UserName);
@@ -82,9 +82,9 @@ public sealed class AccessCheck : ILiveCheck
     LiveSession.Expect(sentence == "Shared with 2 people", $"The summary follows the change: 'Shared with 2 people' (got '{sentence}').");
     session.SaveScreenshot("access-after");
 
-    await PollAsync(() => WitnessFindsAsync(witness, upload, ct), true, "the witness to find the document again", ct);
+    await PollAsync(() => WitnessFindsAsync(witness, upload, ct), true, "the witness to find the bundle again", ct);
     BundleDetails details = await witness.ApiClient.GetBundleDetailsAsync(upload.BundleId, ct);
-    LiveSession.Expect(details.DocumentNumber == upload.DocumentNumber, "The document's details answer the witness again.");
+    LiveSession.Expect(details.DocumentNumber == upload.DocumentNumber, "The bundle's details answer the witness again.");
   }
 
   private static int IndexOf(AccessListViewModel list, Func<AccessEntryItem, bool> match)

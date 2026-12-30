@@ -35,7 +35,7 @@ public sealed class QuickFiltersCheck : ILiveCheck
     string runId = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
     string author = "Synthetic Author " + runId[..8];
     byte[] pdf = SyntheticPdf.CreateTextDocument(
-      [[string.Format(CultureInfo.InvariantCulture, "Scrinium UI live check {0}", runId), "The page of the quick filters check."]],
+      [[string.Format(CultureInfo.InvariantCulture, "Scrinium UI live check {0}", runId), "The sheet of the quick filters check."]],
       new SyntheticDocumentInfo(Title: "Synthetic quick filters check " + runId[..8], Author: author, Producer: "Scrinium synthetic PDF"));
     LiveUpload upload = await LiveUpload.CreateAsync(session.ApiClient, runId, LiveUpload.FileNameFor(runId), pdf, ContentTypes.Pdf, TimeProvider.System, ct);
     session.Reset();
@@ -78,7 +78,7 @@ public sealed class QuickFiltersCheck : ILiveCheck
     session.Note("Step: the author on the row.");
     search.SelectedResult = null;
     Control row = session.Find<ListBox>("ResultsList").ContainerFromIndex(0) ?? throw new LiveCheckFailedException("The result row is not shown.");
-    session.Click(Link(row, "Show documents by " + author));
+    session.Click(Link(row, "Show bundles by " + author));
     await AppliedAsync(session, ct);
     LiveSession.Expect(search.SelectedResult is null, "A click on the author doesn't select the row.");
     LiveSession.Expect(search.FilterChips.Select(c => c.Text).SequenceEqual(["Author: " + author]), $"The author shows as a chip ({string.Join(", ", search.FilterChips.Select(c => c.Text))}).");
@@ -89,7 +89,7 @@ public sealed class QuickFiltersCheck : ILiveCheck
     await session.WaitForAsync(() => search.Query.Length == 0 && !search.IsSearching && search.PendingFacets.IsCompleted, "the search by the author alone", ct);
     LiveSession.Expect(search.Results.Count == 1 && search.Results[0].BundleId == upload.BundleId, $"The author alone finds exactly the run's document ({search.Results.Count} results).");
     AuthorFilterOption? option = search.Filters.AuthorOptions.FirstOrDefault(o => o.Label == author);
-    LiveSession.Expect(option is { IsSelected: true, Count: 1 }, $"The Author list has the author ticked with 1 document (got {option?.Count}).");
+    LiveSession.Expect(option is { IsSelected: true, Count: 1 }, $"The Author list has the author ticked with 1 bundle (got {option?.Count}).");
     session.SaveScreenshot("quick-filters-author");
 
     session.Note("Step: the uploader in Details.");
@@ -99,7 +99,7 @@ public sealed class QuickFiltersCheck : ILiveCheck
     await session.OpenAsync(upload, ct);
     DocumentViewModel document = session.ActiveDocument;
     session.Click(session.Find<ToggleButton>("DetailsPanelButton"));
-    await session.WaitForAsync(() => document.Inspector.Details is not null && session.Find<Control>("Inspector").IsEffectivelyVisible, "the document's facts", ct);
+    await session.WaitForAsync(() => document.Inspector.Details is not null && session.Find<Control>("Inspector").IsEffectivelyVisible, "the bundle's facts", ct);
     session.SaveScreenshot("quick-filters-details");
     session.Click(session.Find<InspectorDetailsView>("InspectorDetails").GetVisualDescendants().OfType<DetailPartsPanel>()
       .SelectMany(p => p.Links).FirstOrDefault(b => b.CommandParameter is FilterLink { Kind: SearchFilterKind.UploadedBy })
@@ -107,7 +107,7 @@ public sealed class QuickFiltersCheck : ILiveCheck
     await session.ViewModel.PendingFilterSearch;
     await AppliedAsync(session, ct);
     LiveSession.Expect(session.ViewModel.Documents.IsSearchActive && search.QuickFilters.UploadedBy.Text == "Uploaded by: Me", $"The search is shown with the uploader's filter (got '{search.QuickFilters.UploadedBy.Text}').");
-    LiveSession.Expect(session.ViewModel.Documents.Documents.Contains(document), "The document stays open.");
+    LiveSession.Expect(session.ViewModel.Documents.Documents.Contains(document), "The bundle stays open.");
     session.Reset();
   }
 

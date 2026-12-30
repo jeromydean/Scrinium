@@ -153,7 +153,7 @@ public sealed class LiveSession
   {
     string box = (Find<TextBox>("PageBox").Text ?? string.Empty).Trim();
     string count = (Find<TextBlock>("PageCountText").Text ?? string.Empty).TrimStart('/', ' ');
-    return string.Format(CultureInfo.InvariantCulture, "Page {0} of {1}", box, count);
+    return string.Format(CultureInfo.InvariantCulture, "Sheet {0} of {1}", box, count);
   }
 
   /// <summary>A real key press (down and up) with <paramref name="modifiers"/> held, e.g. Ctrl+K.</summary>

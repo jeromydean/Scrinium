@@ -20,7 +20,7 @@ public sealed class PermissionTextTests
   [Theory]
   [InlineData("documents.upload", "Upload documents")]
   [InlineData("metadata.manage", "Manage tags and document types")]
-  [InlineData("access.manage-any", "Change who can open any document")]
+  [InlineData("access.manage-any", "Change who can open any bundle")]
   [InlineData("reports.export", "reports.export")]
   public void For_KnownOrUnknown_ReturnsTheSentenceOrTheKey(string permission, string expected)
   {

@@ -101,7 +101,7 @@ public sealed class DocumentWorkEndpointTests : IClassFixture<ScriniumApiFactory
     (HttpStatusCode deleted, _) = await SendAsync(HttpMethod.Delete, AdminPath + "/" + unused, null, AdminToken());
 
     Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.NoContent), (refused, deleted));
-    Assert.Equal("Used by 1 document and 1 document type; archive it instead.", problem.GetProperty("detail").GetString());
+    Assert.Equal("Used by 1 bundle and 1 document type; archive it instead.", problem.GetProperty("detail").GetString());
   }
 
   [Fact]

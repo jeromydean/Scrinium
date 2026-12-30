@@ -63,7 +63,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable
     ChartPart = new HomePart(() => LoadChartAsync(_load.Token));
     UploadsPart = new HomePart(RetryUploadsAsync);
 
-    Visible = new HomeFigure("Documents you can see", "Filtered by your access", () => Search(new HomeSearch()), () => LoadRecentAsync(_load.Token));
+    Visible = new HomeFigure("Bundles you can see", "Filtered by your access", () => Search(new HomeSearch()), () => LoadRecentAsync(_load.Token));
     AddedThisWeek = new HomeFigure("Added this week", string.Empty, OpenThisWeek, () => LoadChartAsync(_load.Token));
     ProcessingNow = new HomeFigure("Processing now", "Uploads in progress", () => ShowUploads(UploadListFilter.InProgress), RetryUploadsAsync);
     RoutedToMe = new HomeFigure("Routed to me", "Waiting for your groups", () => Search(new HomeSearch(RoutedToMe: true)), () => LoadRoutedAsync(_load.Token)) { IsVisible = false };
@@ -153,7 +153,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable
   public bool IsUploadOffered => IsChartEmpty && Visible.Value is null or 0;
 
   /// <summary>The chart's heading.</summary>
-  public string ChartTitle => Chart is { IsDaily: true } ? "Documents added per day" : "Documents added per week, by type";
+  public string ChartTitle => Chart is { IsDaily: true } ? "Bundles added per day" : "Bundles added per week, by type";
 
   /// <summary>The line beside the heading.</summary>
   public string ChartHint => Chart is { IsDaily: true } ? "Last 28 days \u00b7 click a day to search it" : "Last 26 weeks \u00b7 click a segment to search it";

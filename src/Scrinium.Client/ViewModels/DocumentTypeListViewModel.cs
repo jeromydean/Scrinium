@@ -19,7 +19,7 @@ public sealed partial class DocumentTypeListViewModel : MetadataListPageViewMode
   public const string NoStatusesText = "No statuses yet; add them in Settings → Statuses.";
 
   /// <summary>The side panel's text while the type has no statuses.</summary>
-  public const string NoneChosenText = "Documents of this type have no status.";
+  public const string NoneChosenText = "Bundles of this type have no status.";
 
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
   public DocumentTypeListViewModel(IScriniumApiClient apiClient, MetadataLists lists, TimeProvider timeProvider)

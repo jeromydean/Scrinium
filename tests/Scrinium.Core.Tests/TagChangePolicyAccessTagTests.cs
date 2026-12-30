@@ -68,7 +68,7 @@ public sealed class TagChangePolicyAccessTagTests
   {
     TagChangeDecision decision = TagChangePolicy.Allows(CodingTag, AuditRule(), change, AccessLevel.Write, [Coding]);
 
-    Assert.Equal((false, "Only people with Manage on this document may " + verb + " this tag."), (decision.Allowed, decision.Reason));
+    Assert.Equal((false, "Only people with Manage on this bundle may " + verb + " this tag."), (decision.Allowed, decision.Reason));
   }
 
   [Fact]

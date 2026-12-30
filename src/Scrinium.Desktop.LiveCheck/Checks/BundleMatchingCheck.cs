@@ -15,7 +15,7 @@ public sealed class BundleMatchingCheck : ILiveCheck
 {
   public string Name => "bundle-matching";
 
-  public string Description => "two words on different pages find the document and open it on one of them; a phrase or a left-out word does not";
+  public string Description => "two words on different sheets find the bundle and open it on one of them; a phrase or a left-out word does not";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -46,7 +46,7 @@ public sealed class BundleMatchingCheck : ILiveCheck
     LiveSession.Expect(item.BundleId == upload.BundleId, "The result is the upload's bundle.");
     LiveSession.Expect(
       item.MatchingPages.Select(p => p.PageNumber).SequenceEqual(LiveUpload.SplitWordPages),
-      $"The row's matching pages are 2 and 3 (got {string.Join(", ", item.MatchingPages.Select(p => p.PageNumber))}).");
+      $"The row's matching sheets are 2 and 3 (got {string.Join(", ", item.MatchingPages.Select(p => p.PageNumber))}).");
     session.Note("Snippet: " + string.Concat(item.Snippet.Select(p => p.Match ? "[" + p.Text + "]" : p.Text)));
     LiveSession.Expect(
       item.Snippet.Any(p => p.Match && (p.Text.Contains(first, StringComparison.OrdinalIgnoreCase) || p.Text.Contains(second, StringComparison.OrdinalIgnoreCase))),
@@ -62,7 +62,7 @@ public sealed class BundleMatchingCheck : ILiveCheck
       "the upload's tab to open",
       ct);
     int openedPage = session.ActiveDocument.CurrentIndex + 1;
-    LiveSession.Expect(LiveUpload.SplitWordPages.Contains(openedPage), $"The document opens on a page with one of the words, 2 or 3 (got page {openedPage}).");
+    LiveSession.Expect(LiveUpload.SplitWordPages.Contains(openedPage), $"The bundle opens on a sheet with one of the words, 2 or 3 (got sheet {openedPage}).");
     session.SaveScreenshot("bundle-matching-viewer");
   }
 

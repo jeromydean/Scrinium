@@ -18,7 +18,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   public const int SimilarCount = 10;
 
   /// <summary>The Similar tab's note when no document is like the previewed one.</summary>
-  public const string NoSimilarNote = "No similar documents. Documents are compared by their page text.";
+  public const string NoSimilarNote = "No similar bundles. Bundles are compared by their sheet text.";
 
   private readonly IScriniumApiClient _apiClient;
   private readonly TimeProvider _timeProvider;
@@ -79,7 +79,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   /// <summary>The previewed result's title; empty while closed.</summary>
   public string Title => Item?.Title ?? string.Empty;
 
-  /// <summary>"No. 10423 · PDF · Contract · Alex Morgan · Page 3 of 12"; parts not known yet are left out.</summary>
+  /// <summary>"No. 10423 · PDF · Contract · Alex Morgan · Sheet 3 of 12"; parts not known yet are left out.</summary>
   public string Facts => DetailPart.TextOf(FactParts);
 
   /// <summary><see cref="Facts"/> in pieces: the document type and the author filter the search when clicked (UI-46).</summary>
@@ -87,7 +87,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   [NotifyPropertyChangedFor(nameof(Facts))]
   public partial IReadOnlyList<DetailPart> FactParts { get; private set; } = [];
 
-  /// <summary>"Page 3 of 12", or empty while the page list loads.</summary>
+  /// <summary>"Sheet 3 of 12", or empty while the page list loads.</summary>
   [ObservableProperty]
   public partial string PageLabel { get; private set; } = string.Empty;
 
@@ -158,13 +158,13 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   [ObservableProperty]
   public partial InspectorViewModel? Details { get; private set; }
 
-  /// <summary>The previewed bundle's matching pages that came with the search (thumbnail and "Page 7").</summary>
+  /// <summary>The previewed bundle's matching pages that came with the search (thumbnail and "Sheet 7").</summary>
   public ObservableCollection<ThumbnailItem> Hits { get; } = [];
 
   /// <summary><c>true</c> when the Hits tab lists pages.</summary>
   public bool HasHits => Hits.Count > 0;
 
-  /// <summary>"and 4 more pages match" under the list when more pages match than came with the search; empty otherwise.</summary>
+  /// <summary>"and 4 more sheets match" under the list when more pages match than came with the search; empty otherwise.</summary>
   [ObservableProperty]
   public partial string HitsNote { get; private set; } = string.Empty;
 
@@ -204,7 +204,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     }
 
     long more = item.MatchingPageCount - Hits.Count;
-    HitsNote = more > 0 ? string.Format(CultureInfo.InvariantCulture, "and {0:N0} more pages match", more) : string.Empty;
+    HitsNote = more > 0 ? string.Format(CultureInfo.InvariantCulture, "and {0:N0} more sheets match", more) : string.Empty;
     OnPropertyChanged(nameof(HasHits));
 
     Task page = LoadPageAsync(item.SheetId, ct);
@@ -230,7 +230,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
   }
 
   /// <summary>
-  /// Returns "No. 10423 · PDF · Contract · Alex Morgan · Page 3 of 12" in pieces; a missing number, file type, document type (POC-5), author or page is left out.
+  /// Returns "No. 10423 · PDF · Contract · Alex Morgan · Sheet 3 of 12" in pieces; a missing number, file type, document type (POC-5), author or page is left out.
   /// </summary>
   /// <param name="item">The result.</param>
   /// <param name="index">The 0-based page shown, or -1 while unknown.</param>

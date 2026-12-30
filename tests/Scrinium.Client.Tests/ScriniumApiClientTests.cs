@@ -783,7 +783,7 @@ public class ScriniumApiClientTests
   [InlineData(HttpStatusCode.BadRequest, """{"title":"Bad Request","status":400,"detail":"Invalid BundleId format."}""", "Invalid BundleId format.")]
   [InlineData(HttpStatusCode.BadRequest, "", "The API answered with an error (400).")]
   [InlineData(HttpStatusCode.Unauthorized, "", "Sign in again: the API didn't accept your sign-in.")]
-  [InlineData(HttpStatusCode.Forbidden, """{"detail":"An authenticated user with at least one access token is required."}""", "Your account has no access to Scrinium documents.")]
+  [InlineData(HttpStatusCode.Forbidden, """{"detail":"An authenticated user with at least one access token is required."}""", "Your account has no access to Scrinium bundles.")]
   [InlineData(HttpStatusCode.NotFound, "Bundle x does not exist.", "Not found.")]
   [InlineData(HttpStatusCode.InternalServerError, "boom", "The API answered with an error (500).")]
   [InlineData(HttpStatusCode.ServiceUnavailable, "", "The API answered with an error (503).")]
@@ -802,7 +802,7 @@ public class ScriniumApiClientTests
   [Theory]
   [InlineData(HttpStatusCode.BadRequest, "\"offset must be a whole number from 0 to 10000.\"", "offset must be a whole number from 0 to 10000.")]
   [InlineData(HttpStatusCode.Unauthorized, "", "Sign in again: the API didn't accept your sign-in.")]
-  [InlineData(HttpStatusCode.Forbidden, "", "Your account has no access to Scrinium documents.")]
+  [InlineData(HttpStatusCode.Forbidden, "", "Your account has no access to Scrinium bundles.")]
   [InlineData(HttpStatusCode.NotFound, "", "Not found.")]
   [InlineData(HttpStatusCode.InternalServerError, "", "The API answered with an error (500).")]
   public async Task SearchAsync_ErrorStatus_ThrowsWithTheSentenceAndStatusCode(HttpStatusCode statusCode, string body, string expected)
@@ -936,7 +936,7 @@ public class ScriniumApiClientTests
 
   [Theory]
   [InlineData(HttpStatusCode.Unauthorized, "Sign in again: the API didn't accept your sign-in.")]
-  [InlineData(HttpStatusCode.Forbidden, "Your account has no access to Scrinium documents.")]
+  [InlineData(HttpStatusCode.Forbidden, "Your account has no access to Scrinium bundles.")]
   [InlineData(HttpStatusCode.NotFound, "Not found.")]
   [InlineData(HttpStatusCode.InternalServerError, "The API answered with an error (500).")]
   public async Task GetBundleSheetsAsync_ErrorStatus_ThrowsWithTheSentenceAndStatusCode(HttpStatusCode statusCode, string expected)
@@ -987,7 +987,7 @@ public class ScriniumApiClientTests
 
     ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => client.GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken));
 
-    Assert.Equal("This page isn't available.", ex.Message);
+    Assert.Equal("This sheet isn't available.", ex.Message);
     Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
   }
 
@@ -1015,7 +1015,7 @@ public class ScriniumApiClientTests
 
     ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(handler).GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken));
 
-    Assert.Equal("This page is too large to show (over 50 MB).", ex.Message);
+    Assert.Equal("This sheet is too large to show (over 50 MB).", ex.Message);
   }
 
   [Fact]
@@ -1025,7 +1025,7 @@ public class ScriniumApiClientTests
 
     ScriniumApiException ex = await Assert.ThrowsAsync<ScriniumApiException>(() => CreateClient(handler).GetPagePdfAsync(BundleGuid, TestContext.Current.CancellationToken));
 
-    Assert.Equal("This page is too large to show (over 50 MB).", ex.Message);
+    Assert.Equal("This sheet is too large to show (over 50 MB).", ex.Message);
   }
 
   [Fact]
@@ -1085,7 +1085,7 @@ public class ScriniumApiClientTests
 
   [Theory]
   [InlineData(HttpStatusCode.Unauthorized, "Sign in again: the API didn't accept your sign-in.")]
-  [InlineData(HttpStatusCode.Forbidden, "Your account has no access to Scrinium documents.")]
+  [InlineData(HttpStatusCode.Forbidden, "Your account has no access to Scrinium bundles.")]
   [InlineData(HttpStatusCode.InternalServerError, "The API answered with an error (500).")]
   public async Task GetThumbnailAsync_ErrorStatus_ThrowsWithTheSentence(HttpStatusCode statusCode, string expected)
   {

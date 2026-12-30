@@ -169,7 +169,7 @@ public sealed class AccessTagsCheck : ILiveCheck
     await admin.OpenAsync(upload, ct);
     DocumentPropertiesViewModel properties = admin.ActiveDocument.Inspector.Properties;
     OpenInspector(admin);
-    await admin.WaitForAsync(() => admin.Find<Control>("Inspector").IsEffectivelyVisible && properties.IsLoaded, "the inspector with the document's properties", ct);
+    await admin.WaitForAsync(() => admin.Find<Control>("Inspector").IsEffectivelyVisible && properties.IsLoaded, "the inspector with the bundle's properties", ct);
 
     admin.Click(admin.Find<Button>("AddTagButton"));
     await admin.WaitForAsync(() => AccessMatch(admin, tagName) is not null, "the Access tag under the picker's separator", ct);
@@ -200,7 +200,7 @@ public sealed class AccessTagsCheck : ILiveCheck
   {
     admin.Reset();
     SearchViewModel search = admin.ViewModel.Search;
-    await admin.SearchUntilAsync(upload.RunId, () => search.Results.Count == 1 && search.Results[0].Tags.Any(t => t.Name == tagName && t.IsAccess), "the result row's shield chip (the Worker re-indexes the document)", ct);
+    await admin.SearchUntilAsync(upload.RunId, () => search.Results.Count == 1 && search.Results[0].Tags.Any(t => t.Name == tagName && t.IsAccess), "the result row's shield chip (the Worker re-indexes the bundle)", ct);
     Control rowControl = admin.Find<ListBox>("ResultsList").ContainerFromIndex(0) ?? throw new LiveCheckFailedException("The result row is not shown.");
     LiveSession.Expect(rowControl.GetVisualDescendants().Any(c => c is Control { Name: "ResultTagShield", IsEffectivelyVisible: true }), "The result row's chip shows the shield.");
     admin.SaveScreenshot("access-tags-result-row");
@@ -218,7 +218,7 @@ public sealed class AccessTagsCheck : ILiveCheck
     LiveSession.ClickInPopup(admin.InPopup<Button>("BulkAccessTagNoticePopup").First(b => b.Name == "AccessTagNoticeCancel"));
     await admin.WaitForAsync(() => !search.Bulk.Notice.IsOpen && !search.Bulk.IsBusy, "Cancel to close the bulk notice", ct);
     BundleDetails details = await admin.ApiClient.GetBundleDetailsAsync(upload.BundleId, ct);
-    LiveSession.Expect((details.Tags ?? []).Any(t => t.Name == tagName), "Cancel left the Access tag on the document.");
+    LiveSession.Expect((details.Tags ?? []).Any(t => t.Name == tagName), "Cancel left the Access tag on the bundle.");
     admin.Click(admin.Find<Button>("ClearSelectionButton"));
   }
 
@@ -237,7 +237,7 @@ public sealed class AccessTagsCheck : ILiveCheck
     session.Click(routed);
     await session.WaitForAsync(
       () => filters.RoutedToMe && !session.ViewModel.Search.IsSearching && session.ViewModel.Search.Results.Any(r => r.BundleId == upload.BundleId),
-      "Routed to me to find the document",
+      "Routed to me to find the bundle",
       ct);
     session.SaveScreenshot("access-tags-routed-to-me");
     session.CloseFilters();
@@ -274,7 +274,7 @@ public sealed class AccessTagsCheck : ILiveCheck
     await session.WaitForAsync(() => properties.Notice.IsOpen, "the what-changes notice", ct);
     string[] lines = [.. properties.Notice.Lines.Select(l => l.Text)];
     session.Note("Notice: " + string.Join("; ", lines));
-    LiveSession.Expect(properties.Notice.Lines.Count > 0 && properties.Notice.Lines[0] is { IsAboutCaller: true, Text: "You will lose Write on this document" }, "The notice's first line says the user will lose Write.");
+    LiveSession.Expect(properties.Notice.Lines.Count > 0 && properties.Notice.Lines[0] is { IsAboutCaller: true, Text: "You will lose Write on this bundle" }, "The notice's first line says the user will lose Write.");
     LiveSession.Expect(lines.Any(l => l.Contains(GrantedGroup, StringComparison.OrdinalIgnoreCase) && l.EndsWith("keeps Read", StringComparison.Ordinal)), "The notice says the granted group keeps Read.");
     session.SaveScreenshot("access-tags-notice-remove");
     LiveSession.ClickInPopup(session.InPopup<Button>("AccessTagNoticePopup").First(b => b.Name == "AccessTagNoticeConfirm"));
@@ -339,7 +339,7 @@ public sealed class AccessTagsCheck : ILiveCheck
     ClickShown(admin, admin.Find<Button>("AccessTagSaveButton"));
     await admin.WaitForAsync(() => page.IsConfirmingImpact, "the impact confirmation: " + page.EditorError, ct);
     string impact = admin.Find<TextBlock>("AccessTagImpactText").Text ?? string.Empty;
-    LiveSession.Expect(impact.Contains("affects 1 document", StringComparison.Ordinal), $"The confirmation says it affects 1 document ({impact}).");
+    LiveSession.Expect(impact.Contains("affects 1 bundle", StringComparison.Ordinal), $"The confirmation says it affects 1 bundle ({impact}).");
     admin.SaveScreenshot("access-tags-impact");
     ClickShown(admin, admin.Find<Button>("AccessTagImpactConfirmButton"));
     await admin.WaitForAsync(() => !page.IsEditorOpen, "the grant change to save: " + page.EditorError, ct);

@@ -7,7 +7,7 @@ namespace Scrinium.Client.Tests;
 public sealed class AccessTagNoticeViewModelTests
 {
   private static readonly AccessTagEffectLine Gets = new("gets", "Engineering gets Write while this tag is on", false, "Engineering", "write", 1);
-  private static readonly AccessTagEffectLine YouLose = new("caller_loses", "You will lose Write on this document", true, null, "write", 1);
+  private static readonly AccessTagEffectLine YouLose = new("caller_loses", "You will lose Write on this bundle", true, null, "write", 1);
 
   [Fact]
   public async Task AskAsync_Confirmed_AnswersTrueAndCloses()
@@ -57,7 +57,7 @@ public sealed class AccessTagNoticeViewModelTests
 
     Assert.Equal([true, false], notice.Lines.Select(l => l.IsAboutCaller));
     Assert.Equal(
-      "Removing \u201CCoding\u201D changes access. You will lose Write on this document. Engineering gets Write while this tag is on",
+      "Removing \u201CCoding\u201D changes access. You will lose Write on this bundle. Engineering gets Write while this tag is on",
       notice.Announcement);
     Assert.Equal("Remove tag", notice.ConfirmText);
   }

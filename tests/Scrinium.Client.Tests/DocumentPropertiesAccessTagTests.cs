@@ -14,7 +14,7 @@ public sealed class DocumentPropertiesAccessTagTests
   private static readonly TagSummary Coding = new(Guid.Parse("0198a3b4-0000-7000-8000-0000000000d1"), "Coding", "teal", null, false, TagKinds.Access);
   private static readonly TagSummary Finance = new(Guid.Parse("0198a3b4-0000-7000-8000-0000000000a1"), "Finance", "purple", null, false);
   private static readonly AccessTagEffectLine Gets = new("gets", "Engineering gets Write while this tag is on", false, "Engineering", "write", 1);
-  private static readonly AccessTagEffectLine YouLose = new("caller_loses", "You will lose Write on this document", true, null, "write", 1);
+  private static readonly AccessTagEffectLine YouLose = new("caller_loses", "You will lose Write on this bundle", true, null, "write", 1);
   private static readonly AccessTagEffectLine Keeps = new("keeps", "Engineering keeps Read", false, "Engineering", "read", 1);
 
   private readonly Mock<IScriniumApiClient> _api = new();
@@ -83,7 +83,7 @@ public sealed class DocumentPropertiesAccessTagTests
     Assert.Equal("Remove tag", properties.Notice.ConfirmText);
     Assert.Collection(
       properties.Notice.Lines,
-      l => Assert.Equal(new AccessTagNoticeLine("You will lose Write on this document", true), l),
+      l => Assert.Equal(new AccessTagNoticeLine("You will lose Write on this bundle", true), l),
       l => Assert.Equal(new AccessTagNoticeLine("Engineering keeps Read", false), l));
     properties.Notice.CancelCommand.Execute(null);
     await removing;

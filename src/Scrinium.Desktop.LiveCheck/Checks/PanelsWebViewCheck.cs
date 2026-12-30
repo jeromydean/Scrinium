@@ -34,7 +34,7 @@ public sealed class PanelsWebViewCheck : ILiveCheck
 
   public string Name => "panels-webview";
 
-  public string Description => "Details and Pages as flyouts over the real page: place, scaling, moving, minimizing, pickers, typing after a click in the page, floating window, load id";
+  public string Description => "Details and Sheets as flyouts over the real sheet: place, scaling, moving, minimizing, pickers, typing after a click in the sheet, floating window, load id";
 
   public async Task RunAsync(LiveSession session, CancellationToken ct)
   {
@@ -51,12 +51,12 @@ public sealed class PanelsWebViewCheck : ILiveCheck
     await workspace.OpenAsync(session.Upload.BundleId, sheets.Sheets[0].SheetId);
     DockWorkspaceSync sync = window.DockSync ?? throw new LiveCheckFailedException("The window has no dock.");
     DocumentViewModel document = session.ActiveDocument;
-    await session.WaitForAsync(() => !document.IsLoading && sync.TabOf(document)?.CreatedView?.Page is { LoadCount: > 0 }, "the page to load in its web view", ct);
-    await session.WaitForAsync(() => document.Inspector.Details is not null, "the document's facts", ct);
-    DocumentTabView view = sync.TabOf(document)?.CreatedView ?? throw new LiveCheckFailedException("The document has no view.");
+    await session.WaitForAsync(() => !document.IsLoading && sync.TabOf(document)?.CreatedView?.Page is { LoadCount: > 0 }, "the sheet to load in its web view", ct);
+    await session.WaitForAsync(() => document.Inspector.Details is not null, "the bundle's facts", ct);
+    DocumentTabView view = sync.TabOf(document)?.CreatedView ?? throw new LiveCheckFailedException("The bundle has no view.");
     string loadId = await LoadIdAsync(view.Page, ct);
 
-    session.Note("1: over the page, at the right place and height.");
+    session.Note("1: over the sheet, at the right place and height.");
     await RealInput.ClickAsync(RealInput.Center(Named<ToggleButton>(view, "DetailsPanelButton")));
     LiveSession.Expect(document.DetailsPanel.IsFlyout, "The Details button opens the flyout, and the click doesn't close it again.");
     await ExpectDetailsOverPageAsync(session, view, "panels-1-details", ct);
@@ -107,13 +107,13 @@ public sealed class PanelsWebViewCheck : ILiveCheck
     await session.WaitForAsync(() => !properties.IsTagPickerOpen, "a click in the panel to close the picker", ct);
     LiveSession.Expect(document.DetailsPanel.IsFlyout, "A click in the panel closes the picker only.");
 
-    session.Note("5: the keyboard comes back to the title box after a click in the page.");
+    session.Note("5: the keyboard comes back to the title box after a click in the sheet.");
     await EditTitleAsync(session, view, properties, ct);
     NativeDesktop.PressKey(KeyA);
     await session.WaitForAsync(() => string.Equals(properties.TitleText, "a", StringComparison.OrdinalIgnoreCase), "'a' typed over the title", ct);
     await RealInput.ClickAsync(FreePagePoint(view));
-    LiveSession.Expect(document.DetailsPanel.IsFlyout, "A click in the page while the title is edited leaves the flyout open.");
-    session.Note("After the click in the page: editing " + properties.IsEditingTitle + ", saved title '" + properties.StoredTitle + "'.");
+    LiveSession.Expect(document.DetailsPanel.IsFlyout, "A click in the sheet while the title is edited leaves the flyout open.");
+    session.Note("After the click in the sheet: editing " + properties.IsEditingTitle + ", saved title '" + properties.StoredTitle + "'.");
     if (properties.IsEditingTitle)
     {
       await RealInput.ClickAsync(RealInput.Center(Named<TextBox>(view.InspectorView, "InspectorTitleBox")));
@@ -125,15 +125,15 @@ public sealed class PanelsWebViewCheck : ILiveCheck
 
     NativeDesktop.PressKey(KeyB);
     NativeDesktop.PressKey(KeyC);
-    await session.WaitForAsync(() => properties.TitleText.EndsWith("bc", StringComparison.OrdinalIgnoreCase), "'bc' typed in the title box after the click in the page", ct);
+    await session.WaitForAsync(() => properties.TitleText.EndsWith("bc", StringComparison.OrdinalIgnoreCase), "'bc' typed in the title box after the click in the sheet", ct);
     NativeDesktop.PressEscape();
     await session.WaitForAsync(() => !properties.IsEditingTitle, "Escape to cancel the edit", ct);
     LiveSession.Expect(document.DetailsPanel.IsFlyout, "Escape in the title box cancels the edit first.");
     await session.WaitForAsync(() => !properties.HasUnfinishedEdit, "the edit to be over", ct);
     await RealInput.ClickAsync(FreePagePoint(view));
-    await session.WaitForAsync(() => !document.DetailsPanel.IsOpen, "a click in the page to close the flyout", ct);
+    await session.WaitForAsync(() => !document.DetailsPanel.IsOpen, "a click in the sheet to close the flyout", ct);
 
-    session.Note("7: opening, pinning and closing never loads the page again.");
+    session.Note("7: opening, pinning and closing never loads the sheet again.");
     double wide = view.Page.Bounds.Width;
     document.DetailsPanel.TogglePin();
     await SettleAsync(ct);
@@ -144,15 +144,15 @@ public sealed class PanelsWebViewCheck : ILiveCheck
     document.PagesPanel.TogglePin();
     await SettleAsync(ct);
     LiveSession.Expect(document.PagesPanel.IsFlyout && !document.DetailsPanel.IsOpen, "Unpinned, Pages is a flyout, and Details closes.");
-    ExpectOver(view, Named<Control>(view, "PageStrip"), left: true, "Pages");
+    ExpectOver(view, Named<Control>(view, "PageStrip"), left: true, "Sheets");
     RealInput.SaveCapture(session, window, "panels-7-pages");
     await RealInput.ClickAsync(FreePagePoint(view));
-    await session.WaitForAsync(() => !document.PagesPanel.IsOpen, "a click in the page to close Pages", ct);
+    await session.WaitForAsync(() => !document.PagesPanel.IsOpen, "a click in the sheet to close Sheets", ct);
 
     session.Note("6: in a floating window.");
     workspace.MoveToNewWindow(document);
-    await session.WaitForAsync(() => TopLevel.GetTopLevel(view) is Window floating && floating != window, "the document to float", ct);
-    Window floatingWindow = TopLevel.GetTopLevel(view) as Window ?? throw new LiveCheckFailedException("The document is in no window.");
+    await session.WaitForAsync(() => TopLevel.GetTopLevel(view) is Window floating && floating != window, "the bundle to float", ct);
+    Window floatingWindow = TopLevel.GetTopLevel(view) as Window ?? throw new LiveCheckFailedException("The bundle is in no window.");
 
     // Wide enough for the full toolbar: the compact one has Details in its More menu.
     floatingWindow.Position = window.Position;
@@ -167,7 +167,7 @@ public sealed class PanelsWebViewCheck : ILiveCheck
     await session.WaitForAsync(() => !document.DetailsPanel.IsOpen, "a click in the floating page to close the flyout", ct);
 
     string after = await LoadIdAsync(view.Page, ct);
-    LiveSession.Expect(after == loadId && view.Page.LoadCount == 1, $"The page was never loaded again (load id {after}, was {loadId}; loaded {view.Page.LoadCount} times).");
+    LiveSession.Expect(after == loadId && view.Page.LoadCount == 1, $"The sheet was never loaded again (load id {after}, was {loadId}; loaded {view.Page.LoadCount} times).");
   }
 
   // Minimized, and with another window in front, the flyout isn't on the screen; it is back with the window.
@@ -242,12 +242,12 @@ public sealed class PanelsWebViewCheck : ILiveCheck
   {
     PixelRect area = RealInput.ScreenRect(Named<Control>(view, "PageArea"));
     PixelRect shown = RealInput.ScreenRect(panel);
-    string place = string.Format(CultureInfo.InvariantCulture, "panel {0} on the page {1}, scaling {2:0.##}", shown, area, TopLevel.GetTopLevel(view)?.RenderScaling);
+    string place = string.Format(CultureInfo.InvariantCulture, "panel {0} on the sheet {1}, scaling {2:0.##}", shown, area, TopLevel.GetTopLevel(view)?.RenderScaling);
     int edge = left ? shown.X - area.X : shown.Right - area.Right;
     LiveSession.Expect(
       Math.Abs(edge) <= Tolerance && Math.Abs(shown.Y - area.Y) <= Tolerance && Math.Abs(shown.Height - area.Height) <= Tolerance,
-      $"{step}: the flyout lies on the page's edge from top to bottom ({place}).");
-    LiveSession.Expect(NativeDesktop.WindowAt(DragPoints.Center(shown)) == HandleOf(panel), $"{step}: the flyout is in front of the page.");
+      $"{step}: the flyout lies on the sheet's edge from top to bottom ({place}).");
+    LiveSession.Expect(NativeDesktop.WindowAt(DragPoints.Center(shown)) == HandleOf(panel), $"{step}: the flyout is in front of the sheet.");
     return place;
   }
 
@@ -293,6 +293,6 @@ public sealed class PanelsWebViewCheck : ILiveCheck
       await Task.Delay(100, ct);
     }
 
-    throw new LiveCheckFailedException("The page reports no load id.");
+    throw new LiveCheckFailedException("The sheet reports no load id.");
   }
 }

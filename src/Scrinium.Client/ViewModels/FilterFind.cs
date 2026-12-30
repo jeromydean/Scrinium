@@ -15,7 +15,7 @@ public sealed partial class FilterFind : ObservableObject
   public const string NoMatchText = "No match.";
 
   /// <summary>The note when the server has more entries than it lists.</summary>
-  public const string CutText = "Only the 200 with the most documents are listed.";
+  public const string CutText = "Only the 200 with the most bundles are listed.";
 
   private readonly Action _changed;
 

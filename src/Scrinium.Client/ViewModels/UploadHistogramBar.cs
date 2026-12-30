@@ -25,7 +25,7 @@ public sealed record UploadHistogramBar(DateOnly Start, long Count, HistogramPer
     _ => Start.ToString(DayFormat, CultureInfo.InvariantCulture),
   };
 
-  /// <summary>The bar's tooltip: "18 Dec 2026: 34 documents".</summary>
+  /// <summary>The bar's tooltip: "18 Dec 2026: 34 bundles".</summary>
   public string ToolTip => Label + ": " + FacetCountText.Documents(Count);
 
   /// <summary>

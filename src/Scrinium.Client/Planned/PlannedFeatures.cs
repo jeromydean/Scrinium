@@ -12,10 +12,10 @@ public static class PlannedFeatures
   public static PlannedFeature Saved { get; } = new("Saved", "Your saved searches", ["SEARCH-18"]);
 
   /// <summary>The rail's Tags.</summary>
-  public static PlannedFeature Tags { get; } = new("Tags", "Tags and the documents that carry them", ["UI-22"]);
+  public static PlannedFeature Tags { get; } = new("Tags", "Tags and the bundles that carry them", ["UI-22"]);
 
   /// <summary>The rail's Inbox.</summary>
-  public static PlannedFeature Inbox { get; } = new("Inbox", "Documents that still need someone", ["INBOX-1"]);
+  public static PlannedFeature Inbox { get; } = new("Inbox", "Bundles that still need someone", ["INBOX-1"]);
 
   /// <summary>The rail's Audit.</summary>
   public static PlannedFeature Audit { get; } = new("Audit", "Who read and changed what, and when", ["AUDIT-2"]);
@@ -32,22 +32,22 @@ public static class PlannedFeatures
   /// <summary>Settings: Roles and permissions.</summary>
   public static PlannedFeature SettingsRoles { get; } = new("Roles and permissions", "Which roles may do what, and who has them", ["UI-22"]);
   /// <summary>Settings → Tags: Merge one tag into another.</summary>
-  public static PlannedFeature MergeTags { get; } = new("Merge tags", "Merge one tag into another on every document", ["TAG-1"]);
+  public static PlannedFeature MergeTags { get; } = new("Merge tags", "Merge one tag into another on every bundle", ["TAG-1"]);
   /// <summary>Settings: Fields.</summary>
-  public static PlannedFeature SettingsFields { get; } = new("Fields", "Typed fields on documents", ["FIELD-1"]);
+  public static PlannedFeature SettingsFields { get; } = new("Fields", "Typed fields on bundles", ["FIELD-1"]);
   /// <summary>Settings: Access rules.</summary>
   public static PlannedFeature SettingsAccessRules { get; } = new("Access rules", "Default access for new uploads from their tags", ["SEC-5"]);
   /// <summary>Settings: Retention and legal hold.</summary>
-  public static PlannedFeature SettingsRetention { get; } = new("Retention and legal hold", "How long documents are kept, and holds that stop deletion", ["RET-1"]);
+  public static PlannedFeature SettingsRetention { get; } = new("Retention and legal hold", "How long bundles are kept, and holds that stop deletion", ["RET-1"]);
   /// <summary>Settings: Import sources.</summary>
   public static PlannedFeature SettingsImportSources { get; } = new("Import sources", "Watched folders, scanner folders and an email inbox", ["IMPORT-1"]);
   /// <summary>Settings: Workflows.</summary>
-  public static PlannedFeature SettingsWorkflows { get; } = new("Workflows", "Rules that act when documents arrive or change", ["LATER-2"]);
+  public static PlannedFeature SettingsWorkflows { get; } = new("Workflows", "Rules that act when bundles arrive or change", ["LATER-2"]);
   /// <summary>Settings: Audit log.</summary>
   public static PlannedFeature SettingsAuditLog { get; } = new("Audit log", "Who read and changed what, and when", ["AUDIT-2"]);
   // Top bar
   /// <summary>The scope picker left of the search box.</summary>
-  public static PlannedFeature SearchScope { get; } = new("Search scope", "Search all documents, a saved search, a record or a tag", ["SEARCH-21"]);
+  public static PlannedFeature SearchScope { get; } = new("Search scope", "Search all bundles, a saved search, a record or a tag", ["SEARCH-21"]);
 
   /// <summary>The notifications bell.</summary>
   public static PlannedFeature Notifications { get; } = new("Notifications", "Failed uploads, mentions and tasks", ["NOTIFY-1"]);
@@ -64,36 +64,36 @@ public static class PlannedFeatures
   public static PlannedFeature ExportResults { get; } = new("Export results", "The results' facts as a CSV file", ["EXPORT-1"]);
 
   /// <summary>The selection bar's Access: change access on the selected documents.</summary>
-  public static PlannedFeature BulkAccess { get; } = new("Access", "Change access on the selected documents", ["UI-21"]);
+  public static PlannedFeature BulkAccess { get; } = new("Access", "Change access on the selected bundles", ["UI-21"]);
 
   /// <summary>The selection bar's Merge: merge the selected documents into one.</summary>
-  public static PlannedFeature BulkMerge { get; } = new("Merge", "Merge the selected documents into one", ["UI-21", "API-1"]);
+  public static PlannedFeature BulkMerge { get; } = new("Merge", "Merge the selected bundles into one", ["UI-21", "API-1"]);
 
   // Viewer
   /// <summary>Downloading the document.</summary>
-  public static PlannedFeature Download { get; } = new("Download", "The original file, or the whole document as one PDF", ["ASM-2"]);
+  public static PlannedFeature Download { get; } = new("Download", "The original file, or the whole bundle as one PDF", ["ASM-2"]);
 
   // Inspector (UI-14)
   /// <summary>The inspector's link button: link the document to a record.</summary>
-  public static PlannedFeature LinkToRecord { get; } = new("Link to a record", "Link the document to a record, such as a case or a customer", ["REC-1"]);
+  public static PlannedFeature LinkToRecord { get; } = new("Link to a record", "Link the bundle to a record, such as a case or a customer", ["REC-1"]);
 
   /// <summary>The inspector's Versions tab.</summary>
-  public static PlannedFeature VersionsTab { get; } = new("Versions", "Earlier versions of the document, each one viewable", ["DOC-3"]);
+  public static PlannedFeature VersionsTab { get; } = new("Versions", "Earlier versions of the bundle, each one viewable", ["DOC-3"]);
 
   /// <summary>The inspector's Notes tab.</summary>
-  public static PlannedFeature NotesTab { get; } = new("Notes", "Notes on the document, with mentions", ["NOTE-1"]);
+  public static PlannedFeature NotesTab { get; } = new("Notes", "Notes on the bundle, with mentions", ["NOTE-1"]);
 
   /// <summary>The inspector's History tab.</summary>
-  public static PlannedFeature HistoryTab { get; } = new("History", "Who read and changed the document, and when", ["AUDIT-2"]);
+  public static PlannedFeature HistoryTab { get; } = new("History", "Who read and changed the bundle, and when", ["AUDIT-2"]);
 
   /// <summary>The Classification section's Correspondent row (a record type, REC-1).</summary>
-  public static PlannedFeature Correspondent { get; } = new("Correspondent", "Who the document is from or to, as a linked record", ["REC-1"]);
+  public static PlannedFeature Correspondent { get; } = new("Correspondent", "Who the bundle is from or to, as a linked record", ["REC-1"]);
 
   /// <summary>The Details tab's Fields section.</summary>
   public static PlannedFeature Fields { get; } = new("Fields", "Typed fields set by your administrators", ["FIELD-1"]);
 
   /// <summary>The Details tab's Retention section.</summary>
-  public static PlannedFeature Retention { get; } = new("Retention", "How long the document is kept, and legal holds", ["RET-1"]);
+  public static PlannedFeature Retention { get; } = new("Retention", "How long the bundle is kept, and legal holds", ["RET-1"]);
 
   // Processing screen
   /// <summary>The Processing screen's Upload a folder.</summary>

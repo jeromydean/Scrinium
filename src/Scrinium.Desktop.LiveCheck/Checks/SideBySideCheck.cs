@@ -35,7 +35,7 @@ public sealed class SideBySideCheck : ILiveCheck
     DocumentViewModel left = session.ActiveDocument;
 
     session.PressKey(Key.Escape, PhysicalKey.Escape);
-    await session.WaitForAsync(() => workspace.IsSearchActive, "the search tab after Escape in the document", ct);
+    await session.WaitForAsync(() => workspace.IsSearchActive, "the search tab after Escape in the bundle", ct);
     await session.SearchForAsync(second, ct);
     ListBox results = session.Find<ListBox>("ResultsList");
     Dispatcher.UIThread.RunJobs();
@@ -65,7 +65,7 @@ public sealed class SideBySideCheck : ILiveCheck
     session.PressKey(Key.Right, PhysicalKey.ArrowRight);
     await session.WaitForAsync(
       () => left is { CurrentIndex: 1, IsLoading: false } && right is { CurrentIndex: 1, IsLoading: false },
-      "both documents on page 2 after one Right key",
+      "both bundles on sheet 2 after one Right key",
       ct);
     string[] boxes = [.. PageBoxes(session)];
     session.Note("Page boxes: " + string.Join(", ", boxes));
@@ -89,7 +89,7 @@ public sealed class SideBySideCheck : ILiveCheck
     Dispatcher.UIThread.RunJobs();
     return session.Window.GetVisualDescendants().OfType<DocumentTabStripItem>()
       .FirstOrDefault(t => t.DataContext is DocumentTab tab && ReferenceEquals(tab.Document, document))
-      ?? throw new LiveCheckFailedException("The document has no tab.");
+      ?? throw new LiveCheckFailedException("The bundle has no tab.");
   }
 
   private static List<ToggleButton> LinkToggles(LiveSession session)

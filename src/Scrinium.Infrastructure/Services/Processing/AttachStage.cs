@@ -99,7 +99,7 @@ public sealed class AttachStage
     using (IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct))
     {
       Bundle bundle = await _bundles.GetByIdAsync(job.BundleId, ct)
-        ?? throw new IngestionRejectedException("The document this upload was added to no longer exists.");
+        ?? throw new IngestionRejectedException("The bundle this upload was added to no longer exists.");
 
       // Another upload or move into this bundle waits here until this transaction ends.
       await _bundles.LockAsync(bundle.Id, ct);

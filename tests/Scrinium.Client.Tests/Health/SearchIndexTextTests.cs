@@ -31,7 +31,7 @@ public sealed class SearchIndexTextTests
   {
     SearchIndexRebuild rebuild = HealthTestData.Rebuild(done: 1000, total: 1204);
 
-    Assert.Equal("1,000 of 1,204 pages · 12 pages/s", SearchIndexText.Progress(rebuild));
+    Assert.Equal("1,000 of 1,204 sheets · 12 sheets/s", SearchIndexText.Progress(rebuild));
   }
 
   [Theory]
@@ -77,6 +77,6 @@ public sealed class SearchIndexTextTests
   [Fact]
   public void Count_IndexedAndStored_BothNumbers()
   {
-    Assert.Equal("1,200 pages of 1,204 in the database", SearchIndexText.Count(1200, 1204, "pages"));
+    Assert.Equal("1,200 sheets of 1,204 in the database", SearchIndexText.Count(1200, 1204, "sheets"));
   }
 }

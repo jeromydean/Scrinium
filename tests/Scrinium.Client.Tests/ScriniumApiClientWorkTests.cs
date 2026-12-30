@@ -120,7 +120,7 @@ public sealed class ScriniumApiClientWorkTests
     BodyHandler handler = new("""
       {"results":[
         {"bundleId":"0198a3b4-0000-7000-8000-0000000000c1","outcome":"changed","previous":{"dueDate":null},"reason":null},
-        {"bundleId":"0198a3b4-0000-7000-8000-0000000000c2","outcome":"forbidden","previous":null,"reason":"You need Write on this document"}],"mayNotOpen":1}
+        {"bundleId":"0198a3b4-0000-7000-8000-0000000000c2","outcome":"forbidden","previous":null,"reason":"You need Write on this bundle"}],"mayNotOpen":1}
       """);
 
     BulkPropertiesAnswer answer = await Client(handler).ChangePropertiesAsync([First, Second], BundlePropertiesChange.ForDueDate(new DateOnly(2026, 12, 31)), TestContext.Current.CancellationToken);
@@ -131,7 +131,7 @@ public sealed class ScriniumApiClientWorkTests
     Assert.False(body.ContainsKey("statusId"));
     Assert.Equal(1, answer.MayNotOpen);
     Assert.Equal(BundlePropertiesChange.ForDueDate(null), answer.Results[0].Previous);
-    Assert.Equal((BulkOutcome.Forbidden, "You need Write on this document"), (answer.Results[1].Outcome, answer.Results[1].Reason));
+    Assert.Equal((BulkOutcome.Forbidden, "You need Write on this bundle"), (answer.Results[1].Outcome, answer.Results[1].Reason));
   }
 
   [Fact]

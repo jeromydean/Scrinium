@@ -118,11 +118,11 @@
                   AutomationProperties.Name="Details tab" />
           <Button x:Name="InspectorTabText" Classes="inTab" Classes.selected="{Binding IsTextTabSelected}" Content="Text"
                   Command="{Binding SelectTabCommand}" CommandParameter="{x:Static inspecting:InspectorTab.Text}"
-                  ToolTip.Tip="The text of the page shown"
+                  ToolTip.Tip="The text of the sheet shown"
                   AutomationProperties.Name="Text tab" />
           <Button x:Name="InspectorTabAccess" Classes="inTab" Classes.selected="{Binding IsAccessTabSelected}" Content="Access"
                   Command="{Binding SelectTabCommand}" CommandParameter="{x:Static inspecting:InspectorTab.Access}"
-                  ToolTip.Tip="Who can see this document"
+                  ToolTip.Tip="Who can see this bundle"
                   AutomationProperties.Name="Access tab" />
           <Button x:Name="InspectorTabVersions" Classes="inTab" Content="Versions" views:Planned.Feature="{x:Static planned:PlannedFeatures.VersionsTab}" />
           <Button x:Name="InspectorTabNotes" Classes="inTab" Content="Notes" views:Planned.Feature="{x:Static planned:PlannedFeatures.NotesTab}" />
@@ -177,7 +177,7 @@
                     HorizontalContentAlignment="Center"
                     Content="{Binding CopyText}"
                     IsEnabled="{Binding HasPageText}"
-                    ToolTip.Tip="Copy the page's text"
+                    ToolTip.Tip="Copy the sheet's text"
                     AutomationProperties.Name="{Binding CopyAccessibleName}"
                     AutomationProperties.LiveSetting="Polite" />
           </Grid>

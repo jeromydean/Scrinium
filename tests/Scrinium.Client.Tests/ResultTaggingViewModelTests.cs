@@ -193,14 +193,14 @@ public sealed class ResultTaggingViewModelTests
   {
     SearchViewModel search = await SearchedAsync();
     _api.Setup(c => c.ChangeTagsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
-      .ReturnsAsync([new BulkTagsResult(First, BulkOutcome.Forbidden, [], [], "You need Write on this document")]);
+      .ReturnsAsync([new BulkTagsResult(First, BulkOutcome.Forbidden, [], [], "You need Write on this bundle")]);
     await search.TagTargetsCommand.ExecuteAsync(search.Results[0]);
 
     await search.Tagging.TagPicker.PickCommand.ExecuteAsync(Finance);
     await search.Tagging.PendingChange;
 
     Assert.Equal(BulkEditViewModel.NothingChangedText, search.Bulk.ResultText);
-    Assert.Equal("You need Write on this document", search.Bulk.OnlyFailureReason);
+    Assert.Equal("You need Write on this bundle", search.Bulk.OnlyFailureReason);
     Assert.False(search.Bulk.CanUndo);
     Assert.Null(search.Bulk.LastTag);
   }
@@ -286,7 +286,7 @@ public sealed class ResultTaggingViewModelTests
     await search.Bulk.CommitTypeCommand.ExecuteAsync(null);
 
     _api.Verify(c => c.SetDocumentTypeAsync(It.Is<IReadOnlyList<Guid>>(ids => ids.SequenceEqual(new[] { Second })), Contract.Id, It.IsAny<CancellationToken>()), Times.Once);
-    Assert.Equal("Set the type of 1 document", search.Bulk.ResultText);
+    Assert.Equal("Set the type of 1 bundle", search.Bulk.ResultText);
   }
 
   [Fact]

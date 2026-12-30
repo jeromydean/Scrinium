@@ -87,7 +87,7 @@ public sealed partial class MainWindowTests
       Assert.Equal("Signed in through keycloak", Named<TextBlock>(dialog, "AccountProvider").Text);
       Assert.Equal(["engineering", "scrinium-users"], RowTexts(dialog, "AccountGroups"));
       Assert.Equal(["Contributor", "through scrinium-users"], RowTexts(dialog, "AccountRoles"));
-      Assert.Equal(["Search and open documents shared with you", "Upload documents"], RowTexts(dialog, "AccountAbilities"));
+      Assert.Equal(["Search and open bundles shared with you", "Upload documents"], RowTexts(dialog, "AccountAbilities"));
       Assert.Equal("Access last checked today at 14:32", Named<TextBlock>(dialog, "AccountCheckedText").Text);
       Assert.False(Find<TextBlock>(dialog, "AccountNoGroups").IsVisible);
       Assert.False(Find<TextBlock>(dialog, "AccountNoRoles").IsVisible);
@@ -121,7 +121,7 @@ public sealed partial class MainWindowTests
       Assert.True(Named<TextBlock>(dialog, "AccountNoGroups").IsEffectivelyVisible);
       Assert.Equal("You have no extra roles.", Named<TextBlock>(dialog, "AccountNoRoles").Text);
       Assert.True(Named<TextBlock>(dialog, "AccountNoRoles").IsEffectivelyVisible);
-      Assert.Equal(["Search and open documents shared with you"], RowTexts(dialog, "AccountAbilities"));
+      Assert.Equal(["Search and open bundles shared with you"], RowTexts(dialog, "AccountAbilities"));
       Assert.False(Find<TextBlock>(dialog, "AccountEmail").IsVisible);
       Assert.True(File.Exists(ViewCapture.SavePng(dialog, "account-window-empty")));
 

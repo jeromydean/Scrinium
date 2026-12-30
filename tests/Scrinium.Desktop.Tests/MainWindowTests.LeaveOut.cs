@@ -209,7 +209,7 @@ public sealed partial class MainWindowTests
 
       VerifySearched(apiClient, f => !f.AllTags && f.TagIds.Count == 2);
       Assert.False(Side("TagModeAll").IsChecked);
-      Assert.Equal(("Documents with every picked tag", "Documents with any of the picked tags"), (ToolTip.GetTip(Side("TagModeAll")), ToolTip.GetTip(Side("TagModeAny"))));
+      Assert.Equal(("Bundles with every picked tag", "Bundles with any of the picked tags"), (ToolTip.GetTip(Side("TagModeAll")), ToolTip.GetTip(Side("TagModeAny"))));
 
       // "No tags" replaces the tags.
       Assert.Equal(N(8), OptionIn(list, "No tags").GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("facetCount")).Text);

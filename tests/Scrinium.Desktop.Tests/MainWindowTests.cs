@@ -308,7 +308,7 @@ public sealed partial class MainWindowTests
       Assert.True(Find<Button>(window, "UploadButton").IsEffectivelyEnabled);
       // The drop zone is on the Processing screen (UI-20), which the rail opens once signed in.
       Assert.True(Find<Button>(window, "RailProcessing").IsEffectivelyEnabled);
-      Assert.Equal("No documents found.", Find<TextBlock>(window, "ResultSummaryText").Text);
+      Assert.Equal("No bundles found.", Find<TextBlock>(window, "ResultSummaryText").Text);
     }
     finally
     {
@@ -339,8 +339,8 @@ public sealed partial class MainWindowTests
       List<string?> texts = TextsIn(results);
       Assert.Contains("Document 10423", texts);
       Assert.Contains("Document ?", texts);
-      Assert.Contains("Page 3", texts);
-      Assert.Equal("3 documents", Find<TextBlock>(window, "ResultSummaryText").Text);
+      Assert.Contains("Sheet 3", texts);
+      Assert.Equal("3 bundles", Find<TextBlock>(window, "ResultSummaryText").Text);
     }
     finally
     {
@@ -367,7 +367,7 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => viewModel.Search.Results.Count == 1);
 
       apiClient.Verify(c => c.SearchAsync("tax", It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 0, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
-      Assert.Equal("1 document", Find<TextBlock>(window, "ResultSummaryText").Text);
+      Assert.Equal("1 bundle", Find<TextBlock>(window, "ResultSummaryText").Text);
     }
     finally
     {
@@ -415,7 +415,7 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => viewModel.Search.Results.Count == 100);
 
       apiClient.Verify(c => c.SearchAsync(string.Empty, It.IsAny<SearchFilters>(), It.IsAny<SearchSort>(), 50, SearchViewModel.PageSize, It.IsAny<CancellationToken>()), Times.Once);
-      Assert.Equal("120 documents", Find<TextBlock>(window, "ResultSummaryText").Text);
+      Assert.Equal("120 bundles", Find<TextBlock>(window, "ResultSummaryText").Text);
     }
     finally
     {
@@ -504,7 +504,7 @@ public sealed partial class MainWindowTests
       Assert.Contains("Document 10423 · Invoice.pdf", TextsIn(row));
       Assert.Contains("PDF", TextsIn(row));
       Assert.Contains("No. 10423", TextsIn(row));
-      Assert.Contains("Page 3 · Uploaded 1 Dec 2026", TextsIn(row));
+      Assert.Contains("Sheet 3 · Uploaded 1 Dec 2026", TextsIn(row));
       Image thumbnail = row.GetVisualDescendants().OfType<Image>().Single();
       Assert.NotNull(thumbnail.Source);
       SnippetTextBlock snippet = row.GetVisualDescendants().OfType<SnippetTextBlock>().Single();
@@ -550,7 +550,7 @@ public sealed partial class MainWindowTests
       await viewModel.SignInCommand.ExecuteAsync(null);
       await WaitForAsync(() => viewModel.Search.Results.Count == 1);
 
-      Assert.Equal("Document 10423 · Invoice.pdf, PDF, page 1, uploaded 1 December 2026", AutomationProperties.GetName(ResultRow(window, 0)));
+      Assert.Equal("Document 10423 · Invoice.pdf, PDF, sheet 1, uploaded 1 December 2026", AutomationProperties.GetName(ResultRow(window, 0)));
     }
     finally
     {
@@ -731,7 +731,7 @@ public sealed partial class MainWindowTests
       Assert.False(IsShown(window, "ResultsPanel"));
       Assert.Contains("Document 10423", TextsIn(TabItem(window, Active(viewModel))));
       Assert.True(TabItem(window, Active(viewModel)).IsActive);
-      Assert.Equal("Page 2 of 2", ShownPage(window));
+      Assert.Equal("Sheet 2 of 2", ShownPage(window));
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.Contains(PdfPageView.PlaceholderText, TextsIn(Find<PdfPageView>(window, "PageView")));
     }
@@ -758,7 +758,7 @@ public sealed partial class MainWindowTests
       window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
       await WaitForAsync(() => IsDocumentShown(viewModel));
 
-      Assert.Equal("Page 1 of 2", ShownPage(window));
+      Assert.Equal("Sheet 1 of 2", ShownPage(window));
     }
     finally
     {
@@ -779,13 +779,13 @@ public sealed partial class MainWindowTests
 
       Click(window, Find<Button>(window, "NextPageButton"));
       await WaitForAsync(() => Active(viewModel).CurrentIndex == 1 && !Active(viewModel).IsLoading);
-      Assert.Equal("Page 2 of 2", ShownPage(window));
+      Assert.Equal("Sheet 2 of 2", ShownPage(window));
       Assert.Equal(PdfOf(childId), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.False(Find<Button>(window, "NextPageButton").IsEffectivelyEnabled);
 
       Click(window, Find<Button>(window, "PreviousPageButton"));
       await WaitForAsync(() => Active(viewModel).CurrentIndex == 0);
-      Assert.Equal("Page 1 of 2", ShownPage(window));
+      Assert.Equal("Sheet 1 of 2", ShownPage(window));
     }
     finally
     {
@@ -806,11 +806,11 @@ public sealed partial class MainWindowTests
 
       window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
       await WaitForAsync(() => Active(viewModel).CurrentIndex == 1);
-      Assert.Equal("Page 2 of 2", ShownPage(window));
+      Assert.Equal("Sheet 2 of 2", ShownPage(window));
 
       window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
       await WaitForAsync(() => Active(viewModel).CurrentIndex == 0);
-      Assert.Equal("Page 1 of 2", ShownPage(window));
+      Assert.Equal("Sheet 1 of 2", ShownPage(window));
     }
     finally
     {
@@ -855,7 +855,7 @@ public sealed partial class MainWindowTests
     Mock<IScriniumApiClient> apiClient = new();
     (Guid bundleId, _) = AnswerViewer(apiClient, 10423);
     apiClient.Setup(c => c.GetPagePdfAsync(bundleId, It.IsAny<CancellationToken>()))
-      .ThrowsAsync(new ScriniumApiException("This page isn't available.", System.Net.HttpStatusCode.NotFound));
+      .ThrowsAsync(new ScriniumApiException("This sheet isn't available.", System.Net.HttpStatusCode.NotFound));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
     try
     {
@@ -863,7 +863,7 @@ public sealed partial class MainWindowTests
 
       TextBlock error = Find<TextBlock>(window, "ViewerErrorText");
       Assert.True(error.IsVisible);
-      Assert.Equal("This page isn't available.", error.Text);
+      Assert.Equal("This sheet isn't available.", error.Text);
       Assert.True(Find<Button>(window, "NextPageButton").IsEffectivelyEnabled);
     }
     finally
@@ -910,7 +910,7 @@ public sealed partial class MainWindowTests
       Assert.Equal(4, list.ItemCount);
       Button first = ThumbnailButton(window, 0);
       Assert.Contains("1", first.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
-      Assert.Equal("Page 1", AutomationProperties.GetName(first));
+      Assert.Equal("Sheet 1", AutomationProperties.GetName(first));
       Image image = first.GetVisualDescendants().OfType<Image>().Single();
       await WaitForAsync(() => image.Source is not null);
       Assert.Equal(new Size(30, 42), Assert.IsType<Bitmap>(image.Source).Size);
@@ -937,7 +937,7 @@ public sealed partial class MainWindowTests
       Click(window, ThumbnailButton(window, 2));
       await WaitForAsync(() => Active(viewModel).CurrentIndex == 2 && !Active(viewModel).IsLoading);
 
-      Assert.Equal("Page 3 of 4", ShownPage(window));
+      Assert.Equal("Sheet 3 of 4", ShownPage(window));
       Assert.Equal(PdfOf(sheets[2]), Find<PdfPageView>(window, "PageView").Pdf);
       Assert.Contains("current", ThumbnailFrame(window, 2).Classes);
       Assert.DoesNotContain("current", ThumbnailFrame(window, 1).Classes);
@@ -946,7 +946,7 @@ public sealed partial class MainWindowTests
 
       window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
       await WaitForAsync(() => Active(viewModel).CurrentIndex == 3);
-      Assert.Equal("Page 4 of 4", ShownPage(window));
+      Assert.Equal("Sheet 4 of 4", ShownPage(window));
     }
     finally
     {
@@ -1031,7 +1031,7 @@ public sealed partial class MainWindowTests
       Assert.True(Find<StackPanel>(window, "SignedOutState").IsVisible);
       Assert.False(Find<StackPanel>(window, "StartState").IsVisible);
       Assert.False(Find<StackPanel>(window, "NoResultsState").IsVisible);
-      Assert.Contains("Sign in to search your documents", TextsIn(Find<StackPanel>(window, "SignedOutState")));
+      Assert.Contains("Sign in to search your bundles", TextsIn(Find<StackPanel>(window, "SignedOutState")));
     }
     finally
     {
@@ -1204,17 +1204,17 @@ public sealed partial class MainWindowTests
   }
 
   [AvaloniaTheory]
-  [InlineData("StripToggle", "Show the page strip")]
-  [InlineData("PreviousPageButton", "Previous page")]
-  [InlineData("PageBox", "Page number")]
-  [InlineData("NextPageButton", "Next page")]
+  [InlineData("StripToggle", "Show the sheet strip")]
+  [InlineData("PreviousPageButton", "Previous sheet")]
+  [InlineData("PageBox", "Sheet number")]
+  [InlineData("NextPageButton", "Next sheet")]
   [InlineData("ZoomOutButton", "Zoom out")]
   [InlineData("ZoomBox", "Zoom")]
   [InlineData("ZoomInButton", "Zoom in")]
   [InlineData("RotateButton", "Rotate")]
-  [InlineData("FindInDocumentBox", "Find in document")]
-  [InlineData("FindPreviousButton", "Previous matching page")]
-  [InlineData("FindNextButton", "Next matching page")]
+  [InlineData("FindInDocumentBox", "Find in bundle")]
+  [InlineData("FindPreviousButton", "Previous matching sheet")]
+  [InlineData("FindNextButton", "Next matching sheet")]
   [InlineData("OcrTextLayerButton", "Show OCR text")]
   public async Task DocumentTabIconButtons_DocumentOpen_HaveAnAccessibleNameAndTooltip(string name, string accessibleName)
   {
@@ -1646,7 +1646,7 @@ public sealed partial class MainWindowTests
       await viewModel.SignInCommand.ExecuteAsync(null);
     }
 
-    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
+    await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Sheet 1", bundleId, bundleId));
     await WaitForAsync(() => IsDocumentShown(viewModel) && IsShown(window, "ViewerPanel"));
   }
 
@@ -1823,7 +1823,7 @@ public sealed partial class MainWindowTests
   // The content of a button that was never shown isn't in the visual tree, where IsEffectivelyVisible alone says true.
   private static bool IsOnScreen(Control control) => control.IsAttachedToVisualTree() && control.IsEffectivelyVisible;
 
-  // "Page 2 of 5", read from the toolbar's page box and "/ 5" (UI-18).
+  // "Sheet 2 of 5", read from the toolbar's page box and "/ 5" (UI-18).
   private static string ShownPage(Window window) =>
     DocumentViewModel.DescribePage(
       int.Parse(Find<TextBox>(window, "PageBox").Text ?? "0", CultureInfo.InvariantCulture) - 1,

@@ -11,7 +11,7 @@ public class UploadTextTests
   [InlineData("processing", "Text", false, null, "Reading the text layer")]
   [InlineData("processing", "Barcodes", false, null, "Reading barcodes")]
   [InlineData("processing", "OCR", false, null, "Reading text (OCR)")]
-  [InlineData("processing", "Attach", false, null, "Adding to the document")]
+  [InlineData("processing", "Attach", false, null, "Adding to the bundle")]
   [InlineData("processing", null, false, null, UploadText.Waiting)]
   [InlineData("ready", null, true, null, UploadText.Searchable)]
   [InlineData("ready", null, false, null, UploadText.Indexing)]

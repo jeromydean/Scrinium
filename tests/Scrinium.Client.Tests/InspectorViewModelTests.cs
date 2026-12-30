@@ -25,14 +25,14 @@ public sealed class InspectorViewModelTests
     await inspector.LoadAsync();
 
     Assert.Equal("Lease agreement", inspector.Title);
-    Assert.Equal("Text: 2 pages text layer, 1 OCR", inspector.StatusLine);
+    Assert.Equal("Text: 2 sheets text layer, 1 OCR", inspector.StatusLine);
     Assert.Equal(
       [
         new InspectorRow("Number", "10423"),
         new InspectorRow("File", "Lease.pdf · 2 KB"),
-        new InspectorRow("Pages", "3"),
+        new InspectorRow("Sheets", "3"),
         new InspectorRow("Uploaded", "19 Dec 2026, 09:00 by you"),
-        new InspectorRow("Text source", "Text layer: 2 pages · OCR: 1 page"),
+        new InspectorRow("Text source", "Text layer: 2 sheets · OCR: 1 sheet"),
       ],
       inspector.DocumentRows);
     Assert.Equal(3, inspector.MetadataRows.Count);
@@ -137,7 +137,7 @@ public sealed class InspectorViewModelTests
 
     await inspector.LoadAsync();
 
-    Assert.Equal(["Number", "Files", "Files", "Pages", "Uploaded", "Text source"], inspector.DocumentRows.Select(r => r.Label));
+    Assert.Equal(["Number", "Files", "Files", "Sheets", "Uploaded", "Text source"], inspector.DocumentRows.Select(r => r.Label));
     Assert.Equal(
       [new InspectorRow("File", "A.pdf"), new InspectorRow("Title", "A"), new InspectorRow("File", "B.pdf"), new InspectorRow("Title", "B")],
       inspector.MetadataRows);
@@ -335,13 +335,13 @@ public sealed class InspectorViewModelTests
   {
     using InspectorViewModel inspector = await CreateWithPageAsync();
     Assert.Equal("Copy", inspector.CopyText);
-    Assert.Equal("Copy the page's text", inspector.CopyAccessibleName);
+    Assert.Equal("Copy the sheet's text", inspector.CopyAccessibleName);
 
     inspector.MarkPageTextCopied(FirstSheet);
 
     Assert.True(inspector.IsPageTextCopied);
     Assert.Equal("Copied", inspector.CopyText);
-    Assert.Equal("Page text copied", inspector.CopyAccessibleName);
+    Assert.Equal("Sheet text copied", inspector.CopyAccessibleName);
     _time.Advance(InspectorViewModel.CopiedDuration - TimeSpan.FromMilliseconds(1));
     Assert.True(inspector.IsPageTextCopied);
     _time.Advance(TimeSpan.FromMilliseconds(1));

@@ -121,7 +121,7 @@
           </ItemsControl>
 
           <TextBlock Classes="label" Text="GRANTS" />
-          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Each group gets this level on every document with the tag. Keep Read: the group still reads a document after the tag is taken off." />
+          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Each group gets this level on every bundle with the tag. Keep Read: the group still reads a bundle after the tag is taken off." />
           <ItemsControl x:Name="AccessTagGrants" ItemsSource="{Binding EditGrants}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:AccessTagGrantItem">
@@ -200,7 +200,7 @@
           <Separator IsVisible="{Binding IsEditingExisting}" Margin="0,6" />
           <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsEditingExisting}">
             <Button x:Name="AccessTagArchiveButton" Classes="outline" Content="Archive" Command="{Binding ArchiveCommand}" IsVisible="{Binding CanArchive}"
-                    ToolTip.Tip="Hide it from pickers; it stays on its documents and keeps its grants" />
+                    ToolTip.Tip="Hide it from pickers; it stays on its bundles and keeps its grants" />
             <Button x:Name="AccessTagRestoreButton" Classes="outline" Content="Restore" Command="{Binding RestoreCommand}" IsVisible="{Binding CanRestore}"
                     ToolTip.Tip="Offer it in pickers again" />
             <Button x:Name="AccessTagDeleteButton" Classes="outline" Content="Delete" Command="{Binding DeleteCommand}" IsEnabled="{Binding CanDelete}"
@@ -215,7 +215,7 @@
         <Grid ColumnDefinitions="*,Auto,Auto">
           <StackPanel Spacing="2">
             <TextBlock Classes="h1" Text="Access tags" />
-            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Access tags route documents: adding one gives its groups access, taking it off takes that access back. Here you set who gets access and who may add or remove each tag." />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Access tags route bundles: adding one gives its groups access, taking it off takes that access back. Here you set who gets access and who may add or remove each tag." />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="12,0,6,0" VerticalAlignment="Top">
             <Button x:Name="AccessTagListViewButton" Classes="withIcon" Classes.accent="{Binding IsListShown}" Classes.outline="{Binding IsRoutingMapShown}"
@@ -238,10 +238,10 @@
                 <TextBlock Grid.Column="1" Classes="label" Text="GRANTS" />
                 <TextBlock Grid.Column="2" Classes="label" Text="ADDED BY" />
                 <TextBlock Grid.Column="3" Classes="label" Text="REMOVED BY" />
-                <TextBlock Grid.Column="4" Classes="label" Text="DOCUMENTS" />
+                <TextBlock Grid.Column="4" Classes="label" Text="BUNDLES" />
               </Grid>
               <Border Height="1" Background="{DynamicResource ScCardBorderBrush}" />
-              <TextBlock x:Name="AccessTagListEmpty" Classes="muted" Margin="14,12" TextWrapping="Wrap" Text="No Access tags yet. Choose New Access tag to route documents to groups." IsVisible="{Binding IsEmpty}" />
+              <TextBlock x:Name="AccessTagListEmpty" Classes="muted" Margin="14,12" TextWrapping="Wrap" Text="No Access tags yet. Choose New Access tag to route bundles to groups." IsVisible="{Binding IsEmpty}" />
               <ItemsControl x:Name="AccessTagRows" ItemsSource="{Binding Rows}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:AccessTagRow">

@@ -133,6 +133,6 @@ public sealed class WeeklyTypeChartTests
   [Fact]
   public void Describe_Weeks_NamesTheSpanTheTotalsAndTheHighest() =>
     Assert.Equal(
-      "Documents added per week, by type, 29 Jun 2026 to 27 Dec 2026; Invoice 6, Other 3; most in the week of 14 Dec 2026, 6",
+      "Bundles added per week, by type, 29 Jun 2026 to 27 Dec 2026; Invoice 6, Other 3; most in the week of 14 Dec 2026, 6",
       WeeklyTypeChart.Weekly(Today, Weeks((0, 3), (1, 6)), [new TypeCounts(A, "Invoice", 0, Weeks((1, 6)))]).Describe());
 }

@@ -67,7 +67,7 @@ public sealed class SearchScreenCheck : ILiveCheck
     await session.WaitForAsync(() => preview.IsOpen && !preview.IsLoading && preview.Pdf is not null && preview.PageLabel.Length > 0, "the preview to load", ct);
     LiveSession.Expect(preview.Error is null, $"The preview loaded without an error (got '{preview.Error}').");
     LiveSession.Expect(session.Find<Border>("PreviewPanel").IsVisible, "The preview pane is shown.");
-    LiveSession.Expect(IsPdf(preview.Pdf), "The preview holds the page's PDF.");
+    LiveSession.Expect(IsPdf(preview.Pdf), "The preview holds the sheet's PDF.");
     LiveSession.Expect(preview.PageLabel == DocumentViewModel.DescribePage(0, count), $"The preview reads '{DocumentViewModel.DescribePage(0, count)}' (got '{preview.PageLabel}').");
     session.Note("Preview facts: " + preview.Facts);
     session.SaveScreenshot("search-screen");
@@ -77,13 +77,13 @@ public sealed class SearchScreenCheck : ILiveCheck
     session.Click(session.Find<Button>("RefreshResultsButton"));
     await session.WaitForAsync(() => !search.IsSearching && search.Results.Count > 0 && !ReferenceEquals(search.Results[0], item), "the refreshed results", ct);
     LiveSession.Expect(search.SearchError is null, $"The refresh succeeded (error: {search.SearchError}).");
-    LiveSession.Expect(search.SelectedResult?.BundleId == item.BundleId, "The document is still selected after Refresh.");
+    LiveSession.Expect(search.SelectedResult?.BundleId == item.BundleId, "The bundle is still selected after Refresh.");
     await session.WaitForAsync(() => preview.IsOpen && !preview.IsLoading && preview.Pdf is not null && preview.PageLabel.Length > 0, "the preview to load again", ct);
 
     // Flipping shows the next page, and Open opens the viewer at it.
     session.Click(session.Find<Button>("PreviewNextButton"));
-    await session.WaitForAsync(() => !preview.IsLoading && preview.CurrentSheetId != item.SheetId && preview.Pdf is not null, "the preview's next page", ct);
-    LiveSession.Expect(preview.PageLabel == DocumentViewModel.DescribePage(1, count), $"Next shows page 2 (got '{preview.PageLabel}').");
+    await session.WaitForAsync(() => !preview.IsLoading && preview.CurrentSheetId != item.SheetId && preview.Pdf is not null, "the preview's next sheet", ct);
+    LiveSession.Expect(preview.PageLabel == DocumentViewModel.DescribePage(1, count), $"Next shows sheet 2 (got '{preview.PageLabel}').");
     Guid shown = preview.CurrentSheetId ?? Guid.Empty;
 
     session.Click(session.Find<Button>("PreviewOpenButton"));
@@ -92,7 +92,7 @@ public sealed class SearchScreenCheck : ILiveCheck
       "a tab to open from the preview",
       ct);
     DocumentViewModel viewer = session.ActiveDocument;
-    LiveSession.Expect(viewer.CurrentIndex == 1, $"The viewer opens at the page the preview showed (index {viewer.CurrentIndex}).");
+    LiveSession.Expect(viewer.CurrentIndex == 1, $"The viewer opens at the sheet the preview showed (index {viewer.CurrentIndex}).");
     LiveSession.Expect(viewer.Thumbnails[viewer.CurrentIndex].SheetId == shown, "The viewer shows the preview's sheet.");
     session.ViewModel.Documents.Close(viewer);
     Dispatcher.UIThread.RunJobs();

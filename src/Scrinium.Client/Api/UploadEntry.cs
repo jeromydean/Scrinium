@@ -52,7 +52,7 @@ public sealed record UploadEntry(
   public const string You = "you";
 
   /// <summary>What stands in for the file name of an upload the caller can't read.</summary>
-  public const string HiddenFileName = "No access to this document";
+  public const string HiddenFileName = "No access to this bundle";
 
   /// <summary>The file name to show: the real one, or <see cref="HiddenFileName"/>.</summary>
   public string DisplayFileName => FileName ?? HiddenFileName;

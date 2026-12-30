@@ -15,7 +15,7 @@ public static class InspectorFormat
   public const int MetadataRowsShown = 6;
 
   /// <summary>The Text tab's line for a page without text.</summary>
-  public const string NoPageText = "This page has no text.";
+  public const string NoPageText = "This sheet has no text.";
 
   /// <summary>The Text tab's source line for text from the text layer.</summary>
   public const string FromTextLayer = "From the PDF's text layer";
@@ -225,7 +225,7 @@ public static class InspectorFormat
       : [new DetailPart(by + (name ?? "someone else"))];
   }
 
-  /// <summary>Returns the Text source line: "Text layer: 10 pages · OCR: 2 pages · Not extracted yet: 1 page", or "No text yet".</summary>
+  /// <summary>Returns the Text source line: "Text layer: 10 sheets · OCR: 2 sheets · Not extracted yet: 1 sheet", or "No text yet".</summary>
   /// <exception cref="ArgumentNullException"><paramref name="counts"/> is null.</exception>
   public static string TextSources(PageTextCounts counts)
   {
@@ -249,7 +249,7 @@ public static class InspectorFormat
     return parts.Count == 0 ? "No text yet" : string.Join(" · ", parts);
   }
 
-  /// <summary>Returns the header's status line: "Text: 10 pages text layer, 2 OCR, 1 not extracted yet", or "Text: none yet".</summary>
+  /// <summary>Returns the header's status line: "Text: 10 sheets text layer, 2 OCR, 1 not extracted yet", or "Text: none yet".</summary>
   /// <exception cref="ArgumentNullException"><paramref name="counts"/> is null.</exception>
   public static string StatusLine(PageTextCounts counts)
   {
@@ -304,7 +304,7 @@ public static class InspectorFormat
   };
 
   private static string Pages(int count) =>
-    count == 1 ? "1 page" : string.Format(CultureInfo.InvariantCulture, "{0} pages", count);
+    count == 1 ? "1 sheet" : string.Format(CultureInfo.InvariantCulture, "{0} sheets", count);
 
   private static void AddCount(List<string> parts, int count, string one, string many)
   {

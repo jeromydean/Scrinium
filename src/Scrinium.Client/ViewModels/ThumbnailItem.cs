@@ -29,8 +29,8 @@ public sealed partial class ThumbnailItem : ObservableObject, IThumbnailTarget
   /// <summary>The sheet's 1-based page number.</summary>
   public int PageNumber => Index + 1;
 
-  /// <summary>"Page {n}", shown under the image.</summary>
-  public string Label => string.Format(CultureInfo.InvariantCulture, "Page {0}", PageNumber);
+  /// <summary>"Sheet {n}", shown under the image.</summary>
+  public string Label => string.Format(CultureInfo.InvariantCulture, "Sheet {0}", PageNumber);
 
   /// <summary>The thumbnail's image bytes; <c>null</c> until loaded or when loading failed.</summary>
   [ObservableProperty]

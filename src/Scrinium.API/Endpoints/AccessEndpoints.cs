@@ -22,10 +22,10 @@ public static class AccessEndpoints
   public const string BundleNotFoundDetail = "The bundle was not found.";
 
   /// <summary>The 403 detail when the caller sees the bundle but may not manage its access.</summary>
-  public const string NotManagerDetail = "You need Manage on this document to see or change who has access.";
+  public const string NotManagerDetail = "You need Manage on this bundle to see or change who has access.";
 
   /// <summary>The 403 detail for the picker without Manage anywhere.</summary>
-  public const string NoPickerDetail = "You need Manage on a document to look up people and groups.";
+  public const string NoPickerDetail = "You need Manage on a bundle to look up people and groups.";
 
   /// <summary>The 403 detail for services.</summary>
   public const string ServiceDetail = "Services can't see or change access.";
@@ -40,7 +40,7 @@ public static class AccessEndpoints
   public const string DuplicateDetail = "A principal can be listed once, and not both listed and removed.";
 
   /// <summary>The 409 detail for removing the last Manage entry.</summary>
-  public const string LastManageDetail = "Someone must keep Manage on the document.";
+  public const string LastManageDetail = "Someone must keep Manage on the bundle.";
 
   /// <summary>The 409 detail format for changing a row an Access tag gives; <c>{0}</c> is the tag's name.</summary>
   public const string FromTagDetailFormat = "This access comes from the tag '{0}'. Remove the tag '{0}' instead.";

@@ -182,13 +182,13 @@ public sealed class AccessListViewModelTests
   {
     AnswerAccess(OwnerManage, ColleagueWrite);
     _api.Setup(a => a.UpdateBundleAccessAsync(BundleId, It.IsAny<IReadOnlyList<AccessChange>>(), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
-      .ThrowsAsync(new ScriniumApiException("Someone must keep Manage on the document.", System.Net.HttpStatusCode.Conflict));
+      .ThrowsAsync(new ScriniumApiException("Someone must keep Manage on the bundle.", System.Net.HttpStatusCode.Conflict));
     AccessListViewModel list = Create();
     await list.LoadAsync();
 
     await list.RemoveCommand.ExecuteAsync(list.Entries[1]);
 
-    Assert.Equal("Someone must keep Manage on the document.", list.Error);
+    Assert.Equal("Someone must keep Manage on the bundle.", list.Error);
     Assert.Equal(2, list.Entries.Count);
     _api.Verify(a => a.GetBundleAccessAsync(BundleId, It.IsAny<CancellationToken>()), Times.Exactly(2));
   }

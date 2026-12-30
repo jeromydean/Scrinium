@@ -29,7 +29,7 @@ public static class UploadEndpoints
   public const string NotFailedDetail = "Only a failed upload can be retried.";
 
   /// <summary>The 409 detail when the upload's bundle is gone.</summary>
-  public const string BundleGoneDetail = "The document this upload was added to no longer exists.";
+  public const string BundleGoneDetail = "The bundle this upload was added to no longer exists.";
 
   /// <summary>Maps the endpoints.</summary>
   public static void MapUploadEndpoints(this IEndpointRouteBuilder app)

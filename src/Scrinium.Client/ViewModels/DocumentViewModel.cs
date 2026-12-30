@@ -31,7 +31,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
   public const int ThumbnailConcurrency = 4;
 
   /// <summary>The sentence shown for a bundle without sheets.</summary>
-  public const string NoPagesMessage = "This bundle has no pages.";
+  public const string NoPagesMessage = "This bundle has no sheets.";
 
   /// <summary>The title shown until the bundle's sheet list arrives.</summary>
   public const string PendingTitle = "Document";
@@ -40,7 +40,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
   public const string NoMatchesText = "No matches";
 
   /// <summary>Find's note on a matching page that has no text layer to mark words on.</summary>
-  public const string NoTextLayerNote = "match on this page, no text layer to mark";
+  public const string NoTextLayerNote = "match on this sheet, no text layer to mark";
 
   private readonly IScriniumApiClient _apiClient;
   private readonly PageCache _cache = new(CacheCapacity);
@@ -131,7 +131,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
   [ObservableProperty]
   public partial string Title { get; private set; } = PendingTitle;
 
-  /// <summary>"Page 2 of 5", or empty while no sheet list is loaded.</summary>
+  /// <summary>"Sheet 2 of 5", or empty while no sheet list is loaded.</summary>
   [ObservableProperty]
   public partial string PageLabel { get; private set; } = string.Empty;
 
@@ -262,11 +262,11 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
       : position < 0 ? string.Format(CultureInfo.InvariantCulture, "– of {0}", count)
       : string.Format(CultureInfo.InvariantCulture, "{0} of {1}", position + 1, count);
 
-  /// <summary>Returns "Page {n} of {count}".</summary>
+  /// <summary>Returns "Sheet {n} of {count}".</summary>
   /// <param name="index">The 0-based position.</param>
   /// <param name="count">How many pages the bundle has.</param>
   public static string DescribePage(int index, int count) =>
-    string.Format(CultureInfo.InvariantCulture, "Page {0} of {1}", index + 1, count);
+    string.Format(CultureInfo.InvariantCulture, "Sheet {0} of {1}", index + 1, count);
 
   /// <summary>
   /// Shows one of the bundle's sheets. The first call fetches the sheet list (and again after that

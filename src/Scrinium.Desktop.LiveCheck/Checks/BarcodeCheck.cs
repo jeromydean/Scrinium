@@ -45,7 +45,7 @@ public sealed class BarcodeCheck : ILiveCheck
     await SearchAsync(session, number.ToLowerInvariant(), ct);
     SearchResultItem item = session.ViewModel.Search.Results[0];
     LiveSession.Expect(item.BundleId == upload.BundleId, "The Code 128 value, in lower case, finds the upload.");
-    LiveSession.Expect(item.Detail.StartsWith("Page 2 of 2 · ", StringComparison.Ordinal), $"The result is page 2 (got '{item.Detail}').");
+    LiveSession.Expect(item.Detail.StartsWith("Sheet 2 of 2 · ", StringComparison.Ordinal), $"The result is sheet 2 (got '{item.Detail}').");
     session.SaveScreenshot("barcodes-search");
 
     Dispatcher.UIThread.RunJobs();

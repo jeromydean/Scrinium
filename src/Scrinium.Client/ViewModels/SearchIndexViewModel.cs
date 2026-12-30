@@ -58,11 +58,11 @@ public sealed partial class SearchIndexViewModel : ObservableObject, IDisposable
   /// <summary>"Created 23 Dec 14:02", or empty.</summary>
   public string CreatedText => Report?.CreatedAt is { } created ? "Created " + SearchIndexText.When(created, _timeProvider.LocalTimeZone) : string.Empty;
 
-  /// <summary>"1,204 pages of 1,204 in the database".</summary>
-  public string SheetsText => Report is null ? string.Empty : SearchIndexText.Count(Report.IndexedSheets, Report.StoredSheets, "pages");
+  /// <summary>"1,204 sheets of 1,204 in the database".</summary>
+  public string SheetsText => Report is null ? string.Empty : SearchIndexText.Count(Report.IndexedSheets, Report.StoredSheets, "sheets");
 
-  /// <summary>"310 documents of 310 in the database".</summary>
-  public string BundlesText => Report is null ? string.Empty : SearchIndexText.Count(Report.IndexedBundles, Report.StoredBundles, "documents");
+  /// <summary>"310 bundles of 310 in the database".</summary>
+  public string BundlesText => Report is null ? string.Empty : SearchIndexText.Count(Report.IndexedBundles, Report.StoredBundles, "bundles");
 
   /// <summary>The index's size.</summary>
   public string SizeText => Report is null ? string.Empty : HealthText.Size(Report.SizeBytes);
@@ -100,7 +100,7 @@ public sealed partial class SearchIndexViewModel : ObservableObject, IDisposable
   /// <summary>What the rebuild does now.</summary>
   public string RebuildStateText => ActiveRebuild is { } r ? SearchIndexText.State(r.State) + (r.CancelRequested ? " (cancelling)" : string.Empty) : string.Empty;
 
-  /// <summary>"1,000 of 1,204 pages · 120 pages/s".</summary>
+  /// <summary>"1,000 of 1,204 sheets · 120 sheets/s".</summary>
   public string RebuildProgressText => ActiveRebuild is { } r ? SearchIndexText.Progress(r) : string.Empty;
 
   /// <summary>The progress bar's value, 0 to 100.</summary>
@@ -154,7 +154,7 @@ public sealed partial class SearchIndexViewModel : ObservableObject, IDisposable
   [ObservableProperty]
   public partial int RebuildReplicas { get; set; }
 
-  /// <summary>"It writes 310 documents with 1,204 pages."</summary>
+  /// <summary>"It writes 310 bundles with 1,204 sheets."</summary>
   public string RebuildWillWriteText => Report is null ? string.Empty : SearchIndexText.WillWrite(Report.StoredBundles, Report.StoredSheets);
 
   /// <summary><c>true</c> while cancelling the rebuild waits for confirmation.</summary>

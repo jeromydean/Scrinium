@@ -70,7 +70,7 @@ public sealed partial class MainWindowTests
     apiClient.Setup(c => c.ChangeTagsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.Is<IReadOnlyList<Guid>>(a => a.Contains(LegalTag.Id)), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync([
         new BulkTagsResult(lease.BundleId, BulkOutcome.Changed, [LegalTag.Id], [], null),
-        new BulkTagsResult(memo.BundleId, BulkOutcome.Forbidden, [], [], "You need Write on this document"),
+        new BulkTagsResult(memo.BundleId, BulkOutcome.Forbidden, [], [], "You need Write on this bundle"),
       ]);
     apiClient.Setup(c => c.ChangeTagsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.Is<IReadOnlyList<Guid>>(a => a.Count == 0), It.Is<IReadOnlyList<Guid>>(r => r.Contains(LegalTag.Id)), It.IsAny<CancellationToken>()))
       .ReturnsAsync([new BulkTagsResult(lease.BundleId, BulkOutcome.Changed, [], [LegalTag.Id], null)]);
@@ -91,7 +91,7 @@ public sealed partial class MainWindowTests
       ClickInItsPopup(Find<Button>(window, "BulkTagApply"));
       await WaitForAsync(() => viewModel.Search.Bulk.HasResult);
 
-      Assert.Equal("Tagged 1 document", Find<TextBlock>(window, "BulkResultText").Text);
+      Assert.Equal("Tagged 1 bundle", Find<TextBlock>(window, "BulkResultText").Text);
       Assert.Equal("1 couldn't be changed", Find<Button>(window, "BulkFailuresButton").Content);
       Assert.Contains("Legal", TextsIn(ResultRow(window, 0)));
       Assert.DoesNotContain("Legal", TextsIn(ResultRow(window, 1)));
@@ -106,11 +106,11 @@ public sealed partial class MainWindowTests
       await WaitForAsync(() => failures.IsOpen);
       List<string?> listed = TextsIn(Find<ItemsControl>(window, "BulkFailureList"));
       Assert.Contains("Board memo", listed);
-      Assert.Contains("You need Write on this document", listed);
+      Assert.Contains("You need Write on this bundle", listed);
       failures.IsOpen = false;
 
       Click(window, Find<Button>(window, "BulkUndoButton"));
-      await WaitForAsync(() => viewModel.Search.Bulk.ResultText == "Undid the change to 1 document");
+      await WaitForAsync(() => viewModel.Search.Bulk.ResultText == "Undid the change to 1 bundle");
 
       apiClient.Verify(c => c.ChangeTagsAsync(It.Is<IReadOnlyList<Guid>>(ids => ids.SequenceEqual(new[] { lease.BundleId })), It.Is<IReadOnlyList<Guid>>(a => a.Count == 0), It.Is<IReadOnlyList<Guid>>(r => r.SequenceEqual(new[] { LegalTag.Id })), It.IsAny<CancellationToken>()), Times.Once);
       Assert.DoesNotContain("Legal", TextsIn(ResultRow(window, 0)));

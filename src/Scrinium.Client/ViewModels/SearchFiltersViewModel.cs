@@ -52,16 +52,16 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   public const string NoTagsText = "No tags yet; a Records manager adds them in Settings → Tags.";
 
   /// <summary>The Author list's text when no document that matches has an author (UI-46).</summary>
-  public const string NoAuthorsText = "No authors in these documents.";
+  public const string NoAuthorsText = "No authors in these bundles.";
 
   /// <summary>Shown in place of the tag chips when no document found has a tag.</summary>
-  public const string NoFoundTagsText = "No tags on these documents.";
+  public const string NoFoundTagsText = "No tags on these bundles.";
 
   /// <summary>"Routed to me"'s tooltip while no Access tag is routed to the user's groups (POC-5b).</summary>
   public const string NoRoutedTagsText = "No Access tag is routed to your groups";
 
   /// <summary>"Routed to me"'s tooltip while it can be used.</summary>
-  public const string RoutedToMeTip = "Only documents carrying an Access tag your groups may remove";
+  public const string RoutedToMeTip = "Only bundles carrying an Access tag your groups may remove";
 
   /// <summary>The panel's text when there are no document types yet.</summary>
   public const string NoDocumentTypesText = "No document types yet; a Records manager adds them in Settings → Document types.";

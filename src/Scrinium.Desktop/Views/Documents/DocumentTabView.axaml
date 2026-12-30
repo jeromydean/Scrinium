@@ -104,20 +104,20 @@
         <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" MinHeight="42">
           <ToggleButton x:Name="StripToggle" Classes="iconOnly" IsChecked="{Binding PagesPanel.IsOpen}"
                         views:SidePanel.ToggleOf="{Binding PagesPanel}"
-                        ToolTip.Tip="Pages (F6)" AutomationProperties.Name="Show the page strip">
+                        ToolTip.Tip="Sheets (F6)" AutomationProperties.Name="Show the sheet strip">
             <mi:MaterialIcon Kind="ViewSequentialOutline" />
           </ToggleButton>
           <Border Classes="toolbarDivider" />
           <Button x:Name="PreviousPageButton" Classes="iconOnly" Command="{Binding PreviousCommand}"
-                  ToolTip.Tip="Previous page (Left)" AutomationProperties.Name="Previous page">
+                  ToolTip.Tip="Previous sheet (Left)" AutomationProperties.Name="Previous sheet">
             <mi:MaterialIcon Kind="ChevronLeft" />
           </Button>
           <TextBox x:Name="PageBox" Text="{Binding PageBoxText}"
-                   ToolTip.Tip="Page number (Ctrl+G; Enter goes there; Home and End go to the first and last page)"
-                   AutomationProperties.Name="Page number" />
+                   ToolTip.Tip="Sheet number (Ctrl+G; Enter goes there; Home and End go to the first and last sheet)"
+                   AutomationProperties.Name="Sheet number" />
           <TextBlock x:Name="PageCountText" Classes="small muted" Text="{Binding PageCountText}" VerticalAlignment="Center" Margin="4,0" />
           <Button x:Name="NextPageButton" Classes="iconOnly" Command="{Binding NextCommand}"
-                  ToolTip.Tip="Next page (Right)" AutomationProperties.Name="Next page">
+                  ToolTip.Tip="Next sheet (Right)" AutomationProperties.Name="Next sheet">
             <mi:MaterialIcon Kind="ChevronRight" />
           </Button>
           <Border Classes="toolbarDivider" />
@@ -150,8 +150,8 @@
           <ToggleButton x:Name="LinkPagesButton" Classes="iconOnly"
                         IsChecked="{Binding IsPageLinked}"
                         IsVisible="{Binding CanLinkPages}"
-                        ToolTip.Tip="Link pages: flipping pages here moves the other linked documents by as many pages"
-                        AutomationProperties.Name="Link pages">
+                        ToolTip.Tip="Link sheets: flipping sheets here moves the other linked bundles by as many sheets"
+                        AutomationProperties.Name="Link sheets">
             <mi:MaterialIcon Kind="LinkVariant" />
           </ToggleButton>
           <ProgressBar x:Name="PageLoadingIndicator" IsIndeterminate="True" IsVisible="{Binding IsLoading}" Width="60" MinWidth="60" VerticalAlignment="Center" Margin="8,0,0,0" />
@@ -161,9 +161,9 @@
                    Width="230"
                    VerticalAlignment="Center"
                    Text="{Binding FindText}"
-                   PlaceholderText="Find in document"
-                   ToolTip.Tip="Find in document (Ctrl+F; Enter or F3: next, Shift+Enter or Shift+F3: previous)"
-                   AutomationProperties.Name="Find in document">
+                   PlaceholderText="Find in bundle"
+                   ToolTip.Tip="Find in bundle (Ctrl+F; Enter or F3: next, Shift+Enter or Shift+F3: previous)"
+                   AutomationProperties.Name="Find in bundle">
             <TextBox.InnerLeftContent>
               <mi:MaterialIcon Kind="Magnify" Width="15" Height="15" Margin="8,0,0,0"
                                Foreground="{DynamicResource ScFaintForegroundBrush}" />
@@ -173,11 +173,11 @@
             </TextBox.InnerRightContent>
           </TextBox>
           <Button x:Name="FindPreviousButton" Classes="iconOnly" Command="{Binding FindPreviousCommand}"
-                  ToolTip.Tip="Previous matching page (Shift+F3)" AutomationProperties.Name="Previous matching page">
+                  ToolTip.Tip="Previous matching sheet (Shift+F3)" AutomationProperties.Name="Previous matching sheet">
             <mi:MaterialIcon Kind="ChevronUp" />
           </Button>
           <Button x:Name="FindNextButton" Classes="iconOnly" Command="{Binding FindNextCommand}"
-                  ToolTip.Tip="Next matching page (F3)" AutomationProperties.Name="Next matching page">
+                  ToolTip.Tip="Next matching sheet (F3)" AutomationProperties.Name="Next matching sheet">
             <mi:MaterialIcon Kind="ChevronDown" />
           </Button>
         </StackPanel>
@@ -186,7 +186,7 @@
           <ToggleButton x:Name="OcrTextLayerButton" Classes="iconOnly wideOnly"
                         IsChecked="{Binding ShowOcrText}"
                         IsEnabled="{Binding IsOcrPage}"
-                        ToolTip.Tip="Show OCR text: tint the words OCR recognized on this scanned page"
+                        ToolTip.Tip="Show OCR text: tint the words OCR recognized on this scanned sheet"
                         ToolTip.ShowOnDisabled="True"
                         AutomationProperties.Name="Show OCR text">
             <mi:MaterialIcon Kind="FormatTextVariantOutline" />
@@ -197,13 +197,13 @@
           <ToggleButton x:Name="DetailsPanelButton" Classes="iconOnly wideOnly"
                         IsChecked="{Binding DetailsPanel.IsOpen}"
                         views:SidePanel.ToggleOf="{Binding DetailsPanel}"
-                        ToolTip.Tip="Details: facts, file metadata, page text and access beside the page (F7)"
+                        ToolTip.Tip="Details: facts, file metadata, sheet text and access beside the sheet (F7)"
                         AutomationProperties.Name="Details panel">
             <mi:MaterialIcon Kind="PageLayoutSidebarRight" />
           </ToggleButton>
           <!-- Compact toolbar (UI-19). -->
           <ToggleButton x:Name="FindRowButton" Classes="iconOnly compactOnly"
-                        ToolTip.Tip="Find in document (Ctrl+F)" AutomationProperties.Name="Find in document">
+                        ToolTip.Tip="Find in bundle (Ctrl+F)" AutomationProperties.Name="Find in bundle">
             <mi:MaterialIcon Kind="Magnify" />
           </ToggleButton>
           <!-- Its menu holds the Details toggle, so opening the menu must not close Details first (UI-38). -->
@@ -255,7 +255,7 @@
               BorderThickness="0,0,1,0">
         <DockPanel>
           <Grid x:Name="PageStripHeader" DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="12,4,4,0">
-            <TextBlock Classes="label" Text="PAGES" VerticalAlignment="Center" Margin="0" />
+            <TextBlock Classes="label" Text="SHEETS" VerticalAlignment="Center" Margin="0" />
             <views:PanelPinButton x:Name="PagesPinButton" Grid.Column="1" Focusable="False" Panel="{Binding PagesPanel}" />
           </Grid>
           <ScrollViewer x:Name="ThumbnailScroller"

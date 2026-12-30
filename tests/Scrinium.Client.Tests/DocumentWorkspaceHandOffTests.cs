@@ -16,7 +16,7 @@ public sealed class DocumentWorkspaceHandOffTests
   {
     Mock<IScriniumApiClient> api = new();
     api.Setup(a => a.GetTagEffectAsync(BundleId, CodingId, false, It.IsAny<CancellationToken>()))
-      .ReturnsAsync([new AccessTagEffectLine("caller_loses_sight", "You will no longer see this document", true, null, null, 1)]);
+      .ReturnsAsync([new AccessTagEffectLine("caller_loses_sight", "You will no longer see this bundle", true, null, null, 1)]);
     api.Setup(a => a.RemoveBundleTagAsync(BundleId, CodingId, It.IsAny<CancellationToken>())).ReturnsAsync(new TagRemoval(null, false));
     api.Setup(a => a.GetBundleSheetsAsync(BundleId, It.IsAny<CancellationToken>()))
       .ReturnsAsync(new BundleSheets(BundleId, 10423, [new BundleSheet(SheetId, 1)]));

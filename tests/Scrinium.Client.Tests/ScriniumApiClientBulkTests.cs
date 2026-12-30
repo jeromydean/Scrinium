@@ -22,7 +22,7 @@ public sealed class ScriniumApiClientBulkTests
     RecordingHandler handler = new(HttpStatusCode.OK, """
       {"results":[
         {"bundleId":"0198a3b4-0000-7000-8000-0000000000c1","outcome":"changed","added":["0198a3b4-0000-7000-8000-0000000000a1"],"removed":[],"reason":null},
-        {"bundleId":"0198a3b4-0000-7000-8000-0000000000c2","outcome":"forbidden","added":[],"removed":[],"reason":"You need Write on this document"}]}
+        {"bundleId":"0198a3b4-0000-7000-8000-0000000000c2","outcome":"forbidden","added":[],"removed":[],"reason":"You need Write on this bundle"}]}
       """);
 
     IReadOnlyList<BulkTagsResult> results = await Client(handler).ChangeTagsAsync([First, Second], [TagId], [], TestContext.Current.CancellationToken);
@@ -37,7 +37,7 @@ public sealed class ScriniumApiClientBulkTests
     Assert.Equal(2, results.Count);
     Assert.Equal((First, BulkOutcome.Changed), (results[0].BundleId, results[0].Outcome));
     Assert.Equal([TagId], results[0].Added);
-    Assert.Equal((BulkOutcome.Forbidden, "You need Write on this document"), (results[1].Outcome, results[1].Reason));
+    Assert.Equal((BulkOutcome.Forbidden, "You need Write on this bundle"), (results[1].Outcome, results[1].Reason));
   }
 
   [Theory]

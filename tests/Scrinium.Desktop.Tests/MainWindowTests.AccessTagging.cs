@@ -56,7 +56,7 @@ public sealed partial class MainWindowTests
     [
       new AccessTagEffectLine("loses", "Engineering loses Write", false, "Engineering", "write", 1),
       new AccessTagEffectLine("keeps", "Engineering keeps Read", false, "Engineering", "read", 1),
-      new AccessTagEffectLine("caller_loses", "You will lose Write on this document", true, null, "write", 1),
+      new AccessTagEffectLine("caller_loses", "You will lose Write on this bundle", true, null, "write", 1),
     ]);
     apiClient.Setup(c => c.RemoveBundleTagAsync(bundleId, CodingTagId, It.IsAny<CancellationToken>())).ReturnsAsync(new TagRemoval(AccessLevels.Manage, true));
     (MainWindow window, MainWindowViewModel viewModel) = Show(apiClient.Object, SignedInFlow());
@@ -73,7 +73,7 @@ public sealed partial class MainWindowTests
       Button confirm = PopupDescendant<Button>(notice, "AccessTagNoticeConfirm");
       await WaitForAsync(() => confirm.IsFocused);
       Assert.Equal(
-        ["You will lose Write on this document", "Engineering loses Write", "Engineering keeps Read"],
+        ["You will lose Write on this bundle", "Engineering loses Write", "Engineering keeps Read"],
         PopupDescendants<TextBlock>(notice, "AccessTagNoticeLine").Select(t => t.Text));
       Assert.Equal("Remove tag", confirm.Content);
       TopLevel popupRoot = TopLevel.GetTopLevel(confirm) ?? throw new InvalidOperationException("The notice isn't shown.");

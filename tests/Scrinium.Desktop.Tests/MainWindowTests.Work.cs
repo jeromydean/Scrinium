@@ -340,7 +340,7 @@ public sealed partial class MainWindowTests
       SaveBothThemes(window, "bulk-assign");
       ClickInItsPopup(PopupButtons(assign).Single(b => b.DataContext is AssigneeChoice { Name: "Jordan Lee" }));
       await WaitForAsync(() => viewModel.Search.Results[0].AssigneeLink?.Text == "Jordan Lee");
-      Assert.Contains("may not be able to open 1 document", viewModel.Search.Bulk.ResultText, StringComparison.Ordinal);
+      Assert.Contains("may not be able to open 1 bundle", viewModel.Search.Bulk.ResultText, StringComparison.Ordinal);
 
       Click(window, Find<Button>(window, "BulkDueButton"));
       Popup due = Find<Popup>(window, "BulkDuePopup");

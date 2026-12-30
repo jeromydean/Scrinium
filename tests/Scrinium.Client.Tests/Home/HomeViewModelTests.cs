@@ -413,14 +413,14 @@ public sealed class HomeViewModelTests : IDisposable
     await ShowAsync();
 
     Assert.True(_home.Chart?.IsDaily);
-    Assert.Equal("Documents added per day", _home.ChartTitle);
+    Assert.Equal("Bundles added per day", _home.ChartTitle);
     _api.Verify(c => c.GetSearchFacetsAsync("", It.Is<SearchFilters>(f => f.UploadedFrom == new DateOnly(2026, 11, 28)), It.IsAny<FacetLimits>(), It.IsAny<CancellationToken>()), Times.Once);
     Assert.Equal(6, _calls);
   }
 
   [Theory]
-  [InlineData(0, "No documents yet", true)]
-  [InlineData(8, "No documents were added in the last 26 weeks", false)]
+  [InlineData(0, "No bundles yet", true)]
+  [InlineData(8, "No bundles were added in the last 26 weeks", false)]
   public async Task Load_EmptyChart_SaysWhyAndOffersUploadOnlyWithoutDocuments(long visible, string text, bool offersUpload)
   {
     _histogram = _ => new FacetHistogram("week", "UTC", []);

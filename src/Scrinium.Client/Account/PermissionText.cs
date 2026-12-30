@@ -4,14 +4,14 @@ namespace Scrinium.Client.Account;
 public static class PermissionText
 {
   /// <summary>What every signed-in person can do; it needs no permission.</summary>
-  public const string Everyone = "Search and open documents shared with you";
+  public const string Everyone = "Search and open bundles shared with you";
 
   private static readonly Dictionary<string, string> Sentences = new(StringComparer.Ordinal)
   {
     ["documents.upload"] = "Upload documents",
     ["uploads.view-all"] = "See everyone's uploads",
     ["uploads.retry-all"] = "Retry anyone's failed uploads",
-    ["access.manage-any"] = "Change who can open any document",
+    ["access.manage-any"] = "Change who can open any bundle",
     ["roles.manage"] = "Choose which groups get which roles",
     ["system.health"] = "See system status and the search index",
     ["system.maintain"] = "Rebuild the search index, retry failed background work and clean up the services list",

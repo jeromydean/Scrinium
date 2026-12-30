@@ -26,7 +26,7 @@ public sealed class SearchAndOpenCheck : ILiveCheck
     // UI-17: without a title in the file's metadata, the row's title names the document and the file.
     string expectedRowTitle = string.Format(CultureInfo.InvariantCulture, "Document {0} · {1}", upload.DocumentNumber, upload.FileName);
     LiveSession.Expect(session.ViewModel.Search.Results[0].Title == expectedRowTitle, $"The row's title reads '{expectedRowTitle}'.");
-    string expectedDetail = string.Format(CultureInfo.InvariantCulture, "Page 1 of {0} · Uploaded ", upload.SheetCount);
+    string expectedDetail = string.Format(CultureInfo.InvariantCulture, "Sheet 1 of {0} · Uploaded ", upload.SheetCount);
     LiveSession.Expect(session.ViewModel.Search.Results[0].Detail.StartsWith(expectedDetail, StringComparison.Ordinal), $"The row's detail starts with '{expectedDetail}'.");
     session.SaveScreenshot("search-results");
 
@@ -34,26 +34,26 @@ public sealed class SearchAndOpenCheck : ILiveCheck
     DocumentViewModel viewer = session.ActiveDocument;
     // UI-14: once the details load, the tab names the number and the file (the live PDF has no title of its own).
     string expectedTitle = DocumentTitle.ForTab(upload.DocumentNumber, null, null, upload.FileName);
-    await session.WaitForAsync(() => viewer.Title == expectedTitle, $"the document tab's title to read '{expectedTitle}'", ct);
+    await session.WaitForAsync(() => viewer.Title == expectedTitle, $"the bundle tab's title to read '{expectedTitle}'", ct);
     string expectedLabel = DocumentViewModel.DescribePage(0, upload.SheetCount);
     LiveSession.Expect(session.ShownPage() == expectedLabel, $"The toolbar shows '{expectedLabel}'.");
     LiveSession.Expect(!session.Find<TextBlock>("ViewerErrorText").IsVisible, "No page error is shown (got: " + viewer.PageError + ").");
-    byte[] firstPage = ExpectPdf(viewer.CurrentPdf, "page 1");
+    byte[] firstPage = ExpectPdf(viewer.CurrentPdf, "sheet 1");
     session.SaveScreenshot("viewer");
 
     if (upload.SheetCount > 1)
     {
       session.Click(session.Find<Button>("NextPageButton"));
-      await session.WaitForAsync(() => viewer.CurrentIndex == 1 && !viewer.IsLoading, "page 2 after Next", ct);
-      LiveSession.Expect(session.ShownPage() == DocumentViewModel.DescribePage(1, upload.SheetCount), "Next shows page 2.");
-      byte[] secondPage = ExpectPdf(viewer.CurrentPdf, "page 2");
-      LiveSession.Expect(!firstPage.AsSpan().SequenceEqual(secondPage), "Pages 1 and 2 are different PDFs.");
+      await session.WaitForAsync(() => viewer.CurrentIndex == 1 && !viewer.IsLoading, "sheet 2 after Next", ct);
+      LiveSession.Expect(session.ShownPage() == DocumentViewModel.DescribePage(1, upload.SheetCount), "Next shows sheet 2.");
+      byte[] secondPage = ExpectPdf(viewer.CurrentPdf, "sheet 2");
+      LiveSession.Expect(!firstPage.AsSpan().SequenceEqual(secondPage), "Sheets 1 and 2 are different PDFs.");
     }
 
     // DOCK-1: Escape goes back to the search tab and keeps the document's tab open.
     session.PressKey(Avalonia.Input.Key.Escape, Avalonia.Input.PhysicalKey.Escape);
     await session.WaitForAsync(() => session.ViewModel.Documents.IsSearchActive && IsShown(session, "ResultsPanel"), "Escape to show the search tab", ct);
-    LiveSession.Expect(session.ViewModel.Documents.Documents.Contains(viewer), "The document's tab stays open after Escape.");
+    LiveSession.Expect(session.ViewModel.Documents.Documents.Contains(viewer), "The bundle's tab stays open after Escape.");
     LiveSession.Expect(session.Find<ListBox>("ResultsList").ItemCount == 1, "The result is still there after going back to the search.");
   }
 

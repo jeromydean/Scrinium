@@ -26,7 +26,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   /// <param name="contentType">The source file's content type, e.g. "application/pdf"; <c>null</c> when unknown.</param>
   /// <param name="documentNumber">The bundle's document number; <c>null</c> when unknown.</param>
   /// <param name="matchingPages">The bundle's matching pages in page order (some or all of them); <c>null</c> for none.</param>
-  /// <param name="matchingPageCount">How many pages match in all; <c>null</c> for the number of <paramref name="matchingPages"/>.</param>
+  /// <param name="matchingPageCount">How many sheets match in all; <c>null</c> for the number of <paramref name="matchingPages"/>.</param>
   /// <param name="documentTypeName">The document type's name (POC-5); <c>null</c> for none.</param>
   /// <param name="tags">The document's tag chips (POC-5); <c>null</c> for none.</param>
   public SearchResultItem(
@@ -61,7 +61,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     MatchingPageLinks = LinksFor(bundleId, MatchingPages, MatchingPageCount);
     long more = MatchingPageCount - MatchingPageLinks.Count;
     MoreMatchingPagesText = more > 0 ? string.Format(CultureInfo.InvariantCulture, " and {0:N0} more", more) : string.Empty;
-    MatchingPagesPrefix = MatchingPageCount == 1 ? "Matches on page " : "Matches on pages ";
+    MatchingPagesPrefix = MatchingPageCount == 1 ? "Matches on sheet " : "Matches on sheets ";
     DocumentTypeName = string.IsNullOrWhiteSpace(documentTypeName) ? null : documentTypeName;
     Tags = tags ?? [];
     TableTitle = title;
@@ -205,7 +205,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   /// <summary>The bundle's id (opened by the viewer).</summary>
   public Guid BundleId { get; }
 
-  /// <summary>The screen reader label, e.g. "Lease agreement, PDF, document 10423, page 3, Invoice.pdf, Alex Morgan, uploaded 1 December 2026".</summary>
+  /// <summary>The screen reader label, e.g. "Lease agreement, PDF, document 10423, sheet 3, Invoice.pdf, Alex Morgan, uploaded 1 December 2026".</summary>
   [ObservableProperty]
   public partial string AccessibleName { get; private set; }
 
@@ -240,7 +240,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   /// </summary>
   public string TableTitle { get; private set; }
 
-  /// <summary>The grid tile's facts, e.g. "No. 10423 · 12 pages" or "No. 10423 · 1 page"; a missing part is dropped.</summary>
+  /// <summary>The grid tile's facts, e.g. "No. 10423 · 12 sheets" or "No. 10423 · 1 sheet"; a missing part is dropped.</summary>
   public string TileFacts => DescribeTileFacts(DocumentNumber, PageCount);
 
   /// <summary>The type badge's text, e.g. "PDF" or "DOCX"; <c>null</c> when the type is unknown.</summary>
@@ -258,10 +258,10 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
   /// <summary>How many of the bundle's pages match in all.</summary>
   public long MatchingPageCount { get; }
 
-  /// <summary>"Matches on pages 3, 7, 9 and 4 more"; empty when no page is listed.</summary>
+  /// <summary>"Matches on sheets 3, 7, 9 and 4 more"; empty when no page is listed.</summary>
   public string MatchingPagesText { get; }
 
-  /// <summary>"Matches on page " or "Matches on pages ", before the links.</summary>
+  /// <summary>"Matches on sheet " or "Matches on sheets ", before the links.</summary>
   public string MatchingPagesPrefix { get; }
 
   /// <summary>The first <see cref="ShownMatchingPages"/> page numbers, each a link.</summary>
@@ -317,7 +317,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     return item;
   }
 
-  /// <summary>Returns the grid tile's facts: "No. 10423 · 12 pages", "No. 10423 · 1 page", "12 pages" or "No. 10423"; empty when neither is known.</summary>
+  /// <summary>Returns the grid tile's facts: "No. 10423 · 12 sheets", "No. 10423 · 1 sheet", "12 sheets" or "No. 10423"; empty when neither is known.</summary>
   public static string DescribeTileFacts(long? documentNumber, int? pageCount)
   {
     List<string> parts = [];
@@ -334,9 +334,9 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     return string.Join(" · ", parts);
   }
 
-  // "1 page" or "12 pages".
+  // "1 sheet" or "12 sheets".
   private static string PagesText(int count) =>
-    string.Format(CultureInfo.InvariantCulture, count == 1 ? "{0:N0} page" : "{0:N0} pages", count);
+    string.Format(CultureInfo.InvariantCulture, count == 1 ? "{0:N0} sheet" : "{0:N0} sheets", count);
 
   /// <summary>Returns a hit's tags as chips, by name; empty for none. Access tags get a shield (POC-5b).</summary>
   /// <param name="tags">The hit's tags.</param>
@@ -349,8 +349,8 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
         .ToList();
 
   /// <summary>
-  /// Returns "Matches on page 3", "Matches on pages 3 and 7", "Matches on pages 3, 7 and 9" or
-  /// "Matches on pages 3, 7, 9 and 4 more" (at most <see cref="ShownMatchingPages"/> numbers); empty
+  /// Returns "Matches on sheet 3", "Matches on sheets 3 and 7", "Matches on sheets 3, 7 and 9" or
+  /// "Matches on sheets 3, 7, 9 and 4 more" (at most <see cref="ShownMatchingPages"/> numbers); empty
   /// when no page is listed.
   /// </summary>
   /// <param name="pageNumbers">The listed matching pages, in page order.</param>
@@ -365,7 +365,7 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
 
     count = Math.Max(count, pageNumbers.Count);
     List<MatchingPageLink> links = LinksFor(Guid.Empty, pageNumbers.Select(p => new MatchingPage(Guid.Empty, p)).ToList(), count);
-    StringBuilder text = new(count == 1 ? "Matches on page " : "Matches on pages ");
+    StringBuilder text = new(count == 1 ? "Matches on sheet " : "Matches on sheets ");
     foreach (MatchingPageLink link in links)
     {
       text.Append(link.Text).Append(link.Separator);
@@ -436,8 +436,8 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     if (hit.PageNumber is int page)
     {
       parts.Add(new DetailPart(hit.PageCount is int pageCount
-        ? string.Format(CultureInfo.InvariantCulture, "Page {0} of {1}", page, pageCount)
-        : string.Format(CultureInfo.InvariantCulture, "Page {0}", page)));
+        ? string.Format(CultureInfo.InvariantCulture, "Sheet {0} of {1}", page, pageCount)
+        : string.Format(CultureInfo.InvariantCulture, "Sheet {0}", page)));
     }
     else if (hit.PageCount is int count)
     {
@@ -502,8 +502,8 @@ public sealed partial class SearchResultItem : ObservableObject, IThumbnailTarge
     if (hit.PageNumber is int page)
     {
       parts.Add(hit.PageCount is int pageCount
-        ? string.Format(CultureInfo.InvariantCulture, "page {0} of {1}", page, pageCount)
-        : string.Format(CultureInfo.InvariantCulture, "page {0}", page));
+        ? string.Format(CultureInfo.InvariantCulture, "sheet {0} of {1}", page, pageCount)
+        : string.Format(CultureInfo.InvariantCulture, "sheet {0}", page));
     }
     else if (hit.PageCount is int count)
     {

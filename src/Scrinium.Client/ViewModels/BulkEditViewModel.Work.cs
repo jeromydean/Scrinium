@@ -10,7 +10,7 @@ namespace Scrinium.Client.ViewModels;
 public sealed partial class BulkEditViewModel
 {
   /// <summary>Shown when the types of the documents have no statuses.</summary>
-  public const string NoStatusesText = "The types of these documents have no statuses.";
+  public const string NoStatusesText = "The types of these bundles have no statuses.";
 
   // The rows each list changes, taken when it opens.
   private IReadOnlyList<SearchResultItem> _statusTargets = [];
@@ -31,7 +31,7 @@ public sealed partial class BulkEditViewModel
 
   partial void OnStatusFilterTextChanged(string value) => RefreshStatusChoices();
 
-  /// <summary>Status's entries matching <see cref="StatusFilterText"/>: the statuses the documents' types use, then "No status".</summary>
+  /// <summary>Status's entries matching <see cref="StatusFilterText"/>: the statuses the bundles' types use, then "No status".</summary>
   public ObservableCollection<StatusChoice> StatusChoices { get; } = [];
 
   /// <summary><c>true</c> while Assign's list is open.</summary>
@@ -51,11 +51,11 @@ public sealed partial class BulkEditViewModel
   public partial DateTime? DueDay { get; set; }
 
   /// <summary>
-  /// Returns a change's result line, e.g. "Set the status of 3 documents to Approved", "Cleared the due date of 1 document" or
+  /// Returns a change's result line, e.g. "Set the status of 3 bundles to Approved", "Cleared the due date of 1 bundle" or
   /// <see cref="NothingChangedText"/>.
   /// </summary>
   /// <param name="noun">What was changed, e.g. "status".</param>
-  /// <param name="documents">Which documents, e.g. "3 documents".</param>
+  /// <param name="documents">Which bundles, e.g. "3 bundles".</param>
   /// <param name="value">The new value, or <c>null</c> when it was cleared.</param>
   public static string DescribeChange(string noun, string documents, string? value) => value is null
     ? string.Format(CultureInfo.InvariantCulture, "Cleared the {0} of {1}", noun, documents)

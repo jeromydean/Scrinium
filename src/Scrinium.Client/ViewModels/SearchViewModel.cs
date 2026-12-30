@@ -34,7 +34,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   public const int MaxSelection = 100;
 
   /// <summary>Shown when a selection would go past <see cref="MaxSelection"/>.</summary>
-  public const string SelectionLimitMessage = "You can select up to 100 documents at once.";
+  public const string SelectionLimitMessage = "You can select up to 100 bundles at once.";
 
   private readonly IScriniumApiClient _apiClient;
   private readonly TimeProvider _timeProvider;
@@ -198,7 +198,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   public SortColumnHeader TitleHeader { get; } = new(SearchSortField.Title, "Title", "title");
 
   /// <summary>The table's Pages header.</summary>
-  public SortColumnHeader PagesHeader { get; } = new(SearchSortField.Pages, "Pages", "pages");
+  public SortColumnHeader PagesHeader { get; } = new(SearchSortField.Pages, "Sheets", "sheets");
 
   /// <summary>The table's Author header.</summary>
   public SortColumnHeader AuthorHeader { get; } = new(SearchSortField.Author, "Author", "author");
@@ -522,7 +522,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   public bool HasSearchError => SearchError is not null;
 
   /// <summary>
-  /// "No documents found.", "1 document" or "1,284 documents"; <c>null</c> until a search has answered.
+  /// "No bundles found.", "1 bundle" or "1,284 bundles"; <c>null</c> until a search has answered.
   /// </summary>
   public string? ResultSummary => _hasResults ? Summarize(Results.Count, Total) : null;
 
@@ -585,7 +585,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   public bool IsEmptyResult => _hasResults && Results.Count == 0;
 
   /// <summary>
-  /// Returns the results header: "No documents found.", "1 document" or "1,284 documents".
+  /// Returns the results header: "No bundles found.", "1 bundle" or "1,284 bundles".
   /// </summary>
   /// <param name="shown">How many results are loaded.</param>
   /// <param name="total">How many match in all.</param>
@@ -593,12 +593,12 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   {
     if (shown == 0 && total == 0)
     {
-      return "No documents found.";
+      return "No bundles found.";
     }
 
     return total == 1
-      ? "1 document"
-      : string.Format(CultureInfo.InvariantCulture, "{0:N0} documents", total);
+      ? "1 bundle"
+      : string.Format(CultureInfo.InvariantCulture, "{0:N0} bundles", total);
   }
 
   /// <summary>
@@ -621,7 +621,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     shown >= MaxResults && total > shown
       ? string.Format(
         CultureInfo.InvariantCulture,
-        "Showing the first {0:N0} of {1:N0} documents. Narrow your search or change the sort to see others.",
+        "Showing the first {0:N0} of {1:N0} bundles. Narrow your search or change the sort to see others.",
         shown,
         total)
       : null;

@@ -62,7 +62,7 @@ public sealed class AccessTagTaggingEndpointTests : IClassFixture<ScriniumApiFac
     (HttpStatusCode status, JsonElement body) = await SendAsync(HttpMethod.Put, TagPath(bundle, tag), UserToken());
 
     Assert.Equal(HttpStatusCode.Forbidden, status);
-    Assert.Equal("Only people with Manage on this document may add this tag.", body.GetProperty("detail").GetString());
+    Assert.Equal("Only people with Manage on this bundle may add this tag.", body.GetProperty("detail").GetString());
   }
 
   [Fact]
@@ -113,7 +113,7 @@ public sealed class AccessTagTaggingEndpointTests : IClassFixture<ScriniumApiFac
     (HttpStatusCode status, JsonElement body) = await SendAsync(HttpMethod.Post, "/api/bundles/tags/effect", UserToken(), new BulkTagsRequest([first.Value, second.Value, hidden.Value], [tag.Value], []));
 
     Assert.Equal(HttpStatusCode.OK, status);
-    Assert.Equal("staff gets Write on 2 documents", Assert.Single(body.GetProperty("lines").EnumerateArray()).GetProperty("text").GetString());
+    Assert.Equal("staff gets Write on 2 bundles", Assert.Single(body.GetProperty("lines").EnumerateArray()).GetProperty("text").GetString());
   }
 
   [Fact]

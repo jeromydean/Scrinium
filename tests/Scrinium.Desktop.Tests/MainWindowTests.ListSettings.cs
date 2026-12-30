@@ -122,7 +122,7 @@ public sealed partial class MainWindowTests
       Assert.Equal("Finance", Find<TextBox>(window, "TagNameBox").Text);
       Button delete = Find<Button>(window, "TagDeleteButton");
       Assert.False(delete.IsEffectivelyEnabled);
-      Assert.Equal("Used by 12 documents; archive it instead", ToolTip.GetTip(delete));
+      Assert.Equal("Used by 12 bundles; archive it instead", ToolTip.GetTip(delete));
       Assert.True(ToolTip.GetShowOnDisabled(delete));
 
       Click(window, Find<Button>(window, "TagArchiveButton"));

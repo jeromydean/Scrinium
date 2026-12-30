@@ -14,7 +14,7 @@ public sealed class ScriniumApiClientTaggingTests
   private static readonly Guid TagId = Guid.Parse("0198a3b4-0000-7000-8000-0000000000a1");
 
   private const string EffectJson = """
-    {"lines":[{"kind":"caller_loses","text":"You will lose Write on this document","aboutCaller":true,"groupName":null,"level":"write","documents":1},
+    {"lines":[{"kind":"caller_loses","text":"You will lose Write on this bundle","aboutCaller":true,"groupName":null,"level":"write","documents":1},
               {"kind":"keeps","text":"Engineering keeps Read","aboutCaller":false,"groupName":"Engineering","level":"read","documents":1}]}
     """;
 

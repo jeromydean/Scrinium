@@ -34,9 +34,9 @@ public sealed class UploadHistogramBarTests
   }
 
   [Theory]
-  [InlineData(HistogramPeriod.Day, 34, "18 Dec 2026: 34 documents")]
-  [InlineData(HistogramPeriod.Week, 1, "Week of 18 Dec 2026: 1 document")]
-  [InlineData(HistogramPeriod.Month, 0, "Dec 2026: 0 documents")]
+  [InlineData(HistogramPeriod.Day, 34, "18 Dec 2026: 34 bundles")]
+  [InlineData(HistogramPeriod.Week, 1, "Week of 18 Dec 2026: 1 bundle")]
+  [InlineData(HistogramPeriod.Month, 0, "Dec 2026: 0 bundles")]
   public void ToolTip_Period_NamesThePeriodAndTheCount(HistogramPeriod period, long count, string expected)
   {
     Assert.Equal(expected, new UploadHistogramBar(new DateOnly(2026, 12, 18), count, period).ToolTip);
