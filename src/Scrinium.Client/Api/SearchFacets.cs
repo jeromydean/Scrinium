@@ -34,4 +34,8 @@ public sealed record SearchFacets(
   IReadOnlyList<FacetAssignee>? AssignedTo = null,
   IReadOnlyList<FacetDayChoice>? DocumentDate = null,
   IReadOnlyList<FacetDayChoice>? Due = null,
-  IReadOnlyList<FacetDayChoice>? Expires = null);
+  IReadOnlyList<FacetDayChoice>? Expires = null)
+{
+  /// <summary>The documents without tags of any kind (SEARCH-23), counted without the picked tags.</summary>
+  public long Untagged { get; init; }
+}

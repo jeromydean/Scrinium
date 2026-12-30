@@ -111,7 +111,6 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     QuickFilters.ShownChanged += (_, _) => RefreshFilterChips();
     Thumbnails = new ResultThumbnailLoader(apiClient);
     Preview = new PreviewViewModel(apiClient, timeProvider);
-    Preview.TagFilterRequested += (_, tag) => _ = FilterByTagCommand.ExecuteAsync(tag);
     Preview.FilterRequested += (_, link) => _ = FilterByCommand.ExecuteAsync(link);
     Preview.TagCreated += (_, _) => _ = Lists.LoadAsync();
     Preview.PropertiesSaved += (_, saved) => ShowSaved(saved);
@@ -688,6 +687,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     Facets = null;
     FacetsError = null;
     Filters.ApplyFacets(null);
+    Filters.MatchAllTags = true;
     ApplyDefaultSort();
     NotifyResultState();
   }
@@ -1103,15 +1103,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   [RelayCommand]
   private Task ClearFiltersAsync() => ChangeFiltersAndSearchAsync(Filters.Clear);
 
-  /// <summary>
-  /// Adds the clicked tag chip's tag to the filter and searches again (POC-5); a chip clicked on a result row
-  /// doesn't open the document.
-  /// </summary>
-  [RelayCommand]
-  private Task FilterByTagAsync(TagChipItem? tag) =>
-    tag is null ? Task.CompletedTask : ChangeFiltersAndSearchAsync(() => Filters.AddTagFilter(tag.Id, tag.Name, tag.Swatch.Name));
-
-  /// <summary>Adds a clicked document type, author or uploader to its filter and searches again (UI-46); the row isn't selected or opened.</summary>
+  /// <summary>Follows a clicked value's link (<see cref="FilterLink.Action"/>) and searches again (UI-46); the row isn't selected or opened.</summary>
   [RelayCommand]
   private Task FilterByAsync(FilterLink? link) =>
     link is null ? Task.CompletedTask : ChangeFiltersAndSearchAsync(() => Filters.AddFilter(link));
@@ -1128,7 +1120,7 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
     });
 
   /// <summary>
-  /// Adds a value clicked in an open document to its filter and searches, whether or not a search has answered yet (UI-46).
+  /// Follows the link of a value clicked in an open document and searches, whether or not a search has answered yet (UI-46).
   /// </summary>
   /// <param name="link">The value.</param>
   /// <exception cref="ArgumentNullException"><paramref name="link"/> is null.</exception>
@@ -1136,22 +1128,6 @@ public sealed partial class SearchViewModel : ObservableObject, IDisposable
   {
     ArgumentNullException.ThrowIfNull(link);
     await ChangeFiltersAndSearchAsync(() => Filters.AddFilter(link));
-    if (!_hasResults)
-    {
-      await SearchCommand.ExecuteAsync(null);
-    }
-  }
-
-  /// <summary>
-  /// Adds a tag to the filter and searches, whether or not a search has answered yet: a tag chip clicked in a
-  /// document's inspector opens Search filtered by it (POC-5).
-  /// </summary>
-  /// <param name="tag">The tag.</param>
-  /// <exception cref="ArgumentNullException"><paramref name="tag"/> is null.</exception>
-  public async Task ShowTagAsync(TagChipItem tag)
-  {
-    ArgumentNullException.ThrowIfNull(tag);
-    await ChangeFiltersAndSearchAsync(() => Filters.AddTagFilter(tag.Id, tag.Name, tag.Swatch.Name));
     if (!_hasResults)
     {
       await SearchCommand.ExecuteAsync(null);

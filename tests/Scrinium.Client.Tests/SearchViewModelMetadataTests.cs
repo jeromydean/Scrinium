@@ -27,7 +27,7 @@ public sealed class SearchViewModelMetadataTests
   }
 
   [Fact]
-  public async Task FilterByTagCommand_ChipOnARow_AddsTheTagFilterAndSearchesWithIt()
+  public async Task FilterByCommand_TagChipOnARow_AddsTheTagFilterAndSearchesWithIt()
   {
     Mock<IScriniumApiClient> api = Api();
     SearchHit hit = new(Guid.NewGuid(), Guid.NewGuid(), 1, 7, Tags: [new HitTag(Finance.Id, "Finance", "teal")]);
@@ -38,7 +38,7 @@ public sealed class SearchViewModelMetadataTests
     await viewModel.SearchCommand.ExecuteAsync(null);
     TagChipItem chip = Assert.Single(viewModel.Results[0].Tags);
 
-    await viewModel.FilterByTagCommand.ExecuteAsync(chip);
+    await viewModel.FilterByCommand.ExecuteAsync(chip.Link);
 
     api.Verify(c => c.SearchAsync("x", It.Is<SearchFilters>(f => f.TagIds.SequenceEqual(new[] { Finance.Id })), It.IsAny<SearchSort>(), 0, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
     Assert.Equal("Tags: Finance", viewModel.QuickFilters.Tags.Text);

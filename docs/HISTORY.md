@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-30: SEARCH-23 leave values out, All / Any for tags, "No tags"
+
+Spec `docs/tasks/SEARCH-23.md`. All tests, the container tests and a full UI live check (39 checks, with the new `filter-exclude`) passed; screenshots looked at. Not checked: that the right-click menu opens over the page preview (WebView2, the user checks once). No schema or mapping change, so no reset is needed.
+
+- [x] **SEARCH-23** ([spec](tasks/SEARCH-23.md)) All seven filter lists can leave a value out, with a button on the option or the minus key; the chip reads "Type: Invoice, not Receipt". A right-click (or Shift+F10) on a value in the results or Details offers "Show only" and "Leave out". **Picked tags now start at All** (before, a second tag widened the results), with a switch to Any. "No tags" finds documents without any tag. API: an `exclude…` twin for each of the seven filters, `tagMode`, `tag=none`, and `untagged` in the facets answer; `tagMode` defaults to `any`. At 1M sheets the counts take 31/34 ms (p50/p95), as before. Found on the way: ISSUE-20.
+
 ## 2026-12-27: ISSUE-1 OpenAPI clean-up and Swagger sign-in
 
 No spec (the user's decision). Marked verified by the user, who checks Swagger UI and the sign-in in a browser later. The build and the format check passed; no tests were run, at the user's request, so `SwaggerSignInTests` has not run yet. An existing Keycloak realm needs the `scrinium-swagger` client added (`docker/README.md` "Keycloak").

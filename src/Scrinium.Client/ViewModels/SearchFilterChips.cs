@@ -13,7 +13,8 @@ public static class SearchFilterChips
   /// Returns one chip per set filter: "File: Excel, DOCX", "Uploaded: last 30 days",
   /// "Uploaded: 1 Dec 2026 – 18 Dec 2026", "Created: from 1 Jan 2020", "Created: until 1 Jan 2020",
   /// "Document: 10423, 10424", "Author: Alex Morgan", "File name: lease", "Uploaded by: Me, Jordan Lee",
-  /// "Status: In progress, Approved", "Assigned to: Me", "Due: Overdue".
+  /// "Status: In progress, Approved", "Assigned to: Me", "Due: Overdue". Left-out values follow the picked ones (SEARCH-23):
+  /// "Type: Invoice, not Receipt". Several tags say how they combine: "All tags: Finance, Legal".
   /// </summary>
   /// <param name="filters">The filter panel.</param>
   /// <exception cref="ArgumentNullException"><paramref name="filters"/> is null.</exception>
@@ -22,14 +23,7 @@ public static class SearchFilterChips
     ArgumentNullException.ThrowIfNull(filters);
 
     List<SearchFilterChip> chips = [];
-    // A group with every type ticked goes by its own name (UI-46).
-    List<string> types = filters.FileTypeGroups
-      .SelectMany(g => g.IsChecked == true ? [g.Label] : g.Types.Where(t => t.IsSelected).Select(t => t.Label))
-      .ToList();
-    if (types.Count > 0)
-    {
-      chips.Add(new SearchFilterChip(SearchFilterKind.FileType, "File: " + string.Join(", ", types)));
-    }
+    AddWords(chips, SearchFilterKind.FileType, "File: ", filters.FileTypeWords);
 
     if (DescribeUploaded(filters) is string uploaded)
     {
@@ -47,49 +41,25 @@ public static class SearchFilterChips
       chips.Add(new SearchFilterChip(SearchFilterKind.DocumentNumber, "Document: " + numbers));
     }
 
-    List<string> authors = filters.SelectedAuthors.Select(o => o.Name).ToList();
-    if (authors.Count > 0)
-    {
-      chips.Add(new SearchFilterChip(SearchFilterKind.Author, "Author: " + string.Join(", ", authors)));
-    }
+    AddWords(chips, SearchFilterKind.Author, "Author: ", filters.AuthorWords);
 
     if (!string.IsNullOrWhiteSpace(filters.FileName))
     {
       chips.Add(new SearchFilterChip(SearchFilterKind.FileName, "File name: " + filters.FileName.Trim()));
     }
 
-    List<string> documentTypes = filters.SelectedDocumentTypes.Select(o => o.Name).ToList();
-    if (documentTypes.Count > 0)
-    {
-      chips.Add(new SearchFilterChip(SearchFilterKind.DocumentType, "Type: " + string.Join(", ", documentTypes)));
-    }
-
-    List<string> tags = filters.SelectedTags.Select(o => o.Name).ToList();
-    if (tags.Count > 0)
-    {
-      chips.Add(new SearchFilterChip(SearchFilterKind.Tag, "Tag: " + string.Join(", ", tags)));
-    }
+    AddWords(chips, SearchFilterKind.DocumentType, "Type: ", filters.DocumentTypeWords);
+    string tagName = filters.SelectedTags.Count < 2 ? "Tag: " : filters.MatchAllTags ? "All tags: " : "Any tag: ";
+    AddWords(chips, SearchFilterKind.Tag, tagName, filters.TagWords);
 
     if (filters.RoutedToMe)
     {
       chips.Add(new SearchFilterChip(SearchFilterKind.RoutedToMe, "Routed to me"));
     }
 
-    List<string> uploaders = filters.SelectedUploaders.Select(o => o.Label).ToList();
-    if (uploaders.Count > 0)
-    {
-      chips.Add(new SearchFilterChip(SearchFilterKind.UploadedBy, "Uploaded by: " + string.Join(", ", uploaders)));
-    }
-
-    if (filters.Status.SelectedNames is { Count: > 0 } statuses)
-    {
-      chips.Add(new SearchFilterChip(SearchFilterKind.Status, "Status: " + string.Join(", ", statuses)));
-    }
-
-    if (filters.AssignedTo.Selected is { Count: > 0 } assignees)
-    {
-      chips.Add(new SearchFilterChip(SearchFilterKind.AssignedTo, "Assigned to: " + string.Join(", ", assignees.Select(o => o.Label))));
-    }
+    AddWords(chips, SearchFilterKind.UploadedBy, "Uploaded by: ", filters.UploaderWords);
+    AddWords(chips, SearchFilterKind.Status, "Status: ", filters.Status.Words);
+    AddWords(chips, SearchFilterKind.AssignedTo, "Assigned to: ", filters.AssignedTo.Words);
 
     foreach (DayFilterViewModel day in filters.DayFilters.Where(d => d.IsSet))
     {
@@ -97,6 +67,14 @@ public static class SearchFilterChips
     }
 
     return chips;
+  }
+
+  private static void AddWords(List<SearchFilterChip> chips, SearchFilterKind kind, string name, IReadOnlyList<string> words)
+  {
+    if (words.Count > 0)
+    {
+      chips.Add(new SearchFilterChip(kind, name + string.Join(", ", words)));
+    }
   }
 
   /// <summary>Returns the upload filter in words, a preset or a range; <c>null</c> when it isn't set.</summary>

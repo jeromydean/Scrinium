@@ -11,7 +11,8 @@ namespace Scrinium.API.Endpoints;
 /// <summary>
 /// Reads and checks the query parameters of <c>GET /api/search</c>: <c>q</c>, <c>offset</c>,
 /// <c>limit</c>, <c>sort</c>, <c>pages</c>, <c>scope</c>, <c>tz</c> (SEARCH-6, see <see cref="TimeZoneParameter"/>) and the structured
-/// filters (including POC-5's repeatable <c>documentType</c>, which also takes <c>none</c>, <c>tag</c>, and WORK-1's status, assignee and date filters). Pure: no HTTP, so it's tested directly. Unknown
+/// filters (including POC-5's repeatable <c>documentType</c> and <c>tag</c>, WORK-1's status, assignee and date filters, and the
+/// <c>exclude…</c> twins of SEARCH-23). Pure: no HTTP, so it's tested directly. Unknown
 /// parameters are ignored; a blank value counts as not given. Pass the parameters with case-insensitive
 /// keys, as ASP.NET Core reads them.
 /// </summary>
@@ -92,14 +93,20 @@ public static class SearchRequestParser
 
   private const string DateFormat = "yyyy-MM-dd";
 
-  /// <summary>The <c>documentType</c> value that matches documents without a type.</summary>
-  public const string NoDocumentType = "none";
-
-  /// <summary>The <c>status</c>, <c>assignedTo</c> and date value that matches documents without one (WORK-1).</summary>
+  /// <summary>The <c>documentType</c>, <c>tag</c>, <c>status</c>, <c>assignedTo</c> and date value that matches documents without one.</summary>
   public const string None = "none";
+
+  /// <summary>The error for an unknown <c>tagMode</c>.</summary>
+  public const string TagModeError = "tagMode must be any or all.";
+
+  /// <summary>The error for "No tags" together with tags that must all be there: nothing could match.</summary>
+  public const string NoTagsWithAllError = "tag=none can't be combined with other tags when tagMode is all.";
 
   /// <summary>The error for an unknown <c>statusCategory</c>.</summary>
   public const string StatusCategoryError = "statusCategory must be new, in_progress, done or canceled.";
+
+  /// <summary>The error for an unknown <c>excludeStatusCategory</c>.</summary>
+  public const string ExcludeStatusCategoryError = "excludeStatusCategory must be new, in_progress, done or canceled.";
 
   /// <summary>Parses the parameters into a request, or explains the first problem found.</summary>
   /// <param name="query">The request's query parameters.</param>
@@ -144,46 +151,41 @@ public static class SearchRequestParser
       reader.Fail(ScopeError);
     }
 
+    SheetSearchExclusions picked = ParseValues(reader, twin => twin);
     SheetSearchFilters filters = new()
     {
       DocumentNumbers = reader.Many("documentNumber", (name, value) => ParseDocumentNumber(reader, name, value)),
-      ContentTypes = reader.Many("contentType", (_, value) => value),
+      ContentTypes = picked.ContentTypes,
       FileName = reader.Words("fileName"),
       Author = reader.Words("author"),
-      AuthorNames = reader.Many("authorName", (_, value) => value, MaxAuthorNameLength),
+      AuthorNames = picked.AuthorNames,
       CreatedFrom = reader.Date("createdFrom"),
       CreatedTo = reader.Date("createdTo"),
       UploadedFrom = reader.Date("uploadedFrom"),
       UploadedTo = reader.Date("uploadedTo"),
-      UploadedBy = reader.Many("uploadedBy", (_, value) => value),
+      UploadedBy = picked.UploadedBy,
       FileMeta = reader.Many("fileMeta", (name, value) => ParsePair(reader, name, value)),
-    };
-
-    List<string> typeValues = reader.Many("documentType", (_, value) => value);
-    filters = filters with
-    {
-      DocumentTypeIds = typeValues
-        .Where(v => !string.Equals(v, NoDocumentType, StringComparison.OrdinalIgnoreCase))
-        .Select(v => ParseId(reader, "documentType", v, allowNone: true))
-        .ToList(),
-      IncludeUntyped = typeValues.Any(v => string.Equals(v, NoDocumentType, StringComparison.OrdinalIgnoreCase)),
-      TagIds = reader.Many("tag", (name, value) => ParseId(reader, name, value, allowNone: false)),
+      DocumentTypeIds = picked.DocumentTypeIds,
+      IncludeUntyped = picked.Untyped,
+      TagIds = picked.TagIds,
+      IncludeUntagged = picked.Untagged,
+      TagMode = ParseTagMode(reader),
       RoutedToMe = ParseRoutedToMe(reader),
-    };
-
-    (IReadOnlyList<Guid> statusIds, bool noStatus) = ParseIdsOrNone(reader, "status");
-    (IReadOnlyList<Guid> assigneeIds, bool unassigned) = ParseIdsOrNone(reader, "assignedTo");
-    filters = filters with
-    {
-      StatusIds = statusIds,
-      IncludeNoStatus = noStatus,
-      StatusCategories = reader.Many("statusCategory", (_, value) => ParseCategory(reader, value)),
-      AssignedToIds = assigneeIds,
-      IncludeUnassigned = unassigned,
+      StatusIds = picked.StatusIds,
+      IncludeNoStatus = picked.NoStatus,
+      StatusCategories = picked.StatusCategories,
+      AssignedToIds = picked.AssignedToIds,
+      IncludeUnassigned = picked.Unassigned,
+      Excluded = ParseValues(reader, ExcludeName),
       DocumentDate = ParseDays(reader, "documentDate", DayChoices.DocumentDate),
       Due = ParseDays(reader, "due", DayChoices.Due),
       Expires = ParseDays(reader, "expires", DayChoices.Expires),
     };
+
+    if (filters is { TagMode: TagMatchMode.All, IncludeUntagged: true, TagIds.Count: > 0 })
+    {
+      reader.Fail(NoTagsWithAllError);
+    }
 
     reader.CheckOrder("createdFrom", filters.CreatedFrom, "createdTo", filters.CreatedTo);
     reader.CheckOrder("uploadedFrom", filters.UploadedFrom, "uploadedTo", filters.UploadedTo);
@@ -246,25 +248,68 @@ public static class SearchRequestParser
     return errorMessage is null;
   }
 
+  // The seven filters with a list of values, under their own names (the picked values) or their twins' (those left out).
+  private static SheetSearchExclusions ParseValues(Reader reader, Func<string, string> nameOf)
+  {
+    (IReadOnlyList<Guid> typeIds, bool untyped) = ParseIdsOrNone(reader, nameOf("documentType"));
+    (IReadOnlyList<Guid> tagIds, bool untagged) = ParseIdsOrNone(reader, nameOf("tag"));
+    (IReadOnlyList<Guid> statusIds, bool noStatus) = ParseIdsOrNone(reader, nameOf("status"));
+    (IReadOnlyList<Guid> assigneeIds, bool unassigned) = ParseIdsOrNone(reader, nameOf("assignedTo"));
+    return new SheetSearchExclusions
+    {
+      ContentTypes = reader.Many(nameOf("contentType"), (_, value) => value),
+      AuthorNames = reader.Many(nameOf("authorName"), (_, value) => value, MaxAuthorNameLength),
+      UploadedBy = reader.Many(nameOf("uploadedBy"), (_, value) => value),
+      DocumentTypeIds = typeIds,
+      Untyped = untyped,
+      TagIds = tagIds,
+      Untagged = untagged,
+      StatusIds = statusIds,
+      StatusCategories = reader.Many(nameOf("statusCategory"), (name, value) => ParseCategory(reader, name, value)),
+      NoStatus = noStatus,
+      AssignedToIds = assigneeIds,
+      Unassigned = unassigned,
+    };
+  }
+
+  // "documentType" -> "excludeDocumentType".
+  private static string ExcludeName(string name) => "exclude" + char.ToUpperInvariant(name[0]) + name[1..];
+
+  private static TagMatchMode ParseTagMode(Reader reader)
+  {
+    string mode = reader.Single("tagMode") ?? "any";
+    if (string.Equals(mode, "all", StringComparison.OrdinalIgnoreCase))
+    {
+      return TagMatchMode.All;
+    }
+
+    if (!string.Equals(mode, "any", StringComparison.OrdinalIgnoreCase))
+    {
+      reader.Fail(TagModeError);
+    }
+
+    return TagMatchMode.Any;
+  }
+
   // A repeatable parameter of ids, one of which may be "none".
   private static (IReadOnlyList<Guid> Ids, bool None) ParseIdsOrNone(Reader reader, string name)
   {
     List<string> values = reader.Many(name, (_, value) => value);
     return (
-      values.Where(v => !IsNone(v)).Select(v => ParseId(reader, name, v, allowNone: true)).ToList(),
+      values.Where(v => !IsNone(v)).Select(v => ParseId(reader, name, v)).ToList(),
       values.Any(IsNone));
   }
 
   private static bool IsNone(string value) => string.Equals(value.Trim(), None, StringComparison.OrdinalIgnoreCase);
 
-  private static StatusCategory ParseCategory(Reader reader, string value)
+  private static StatusCategory ParseCategory(Reader reader, string name, string value)
   {
     if (StatusRules.TryParseCategory(value, out StatusCategory category))
     {
       return category;
     }
 
-    reader.Fail(StatusCategoryError);
+    reader.Fail(name == "statusCategory" ? StatusCategoryError : ExcludeStatusCategoryError);
     return default;
   }
 
@@ -310,14 +355,14 @@ public static class SearchRequestParser
     return false;
   }
 
-  private static Guid ParseId(Reader reader, string name, string value, bool allowNone)
+  private static Guid ParseId(Reader reader, string name, string value)
   {
     if (Guid.TryParse(value, out Guid id))
     {
       return id;
     }
 
-    reader.Fail(allowNone ? $"{name} values must be ids or '{NoDocumentType}'." : $"{name} values must be ids.");
+    reader.Fail($"{name} values must be ids or '{None}'.");
     return Guid.Empty;
   }
 

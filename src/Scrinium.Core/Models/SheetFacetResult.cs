@@ -45,6 +45,9 @@ public sealed record SheetFacetResult(
   /// <summary>Every named expiry date choice (WORK-1).</summary>
   public IReadOnlyList<FacetCount> ExpiresDates { get; init; } = [];
 
+  /// <summary>The documents without tags of any kind (SEARCH-23), counted without the picked tags.</summary>
+  public long Untagged { get; init; }
+
   /// <summary>How long the index took to answer, in milliseconds.</summary>
   public long TookMs { get; init; }
 

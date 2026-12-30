@@ -12,6 +12,9 @@ namespace Scrinium.Client.ViewModels;
 /// </summary>
 public sealed partial class AssigneeFilterViewModel : ObservableObject
 {
+  /// <summary>What leaving out "Unassigned" means.</summary>
+  public const string HasAssigneeText = "anyone";
+
   // Every option made so far, by principal id, so a selected one keeps its name when it drops out of the answer.
   private readonly Dictionary<string, AssigneeFilterOption> _options = new(StringComparer.Ordinal);
   private SearchFacets? _facets;
@@ -64,8 +67,16 @@ public sealed partial class AssigneeFilterViewModel : ObservableObject
   public IReadOnlyList<AssigneeFilterOption> Selected =>
     [.. _options.Values.Append(Unassigned).Where(o => o.IsSelected).OrderBy(Rank).ThenBy(o => o.Name, StringComparer.CurrentCulture)];
 
-  /// <summary><c>true</c> when something is ticked.</summary>
-  public bool IsSet => Unassigned.IsSelected || _options.Values.Any(o => o.IsSelected);
+  /// <summary>The left-out options (SEARCH-23), in the same order.</summary>
+  public IReadOnlyList<AssigneeFilterOption> Excluded =>
+    [.. _options.Values.Append(Unassigned).Where(o => o.IsExcluded).OrderBy(Rank).ThenBy(o => o.Name, StringComparer.CurrentCulture)];
+
+  /// <summary>What is ticked and left out, in words (<see cref="FilterWords"/>).</summary>
+  public IReadOnlyList<string> Words =>
+    FilterWords.Of(Selected.Select(o => o.Label), Excluded.Where(o => o != Unassigned).Select(o => o.Label), Unassigned.IsExcluded ? HasAssigneeText : null);
+
+  /// <summary><c>true</c> when something is ticked or left out.</summary>
+  public bool IsSet => Unassigned.IsSet || _options.Values.Any(o => o.IsSet);
 
   /// <summary>Makes the caller's "Me" option, so it shows before the first counts arrive.</summary>
   /// <param name="principalId">The caller's principal id.</param>
@@ -81,13 +92,14 @@ public sealed partial class AssigneeFilterViewModel : ObservableObject
     }
   }
 
-  /// <summary>Ticks a person or group (a name was clicked somewhere), making the option when no answer named them.</summary>
+  /// <summary>Ticks a person or group (a name was clicked somewhere) or leaves them out, making the option when no answer named them.</summary>
   /// <param name="principalId">The principal id.</param>
   /// <param name="name">The name.</param>
   /// <param name="isMe"><c>true</c> for the caller.</param>
+  /// <param name="state">What the option does from now on.</param>
   /// <exception cref="ArgumentException"><paramref name="principalId"/> is blank.</exception>
   /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
-  public void Add(string principalId, string name, bool isMe)
+  public void Add(string principalId, string name, bool isMe, FilterOptionState state = FilterOptionState.Picked)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(principalId);
     ArgumentNullException.ThrowIfNull(name);
@@ -96,11 +108,11 @@ public sealed partial class AssigneeFilterViewModel : ObservableObject
       option = AddOption(new AssigneeFilterOption(principalId, name, isMe));
     }
 
-    option.IsSelected = true;
+    option.State = state;
     Refresh();
   }
 
-  /// <summary>Unticks everything; raises <see cref="Changed"/> when something was ticked.</summary>
+  /// <summary>Turns everything off; raises <see cref="Changed"/> when something was set.</summary>
   public void Clear()
   {
     if (!IsSet)
@@ -113,7 +125,7 @@ public sealed partial class AssigneeFilterViewModel : ObservableObject
     {
       foreach (AssigneeFilterOption option in _options.Values.Append(Unassigned))
       {
-        option.IsSelected = false;
+        option.State = FilterOptionState.Off;
       }
     }
     finally
@@ -130,6 +142,11 @@ public sealed partial class AssigneeFilterViewModel : ObservableObject
   {
     _facets = facets;
     _isFindLoading = false;
+    foreach (AssigneeFilterOption option in _options.Values.Append(Unassigned))
+    {
+      option.StopAwaitingCount();
+    }
+
     Refresh();
   }
 
@@ -154,7 +171,7 @@ public sealed partial class AssigneeFilterViewModel : ObservableObject
 
   private void OnOptionChanged(object? sender, PropertyChangedEventArgs e)
   {
-    if (e.PropertyName == nameof(AssigneeFilterOption.IsSelected) && !_clearing)
+    if (e.PropertyName == nameof(AssigneeFilterOption.State) && !_clearing)
     {
       OnChanged();
     }
@@ -179,7 +196,7 @@ public sealed partial class AssigneeFilterViewModel : ObservableObject
     IReadOnlyList<FacetAssignee>? answer = _facets?.AssignedTo;
     foreach (AssigneeFilterOption option in _options.Values.Append(Unassigned))
     {
-      option.Count = answer is null ? null : 0;
+      option.ShowCount(answer is null ? null : 0);
     }
 
     foreach (FacetAssignee assignee in answer ?? [])
@@ -188,13 +205,13 @@ public sealed partial class AssigneeFilterViewModel : ObservableObject
     }
 
     List<AssigneeFilterOption> ranked =
-      [.. _options.Values.Where(o => Rank(o) == 3 && !o.IsSelected && o.Count > 0).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture)];
+      [.. _options.Values.Where(o => Rank(o) == 3 && !o.IsKept && o.Count > 0).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture)];
     List<AssigneeFilterOption> rows =
     [
       .. _options.Values.Where(o => o.IsMe),
       Unassigned,
-      .. _options.Values.Where(o => Rank(o) == 2 && (o.IsSelected || o.Count > 0)).OrderBy(o => o.Name, StringComparer.CurrentCulture),
-      .. _options.Values.Where(o => Rank(o) == 3 && o.IsSelected).Concat(ranked.Take(Limit)).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture),
+      .. _options.Values.Where(o => Rank(o) == 2 && (o.IsKept || o.Count > 0)).OrderBy(o => o.Name, StringComparer.CurrentCulture),
+      .. _options.Values.Where(o => Rank(o) == 3 && o.IsKept).Concat(ranked.Take(Limit)).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture),
     ];
     HasMore = !ShowAll && ranked.Count >= Limit;
     FilterRows.Replace(Options, Find.Apply(rows, o => o.Label, HasMore || rows.Count > FilterFind.MinEntries, ShowAll && ranked.Count >= FacetOptions.ShowAllLimit, _isFindLoading));
@@ -204,7 +221,7 @@ public sealed partial class AssigneeFilterViewModel : ObservableObject
   {
     if (string.IsNullOrEmpty(assignee.PrincipalId))
     {
-      Unassigned.Count = assignee.Count;
+      Unassigned.ShowCount(assignee.Count);
       return;
     }
 
@@ -218,6 +235,6 @@ public sealed partial class AssigneeFilterViewModel : ObservableObject
     }
 
     option.IsMyGroup = assignee.IsMyGroup;
-    option.Count = assignee.Count;
+    option.ShowCount(assignee.Count);
   }
 }

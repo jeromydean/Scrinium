@@ -86,7 +86,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Search.PropertyChanged += OnSearchPropertyChanged;
     Upload.Finished += OnUploadFinished;
     Documents.PropertyChanged += OnDocumentsPropertyChanged;
-    Documents.TagFilterRequested += OnDocumentTagFilterRequested;
     Documents.FilterRequested += OnDocumentFilterRequested;
     Documents.TagCreated += (_, _) => _ = Search.Lists.LoadAsync();
     Documents.PropertiesSaved += (_, saved) => Search.ShowSaved(saved);
@@ -751,25 +750,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
   }
 
-  /// <summary>The search a tag chip in a document's inspector started; for tests.</summary>
-  public Task PendingTagSearch { get; private set; } = Task.CompletedTask;
-
-  // A tag chip in a document's inspector: Search opens filtered by that tag (POC-5).
-  private void OnDocumentTagFilterRequested(object? sender, Metadata.TagChipItem tag)
-  {
-    if (!IsSignedIn)
-    {
-      return;
-    }
-
-    ShowSearch();
-    PendingTagSearch = Search.ShowTagAsync(tag);
-  }
-
   /// <summary>The search a value clicked in a document's inspector started; for tests.</summary>
   public Task PendingFilterSearch { get; private set; } = Task.CompletedTask;
 
-  // A type, author or uploader in a document's inspector: Search shows with it added to the filters (UI-46); the document stays open.
+  // A tag, type, author or uploader in a document's inspector: Search shows with it added to the filters or left out (UI-46, SEARCH-23); the document stays open.
   private void OnDocumentFilterRequested(object? sender, FilterLink link)
   {
     if (!IsSignedIn)

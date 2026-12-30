@@ -29,6 +29,7 @@ public sealed partial class App : Application
   public override void Initialize()
   {
     ConfigureDock();
+    Views.FilterLinkMenu.Register();
     AvaloniaXamlLoader.Load(this);
   }
 

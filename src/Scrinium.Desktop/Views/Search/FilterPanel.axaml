@@ -1,12 +1,11 @@
 <!-- UI-17: the filter panel, an overlay under the top bar (UI-44). File types, the Uploaded presets and the
      dates apply at once; the text boxes apply on Enter or when they lose focus. Its data context is
      the main window's view model. UI-28: Saved searches is a planned section (heading, PLAN tag, one
-     line), never sample values. POC-5: Document type and "Any of these tags" from the lists, archived
+     line), never sample values. POC-5: Document type and Tags from the lists, archived
      entries only with "Show archived" or when selected. POC-6: each option's count (muted, right-aligned;
      0 fainter, still clickable) from the facets request, "Routed to me (7)", the uploads histogram under
      Uploaded, Uploaded by ("Me" first, then the top uploaders), "Show all"/"Show more" under Tags and
-     Uploaded by, and "Counts unavailable" when the counts failed. Each CheckBox's Content stays its label;
-     the count is a separate TextBlock laid over its right end. UI-44: MainWindow.axaml shows it in a popup
+     Uploaded by, and "Counts unavailable" when the counts failed. SEARCH-23: every check box row is a FilterOptionRow. UI-44: MainWindow.axaml shows it in a popup
      over everything under the top bar, so its heading repeats the number of results it covers; the sections are in four groups, which
      FilterColumnsPanel lays out in 1 to 4 columns; the heading row stays while they scroll. UI-41: Document type shows the selected types and the
      top 5, and "Show all". UI-46: file types in groups, Author is a counted list, and the sections the quick filter
@@ -93,7 +92,7 @@
                             ToolTip.ShowOnDisabled="True"
                             AutomationProperties.Name="Routed to me"
                             AutomationProperties.HelpText="{Binding Search.Filters.RoutedToMeTooltip}" />
-              <TextBlock Classes="label" Text="ANY OF THESE TAGS" />
+              <TextBlock Classes="label" Text="TAGS" />
               <search:TagFilter />
               <CheckBox x:Name="FilterShowArchived"
                         Margin="0,8,0,0"
@@ -112,14 +111,7 @@
                   <DataTemplate x:DataType="vm:FileTypeGroupOption">
                     <StackPanel>
                       <Grid ColumnDefinitions="*,24">
-                        <CheckBox x:Name="FileTypeGroupBox"
-                                  Classes="counted"
-                                  Content="{Binding Label}"
-                                  MinHeight="28"
-                                  IsChecked="{Binding IsChecked, Mode=OneWay}"
-                                  Command="{Binding ToggleCommand}"
-                                  AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} file type filter'}" />
-                        <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
+                        <search:FilterOptionRow FilterName="file type filter" />
                         <ToggleButton x:Name="FileTypeGroupExpander"
                                       Grid.Column="1"
                                       Classes="ghost"
@@ -138,14 +130,7 @@
                       <ItemsControl x:Name="FileTypeGroupTypes" Margin="24,0,24,0" ItemsSource="{Binding Types}" IsVisible="{Binding IsExpanded}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:SearchFileTypeOption">
-                            <Grid>
-                              <CheckBox Classes="counted"
-                                        Content="{Binding Label}"
-                                        MinHeight="28"
-                                        IsChecked="{Binding IsSelected}"
-                                        AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} file type filter'}" />
-                              <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
-                            </Grid>
+                            <search:FilterOptionRow FilterName="file type filter" />
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
@@ -214,14 +199,7 @@
               <ItemsControl x:Name="FilterAuthors" ItemsSource="{Binding Search.Filters.AuthorOptions}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:AuthorFilterOption">
-                    <Grid>
-                      <CheckBox Classes="counted"
-                                Content="{Binding Label}"
-                                MinHeight="28"
-                                IsChecked="{Binding IsSelected}"
-                                AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} author filter'}" />
-                      <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
-                    </Grid>
+                    <search:FilterOptionRow FilterName="author filter" />
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>

@@ -383,15 +383,13 @@ public sealed class DocumentPropertiesViewModelTests
   }
 
   [Fact]
-  public void ShowTagInSearch_ChipClicked_RaisesTagFilterRequested()
+  public void Tags_Chip_LinksToTheTagFilter()
   {
     DocumentPropertiesViewModel properties = Create(Details(tags: [Tag(Finance)]));
-    TagChipItem? requested = null;
-    properties.TagFilterRequested += (_, tag) => requested = tag;
 
-    properties.ShowTagInSearchCommand.Execute(properties.Tags[0]);
+    FilterLink link = properties.Tags[0].Chip.Link;
 
-    Assert.Equal((Finance.Id, "Finance", "teal"), (requested?.Id, requested?.Name, requested?.Swatch.Name));
+    Assert.Equal((SearchFilterKind.Tag, Finance.Id.ToString(), "Finance", "teal"), (link.Kind, link.Value, link.Text, link.TagColor));
   }
 
   [Fact]

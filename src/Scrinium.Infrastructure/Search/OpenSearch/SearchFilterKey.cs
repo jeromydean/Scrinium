@@ -14,8 +14,14 @@ internal enum SearchFilterKey
   /// <summary>Content type.</summary>
   FileType,
 
-  /// <summary>Tags (not the routed tags).</summary>
+  /// <summary>Tags of which any may match, and "No tags" (not the routed tags).</summary>
   Tags,
+
+  /// <summary>Tags that must all be there (SEARCH-23). Their own facet keeps them: a tag's count is how many documents have it as well.</summary>
+  RequiredTags,
+
+  /// <summary>Values left out (SEARCH-23); they narrow every facet, their own too.</summary>
+  Excluded,
 
   /// <summary>Uploader.</summary>
   UploadedBy,

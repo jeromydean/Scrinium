@@ -3,7 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>One "Assigned to" check box of the filters (WORK-1): "Me", "Unassigned", or a person or group by name, with a count.</summary>
-public sealed partial class AssigneeFilterOption : CountedFilterOption
+public sealed partial class AssigneeFilterOption : SelectableFilterOption
 {
   /// <summary>The label of the option for documents assigned to nobody.</summary>
   public const string UnassignedLabel = "Unassigned";
@@ -30,7 +30,7 @@ public sealed partial class AssigneeFilterOption : CountedFilterOption
 
   /// <summary>The display name.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(Label), nameof(AccessibleLabel))]
+  [NotifyPropertyChangedFor(nameof(Label), nameof(AccessibleLabel), nameof(ExcludeName))]
   public partial string Name { get; set; }
 
   /// <summary><c>true</c> for the caller.</summary>
@@ -44,8 +44,4 @@ public sealed partial class AssigneeFilterOption : CountedFilterOption
 
   /// <summary>The text shown: "Me" for the caller, else the name.</summary>
   public override string Label => IsMe ? UploaderFilterOption.MeLabel : Name;
-
-  /// <summary><c>true</c> when the option is ticked.</summary>
-  [ObservableProperty]
-  public partial bool IsSelected { get; set; }
 }

@@ -11,14 +11,7 @@
     <ItemsControl x:Name="FilterDocumentTypes" ItemsSource="{Binding Search.Filters.DocumentTypeOptions}">
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:MetadataFilterOption">
-          <Grid>
-            <CheckBox Classes="counted"
-                      Content="{Binding Label}"
-                      MinHeight="28"
-                      IsChecked="{Binding IsSelected}"
-                      AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} document type filter'}" />
-            <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
-          </Grid>
+          <search:FilterOptionRow FilterName="document type filter" />
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>

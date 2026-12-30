@@ -23,5 +23,5 @@ public abstract partial class CountedFilterOption : ObservableObject
   public bool IsZeroCount => Count == 0;
 
   /// <summary>The label for the accessible name, with the count when known (<see cref="FacetCountText.AccessibleLabel"/>).</summary>
-  public string AccessibleLabel => FacetCountText.AccessibleLabel(Label, Count);
+  public virtual string AccessibleLabel => FacetCountText.AccessibleLabel(Label, Count);
 }

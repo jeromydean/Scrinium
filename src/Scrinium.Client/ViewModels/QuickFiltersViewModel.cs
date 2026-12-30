@@ -175,12 +175,12 @@ public sealed partial class QuickFiltersViewModel : ObservableObject
 
   private void Refresh()
   {
-    Type.Selection = Describe(_filters.SelectedDocumentTypes.Select(o => o.Name).ToList());
-    Tags.Selection = Describe(_filters.SelectedTags.Select(o => o.Name).ToList());
-    Status.Selection = Describe([.. _filters.Status.SelectedNames]);
-    AssignedTo.Selection = Describe([.. _filters.AssignedTo.Selected.Select(o => o.Label)]);
+    Type.Selection = Describe(_filters.DocumentTypeWords);
+    Tags.Selection = Describe(_filters.TagWords);
+    Status.Selection = Describe(_filters.Status.Words);
+    AssignedTo.Selection = Describe(_filters.AssignedTo.Words);
     RefreshDate();
-    UploadedBy.Selection = Describe(_filters.SelectedUploaders.Select(o => o.Label).ToList());
+    UploadedBy.Selection = Describe(_filters.UploaderWords);
     RefreshAvailable();
   }
 
@@ -253,8 +253,8 @@ public sealed partial class QuickFiltersViewModel : ObservableObject
     }
   }
 
-  // One name in full, several as their number.
-  private static string? Describe(List<string> names) => names.Count switch
+  // One value in full ("not Receipt"), several as their number, left-out ones included.
+  private static string? Describe(IReadOnlyList<string> names) => names.Count switch
   {
     0 => null,
     1 => names[0],

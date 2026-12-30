@@ -41,4 +41,7 @@ public sealed record SearchFacetsResponse(
 
   /// <summary>The named expiry date choices (WORK-1).</summary>
   public IReadOnlyList<FacetChoiceResponse> Expires { get; init; } = [];
+
+  /// <summary>The documents without tags of any kind (SEARCH-23), counted without the picked tags.</summary>
+  public long Untagged { get; init; }
 }

@@ -11,6 +11,9 @@ public sealed partial class StatusFilterViewModel : ObservableObject
   /// <summary>The label of the option for documents without a status.</summary>
   public const string NoStatusName = "No status";
 
+  /// <summary>What leaving out "No status" means.</summary>
+  public const string HasStatusText = "has a status";
+
   private readonly List<StatusCategoryOption> _categories;
 
   // The categories Find opened, to close again when its text is gone.
@@ -49,49 +52,62 @@ public sealed partial class StatusFilterViewModel : ObservableObject
   /// <summary>The Find box over the statuses.</summary>
   public FilterFind Find { get; }
 
-  /// <summary><c>true</c> when something is ticked.</summary>
-  public bool IsSet => NoStatus.IsSelected || _categories.Any(c => c.IsChecked != false);
+  /// <summary><c>true</c> when something is ticked or left out.</summary>
+  public bool IsSet => NoStatus.IsSet || _categories.Any(c => c.IsSet);
 
   /// <summary>The categories ticked as a whole, as the API names them.</summary>
   public IReadOnlyList<string> SelectedCategories => [.. _categories.Where(c => c.IsWhole).Select(c => c.Category)];
 
   /// <summary>The ticked statuses of the categories that aren't ticked as a whole.</summary>
-  public IReadOnlyList<Guid> SelectedStatusIds => [.. SingleStatuses.Select(s => s.Id).OfType<Guid>()];
+  public IReadOnlyList<Guid> SelectedStatusIds => [.. SingleStatuses(FilterOptionState.Picked).Select(s => s.Id).OfType<Guid>()];
+
+  /// <summary>The categories left out as a whole, as the API names them (SEARCH-23).</summary>
+  public IReadOnlyList<string> ExcludedCategories => [.. _categories.Where(c => c.IsExcluded).Select(c => c.Category)];
+
+  /// <summary>The left-out statuses of the categories that aren't left out as a whole.</summary>
+  public IReadOnlyList<Guid> ExcludedStatusIds => [.. SingleStatuses(FilterOptionState.LeftOut).Select(s => s.Id).OfType<Guid>()];
 
   /// <summary>What is ticked, by name: whole categories by their own name, "No status" last.</summary>
-  public IReadOnlyList<string> SelectedNames =>
-  [
-    .. _categories.SelectMany(c => c.IsWhole ? [c.Label] : c.Statuses.Where(s => s.IsSelected).Select(s => s.Name)),
-    .. NoStatus.IsSelected ? new[] { NoStatusName } : [],
-  ];
+  public IReadOnlyList<string> SelectedNames => [.. NamesOf(FilterOptionState.Picked), .. NoStatus.IsSelected ? new[] { NoStatusName } : []];
 
-  private IEnumerable<MetadataFilterOption> SingleStatuses => _categories.Where(c => !c.IsWhole).SelectMany(c => c.Statuses).Where(s => s.IsSelected);
+  /// <summary>What is ticked and left out, in words (<see cref="FilterWords"/>).</summary>
+  public IReadOnlyList<string> Words => FilterWords.Of(SelectedNames, NamesOf(FilterOptionState.LeftOut), NoStatus.IsExcluded ? HasStatusText : null);
 
-  /// <summary>Replaces the statuses, keeping what is ticked. A ticked status the list no longer has stays.</summary>
+  private IEnumerable<string> NamesOf(FilterOptionState state) =>
+    _categories.SelectMany(c => c.Whole == state ? [c.Label] : c.Statuses.Where(s => s.State == state).Select(s => s.Name));
+
+  private IEnumerable<MetadataFilterOption> SingleStatuses(FilterOptionState state) =>
+    _categories.Where(c => c.Whole != state).SelectMany(c => c.Statuses).Where(s => s.State == state);
+
+  /// <summary>Replaces the statuses, keeping what is ticked or left out. Such a status the list no longer has stays.</summary>
   /// <param name="statuses">Every status, archived ones included.</param>
   /// <exception cref="ArgumentNullException"><paramref name="statuses"/> is null.</exception>
   public void SetStatuses(IReadOnlyList<StatusSummary> statuses)
   {
     ArgumentNullException.ThrowIfNull(statuses);
-    HashSet<Guid> selected = SingleStatuses.Select(s => s.Id).OfType<Guid>().ToHashSet();
+    Dictionary<Guid, FilterOptionState> states = StatesOf(_categories.Where(c => c.Whole == FilterOptionState.Off).SelectMany(c => c.Statuses));
     HashSet<Guid> known = statuses.Select(s => s.Id).ToHashSet();
     foreach (StatusCategoryOption category in _categories)
     {
-      IEnumerable<MetadataFilterOption> gone = category.IsWhole ? [] : category.Statuses.Where(s => s.IsSelected && s.Id is Guid id && !known.Contains(id));
+      IEnumerable<MetadataFilterOption> gone = category.Whole != FilterOptionState.Off ? [] : category.Statuses.Where(s => s.IsSet && s.Id is Guid id && !known.Contains(id));
       category.SetStatuses(
         [.. statuses.Where(s => s.Category == category.Category).Select(s => new MetadataFilterOption(s.Id, s.Name, s.Archived)).Concat(gone)],
-        selected);
+        states);
     }
 
     Refresh();
   }
 
-  /// <summary>Ticks one status (it was clicked somewhere), adding it when the list doesn't have it yet.</summary>
+  private static Dictionary<Guid, FilterOptionState> StatesOf(IEnumerable<MetadataFilterOption> statuses) =>
+    statuses.Where(s => s.IsSet && s.Id is not null).GroupBy(s => s.Id.GetValueOrDefault()).ToDictionary(g => g.Key, g => g.First().State);
+
+  /// <summary>Ticks one status (it was clicked somewhere) or leaves it out, adding it when the list doesn't have it yet.</summary>
   /// <param name="statusId">The status.</param>
   /// <param name="name">Its name.</param>
   /// <param name="category">Its category, used when the list doesn't have it.</param>
+  /// <param name="state">What it does from now on.</param>
   /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
-  public void Add(Guid statusId, string name, string? category)
+  public void Add(Guid statusId, string name, string? category, FilterOptionState state = FilterOptionState.Picked)
   {
     ArgumentNullException.ThrowIfNull(name);
     MetadataFilterOption? option = _categories.SelectMany(c => c.Statuses).FirstOrDefault(s => s.Id == statusId);
@@ -99,14 +115,14 @@ public sealed partial class StatusFilterViewModel : ObservableObject
     {
       StatusCategoryOption owner = _categories.FirstOrDefault(c => c.Category == category) ?? _categories[0];
       option = new MetadataFilterOption(statusId, name, isArchived: false);
-      owner.SetStatuses([.. owner.Statuses, option], owner.Statuses.Where(s => s.IsSelected).Select(s => s.Id).OfType<Guid>().ToHashSet());
+      owner.SetStatuses([.. owner.Statuses, option], StatesOf(owner.Statuses));
     }
 
-    option.IsSelected = true;
+    option.State = state;
     Refresh();
   }
 
-  /// <summary>Unticks everything; raises <see cref="Changed"/> when something was ticked.</summary>
+  /// <summary>Turns everything off; raises <see cref="Changed"/> when something was set.</summary>
   public void Clear()
   {
     if (!IsSet)
@@ -117,7 +133,7 @@ public sealed partial class StatusFilterViewModel : ObservableObject
     _clearing = true;
     try
     {
-      NoStatus.IsSelected = false;
+      NoStatus.State = FilterOptionState.Off;
       foreach (StatusCategoryOption category in _categories)
       {
         category.Clear();
@@ -136,6 +152,11 @@ public sealed partial class StatusFilterViewModel : ObservableObject
   public void ApplyCounts(SearchFacets? facets)
   {
     _facets = facets;
+    foreach (MetadataFilterOption option in _categories.SelectMany(c => c.Statuses).Append(NoStatus))
+    {
+      option.StopAwaitingCount();
+    }
+
     Refresh();
   }
 
@@ -148,7 +169,7 @@ public sealed partial class StatusFilterViewModel : ObservableObject
 
   private void OnNoStatusChanged(object? sender, PropertyChangedEventArgs e)
   {
-    if (e.PropertyName == nameof(MetadataFilterOption.IsSelected) && !_clearing)
+    if (e.PropertyName == nameof(MetadataFilterOption.State) && !_clearing)
     {
       OnChanged();
     }
@@ -163,19 +184,19 @@ public sealed partial class StatusFilterViewModel : ObservableObject
   private void Refresh()
   {
     Dictionary<Guid, long>? counts = _facets?.Statuses?.Where(s => s.Id is not null).GroupBy(s => s.Id.GetValueOrDefault()).ToDictionary(g => g.Key, g => g.Sum(s => s.Count));
-    NoStatus.Count = _facets?.Statuses is { } all ? all.Where(s => s.Id is null).Sum(s => s.Count) : null;
+    NoStatus.ShowCount(_facets?.Statuses is { } all ? all.Where(s => s.Id is null).Sum(s => s.Count) : null);
     int listed = 0;
     List<(StatusCategoryOption Category, IReadOnlyList<MetadataFilterOption> Statuses)> shown = [];
     foreach (StatusCategoryOption category in _categories)
     {
-      category.Count = _facets?.StatusCategories is { } categories ? categories.FirstOrDefault(c => c.Category == category.Category)?.Count ?? 0 : null;
+      category.ShowCount(_facets?.StatusCategories is { } categories ? categories.FirstOrDefault(c => c.Category == category.Category)?.Count ?? 0 : null);
       foreach (MetadataFilterOption status in category.Statuses)
       {
-        status.Count = counts is null ? null : counts.GetValueOrDefault(status.Id.GetValueOrDefault());
+        status.ShowCount(counts is null ? null : counts.GetValueOrDefault(status.Id.GetValueOrDefault()));
       }
 
-      // An archived status of a category ticked as a whole isn't listed: the category already covers it.
-      List<MetadataFilterOption> statuses = category.Statuses.Where(s => !s.IsArchived || _showArchived || (s.IsSelected && !category.IsWhole)).ToList();
+      // An archived status of a category ticked or left out as a whole isn't listed: the category already covers it.
+      List<MetadataFilterOption> statuses = category.Statuses.Where(s => !s.IsArchived || _showArchived || (s.IsSet && category.Whole == FilterOptionState.Off)).ToList();
       listed += statuses.Count;
       shown.Add((category, statuses));
     }

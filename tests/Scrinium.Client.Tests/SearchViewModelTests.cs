@@ -454,6 +454,18 @@ public class SearchViewModelTests
   }
 
   [Fact]
+  public void Clear_TagsMatchedByAny_GoesBackToAll()
+  {
+    Mock<IScriniumApiClient> apiClient = new();
+    SearchViewModel viewModel = new(apiClient.Object, Time, new MetadataLists(apiClient.Object, Time), TestPreferences.Service());
+    viewModel.Filters.MatchAllTags = false;
+
+    viewModel.Clear();
+
+    Assert.True(viewModel.Filters.MatchAllTags);
+  }
+
+  [Fact]
   public async Task Clear_WhileSearchPending_DropsTheAnswer()
   {
     TaskCompletionSource<SearchPage> pending = new();

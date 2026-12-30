@@ -9,8 +9,9 @@ namespace Scrinium.Infrastructure.Search.OpenSearch;
 
 /// <summary>
 /// Builds and reads the facets request (POC-6, SEARCH-4): a <c>size: 0</c> search of the bundles' entries (SEARCH-24) whose query is
-/// the search's own words and access filter only. Each facet is a <c>filter</c> aggregation holding every request filter except the
-/// facet's own, with its buckets under it, so picking an option keeps the other options' counts in that facet.
+/// the search's own words, access filter and the filters every facet keeps: those that aren't a facet, and the values left out
+/// (SEARCH-23). Each facet is a <c>filter</c> aggregation holding the remaining filters except the facet's own, with its buckets
+/// under it, so picking an option keeps the other options' counts in that facet. Tags that must all be there narrow their own facet too.
 /// There is one entry per bundle, so a bucket's <c>doc_count</c> is its number of bundles; a bundle counts once under each value any
 /// of its files or uploads has. Tags, uploaders and authors list the top values, plus the selected values (and the caller) beyond them.
 /// </summary>
@@ -36,6 +37,9 @@ public static class OpenSearchFacetsQuery
 
   /// <summary>The aggregation of the tag facet.</summary>
   public const string TagsAggregation = "tags";
+
+  /// <summary>The aggregation of the "No tags" count (SEARCH-23).</summary>
+  public const string UntaggedAggregation = "untagged";
 
   /// <summary>The aggregation of the uploader facet.</summary>
   public const string UploadersAggregation = "uploaders";
@@ -101,56 +105,71 @@ public static class OpenSearchFacetsQuery
       return null;
     }
 
-    IReadOnlyList<(SearchFilterKey Key, JsonObject Clause)> clauses = OpenSearchSearchService.BuildKeyedFilters(request.Filters, request.TimeZoneId, request.Work);
+    // What every facet keeps goes into the main query, where it runs once instead of once per aggregation.
+    JsonArray shared = new(accessFilter, OpenSearchBundleQuery.KindFilter(OpenSearchFields.EntryKindBundle));
+    List<(SearchFilterKey Key, JsonObject Clause)> clauses = [];
+    foreach ((SearchFilterKey key, JsonObject clause) in OpenSearchSearchService.BuildKeyedFilters(request.Filters, request.TimeZoneId, request.Work))
+    {
+      if (key is SearchFilterKey.Other or SearchFilterKey.Excluded)
+      {
+        shared.Add(clause);
+      }
+      else
+      {
+        clauses.Add((key, clause));
+      }
+    }
+
     SheetSearchFilters filters = request.Filters;
     JsonObject aggregations = new()
     {
-      [DocumentTypesAggregation] = Facet(clauses, SearchFilterKey.DocumentType, null, new JsonObject
+      [DocumentTypesAggregation] = Facet(clauses, [SearchFilterKey.DocumentType], null, new JsonObject
       {
         [Values] = Terms(OpenSearchFields.DocumentTypeField, DocumentTypeSize),
         [Missing] = new JsonObject { ["missing"] = new JsonObject { ["field"] = OpenSearchFields.DocumentTypeField } },
       }),
-      [FileTypesAggregation] = Facet(clauses, SearchFilterKey.FileType, null, new JsonObject
+      [FileTypesAggregation] = Facet(clauses, [SearchFilterKey.FileType], null, new JsonObject
       {
         [Values] = Terms(OpenSearchFields.ContentTypeField, FileTypeSize),
       }),
-      [FileTypeGroupsAggregation] = Facet(clauses, SearchFilterKey.FileType, null, new JsonObject { [Values] = FileTypeGroups() }),
-      [AuthorsAggregation] = Facet(clauses, SearchFilterKey.Author, null, TopAndSelected(
+      [FileTypeGroupsAggregation] = Facet(clauses, [SearchFilterKey.FileType], null, new JsonObject { [Values] = FileTypeGroups() }),
+      [AuthorsAggregation] = Facet(clauses, [SearchFilterKey.Author], null, TopAndSelected(
         OpenSearchFields.FileMetaField,
         request.AuthorLimit,
         AuthorPairs(filters.AuthorNames),
         AuthorPrefix + ".*")),
-      [TagsAggregation] = Facet(clauses, SearchFilterKey.Tags, null, TopAndSelected(
+      [TagsAggregation] = Facet(clauses, [SearchFilterKey.Tags], null, TopAndSelected(
         OpenSearchFields.TagsField,
         request.TagLimit,
         filters.TagIds.Select(t => t.ToString()))),
-      [UploadersAggregation] = Facet(clauses, SearchFilterKey.UploadedBy, null, TopAndSelected(
+      [UntaggedAggregation] = Facet(clauses, [SearchFilterKey.Tags, SearchFilterKey.RequiredTags], OpenSearchWorkFilters.Missing(OpenSearchFields.TagsField), new JsonObject()),
+      [UploadersAggregation] = Facet(clauses, [SearchFilterKey.UploadedBy], null, TopAndSelected(
         OpenSearchFields.UploadedByField,
         request.UploaderLimit,
         request.CallerPrincipalId is null ? filters.UploadedBy : filters.UploadedBy.Append(request.CallerPrincipalId))),
       [UploadedAggregation] = Facet(
         clauses,
-        SearchFilterKey.Uploaded,
+        [SearchFilterKey.Uploaded],
         OpenSearchSearchService.DayRange(OpenSearchFields.UploadedAtField, request.Histogram.From, request.Histogram.To, request.TimeZoneId),
         new JsonObject { [Histogram] = DateHistogram(request) }),
-      [StatusesAggregation] = Facet(clauses, SearchFilterKey.Status, null, new JsonObject
+      [StatusesAggregation] = Facet(clauses, [SearchFilterKey.Status], null, new JsonObject
       {
         [Values] = Terms(OpenSearchFields.StatusField, StatusSize),
         [Missing] = new JsonObject { ["missing"] = new JsonObject { ["field"] = OpenSearchFields.StatusField } },
       }),
-      [AssigneesAggregation] = Facet(clauses, SearchFilterKey.AssignedTo, null, Assignees(request)),
+      [AssigneesAggregation] = Facet(clauses, [SearchFilterKey.AssignedTo], null, Assignees(request)),
     };
 
     if (request.Work is not null)
     {
-      aggregations[DocumentDatesAggregation] = Facet(clauses, SearchFilterKey.DocumentDate, null, Choices(OpenSearchFields.DocumentDateField, DayChoices.DocumentDate, request.Work));
-      aggregations[DueDatesAggregation] = Facet(clauses, SearchFilterKey.Due, null, Choices(OpenSearchFields.DueDateField, DayChoices.Due, request.Work));
-      aggregations[ExpiresDatesAggregation] = Facet(clauses, SearchFilterKey.Expires, null, Choices(OpenSearchFields.ExpiresDateField, DayChoices.Expires, request.Work));
+      aggregations[DocumentDatesAggregation] = Facet(clauses, [SearchFilterKey.DocumentDate], null, Choices(OpenSearchFields.DocumentDateField, DayChoices.DocumentDate, request.Work));
+      aggregations[DueDatesAggregation] = Facet(clauses, [SearchFilterKey.Due], null, Choices(OpenSearchFields.DueDateField, DayChoices.Due, request.Work));
+      aggregations[ExpiresDatesAggregation] = Facet(clauses, [SearchFilterKey.Expires], null, Choices(OpenSearchFields.ExpiresDateField, DayChoices.Expires, request.Work));
     }
 
     if (OpenSearchSearchService.BuildTermsFilter(OpenSearchFields.TagsField, request.RoutedCountTagIds.Select(t => t.ToString())) is JsonObject routed)
     {
-      aggregations[RoutedToMeAggregation] = Facet(clauses, SearchFilterKey.RoutedToMe, routed, new JsonObject());
+      aggregations[RoutedToMeAggregation] = Facet(clauses, [SearchFilterKey.RoutedToMe], routed, new JsonObject());
     }
 
     return new JsonObject
@@ -162,7 +181,7 @@ public static class OpenSearchFacetsQuery
         ["bool"] = new JsonObject
         {
           ["must"] = OpenSearchMainQuery.Build(request.Query, OpenSearchFields.BundleTextField),
-          ["filter"] = new JsonArray(accessFilter, OpenSearchBundleQuery.KindFilter(OpenSearchFields.EntryKindBundle)),
+          ["filter"] = shared,
         },
       },
       ["aggs"] = aggregations,
@@ -204,18 +223,19 @@ public static class OpenSearchFacetsQuery
         DocumentDates = ReadNamedFilters(Child(aggregations, DocumentDatesAggregation, Values)),
         DueDates = ReadNamedFilters(Child(aggregations, DueDatesAggregation, Values)),
         ExpiresDates = ReadNamedFilters(Child(aggregations, ExpiresDatesAggregation, Values)),
+        Untagged = Child(aggregations, UntaggedAggregation) is JsonElement untagged ? ReadBundles(untagged) : 0,
         TookMs = root.TryGetProperty("took", out JsonElement took) && took.ValueKind == JsonValueKind.Number ? took.GetInt64() : 0,
       };
     }
   }
 
-  // A facet: every clause except its own (plus an extra one, e.g. the histogram span), with the facet's buckets under it (no "aggs" when there are none: the filter's doc_count is the count).
-  private static JsonObject Facet(IReadOnlyList<(SearchFilterKey Key, JsonObject Clause)> clauses, SearchFilterKey own, JsonObject? extra, JsonObject buckets)
+  // A facet: every clause except its own keys' (plus an extra one, e.g. the histogram span), with the facet's buckets under it (no "aggs" when there are none: the filter's doc_count is the count).
+  private static JsonObject Facet(IReadOnlyList<(SearchFilterKey Key, JsonObject Clause)> clauses, IReadOnlyCollection<SearchFilterKey> own, JsonObject? extra, JsonObject buckets)
   {
     JsonArray kept = new();
     foreach ((SearchFilterKey key, JsonObject clause) in clauses)
     {
-      if (key != own)
+      if (!own.Contains(key))
       {
         kept.Add(clause.DeepClone());
       }

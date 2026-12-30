@@ -39,6 +39,15 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// <summary>The name of the "No type" option.</summary>
   public const string NoTypeName = "No type";
 
+  /// <summary>What leaving out "No type" means.</summary>
+  public const string HasTypeText = "has a type";
+
+  /// <summary>The name of the option for documents without tags of any kind (SEARCH-23).</summary>
+  public const string NoTagsName = "No tags";
+
+  /// <summary>What leaving out "No tags" means.</summary>
+  public const string HasTagText = "has a tag";
+
   /// <summary>The panel's text when there are no tags yet.</summary>
   public const string NoTagsText = "No tags yet; a Records manager adds them in Settings → Tags.";
 
@@ -66,6 +75,9 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   // True while the options are rebuilt, so carrying a selection over doesn't schedule a search.
   private bool _rebuildingOptions;
+
+  // True while picking a tag or "No tags" turns off the other, which is part of the same change.
+  private bool _unpickingTags;
 
   // The last facets answer (POC-6), or null before the first one or after a failure.
   private SearchFacets? _facets;
@@ -105,6 +117,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       option.PropertyChanged += OnFileTypeChanged;
     }
 
+    NoTags.PropertyChanged += OnMetadataOptionChanged;
     Status.Changed += OnWorkFilterChanged;
     AssignedTo.Changed += OnWorkFilterChanged;
     AssignedTo.LimitChanged += (_, _) => FacetLimitsChanged?.Invoke(this, EventArgs.Empty);
@@ -292,8 +305,27 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// </summary>
   public ObservableCollection<MetadataFilterOption> DocumentTypeOptions { get; } = [];
 
-  /// <summary>The tag toggle chips shown ("Any of these tags"), by the same rule as <see cref="DocumentTypeOptions"/>.</summary>
+  /// <summary>The tag toggle chips shown, by the same rule as <see cref="DocumentTypeOptions"/>.</summary>
   public ObservableCollection<MetadataFilterOption> TagOptions { get; } = [];
+
+  /// <summary>The "No tags" check box under the tags (SEARCH-23). It can't be picked together with a tag.</summary>
+  public MetadataFilterOption NoTags { get; } = new(null, NoTagsName, isArchived: false);
+
+  /// <summary>Whether "No tags" is shown: there are tags, and Find's text matches it.</summary>
+  [ObservableProperty]
+  public partial bool IsNoTagsVisible { get; private set; }
+
+  /// <summary><c>true</c> when a document needs every picked tag, <c>false</c> when one is enough (SEARCH-23). Not remembered.</summary>
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(IsAnyTag))]
+  public partial bool MatchAllTags { get; set; } = true;
+
+  /// <summary>The "Any" side of the switch.</summary>
+  public bool IsAnyTag
+  {
+    get => !MatchAllTags;
+    set => MatchAllTags = !value;
+  }
 
   /// <summary>The Uploaded by check boxes shown (POC-6, UI-11): "Me" first, then the selected people and the top uploaders.</summary>
   public ObservableCollection<UploaderFilterOption> UploaderOptions { get; } = [];
@@ -302,8 +334,10 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   public ObservableCollection<AuthorFilterOption> AuthorOptions { get; } = [];
 
   /// <summary>The selected authors, by name.</summary>
-  public IReadOnlyList<AuthorFilterOption> SelectedAuthors =>
-    _authors.Values.Where(o => o.IsSelected).OrderBy(o => o.Name, StringComparer.CurrentCulture).ToList();
+  public IReadOnlyList<AuthorFilterOption> SelectedAuthors => AuthorsBy(FilterOptionState.Picked);
+
+  /// <summary>The picked and left-out authors in words (<see cref="FilterWords"/>).</summary>
+  public IReadOnlyList<string> AuthorWords => FilterWords.Of(_authors.Values.OrderBy(o => o.Name, StringComparer.CurrentCulture), o => o.Name);
 
   /// <summary>Whether there are tags, but none on the documents found (UI-46): the list then says so instead of being blank.</summary>
   [ObservableProperty]
@@ -314,8 +348,11 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   public partial bool HasNoAuthors { get; private set; } = true;
 
   /// <summary>The selected uploaders, "Me" first.</summary>
-  public IReadOnlyList<UploaderFilterOption> SelectedUploaders =>
-    _uploaders.Values.Where(o => o.IsSelected).OrderBy(o => o.IsMe ? 0 : 1).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
+  public IReadOnlyList<UploaderFilterOption> SelectedUploaders => UploadersBy(FilterOptionState.Picked);
+
+  /// <summary>The picked and left-out uploaders in words (<see cref="FilterWords"/>).</summary>
+  public IReadOnlyList<string> UploaderWords =>
+    FilterWords.Of(SelectedUploaders.Select(o => o.Label), UploadersBy(FilterOptionState.LeftOut).Select(o => o.Label));
 
   /// <summary>"Show all" under Tags: up to <see cref="FacetOptions.ShowAllLimit"/> tags instead of the top 10.</summary>
   [ObservableProperty]
@@ -411,6 +448,21 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// <summary>The selected tag options, in the panel's order.</summary>
   public IReadOnlyList<MetadataFilterOption> SelectedTags => _allTagOptions.Where(o => o.IsSelected).ToList();
 
+  /// <summary>The picked and left-out document types in words (<see cref="FilterWords"/>).</summary>
+  public IReadOnlyList<string> DocumentTypeWords => FilterWords.Of(
+    SelectedDocumentTypes.Select(o => o.Name),
+    _allTypeOptions.Where(o => o.IsExcluded && o.Id is not null).Select(o => o.Name),
+    _allTypeOptions.Any(o => o.IsExcluded && o.Id is null) ? HasTypeText : null);
+
+  /// <summary>The picked and left-out tags in words (<see cref="FilterWords"/>), "No tags" among them.</summary>
+  public IReadOnlyList<string> TagWords => FilterWords.Of(
+    [.. SelectedTags.Select(o => o.Name), .. NoTags.IsSelected ? new[] { NoTagsName } : []],
+    _allTagOptions.Where(o => o.IsExcluded).Select(o => o.Name),
+    NoTags.IsExcluded ? HasTagText : null);
+
+  /// <summary>The picked and left-out file types in words; a group goes by its own name when that holds for all its types.</summary>
+  public IReadOnlyList<string> FileTypeWords => FilterWords.Of(FileTypeNames(FilterOptionState.Picked), FileTypeNames(FilterOptionState.LeftOut));
+
   /// <summary><c>true</c> when at least one tag exists (archived ones count).</summary>
   public bool HasTags => _allTagOptions.Count > 0;
 
@@ -448,15 +500,15 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// </summary>
   public int ActiveCount =>
     Count(!string.IsNullOrWhiteSpace(FileName))
-    + Count(_authors.Values.Any(o => o.IsSelected))
+    + Count(_authors.Values.Any(o => o.IsSet))
     + Count(!string.IsNullOrWhiteSpace(DocumentNumbers))
-    + Count(FileTypes.Any(t => t.IsSelected))
+    + Count(FileTypes.Any(t => t.IsSet))
     + Count(UploadedPreset != UploadedPreset.None || UploadedFrom is not null || UploadedTo is not null)
     + Count(CreatedFrom is not null || CreatedTo is not null)
-    + Count(_allTypeOptions.Any(o => o.IsSelected))
-    + Count(_allTagOptions.Any(o => o.IsSelected))
+    + Count(_allTypeOptions.Any(o => o.IsSet))
+    + Count(NoTags.IsSet || _allTagOptions.Any(o => o.IsSet))
     + Count(RoutedToMe)
-    + Count(_uploaders.Values.Any(o => o.IsSelected))
+    + Count(_uploaders.Values.Any(o => o.IsSet))
     + Count(Status.IsSet)
     + Count(AssignedTo.IsSet)
     + DayFilters.Count(d => d.IsSet);
@@ -468,13 +520,15 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   public string Label =>
     ActiveCount == 0 ? "Filters" : string.Format(CultureInfo.InvariantCulture, "Filters ({0})", ActiveCount);
 
-  /// <summary>Empties every filter.</summary>
+  /// <summary>Empties every filter, and sets the tags back to All.</summary>
   public void Clear()
   {
     foreach (SearchFilterKind kind in Enum.GetValues<SearchFilterKind>())
     {
       Remove(kind);
     }
+
+    MatchAllTags = true;
   }
 
   /// <summary>Empties one filter.</summary>
@@ -485,11 +539,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     switch (kind)
     {
       case SearchFilterKind.FileType:
-        foreach (SearchFileTypeOption option in FileTypes)
-        {
-          option.IsSelected = false;
-        }
-
+        TurnOff(FileTypes);
         break;
       case SearchFilterKind.Uploaded:
         UploadedPreset = UploadedPreset.None;
@@ -504,30 +554,22 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
         DocumentNumbers = null;
         break;
       case SearchFilterKind.Author:
-        foreach (AuthorFilterOption option in _authors.Values)
-        {
-          option.IsSelected = false;
-        }
-
+        TurnOff(_authors.Values);
         break;
       case SearchFilterKind.FileName:
         FileName = null;
         break;
       case SearchFilterKind.DocumentType:
-        Unselect(_allTypeOptions);
+        TurnOff(_allTypeOptions);
         break;
       case SearchFilterKind.Tag:
-        Unselect(_allTagOptions);
+        TurnOff([.. _allTagOptions, NoTags]);
         break;
       case SearchFilterKind.RoutedToMe:
         RoutedToMe = false;
         break;
       case SearchFilterKind.UploadedBy:
-        foreach (UploaderFilterOption option in _uploaders.Values)
-        {
-          option.IsSelected = false;
-        }
-
+        TurnOff(_uploaders.Values);
         break;
       case SearchFilterKind.Status:
         Status.Clear();
@@ -590,8 +632,9 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// <param name="tagId">The tag's id.</param>
   /// <param name="name">The tag's name, used when the lists don't know it.</param>
   /// <param name="color">The tag's colour name, used when the lists don't know it.</param>
+  /// <param name="state">What the option does from now on.</param>
   /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
-  public void AddTagFilter(Guid tagId, string name, string? color)
+  public void AddTagFilter(Guid tagId, string name, string? color, FilterOptionState state = FilterOptionState.Picked)
   {
     ArgumentNullException.ThrowIfNull(name);
     MetadataFilterOption? option = _allTagOptions.FirstOrDefault(o => o.Id == tagId);
@@ -603,7 +646,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       RefreshVisibleOptions();
     }
 
-    option.IsSelected = true;
+    option.State = state;
   }
 
   /// <summary>
@@ -612,8 +655,9 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// </summary>
   /// <param name="typeId">The type's id.</param>
   /// <param name="name">The type's name, used when the lists don't know it.</param>
+  /// <param name="state">What the option does from now on.</param>
   /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
-  public void AddDocumentTypeFilter(Guid typeId, string name)
+  public void AddDocumentTypeFilter(Guid typeId, string name, FilterOptionState state = FilterOptionState.Picked)
   {
     ArgumentNullException.ThrowIfNull(name);
     MetadataFilterOption? option = _allTypeOptions.FirstOrDefault(o => o.Id == typeId);
@@ -627,13 +671,14 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       RefreshVisibleOptions();
     }
 
-    option.IsSelected = true;
+    option.State = state;
   }
 
   /// <summary>Adds an author to the filter (a name was clicked, UI-46), creating the option when no answer named it.</summary>
   /// <param name="name">The exact name.</param>
+  /// <param name="state">What the option does from now on.</param>
   /// <exception cref="ArgumentException"><paramref name="name"/> is blank.</exception>
-  public void AddAuthorFilter(string name)
+  public void AddAuthorFilter(string name, FilterOptionState state = FilterOptionState.Picked)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(name);
     if (!_authors.TryGetValue(name, out AuthorFilterOption? option))
@@ -641,7 +686,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       option = CreateAuthor(name);
     }
 
-    option.IsSelected = true;
+    option.State = state;
     RefreshVisibleOptions();
   }
 
@@ -649,9 +694,10 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
   /// <param name="principalId">The uploader's principal id.</param>
   /// <param name="name">Their name, used when the options don't know them.</param>
   /// <param name="isMe"><c>true</c> for the caller.</param>
+  /// <param name="state">What the option does from now on.</param>
   /// <exception cref="ArgumentException"><paramref name="principalId"/> is blank.</exception>
   /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
-  public void AddUploaderFilter(string principalId, string name, bool isMe)
+  public void AddUploaderFilter(string principalId, string name, bool isMe, FilterOptionState state = FilterOptionState.Picked)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(principalId);
     ArgumentNullException.ThrowIfNull(name);
@@ -661,33 +707,42 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       AddUploader(option);
     }
 
-    option.IsSelected = true;
+    option.State = state;
     RefreshVisibleOptions();
   }
 
-  /// <summary>Adds a clicked value to its filter (UI-46).</summary>
+  /// <summary>Does what a link says (UI-46, SEARCH-23): adds its value to the filter, makes it the only one, or leaves it out.</summary>
   /// <param name="link">The value.</param>
   /// <exception cref="ArgumentNullException"><paramref name="link"/> is null.</exception>
   /// <exception cref="ArgumentException"><paramref name="link"/> is for a filter that has no links.</exception>
   public void AddFilter(FilterLink link)
   {
     ArgumentNullException.ThrowIfNull(link);
+    if (link.Action == FilterLinkAction.Only)
+    {
+      Remove(link.Kind);
+    }
+
+    FilterOptionState state = link.Action == FilterLinkAction.LeaveOut ? FilterOptionState.LeftOut : FilterOptionState.Picked;
     switch (link.Kind)
     {
+      case SearchFilterKind.Tag:
+        AddTagFilter(Guid.Parse(link.Value), link.Text, link.TagColor, state);
+        break;
       case SearchFilterKind.DocumentType:
-        AddDocumentTypeFilter(Guid.Parse(link.Value), link.Text);
+        AddDocumentTypeFilter(Guid.Parse(link.Value), link.Text, state);
         break;
       case SearchFilterKind.Author:
-        AddAuthorFilter(link.Value);
+        AddAuthorFilter(link.Value, state);
         break;
       case SearchFilterKind.UploadedBy:
-        AddUploaderFilter(link.Value, link.Text, link.IsMe);
+        AddUploaderFilter(link.Value, link.Text, link.IsMe, state);
         break;
       case SearchFilterKind.Status:
-        Status.Add(Guid.Parse(link.Value), link.Text, link.StatusCategory);
+        Status.Add(Guid.Parse(link.Value), link.Text, link.StatusCategory, state);
         break;
       case SearchFilterKind.AssignedTo:
-        AssignedTo.Add(link.Value, link.Text, link.IsMe);
+        AssignedTo.Add(link.Value, link.Text, link.IsMe, state);
         break;
       default:
         throw new ArgumentException("No link filters by this.", nameof(link));
@@ -726,6 +781,12 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     _isFindLoading = false;
     RoutedToMeCount = facets?.RoutedToMe;
     UploadBars = facets is null ? [] : UploadHistogramBar.From(facets.Uploaded);
+    IEnumerable<SelectableFilterOption> options = [.. FileTypes, .. _allTypeOptions, .. _allTagOptions, NoTags, .. _uploaders.Values, .. _authors.Values];
+    foreach (SelectableFilterOption option in options)
+    {
+      option.StopAwaitingCount();
+    }
+
     Status.ApplyCounts(facets);
     AssignedTo.ApplyCounts(facets);
     DocumentDate.ApplyCounts(facets?.DocumentDate);
@@ -878,16 +939,18 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     filters = new SearchFilters
     {
       DocumentNumbers = numbers,
-      ContentTypes = FileTypes.Where(t => t.IsSelected).Select(t => t.FileType.ContentType).ToList(),
+      ContentTypes = ContentTypes(FilterOptionState.Picked),
       FileName = Blank(FileName),
       AuthorNames = SelectedAuthors.Select(o => o.Name).ToList(),
       UploadedFrom = uploadedFrom,
       UploadedTo = uploadedTo,
       CreatedFrom = createdFrom,
       CreatedTo = createdTo,
-      DocumentTypeIds = _allTypeOptions.Where(o => o.IsSelected).Select(o => o.Id).OfType<Guid>().ToList(),
+      DocumentTypeIds = Ids(_allTypeOptions, FilterOptionState.Picked),
       IncludeUntyped = _allTypeOptions.Any(o => o.IsSelected && o.Id is null),
-      TagIds = _allTagOptions.Where(o => o.IsSelected).Select(o => o.Id).OfType<Guid>().ToList(),
+      TagIds = Ids(_allTagOptions, FilterOptionState.Picked),
+      AllTags = MatchAllTags && _allTagOptions.Any(o => o.IsSelected),
+      IncludeUntagged = NoTags.IsSelected,
       RoutedToMe = RoutedToMe,
       UploadedBy = SelectedUploaders.Select(o => o.PrincipalId).ToList(),
       StatusCategories = Status.SelectedCategories,
@@ -898,19 +961,49 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
       DocumentDate = DocumentDate.Selection,
       Due = Due.Selection,
       Expires = Expires.Selection,
+      Excluded = new SearchExclusions
+      {
+        ContentTypes = ContentTypes(FilterOptionState.LeftOut),
+        AuthorNames = AuthorsBy(FilterOptionState.LeftOut).Select(o => o.Name).ToList(),
+        DocumentTypeIds = Ids(_allTypeOptions, FilterOptionState.LeftOut),
+        Untyped = _allTypeOptions.Any(o => o.IsExcluded && o.Id is null),
+        TagIds = Ids(_allTagOptions, FilterOptionState.LeftOut),
+        Untagged = NoTags.IsExcluded,
+        UploadedBy = UploadersBy(FilterOptionState.LeftOut).Select(o => o.PrincipalId).ToList(),
+        StatusCategories = Status.ExcludedCategories,
+        StatusIds = Status.ExcludedStatusIds,
+        NoStatus = Status.NoStatus.IsExcluded,
+        AssignedTo = AssignedTo.Excluded.Select(o => o.PrincipalId).OfType<string>().ToList(),
+        Unassigned = AssignedTo.Unassigned.IsExcluded,
+      },
     };
     return true;
   }
 
-  private static void Unselect(IEnumerable<MetadataFilterOption> options)
+  private static List<Guid> Ids(IEnumerable<MetadataFilterOption> options, FilterOptionState state) =>
+    options.Where(o => o.State == state).Select(o => o.Id).OfType<Guid>().ToList();
+
+  private List<string> ContentTypes(FilterOptionState state) =>
+    FileTypes.Where(t => t.State == state).Select(t => t.FileType.ContentType).ToList();
+
+  private List<AuthorFilterOption> AuthorsBy(FilterOptionState state) =>
+    _authors.Values.Where(o => o.State == state).OrderBy(o => o.Name, StringComparer.CurrentCulture).ToList();
+
+  private List<UploaderFilterOption> UploadersBy(FilterOptionState state) =>
+    _uploaders.Values.Where(o => o.State == state).OrderBy(o => o.IsMe ? 0 : 1).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
+
+  private IEnumerable<string> FileTypeNames(FilterOptionState state) =>
+    FileTypeGroups.SelectMany(g => g.Types.All(t => t.State == state) ? [g.Label] : g.Types.Where(t => t.State == state).Select(t => t.Label));
+
+  private static void TurnOff(IEnumerable<SelectableFilterOption> options)
   {
-    foreach (MetadataFilterOption option in options)
+    foreach (SelectableFilterOption option in options)
     {
-      option.IsSelected = false;
+      option.State = FilterOptionState.Off;
     }
   }
 
-  // Keeps the old selection on the new options; a selected option the new list lacks is kept as it was.
+  // Keeps what the old options did on the new ones; a picked or left-out option the new list lacks is kept as it was.
   private List<MetadataFilterOption> CarrySelection(List<MetadataFilterOption> previous, List<MetadataFilterOption> next)
   {
     foreach (MetadataFilterOption old in previous)
@@ -921,7 +1014,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     _rebuildingOptions = true;
     try
     {
-      foreach (MetadataFilterOption old in previous.Where(o => o.IsSelected))
+      foreach (MetadataFilterOption old in previous.Where(o => o.IsSet))
       {
         MetadataFilterOption? match = next.FirstOrDefault(o => o.Id == old.Id);
         if (match is null)
@@ -930,7 +1023,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
         }
         else
         {
-          match.IsSelected = true;
+          match.State = old.State;
         }
       }
     }
@@ -956,7 +1049,11 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     FacetOptions.CountFileTypes(FileTypeGroups, _facets);
     FacetRows<MetadataFilterOption> tags = FacetOptions.Tags(_allTagOptions, ShowArchived, _facets, ShowAllTags);
     HasNoFoundTags = HasTags && tags.Rows.Count == 0;
-    FilterRows.Replace(TagOptions, TagFind.Apply(tags.Rows, o => o.Label, IsLong(tags), IsCut(ShowAllTags, _facets?.Tags.Count ?? 0), _isFindLoading));
+    NoTags.ShowCount(_facets?.Untagged);
+    IReadOnlyList<MetadataFilterOption> tagRows = HasTags ? [.. tags.Rows, NoTags] : [];
+    IReadOnlyList<MetadataFilterOption> foundTags = TagFind.Apply(tagRows, o => o.Label, IsLong(tags), IsCut(ShowAllTags, _facets?.Tags.Count ?? 0), _isFindLoading);
+    FilterRows.Replace(TagOptions, foundTags.Where(o => o != NoTags));
+    IsNoTagsVisible = foundTags.Contains(NoTags);
     HasMoreTags = tags.HasMore;
     FacetRows<UploaderFilterOption> uploaders = FacetOptions.Uploaders(_uploaders.Values.ToList(), _facets, ShowAllUploaders, CreateUploader);
     FilterRows.Replace(UploaderOptions, UploaderFind.Apply(uploaders.Rows, o => o.Label, IsLong(uploaders), IsCut(ShowAllUploaders, _facets?.UploadedBy.Count ?? 0), _isFindLoading));
@@ -1001,7 +1098,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   private void OnAuthorOptionChanged(object? sender, PropertyChangedEventArgs e)
   {
-    if (e.PropertyName != nameof(AuthorFilterOption.IsSelected))
+    if (e.PropertyName != nameof(AuthorFilterOption.State))
     {
       return;
     }
@@ -1029,7 +1126,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   private void OnUploaderOptionChanged(object? sender, PropertyChangedEventArgs e)
   {
-    if (e.PropertyName != nameof(UploaderFilterOption.IsSelected))
+    if (e.PropertyName != nameof(UploaderFilterOption.State))
     {
       return;
     }
@@ -1112,9 +1209,14 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   private void OnMetadataOptionChanged(object? sender, PropertyChangedEventArgs e)
   {
-    if (e.PropertyName != nameof(MetadataFilterOption.IsSelected))
+    if (e.PropertyName != nameof(MetadataFilterOption.State) || _unpickingTags)
     {
       return;
+    }
+
+    if (!_rebuildingOptions && sender is MetadataFilterOption { IsSelected: true } picked)
+    {
+      UnpickOtherTags(picked);
     }
 
     OnPropertyChanged(nameof(ActiveCount));
@@ -1126,6 +1228,33 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
     {
       // An archived option unselected while archived ones are hidden leaves the panel.
       RefreshVisibleOptions();
+      AppliesAtOnceChanged?.Invoke(this, EventArgs.Empty);
+    }
+  }
+
+  // Tags and "No tags" together match nothing, so picking one side turns the other off. Left-out tags stay.
+  private void UnpickOtherTags(MetadataFilterOption picked)
+  {
+    IEnumerable<MetadataFilterOption> others = picked == NoTags ? _allTagOptions : _allTagOptions.Contains(picked) ? [NoTags] : [];
+    _unpickingTags = true;
+    try
+    {
+      foreach (MetadataFilterOption other in others)
+      {
+        other.IsSelected = false;
+      }
+    }
+    finally
+    {
+      _unpickingTags = false;
+    }
+  }
+
+  // The switch changes the results only while tags are picked.
+  partial void OnMatchAllTagsChanged(bool value)
+  {
+    if (_allTagOptions.Any(o => o.IsSelected))
+    {
       AppliesAtOnceChanged?.Invoke(this, EventArgs.Empty);
     }
   }
@@ -1210,7 +1339,7 @@ public sealed partial class SearchFiltersViewModel : ObservableObject
 
   private void OnFileTypeChanged(object? sender, PropertyChangedEventArgs e)
   {
-    if (e.PropertyName == nameof(SearchFileTypeOption.IsSelected))
+    if (e.PropertyName == nameof(SearchFileTypeOption.State))
     {
       OnPropertyChanged(nameof(ActiveCount));
       OnPropertyChanged(nameof(Label));

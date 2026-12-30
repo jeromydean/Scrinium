@@ -47,6 +47,10 @@ public class OpenSearchFacetsQueryTests
     return filter?["bool"]?["filter"]?.AsArray().Select(c => c?.ToJsonString() ?? string.Empty).ToList() ?? [];
   }
 
+  // The JSON of the main query's filters after the access and entry kind filters: those every facet shares.
+  private static List<string> SharedClauses(JsonObject body) =>
+    body["query"]?["bool"]?["filter"]?.AsArray().Skip(2).Select(c => c?.ToJsonString() ?? string.Empty).ToList() ?? [];
+
   private static bool HasField(List<string> clauses, string fragment) => clauses.Any(c => c.Contains(fragment, StringComparison.Ordinal));
 
   [Fact]
@@ -56,14 +60,14 @@ public class OpenSearchFacetsQueryTests
   }
 
   [Fact]
-  public void Build_Body_SizeZeroWithTheMainQueryAndTheAccessAndEntryKindFiltersOnly()
+  public void Build_Body_SizeZeroWithTheMainQueryAndTheAccessEntryKindAndSharedFiltersOnly()
   {
     JsonObject body = Build(Request(AllFilters, query: "invoice"));
 
     Assert.Equal(0, body["size"]?.GetValue<int>());
     Assert.False(body["track_total_hits"]?.GetValue<bool>());
     Assert.NotNull(body["query"]?["bool"]?["must"]?["simple_query_string"]);
-    Assert.Equal("""[{"terms":{"access_tokens":["user_1"]}},{"term":{"entry_kind":"bundle"}}]""", body["query"]?["bool"]?["filter"]?.ToJsonString());
+    Assert.Equal("""[{"terms":{"access_tokens":["user_1"]}},{"term":{"entry_kind":"bundle"}},{"match":{"file_name":{"query":"invoice","operator":"and"}}}]""", body["query"]?["bool"]?["filter"]?.ToJsonString());
     Assert.Null(body["collapse"]);
   }
 
@@ -82,11 +86,12 @@ public class OpenSearchFacetsQueryTests
 
     List<string> clauses = FilterClauses(body, facet);
 
-    // The routed count adds its own tags clause after the other filters.
+    // The routed count adds its own tags clause after the other filters. The file name isn't a facet, so the main query has it.
     int expected = facet == OpenSearchFacetsQuery.RoutedToMeAggregation ? allClauses : allClauses - 1;
-    Assert.Equal(expected, clauses.Count);
+    Assert.Equal(expected, clauses.Count + SharedClauses(body).Count);
     Assert.Equal(facet == OpenSearchFacetsQuery.RoutedToMeAggregation ? 1 : 0, clauses.Count(c => c.Contains(ownFragment, StringComparison.Ordinal)));
-    Assert.True(HasField(clauses, "file_name"));
+    Assert.True(HasField(SharedClauses(body), "file_name"));
+    Assert.False(HasField(clauses, "file_name"));
   }
 
   [Fact]
@@ -106,11 +111,12 @@ public class OpenSearchFacetsQueryTests
   {
     SheetSearchFilters filters = new() { UploadedFrom = new DateOnly(2026, 1, 1), UploadedTo = new DateOnly(2026, 1, 5), FileName = "x" };
 
-    List<string> clauses = FilterClauses(Build(Request(filters)), OpenSearchFacetsQuery.UploadedAggregation);
+    JsonObject body = Build(Request(filters));
+    List<string> clauses = FilterClauses(body, OpenSearchFacetsQuery.UploadedAggregation);
 
+    Assert.Equal(["""{"match":{"file_name":{"query":"x","operator":"and"}}}"""], SharedClauses(body));
     Assert.Equal(
       [
-        """{"match":{"file_name":{"query":"x","operator":"and"}}}""",
         """{"range":{"uploaded_at":{"format":"strict_date","gte":"2026-12-01","lte":"2026-12-30||/d"}}}""",
       ],
       clauses);
@@ -171,6 +177,60 @@ public class OpenSearchFacetsQueryTests
     List<string> clauses = FilterClauses(body, OpenSearchFacetsQuery.RoutedToMeAggregation);
 
     Assert.Equal(["{\"terms\":{\"tags\":[\"" + Routed + "\"]}}"], clauses);
+  }
+
+  // SEARCH-23
+  [Fact]
+  public void Build_Excluded_OnceInTheMainQueryAndInNoFacet()
+  {
+    Guid excluded = Guid.Parse("0193f000-0000-7000-8000-0000000000e1");
+    SheetSearchFilters filters = AllFilters with { Excluded = new() { TagIds = [excluded], ContentTypes = ["image/png"] } };
+
+    JsonObject body = Build(Request(filters, routedCount: [Routed]));
+
+    Assert.Equal(
+      [
+        """{"match":{"file_name":{"query":"invoice","operator":"and"}}}""",
+        """{"bool":{"must_not":[{"terms":{"content_type":["image/png"]}}]}}""",
+        """{"bool":{"must_not":[{"terms":{"tags":["0193f000-0000-7000-8000-0000000000e1"]}}]}}""",
+      ],
+      SharedClauses(body));
+    foreach (KeyValuePair<string, JsonNode?> facet in body["aggs"]?.AsObject() ?? [])
+    {
+      List<string> clauses = FilterClauses(body, facet.Key);
+      Assert.False(HasField(clauses, excluded.ToString()), facet.Key);
+      Assert.False(HasField(clauses, "file_name"), facet.Key);
+    }
+  }
+
+  [Fact]
+  public void Build_AllTags_NarrowTheirOwnFacetButNotUntagged()
+  {
+    JsonObject body = Build(Request(new SheetSearchFilters { TagIds = [TagA], TagMode = TagMatchMode.All, ContentTypes = ["application/pdf"] }));
+
+    string required = "{\"bool\":{\"filter\":[{\"term\":{\"tags\":\"" + TagA + "\"}}]}}";
+    Assert.Contains(required, FilterClauses(body, OpenSearchFacetsQuery.TagsAggregation));
+    Assert.Contains(required, FilterClauses(body, OpenSearchFacetsQuery.FileTypesAggregation));
+    Assert.Equal(
+      ["""{"terms":{"content_type":["application/pdf"]}}""", """{"bool":{"must_not":[{"exists":{"field":"tags"}}]}}"""],
+      FilterClauses(body, OpenSearchFacetsQuery.UntaggedAggregation));
+  }
+
+  [Fact]
+  public void Build_AnyTagsOrUntagged_LeftOutOfTheTagsAndUntaggedCounts()
+  {
+    JsonObject body = Build(Request(new SheetSearchFilters { TagIds = [TagA], IncludeUntagged = true }));
+
+    Assert.Empty(FilterClauses(body, OpenSearchFacetsQuery.TagsAggregation));
+    Assert.Equal(["""{"bool":{"must_not":[{"exists":{"field":"tags"}}]}}"""], FilterClauses(body, OpenSearchFacetsQuery.UntaggedAggregation));
+    Assert.True(HasField(FilterClauses(body, OpenSearchFacetsQuery.FileTypesAggregation), TagA.ToString()));
+  }
+
+  [Fact]
+  public void Parse_Untagged_IsTheAggregationsCount()
+  {
+    Assert.Equal(6, OpenSearchFacetsQuery.Parse("""{"took":1,"aggregations":{"untagged":{"doc_count":6}}}""", HistogramInterval.Day).Untagged);
+    Assert.Equal(0, OpenSearchFacetsQuery.Parse("""{"took":1}""", HistogramInterval.Day).Untagged);
   }
 
   [Fact]

@@ -494,8 +494,8 @@ public sealed class OpenSearchSearchService : ISearchService
   }
 
   /// <summary>
-  /// Builds one filter per given API filter, in the order of <see cref="SheetSearchFilters"/>'s
-  /// properties: <c>terms</c> for value lists, <c>match</c> with every word required for file name and author,
+  /// Builds one filter per given API filter, then one <c>must_not</c> per filter with values to leave out (SEARCH-23), each in the
+  /// order of <see cref="SheetSearchFilters"/>'s properties: <c>terms</c> for value lists, <c>match</c> with every word required for file name and author,
   /// and day <c>range</c>s from the start of the first day to the end of the last, in <paramref name="timeZoneId"/>.
   /// </summary>
   /// <param name="filters">The filters.</param>
@@ -526,8 +526,8 @@ public sealed class OpenSearchSearchService : ISearchService
       (SearchFilterKey.Uploaded, DayRange(OpenSearchFields.UploadedAtField, filters.UploadedFrom, filters.UploadedTo, timeZoneId)),
       (SearchFilterKey.UploadedBy, BuildTermsFilter(OpenSearchFields.UploadedByField, filters.UploadedBy)),
       (SearchFilterKey.Other, BuildTermsFilter(OpenSearchFields.FileMetaField, filters.FileMeta.Select(p => Core.Ingestion.MetadataPairs.Encode(p.Key, p.Value)))),
-      (SearchFilterKey.DocumentType, DocumentTypeFilter(filters.DocumentTypeIds, filters.IncludeUntyped)),
-      (SearchFilterKey.Tags, BuildTermsFilter(OpenSearchFields.TagsField, filters.TagIds.Select(t => t.ToString()))),
+      (SearchFilterKey.DocumentType, OpenSearchWorkFilters.AnyOf(OpenSearchFields.DocumentTypeField, filters.DocumentTypeIds.Count == 0 ? null : filters.DocumentTypeIds, filters.IncludeUntyped)),
+      TagsFilter(filters),
       (SearchFilterKey.RoutedToMe, BuildTermsFilter(OpenSearchFields.TagsField, filters.RoutedTagIds.Select(t => t.ToString()))),
       (SearchFilterKey.Status, OpenSearchWorkFilters.Status(filters, work)),
       (SearchFilterKey.AssignedTo, OpenSearchWorkFilters.AnyOf(OpenSearchFields.AssignedToField, filters.AssignedToIds.Count == 0 ? null : filters.AssignedToIds, filters.IncludeUnassigned)),
@@ -545,7 +545,55 @@ public sealed class OpenSearchSearchService : ISearchService
       }
     }
 
+    // The clause that would pick the left-out values, negated. One that matches nothing (a category without statuses) leaves nothing out.
+    if (filters.Excluded != SheetSearchExclusions.None)
+    {
+      foreach ((_, JsonObject clause) in BuildKeyedFilters(Picking(filters.Excluded), timeZoneId, work))
+      {
+        clauses.Add((SearchFilterKey.Excluded, new JsonObject { ["bool"] = new JsonObject { ["must_not"] = new JsonArray(clause) } }));
+      }
+    }
+
     return clauses;
+  }
+
+  // The filters that would pick the left-out values.
+  private static SheetSearchFilters Picking(SheetSearchExclusions excluded) => new()
+  {
+    ContentTypes = excluded.ContentTypes,
+    AuthorNames = excluded.AuthorNames,
+    UploadedBy = excluded.UploadedBy,
+    DocumentTypeIds = excluded.DocumentTypeIds,
+    IncludeUntyped = excluded.Untyped,
+    TagIds = excluded.TagIds,
+    IncludeUntagged = excluded.Untagged,
+    StatusIds = excluded.StatusIds,
+    StatusCategories = excluded.StatusCategories,
+    IncludeNoStatus = excluded.NoStatus,
+    AssignedToIds = excluded.AssignedToIds,
+    IncludeUnassigned = excluded.Unassigned,
+  };
+
+  // Any of the tags or none at all, or (All) one clause per tag. "No tags" together with All matches nothing; the API refuses it.
+  private static (SearchFilterKey Key, JsonObject? Clause) TagsFilter(SheetSearchFilters filters)
+  {
+    if (filters.TagMode != TagMatchMode.All || filters.TagIds.Count == 0)
+    {
+      return (SearchFilterKey.Tags, OpenSearchWorkFilters.AnyOf(OpenSearchFields.TagsField, filters.TagIds.Count == 0 ? null : filters.TagIds, filters.IncludeUntagged));
+    }
+
+    JsonArray required = new();
+    foreach (Guid tag in filters.TagIds.Distinct())
+    {
+      required.Add(Term(OpenSearchFields.TagsField, tag.ToString()));
+    }
+
+    if (filters.IncludeUntagged)
+    {
+      required.Add(OpenSearchWorkFilters.Missing(OpenSearchFields.TagsField));
+    }
+
+    return (SearchFilterKey.RequiredTags, new JsonObject { ["bool"] = new JsonObject { ["filter"] = required } });
   }
 
   /// <summary>Whether <paramref name="timeZoneId"/> means UTC: blank, <c>UTC</c> or <c>Etc/UTC</c>.</summary>
@@ -873,37 +921,6 @@ public sealed class OpenSearchSearchService : ISearchService
     }
 
     return new JsonObject { ["terms"] = new JsonObject { [field] = array } };
-  }
-
-  // Any of the types, or (with includeUntyped) no type at all; neither given means no filter.
-  private static JsonObject? DocumentTypeFilter(IReadOnlyList<Guid> typeIds, bool includeUntyped)
-  {
-    JsonObject? terms = BuildTermsFilter(OpenSearchFields.DocumentTypeField, typeIds.Select(t => t.ToString()));
-    if (!includeUntyped)
-    {
-      return terms;
-    }
-
-    JsonObject untyped = new()
-    {
-      ["bool"] = new JsonObject
-      {
-        ["must_not"] = new JsonArray(new JsonObject { ["exists"] = new JsonObject { ["field"] = OpenSearchFields.DocumentTypeField } }),
-      },
-    };
-    if (terms is null)
-    {
-      return untyped;
-    }
-
-    return new JsonObject
-    {
-      ["bool"] = new JsonObject
-      {
-        ["should"] = new JsonArray(terms, untyped),
-        ["minimum_should_match"] = 1,
-      },
-    };
   }
 
   // Every word must match; a blank value means no filter.

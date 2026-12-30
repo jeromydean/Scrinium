@@ -1,11 +1,10 @@
 using System.Globalization;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Scrinium.Client.Metadata;
 
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>One document type check box or tag toggle chip of the filter panel (POC-5).</summary>
-public sealed partial class MetadataFilterOption : CountedFilterOption
+public sealed class MetadataFilterOption : SelectableFilterOption
 {
   /// <summary>Creates an option, not selected.</summary>
   /// <param name="id">The type's or tag's id; <c>null</c> for "No type".</param>
@@ -49,8 +48,4 @@ public sealed partial class MetadataFilterOption : CountedFilterOption
 
   /// <summary>The text shown: the name, with " (archived)" for an archived entry.</summary>
   public override string Label => IsArchived ? string.Format(CultureInfo.InvariantCulture, "{0} (archived)", Name) : Name;
-
-  /// <summary><c>true</c> when the option is ticked.</summary>
-  [ObservableProperty]
-  public partial bool IsSelected { get; set; }
 }

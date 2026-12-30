@@ -274,8 +274,8 @@
                             Padding="6,1"
                             Content="{Binding Label}"
                             Foreground="{Binding $parent[views:TagChipBorder].(TextElement.Foreground)}"
-                            Command="{Binding $parent[ItemsControl].((vm:DocumentPropertiesViewModel)DataContext).ShowTagInSearchCommand}"
-                            CommandParameter="{Binding}"
+                            Command="{Binding $parent[UserControl].((vm:InspectorViewModel)DataContext).FilterByCommand}"
+                            CommandParameter="{Binding Chip.Link}"
                             ToolTip.Tip="{Binding ToolTip}"
                             AutomationProperties.Name="{Binding Chip.FilterName}" />
                     <Button x:Name="InspectorTagRemove"

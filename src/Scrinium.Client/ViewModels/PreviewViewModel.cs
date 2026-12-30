@@ -53,10 +53,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     _timeProvider = timeProvider;
   }
 
-  /// <summary>Raised when a tag chip in the Details tab was clicked: the search should filter by the tag (POC-5).</summary>
-  public event EventHandler<Metadata.TagChipItem>? TagFilterRequested;
-
-  /// <summary>Raised when a document type, author or uploader in the Details tab was clicked: the search should filter by it (UI-46).</summary>
+  /// <summary>Raised when a tag, document type, author or uploader in the Details tab was clicked: the search should filter by it (UI-46).</summary>
   public event EventHandler<FilterLink>? FilterRequested;
 
   /// <summary>Raised when a change in the Details tab was saved (WORK-1): the result row and the filters follow.</summary>
@@ -192,7 +189,6 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     int generation = _generation;
     Item = item;
     Details = new InspectorViewModel(_apiClient, item.BundleId);
-    Details.Properties.TagFilterRequested += OnDetailsTagFilterRequested;
     Details.FilterRequested += (_, link) => FilterRequested?.Invoke(this, link);
     Details.Properties.TagCreated += (_, _) => TagCreated?.Invoke(this, EventArgs.Empty);
     Details.Properties.PropertiesSaved += (_, saved) => PropertiesSaved?.Invoke(this, new SavedProperties(item.BundleId, saved));
@@ -215,8 +211,6 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     Task sheets = LoadSheetsAsync(item, generation, ct);
     await Task.WhenAll(page, sheets);
   }
-
-  private void OnDetailsTagFilterRequested(object? sender, Metadata.TagChipItem tag) => TagFilterRequested?.Invoke(this, tag);
 
   /// <summary>Cancels everything still loading.</summary>
   public void Dispose()

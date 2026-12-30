@@ -64,6 +64,7 @@ public static class PreviousRequests
     aggregations.Remove(OpenSearchFacetsQuery.AuthorsAggregation);
     aggregations.Remove(OpenSearchFacetsQuery.StatusesAggregation); // This and the next: WORK-1.
     aggregations.Remove(OpenSearchFacetsQuery.AssigneesAggregation);
+    aggregations.Remove(OpenSearchFacetsQuery.UntaggedAggregation); // SEARCH-23.
     aggregations[OpenSearchFacetsQuery.UploadedAggregation]!["aggs"]!["histogram"]!["date_histogram"]!.AsObject().Remove("hard_bounds");
     foreach (KeyValuePair<string, JsonNode?> facet in aggregations.ToList())
     {

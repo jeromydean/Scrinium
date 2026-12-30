@@ -200,7 +200,7 @@ public sealed class SearchFiltersMetadataTests
       [
         (SearchFilterKind.FileName, "File name: lease"),
         (SearchFilterKind.DocumentType, "Type: Contract, No type"),
-        (SearchFilterKind.Tag, "Tag: Finance, Legal"),
+        (SearchFilterKind.Tag, "All tags: Finance, Legal"),
       ],
       chips.Select(c => (c.Kind, c.Text)));
   }

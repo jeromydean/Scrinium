@@ -244,8 +244,8 @@ public class MainWindowViewModelTests
     await viewModel.OpenResultCommand.ExecuteAsync(new SearchResultItem("Document 10423", "Page 1", bundleId, bundleId));
     PropertyTagItem tag = new(Guid.NewGuid(), "Finance", TagPalette.Find("teal"), CanRemove: true);
 
-    viewModel.Documents.Documents[0].Inspector.Properties.ShowTagInSearchCommand.Execute(tag);
-    await viewModel.PendingTagSearch;
+    viewModel.Documents.Documents[0].Inspector.FilterByCommand.Execute(tag.Chip.Link);
+    await viewModel.PendingFilterSearch;
 
     Assert.True(viewModel.Documents.IsSearchActive);
     Assert.Equal(AppArea.Search, viewModel.ActiveArea);

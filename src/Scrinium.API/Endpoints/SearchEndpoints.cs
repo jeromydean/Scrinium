@@ -77,6 +77,14 @@ public static class SearchEndpoints
     `status` (an id or `none`) and `statusCategory` (`new`, `in_progress`, `done`, `canceled`) are repeatable and
     alternatives of each other. `assignedTo` (a user's or group's id, or `none`) is repeatable too.
 
+    `tag` is repeatable and takes `none`, for documents without tags of any kind. `tagMode` says whether a document
+    needs `any` of the tags (the default) or `all`; `tag=none` can't be combined with other tags under `all`.
+
+    `excludeTag`, `excludeDocumentType`, `excludeStatus`, `excludeStatusCategory`, `excludeAssignedTo`,
+    `excludeContentType`, `excludeUploadedBy` and `excludeAuthorName` leave out what the parameter without `exclude`
+    finds, and take the same values, `none` included. The whole document is judged: `excludeContentType=application/pdf`
+    leaves out a document with any PDF file. A value both asked for and left out matches nothing.
+
     `due` is `overdue`, `today`, `next7`, `next30` or `none`; `expires` is `expired`, `next30`, `next90` or `none`;
     `documentDate` is `this_month`, `last_month`, `this_year`, `last_year` or `none`. Each has a range instead
     (`dueFrom`, `dueTo` and so on). These are plain days: `tz` only decides what today is. `due`'s named choices leave
@@ -92,7 +100,11 @@ public static class SearchEndpoints
     Counts, for the same `q`, filters, `routedToMe` and `tz` as `GET /api/search`, how many documents each
     filter option would match: document types (with "No type", `id` null), file types and their groups, tags,
     uploaders, authors, "Routed to me" and uploads per day, week or month. Each facet is counted with every filter except its
-    own, so picking an option keeps the other options' counts in that facet.
+    own, so picking an option keeps the other options' counts in that facet. Values left out (`exclude…`) narrow every
+    count, those of their own facet too.
+
+    With `tagMode=all`, `tags` is counted with the picked tags as well: a tag's count is how many documents have it
+    besides them. `untagged` counts the documents without tags of any kind, always without the picked tags.
 
     `fileTypeGroups` counts `pdf`, `word`, `excel`, `powerpoint` and `images`, each document once per group.
     `authors` lists exact names, as `authorName` takes them; `author` matches words of a name instead.
@@ -346,6 +358,7 @@ public static class SearchEndpoints
       DocumentDate = ToChoices(result.DocumentDates),
       Due = ToChoices(result.DueDates),
       Expires = ToChoices(result.ExpiresDates),
+      Untagged = result.Untagged,
     };
   }
 

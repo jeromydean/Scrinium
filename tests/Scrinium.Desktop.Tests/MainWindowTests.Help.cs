@@ -14,6 +14,7 @@ using Scrinium.Client.ViewModels;
 using Scrinium.Desktop.Viewer;
 using Scrinium.Desktop.Views;
 using Scrinium.Desktop.Views.Help;
+using Scrinium.Desktop.Views.Search;
 
 namespace Scrinium.Desktop.Tests;
 
@@ -173,6 +174,9 @@ public sealed partial class MainWindowTests
     Assert.Equal(ViewerKeyAction.ZoomOut, ViewerKeys.FromKey(Key.OemMinus, KeyModifiers.Control));
     Assert.Equal(ViewerKeyAction.ResetZoom, ViewerKeys.FromKey(Key.D0, KeyModifiers.Control));
     Assert.Equal(ViewerKeyAction.BackToSearch, ViewerKeys.FromKey(Key.Escape));
+    Assert.True(FilterOptionControl.IsMinus(new KeyEventArgs { Key = Key.OemMinus, KeySymbol = "-" }));
+    Assert.True(FilterOptionControl.IsMinus(new KeyEventArgs { Key = Key.Subtract }));
+    Assert.False(FilterOptionControl.IsMinus(new KeyEventArgs { Key = Key.OemMinus, KeyModifiers = KeyModifiers.Control }));
     string[] listed = KeyboardShortcuts.Groups.SelectMany(g => g.Shortcuts).Select(s => s.Keys).ToArray();
     Assert.Contains("Ctrl+K", listed);
     Assert.Contains("F5", listed);
@@ -196,6 +200,7 @@ public sealed partial class MainWindowTests
     Assert.Contains("Ctrl+/", listed);
     Assert.Contains("Ctrl+Shift+F", listed);
     Assert.Contains("Ctrl+Shift+X", listed);
+    Assert.Contains("Minus", listed);
     Assert.Contains("Ctrl+Shift+1, 2, 3", listed);
   }
 

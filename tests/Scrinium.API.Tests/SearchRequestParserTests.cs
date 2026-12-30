@@ -86,7 +86,7 @@ public sealed class SearchRequestParserTests
 
   [Theory]
   [InlineData("documentType", "contract")]
-  [InlineData("tag", "none")]
+  [InlineData("tag", "nobody")]
   [InlineData("tag", "finance")]
   public void TryParse_FilterIdNotAGuid_ReturnsAnError(string name, string value)
   {
@@ -452,6 +452,116 @@ public sealed class SearchRequestParserTests
   public void TryParse_Null_ThrowsArgumentNullException()
   {
     Assert.Throws<ArgumentNullException>(() => SearchRequestParser.TryParse(null!, out _, out _)); // null! tests the guard.
+  }
+
+  // SEARCH-23
+  [Fact]
+  public void TryParse_ExcludeParameters_ReachTheExclusionsBesideThePickedValues()
+  {
+    Guid[] ids = Enumerable.Range(0, 8).Select(_ => Guid.NewGuid()).ToArray();
+
+    SheetSearchFilters filters = Parse(
+    [
+      ("tag", ids[0].ToString()), ("excludeTag", ids[1].ToString()), ("excludeTag", "NONE"),
+      ("documentType", ids[2].ToString()), ("excludeDocumentType", ids[3].ToString()), ("excludeDocumentType", "none"),
+      ("status", ids[4].ToString()), ("excludeStatus", ids[5].ToString()), ("excludeStatus", "None"),
+      ("assignedTo", ids[6].ToString()), ("excludeAssignedTo", ids[7].ToString()), ("excludeAssignedTo", "none"),
+      ("statusCategory", "new"), ("excludeStatusCategory", "Done"),
+      ("contentType", "image/png"), ("excludeContentType", "application/pdf"),
+      ("uploadedBy", "p-1"), ("excludeUploadedBy", "p-2"),
+      ("authorName", "Alex Morgan"), ("excludeAuthorName", "Jo Lee"),
+    ]).Filters;
+
+    Assert.Equal([ids[0]], filters.TagIds);
+    Assert.False(filters.IncludeUntagged);
+    Assert.Equal([ids[2]], filters.DocumentTypeIds);
+    Assert.False(filters.IncludeUntyped);
+    Assert.Equal([ids[4]], filters.StatusIds);
+    Assert.Equal([ids[6]], filters.AssignedToIds);
+    Assert.Equal([StatusCategory.New], filters.StatusCategories);
+    Assert.Equal(["image/png"], filters.ContentTypes);
+    Assert.Equal(["p-1"], filters.UploadedBy);
+    Assert.Equal(["Alex Morgan"], filters.AuthorNames);
+    SheetSearchExclusions excluded = filters.Excluded;
+    Assert.Equal([ids[1]], excluded.TagIds);
+    Assert.Equal([ids[3]], excluded.DocumentTypeIds);
+    Assert.Equal([ids[5]], excluded.StatusIds);
+    Assert.Equal([ids[7]], excluded.AssignedToIds);
+    Assert.Equal((true, true, true, true), (excluded.Untagged, excluded.Untyped, excluded.NoStatus, excluded.Unassigned));
+    Assert.Equal([StatusCategory.Done], excluded.StatusCategories);
+    Assert.Equal(["application/pdf"], excluded.ContentTypes);
+    Assert.Equal(["p-2"], excluded.UploadedBy);
+    Assert.Equal(["Jo Lee"], excluded.AuthorNames);
+  }
+
+  [Theory]
+  [InlineData("excludeTag")]
+  [InlineData("excludeDocumentType")]
+  [InlineData("excludeStatus")]
+  [InlineData("excludeAssignedTo")]
+  [InlineData("excludeStatusCategory")]
+  [InlineData("excludeContentType")]
+  [InlineData("excludeUploadedBy")]
+  [InlineData("excludeAuthorName")]
+  public void TryParse_ExcludeParameterAlone_PicksNothing(string name)
+  {
+    SheetSearchFilters filters = Parse([(name, name == "excludeStatusCategory" ? "done" : Guid.NewGuid().ToString())]).Filters;
+
+    Assert.NotEqual(SheetSearchExclusions.None, filters.Excluded);
+    Assert.Empty(filters.TagIds);
+    Assert.Empty(filters.DocumentTypeIds);
+    Assert.Empty(filters.StatusIds);
+    Assert.Empty(filters.StatusCategories);
+    Assert.Empty(filters.AssignedToIds);
+    Assert.Empty(filters.ContentTypes);
+    Assert.Empty(filters.UploadedBy);
+    Assert.Empty(filters.AuthorNames);
+  }
+
+  [Theory]
+  [InlineData("excludeTag", "finance", "excludeTag values must be ids or 'none'.")]
+  [InlineData("tag", "finance", "tag values must be ids or 'none'.")]
+  [InlineData("excludeDocumentType", "contract", "excludeDocumentType values must be ids or 'none'.")]
+  [InlineData("excludeStatus", "paid", "excludeStatus values must be ids or 'none'.")]
+  [InlineData("excludeAssignedTo", "me", "excludeAssignedTo values must be ids or 'none'.")]
+  [InlineData("excludeStatusCategory", "closed", SearchRequestParser.ExcludeStatusCategoryError)]
+  [InlineData("tagMode", "some", SearchRequestParser.TagModeError)]
+  public void TryParse_BadExcludeValueOrTagMode_ReturnsItsError(string name, string value, string expected) => AssertInvalid([(name, value)], expected);
+
+  [Theory]
+  [InlineData("excludeTag", "none")]
+  [InlineData("excludeDocumentType", "none")]
+  [InlineData("excludeStatus", "none")]
+  [InlineData("excludeAssignedTo", "none")]
+  [InlineData("excludeStatusCategory", "done")]
+  [InlineData("excludeContentType", "application/pdf")]
+  [InlineData("excludeUploadedBy", "p-1")]
+  [InlineData("excludeAuthorName", "Alex Morgan")]
+  public void TryParse_MoreThan20ExcludedValues_ReturnsAnError(string name, string value)
+  {
+    AssertInvalid(Enumerable.Repeat((name, value), 21).ToArray(), name + " can be given at most 20 times.");
+    Parse(Enumerable.Repeat((name, value), 20).ToArray());
+  }
+
+  [Theory]
+  [InlineData(null, TagMatchMode.Any)]
+  [InlineData("any", TagMatchMode.Any)]
+  [InlineData("ALL", TagMatchMode.All)]
+  public void TryParse_TagMode_IsRead(string? value, TagMatchMode expected) =>
+    Assert.Equal(expected, Parse(value is null ? [] : [("tagMode", value)]).Filters.TagMode);
+
+  [Fact]
+  public void TryParse_TagModeTwice_ReturnsAnError() => AssertInvalid([("tagMode", "any"), ("tagMode", "all")], "tagMode can be given only once.");
+
+  [Fact]
+  public void TryParse_TagNone_IncludesUntaggedButNotWithOtherTagsUnderAll()
+  {
+    string tag = Guid.NewGuid().ToString();
+
+    Assert.True(Parse([("tag", "None")]).Filters.IncludeUntagged);
+    Assert.True(Parse([("tag", "none"), ("tagMode", "all")]).Filters.IncludeUntagged);
+    Assert.Equal(Guid.Parse(tag), Assert.Single(Parse([("tag", "none"), ("tag", tag)]).Filters.TagIds));
+    AssertInvalid([("tag", "none"), ("tag", tag), ("tagMode", "all")], SearchRequestParser.NoTagsWithAllError);
   }
 
   private static SheetSearchRequest Parse((string Name, string Value)[] parameters)

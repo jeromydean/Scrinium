@@ -67,7 +67,7 @@ public sealed partial class InspectorViewModel : ObservableObject, IDisposable
     };
   }
 
-  /// <summary>Raised when the document type, an author or the uploader was clicked: Search should filter by it (UI-46).</summary>
+  /// <summary>Raised when a tag, the document type, an author or the uploader was clicked: Search should filter by it (UI-46).</summary>
   public event EventHandler<FilterLink>? FilterRequested;
 
   /// <summary>A value that filters the search was clicked.</summary>

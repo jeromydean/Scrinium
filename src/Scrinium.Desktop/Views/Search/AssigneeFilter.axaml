@@ -14,18 +14,7 @@
     <ItemsControl x:Name="FilterAssignees" ItemsSource="{Binding Options}">
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:AssigneeFilterOption">
-          <Grid>
-            <CheckBox Classes="counted"
-                      MinHeight="28"
-                      IsChecked="{Binding IsSelected}"
-                      AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} assigned to filter'}">
-              <StackPanel Orientation="Horizontal" Spacing="5">
-                <TextBlock Text="{Binding Label}" />
-                <mi:MaterialIcon Kind="AccountGroupOutline" Width="13" Height="13" IsVisible="{Binding IsGroup}" Foreground="{DynamicResource ScMutedForegroundBrush}" />
-              </StackPanel>
-            </CheckBox>
-            <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
-          </Grid>
+          <search:FilterOptionRow FilterName="assigned to filter" IsGroup="{Binding IsGroup}" />
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>

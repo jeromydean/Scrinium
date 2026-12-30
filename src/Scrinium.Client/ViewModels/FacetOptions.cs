@@ -8,7 +8,7 @@ namespace Scrinium.Client.ViewModels;
 /// Long lists (tags, uploaders, authors) keep the selected options plus the top <see cref="TopCount"/> by count, or up to
 /// <see cref="ShowAllLimit"/> with "Show all". Without an answer every count is <c>null</c> and the lists are as before
 /// counts existed, so the filters keep working. Archived types and tags are shown, and counted, only with "Show archived"
-/// or when selected (decision 8).
+/// or when selected (decision 8). A left-out option (SEARCH-23) is listed like a selected one, without a count and after the counted ones.
 /// </summary>
 public static class FacetOptions
 {
@@ -24,11 +24,11 @@ public static class FacetOptions
   /// <summary>The limit to ask the facets endpoint for: <see cref="ShowAllLimit"/> with "Show all", else <see cref="TopCount"/>.</summary>
   public static int Limit(bool showAll) => showAll ? ShowAllLimit : TopCount;
 
-  /// <summary>Whether an option is listed at all: active, selected, or archived with "Show archived".</summary>
+  /// <summary>Whether an option is listed at all: active, selected, left out, or archived with "Show archived".</summary>
   public static bool IsShown(MetadataFilterOption option, bool showArchived)
   {
     ArgumentNullException.ThrowIfNull(option);
-    return !option.IsArchived || option.IsSelected || showArchived;
+    return !option.IsArchived || option.IsSet || showArchived;
   }
 
   /// <summary>
@@ -45,10 +45,11 @@ public static class FacetOptions
     List<MetadataFilterOption> rows = options.Where(o => IsShown(o, showArchived)).OrderBy(o => o.Id is null ? 1 : 0).ToList();
     foreach (MetadataFilterOption option in rows)
     {
-      option.Count = option.Id is Guid id ? CountOf(counts, id) : untyped;
+      option.ShowCount(option.Id is Guid id ? CountOf(counts, id) : untyped);
     }
 
-    return ShortList(rows, showAll);
+    // Without counts nothing is left out.
+    return facets is null ? new FacetRows<MetadataFilterOption>(rows, false) : ShortList(rows, showAll);
   }
 
   /// <summary>
@@ -65,26 +66,21 @@ public static class FacetOptions
       .ToDictionary(g => g.Key, g => g.Sum(t => t.Count), StringComparer.Ordinal);
     foreach (FileTypeGroupOption group in groups)
     {
-      group.Count = CountOf(groupCounts, group.Group.Key);
+      group.ShowCount(CountOf(groupCounts, group.Group.Key));
       foreach (SearchFileTypeOption type in group.Types)
       {
-        type.Count = CountOf(counts, type.FileType.ContentType);
+        type.ShowCount(CountOf(counts, type.FileType.ContentType));
       }
     }
   }
 
-  // The selected types and the ShortCount with the most documents (count above 0, ties in list order). They keep their
-  // list order, so ticking one never moves a row. Without counts nothing is left out. HasMore also says so with showAll,
+  // The set types and the ShortCount others with the most documents (count above 0, ties in list order). They keep their
+  // list order, so ticking one never moves a row. HasMore also says so with showAll,
   // so "Show less" is offered only when it would shorten the list.
   private static FacetRows<MetadataFilterOption> ShortList(List<MetadataFilterOption> options, bool showAll)
   {
-    if (options.Any(o => o.Count is null))
-    {
-      return new FacetRows<MetadataFilterOption>(options, false);
-    }
-
     HashSet<MetadataFilterOption> top = options.Where(o => o.Count > 0).OrderByDescending(o => o.Count).Take(ShortCount).ToHashSet();
-    List<MetadataFilterOption> rows = options.Where(o => o.IsSelected || top.Contains(o)).ToList();
+    List<MetadataFilterOption> rows = options.Where(o => o.IsKept || top.Contains(o)).ToList();
     return new FacetRows<MetadataFilterOption>(showAll ? options : rows, rows.Count < options.Count);
   }
 
@@ -102,7 +98,7 @@ public static class FacetOptions
     {
       foreach (MetadataFilterOption option in shown)
       {
-        option.Count = null;
+        option.ShowCount(null);
       }
 
       return new FacetRows<MetadataFilterOption>(shown, false);
@@ -111,17 +107,17 @@ public static class FacetOptions
     Dictionary<Guid, long> counts = facets.Tags.GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.Sum(t => t.Count));
     foreach (MetadataFilterOption option in shown)
     {
-      option.Count = option.Id is Guid id ? counts.GetValueOrDefault(id) : 0;
+      option.ShowCount(option.Id is Guid id ? counts.GetValueOrDefault(id) : 0);
     }
 
-    HashSet<Guid> selected = shown.Where(o => o.IsSelected).Select(o => o.Id).OfType<Guid>().ToHashSet();
-    List<MetadataFilterOption> ranked = shown.Where(o => !o.IsSelected && o.Count > 0).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
+    HashSet<Guid> kept = shown.Where(o => o.IsKept).Select(o => o.Id).OfType<Guid>().ToHashSet();
+    List<MetadataFilterOption> ranked = shown.Where(o => !o.IsKept && o.Count > 0).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
     int limit = Limit(showAll);
-    List<MetadataFilterOption> rows = shown.Where(o => o.IsSelected).Concat(ranked.Take(limit))
+    List<MetadataFilterOption> rows = shown.Where(o => o.IsKept).Concat(ranked.Take(limit))
       .OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
 
     // More exist when some known tag was left out, or when the answer's top list was full (the index may hold more).
-    bool hasMore = !showAll && (ranked.Count > limit || facets.Tags.Count(t => !selected.Contains(t.Id)) >= limit);
+    bool hasMore = !showAll && (ranked.Count > limit || facets.Tags.Count(t => !kept.Contains(t.Id)) >= limit);
     return new FacetRows<MetadataFilterOption>(rows, hasMore);
   }
 
@@ -143,10 +139,10 @@ public static class FacetOptions
     Dictionary<string, UploaderFilterOption> options = known.GroupBy(o => o.PrincipalId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
     if (facets is null)
     {
-      List<UploaderFilterOption> plain = options.Values.Where(o => o.IsMe || o.IsSelected).OrderBy(o => o.IsMe ? 0 : 1).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
+      List<UploaderFilterOption> plain = options.Values.Where(o => o.IsMe || o.IsSet).OrderBy(o => o.IsMe ? 0 : 1).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
       foreach (UploaderFilterOption option in plain)
       {
-        option.Count = null;
+        option.ShowCount(null);
       }
 
       return new FacetRows<UploaderFilterOption>(plain, false);
@@ -154,7 +150,7 @@ public static class FacetOptions
 
     foreach (UploaderFilterOption option in options.Values)
     {
-      option.Count = 0;
+      option.ShowCount(0);
     }
 
     UploaderFilterOption? me = options.Values.FirstOrDefault(o => o.IsMe);
@@ -170,7 +166,7 @@ public static class FacetOptions
         option.Name = uploader.DisplayName;
       }
 
-      option.Count = uploader.Count;
+      option.ShowCount(uploader.Count);
       if (uploader.IsMe || option.IsMe)
       {
         me = option;
@@ -178,11 +174,11 @@ public static class FacetOptions
     }
 
     List<UploaderFilterOption> others = options.Values.Where(o => o != me).ToList();
-    List<UploaderFilterOption> ranked = others.Where(o => !o.IsSelected && o.Count > 0).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
+    List<UploaderFilterOption> ranked = others.Where(o => !o.IsKept && o.Count > 0).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
     int limit = Limit(showAll);
     List<UploaderFilterOption> rows = me is null ? [] : [me];
-    rows.AddRange(others.Where(o => o.IsSelected).Concat(ranked.Take(limit)).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture));
-    bool hasMore = !showAll && (ranked.Count > limit || facets.UploadedBy.Count(u => !u.IsMe && !(options[u.PrincipalId].IsSelected)) >= limit);
+    rows.AddRange(others.Where(o => o.IsKept).Concat(ranked.Take(limit)).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture));
+    bool hasMore = !showAll && (ranked.Count > limit || facets.UploadedBy.Count(u => !u.IsMe && !options[u.PrincipalId].IsKept) >= limit);
     return new FacetRows<UploaderFilterOption>(rows, hasMore);
   }
 
@@ -205,15 +201,15 @@ public static class FacetOptions
     {
       foreach (AuthorFilterOption option in options.Values)
       {
-        option.Count = null;
+        option.ShowCount(null);
       }
 
-      return new FacetRows<AuthorFilterOption>(options.Values.Where(o => o.IsSelected).OrderBy(o => o.Name, StringComparer.CurrentCulture).ToList(), false);
+      return new FacetRows<AuthorFilterOption>(options.Values.Where(o => o.IsSet).OrderBy(o => o.Name, StringComparer.CurrentCulture).ToList(), false);
     }
 
     foreach (AuthorFilterOption option in options.Values)
     {
-      option.Count = 0;
+      option.ShowCount(0);
     }
 
     foreach (FacetAuthor author in authors.Where(a => !string.IsNullOrWhiteSpace(a.Name)))
@@ -224,12 +220,12 @@ public static class FacetOptions
         options[author.Name] = option;
       }
 
-      option.Count = author.Count;
+      option.ShowCount(author.Count);
     }
 
-    List<AuthorFilterOption> ranked = options.Values.Where(o => !o.IsSelected && o.Count > 0).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
+    List<AuthorFilterOption> ranked = options.Values.Where(o => !o.IsKept && o.Count > 0).OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
     int limit = Limit(showAll);
-    List<AuthorFilterOption> rows = options.Values.Where(o => o.IsSelected).Concat(ranked.Take(limit))
+    List<AuthorFilterOption> rows = options.Values.Where(o => o.IsKept).Concat(ranked.Take(limit))
       .OrderByDescending(o => o.Count).ThenBy(o => o.Name, StringComparer.CurrentCulture).ToList();
     return new FacetRows<AuthorFilterOption>(rows, !showAll && ranked.Count >= limit);
   }

@@ -517,6 +517,84 @@ public class OpenSearchSearchServiceTests
       clause.ToJsonString());
   }
 
+  // SEARCH-23
+  public static TheoryData<SheetSearchExclusions, string> ExcludedClauses => new()
+  {
+    { new() { ContentTypes = ["application/pdf"] }, """{"terms":{"content_type":["application/pdf"]}}""" },
+    { new() { AuthorNames = ["Alex Morgan"] }, """{"terms":{"file_meta":["author=Alex Morgan"]}}""" },
+    { new() { UploadedBy = ["p-1"] }, """{"terms":{"uploaded_by":["p-1"]}}""" },
+    { new() { DocumentTypeIds = [IdA] }, """{"terms":{"document_type":["0198a3b4-0000-7000-8000-00000000000a"]}}""" },
+    { new() { Untyped = true }, """{"bool":{"must_not":[{"exists":{"field":"document_type"}}]}}""" },
+    { new() { TagIds = [IdA, IdB] }, """{"terms":{"tags":["0198a3b4-0000-7000-8000-00000000000a","0198a3b4-0000-7000-8000-00000000000b"]}}""" },
+    { new() { Untagged = true }, """{"bool":{"must_not":[{"exists":{"field":"tags"}}]}}""" },
+    { new() { StatusIds = [IdA] }, """{"terms":{"status":["0198a3b4-0000-7000-8000-00000000000a"]}}""" },
+    { new() { StatusCategories = [StatusCategory.Done] }, """{"terms":{"status":["0198a3b4-0000-7000-8000-00000000000b"]}}""" },
+    { new() { StatusCategories = [StatusCategory.New] }, """{"terms":{"status":[]}}""" },
+    { new() { AssignedToIds = [IdA] }, """{"terms":{"assigned_to":["0198a3b4-0000-7000-8000-00000000000a"]}}""" },
+    { new() { Unassigned = true }, """{"bool":{"must_not":[{"exists":{"field":"assigned_to"}}]}}""" },
+  };
+
+  private static readonly Guid IdA = Guid.Parse("0198a3b4-0000-7000-8000-00000000000a");
+  private static readonly Guid IdB = Guid.Parse("0198a3b4-0000-7000-8000-00000000000b");
+  private static readonly SearchWorkContext DoneOnly = new(new DateOnly(2026, 12, 30), new Dictionary<Guid, StatusCategory> { [IdB] = StatusCategory.Done });
+
+  [Theory]
+  [MemberData(nameof(ExcludedClauses), DisableDiscoveryEnumeration = true)]
+  public void BuildFilters_Excluded_NegatesTheClauseThatWouldPickIt(SheetSearchExclusions excluded, string picking)
+  {
+    JsonObject clause = Assert.Single(OpenSearchSearchService.BuildFilters(new SheetSearchFilters { Excluded = excluded }, "UTC", DoneOnly));
+
+    Assert.Equal("{\"bool\":{\"must_not\":[" + picking + "]}}", clause.ToJsonString());
+  }
+
+  [Fact]
+  public void BuildFilters_PickedAndExcluded_OneClauseEachPickedFirst()
+  {
+    IReadOnlyList<JsonObject> clauses = OpenSearchSearchService.BuildFilters(new SheetSearchFilters
+    {
+      DocumentTypeIds = [IdA],
+      Excluded = new() { DocumentTypeIds = [IdB], ContentTypes = ["image/png", "image/tiff"] },
+    });
+
+    Assert.Equal(
+      [
+        """{"terms":{"document_type":["0198a3b4-0000-7000-8000-00000000000a"]}}""",
+        """{"bool":{"must_not":[{"terms":{"content_type":["image/png","image/tiff"]}}]}}""",
+        """{"bool":{"must_not":[{"terms":{"document_type":["0198a3b4-0000-7000-8000-00000000000b"]}}]}}""",
+      ],
+      clauses.Select(c => c.ToJsonString()));
+  }
+
+  [Fact]
+  public void BuildFilters_AllTags_OneTermPerDistinctTag()
+  {
+    JsonObject clause = Assert.Single(OpenSearchSearchService.BuildFilters(new SheetSearchFilters { TagIds = [IdA, IdB, IdA], TagMode = TagMatchMode.All }));
+
+    Assert.Equal(
+      """{"bool":{"filter":[{"term":{"tags":"0198a3b4-0000-7000-8000-00000000000a"}},{"term":{"tags":"0198a3b4-0000-7000-8000-00000000000b"}}]}}""",
+      clause.ToJsonString());
+  }
+
+  [Theory]
+  [InlineData(TagMatchMode.Any)]
+  [InlineData(TagMatchMode.All)]
+  public void BuildFilters_UntaggedOnly_MatchesDocumentsWithoutTagsInEitherMode(TagMatchMode mode)
+  {
+    JsonObject clause = Assert.Single(OpenSearchSearchService.BuildFilters(new SheetSearchFilters { IncludeUntagged = true, TagMode = mode }));
+
+    Assert.Equal("""{"bool":{"must_not":[{"exists":{"field":"tags"}}]}}""", clause.ToJsonString());
+  }
+
+  [Fact]
+  public void BuildFilters_AnyTagOrUntagged_EitherMatches()
+  {
+    JsonObject clause = Assert.Single(OpenSearchSearchService.BuildFilters(new SheetSearchFilters { TagIds = [IdA], IncludeUntagged = true }));
+
+    Assert.Equal(
+      """{"bool":{"should":[{"terms":{"tags":["0198a3b4-0000-7000-8000-00000000000a"]}},{"bool":{"must_not":[{"exists":{"field":"tags"}}]}}],"minimum_should_match":1}}""",
+      clause.ToJsonString());
+  }
+
   [Fact]
   public void BuildFilters_None_ReturnsNoClauses()
   {

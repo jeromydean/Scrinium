@@ -75,17 +75,17 @@ public sealed class DocumentWorkspaceViewModelTests
   }
 
   [Fact]
-  public async Task TagChipInAnInspector_Clicked_RaisesTagFilterRequested()
+  public async Task TagChipInAnInspector_Clicked_RaisesFilterRequested()
   {
     List<Guid> sheets = Bundle(10423, 1);
     await _workspace.OpenAsync(sheets[0], sheets[0]);
-    Scrinium.Client.Metadata.TagChipItem? requested = null;
-    _workspace.TagFilterRequested += (_, tag) => requested = tag;
+    FilterLink? requested = null;
+    _workspace.FilterRequested += (_, link) => requested = link;
     PropertyTagItem tag = new(Guid.NewGuid(), "Finance", Scrinium.Client.Metadata.TagPalette.Find("teal"), CanRemove: true);
 
-    _workspace.Documents[0].Inspector.Properties.ShowTagInSearchCommand.Execute(tag);
+    _workspace.Documents[0].Inspector.FilterByCommand.Execute(tag.Chip.Link);
 
-    Assert.Equal(tag.Chip, requested);
+    Assert.Equal(tag.Chip.Link, requested);
   }
 
   [Fact]

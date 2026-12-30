@@ -96,9 +96,6 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
   /// <summary>Raised when the stored title changed (a save, a reload); the inspector's header and the tab follow.</summary>
   public event EventHandler? TitleChanged;
 
-  /// <summary>Raised when a tag chip (not its ✕) is clicked: Search should open filtered by the tag.</summary>
-  public event EventHandler<TagChipItem>? TagFilterRequested;
-
   /// <summary>Raised after adding or removing an Access tag changed who may see the document (POC-5b): the access section reloads.</summary>
   public event EventHandler? AccessChanged;
 
@@ -574,16 +571,6 @@ public sealed partial class DocumentPropertiesViewModel : ObservableObject, IDis
     }
 
     await ChangeTagAsync(tag, add: false);
-  }
-
-  /// <summary>A tag chip itself (not its ✕): asks for Search filtered by the tag.</summary>
-  [RelayCommand]
-  private void ShowTagInSearch(PropertyTagItem? tag)
-  {
-    if (tag is not null)
-    {
-      TagFilterRequested?.Invoke(this, tag.Chip);
-    }
   }
 
   /// <summary>Undo in "Saved · Undo": saves the value from before, through the same checks.</summary>

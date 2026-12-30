@@ -100,8 +100,8 @@
             <DataTemplate x:DataType="metadata:TagChipItem">
               <Button x:Name="PreviewTagChip"
                       Classes="tagChip"
-                      Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Search.FilterByTagCommand}"
-                      CommandParameter="{Binding}"
+                      Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Search.FilterByCommand}"
+                      CommandParameter="{Binding Link}"
                       ToolTip.Tip="{Binding ToolTip}"
                       AutomationProperties.Name="{Binding FilterName}">
                 <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">

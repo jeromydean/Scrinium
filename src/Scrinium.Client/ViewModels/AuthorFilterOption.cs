@@ -1,9 +1,7 @@
-using CommunityToolkit.Mvvm.ComponentModel;
-
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>One Author check box of the filters (UI-46): an exact name from the files' metadata.</summary>
-public sealed partial class AuthorFilterOption : CountedFilterOption
+public sealed class AuthorFilterOption : SelectableFilterOption
 {
   /// <summary>Creates an option, not selected, without a count.</summary>
   /// <param name="name">The exact name.</param>
@@ -19,8 +17,4 @@ public sealed partial class AuthorFilterOption : CountedFilterOption
 
   /// <inheritdoc />
   public override string Label => Name;
-
-  /// <summary><c>true</c> when the option is ticked.</summary>
-  [ObservableProperty]
-  public partial bool IsSelected { get; set; }
 }

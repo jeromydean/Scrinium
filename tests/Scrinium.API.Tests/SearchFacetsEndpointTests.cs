@@ -75,6 +75,25 @@ public sealed class SearchFacetsEndpointTests : IClassFixture<ScriniumApiFactory
     Assert.Equal(_factory.DevUserId.Value.ToString("D"), request.CallerPrincipalId);
   }
 
+  // SEARCH-23
+  [Fact]
+  public async Task Facets_ExcludedValuesAndTagMode_ReachTheFacetsRequest()
+  {
+    Guid tag = Guid.NewGuid();
+    List<SheetFacetRequest> calls = SetupFacets(NoCounts);
+
+    using (HttpResponseMessage response = await GetAsync(FacetsPath + "?tag=" + tag + "&tagMode=all&excludeTag=none&excludeContentType=application%2Fpdf", DevUserToken()))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    SheetSearchFilters filters = Assert.Single(calls).Filters;
+    Assert.Equal([tag], filters.TagIds);
+    Assert.Equal(TagMatchMode.All, filters.TagMode);
+    Assert.True(filters.Excluded.Untagged);
+    Assert.Equal(["application/pdf"], filters.Excluded.ContentTypes);
+  }
+
   [Fact]
   public async Task Facets_NoLimits_TenEach()
   {
@@ -98,6 +117,8 @@ public sealed class SearchFacetsEndpointTests : IClassFixture<ScriniumApiFactory
   [InlineData("?uploaderLimit=abc", "uploaderLimit")]
   [InlineData("?authorLimit=201", "authorLimit")]
   [InlineData("?tz=Mars%2FOlympus", "tz must be")]
+  [InlineData("?tagMode=most", "tagMode must be")]
+  [InlineData("?excludeTag=paid", "excludeTag values")]
   [InlineData("?uploadedFrom=2026-02-01&uploadedTo=2026-01-01", "uploadedFrom")]
   public async Task Facets_BadParameter_Returns400(string query, string expected)
   {
@@ -154,6 +175,7 @@ public sealed class SearchFacetsEndpointTests : IClassFixture<ScriniumApiFactory
       JsonElement root = body.RootElement;
       Assert.Equal(0, root.GetProperty("documentTypes").GetArrayLength());
       Assert.Equal(0, root.GetProperty("tags").GetArrayLength());
+      Assert.Equal(0, root.GetProperty("untagged").GetInt64());
       Assert.Equal(JsonValueKind.Null, root.GetProperty("routedToMe").ValueKind);
       JsonElement me = Assert.Single(root.GetProperty("uploadedBy").EnumerateArray());
       Assert.True(me.GetProperty("isMe").GetBoolean());
@@ -217,6 +239,7 @@ public sealed class SearchFacetsEndpointTests : IClassFixture<ScriniumApiFactory
       new UploadHistogram(HistogramInterval.Week, [new HistogramBucket(new DateOnly(2026, 12, 14), 6)]))
     {
       TookMs = 12,
+      Untagged = 8,
       FileTypeGroups = [new FacetCount("pdf", 7)],
       Authors = [new FacetCount("Alex Morgan", 2)],
     };
@@ -227,7 +250,7 @@ public sealed class SearchFacetsEndpointTests : IClassFixture<ScriniumApiFactory
     {
       JsonElement root = body.RootElement;
       Assert.Equal(
-        ["documentTypes", "fileTypes", "tags", "uploadedBy", "routedToMe", "uploaded", "tookMs", "fileTypeGroups", "authors", "statuses", "statusCategories", "assignedTo", "documentDate", "due", "expires"],
+        ["documentTypes", "fileTypes", "tags", "uploadedBy", "routedToMe", "uploaded", "tookMs", "fileTypeGroups", "authors", "statuses", "statusCategories", "assignedTo", "documentDate", "due", "expires", "untagged"],
         root.EnumerateObject().Select(p => p.Name));
       Assert.Equal(
         "[{\"id\":\"" + type + "\",\"count\":5},{\"id\":null,\"count\":2}]",
@@ -237,6 +260,7 @@ public sealed class SearchFacetsEndpointTests : IClassFixture<ScriniumApiFactory
       Assert.Equal(4, root.GetProperty("routedToMe").GetInt64());
       Assert.Equal("""{"interval":"week","timeZone":"Europe/Berlin","buckets":[{"start":"2026-12-14","count":6}]}""", root.GetProperty("uploaded").GetRawText());
       Assert.Equal(12, root.GetProperty("tookMs").GetInt64());
+      Assert.Equal(8, root.GetProperty("untagged").GetInt64());
       Assert.Equal("""[{"group":"pdf","count":7}]""", root.GetProperty("fileTypeGroups").GetRawText());
       Assert.Equal("""[{"name":"Alex Morgan","count":2}]""", root.GetProperty("authors").GetRawText());
     }

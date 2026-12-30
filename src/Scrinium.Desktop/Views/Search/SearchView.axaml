@@ -721,8 +721,8 @@
                             <DataTemplate x:DataType="metadata:TagChipItem">
                               <Button x:Name="ResultTagChip"
                                       Classes="tagChip"
-                                      Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByTagCommand}"
-                                      CommandParameter="{Binding}"
+                                      Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByCommand}"
+                                      CommandParameter="{Binding Link}"
                                       ToolTip.Tip="{Binding ToolTip}"
                                       AutomationProperties.Name="{Binding FilterName}">
                                 <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
@@ -970,8 +970,8 @@
                             <DataTemplate x:DataType="metadata:TagChipItem">
                               <Button x:Name="ResultTagChip"
                                       Classes="tagChip"
-                                      Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByTagCommand}"
-                                      CommandParameter="{Binding}"
+                                      Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).Search.FilterByCommand}"
+                                      CommandParameter="{Binding Link}"
                                       ToolTip.Tip="{Binding ToolTip}"
                                       AutomationProperties.Name="{Binding FilterName}">
                                 <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">

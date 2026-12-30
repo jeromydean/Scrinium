@@ -1383,12 +1383,10 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     parameters.AddRange(filters.UploadedBy.Select(u => new KeyValuePair<string, string>("uploadedBy", u)));
     parameters.AddRange(filters.FileMeta.Select(p => new KeyValuePair<string, string>("fileMeta", string.Concat(p.Key, "=", p.Value))));
     parameters.AddRange(filters.DocumentTypeIds.Select(t => new KeyValuePair<string, string>("documentType", t.ToString())));
-    if (filters.IncludeUntyped)
-    {
-      parameters.Add(new KeyValuePair<string, string>("documentType", "none"));
-    }
-
+    AddIfSet(parameters, "documentType", filters.IncludeUntyped ? NoneValue : null);
     parameters.AddRange(filters.TagIds.Select(t => new KeyValuePair<string, string>("tag", t.ToString())));
+    AddIfSet(parameters, "tag", filters.IncludeUntagged ? NoneValue : null);
+    AddIfSet(parameters, "tagMode", filters.AllTags ? "all" : null);
     if (filters.RoutedToMe)
     {
       parameters.Add(new KeyValuePair<string, string>("routedToMe", "true"));
@@ -1402,6 +1400,23 @@ public sealed class ScriniumApiClient : IScriniumApiClient
     AddDays(parameters, "due", filters.Due);
     AddDays(parameters, "expires", filters.Expires);
     AddDays(parameters, "documentDate", filters.DocumentDate);
+    AddExclusions(parameters, filters.Excluded);
+  }
+
+  private static void AddExclusions(List<KeyValuePair<string, string>> parameters, SearchExclusions excluded)
+  {
+    parameters.AddRange(excluded.ContentTypes.Select(t => new KeyValuePair<string, string>("excludeContentType", t)));
+    parameters.AddRange(excluded.AuthorNames.Select(a => new KeyValuePair<string, string>("excludeAuthorName", a)));
+    parameters.AddRange(excluded.UploadedBy.Select(u => new KeyValuePair<string, string>("excludeUploadedBy", u)));
+    parameters.AddRange(excluded.DocumentTypeIds.Select(t => new KeyValuePair<string, string>("excludeDocumentType", t.ToString())));
+    AddIfSet(parameters, "excludeDocumentType", excluded.Untyped ? NoneValue : null);
+    parameters.AddRange(excluded.TagIds.Select(t => new KeyValuePair<string, string>("excludeTag", t.ToString())));
+    AddIfSet(parameters, "excludeTag", excluded.Untagged ? NoneValue : null);
+    parameters.AddRange(excluded.StatusIds.Select(s => new KeyValuePair<string, string>("excludeStatus", s.ToString())));
+    AddIfSet(parameters, "excludeStatus", excluded.NoStatus ? NoneValue : null);
+    parameters.AddRange(excluded.StatusCategories.Select(c => new KeyValuePair<string, string>("excludeStatusCategory", c)));
+    parameters.AddRange(excluded.AssignedTo.Select(a => new KeyValuePair<string, string>("excludeAssignedTo", a)));
+    AddIfSet(parameters, "excludeAssignedTo", excluded.Unassigned ? NoneValue : null);
   }
 
   private static void AddDays(List<KeyValuePair<string, string>> parameters, string name, DaySelection days)

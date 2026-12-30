@@ -1,0 +1,40 @@
+<!-- SEARCH-23: a tag of the tag filter: the chip with its count, and the "Leave out" button over the count while the pointer or
+     the keyboard focus is on the chip. A left-out chip has a cross and room for the button at its end. -->
+<search:FilterOptionControl xmlns="https://github.com/avaloniaui"
+                            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                            xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+                            xmlns:vm="using:Scrinium.Client.ViewModels"
+                            xmlns:views="using:Scrinium.Desktop.Views"
+                            xmlns:search="using:Scrinium.Desktop.Views.Search"
+                            x:Class="Scrinium.Desktop.Views.Search.TagOptionChip"
+                            x:DataType="vm:MetadataFilterOption">
+  <Grid Background="Transparent">
+    <search:OptionToggleButton Classes="tagToggle"
+                               Classes.leftOut="{Binding IsExcluded}"
+                               IsChecked="{Binding IsChecked, Mode=OneWay}"
+                               Command="{Binding ToggleCommand}"
+                               ToolTip.Tip="{Binding TipText}"
+                               AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} tag filter'}">
+      <views:TagChipBorder Classes="chip" Swatch="{Binding Swatch}">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <mi:MaterialIcon Kind="Check" Width="11" Height="11" IsVisible="{Binding IsSelected}" />
+          <mi:MaterialIcon x:Name="FilterTagCross" Kind="Close" Width="11" Height="11" IsVisible="{Binding IsExcluded}" />
+          <mi:MaterialIcon x:Name="FilterTagShield" Kind="ShieldLockOutline" Width="11" Height="11" IsVisible="{Binding IsAccess}" AutomationProperties.Name="Access tag" />
+          <TextBlock Classes="optionLabel" Text="{Binding Label}" />
+          <TextBlock x:Name="FilterTagCount" Text="{Binding CountText}" Opacity="0.7" Classes.zero="{Binding IsZeroCount}" IsVisible="{Binding HasCount}" />
+          <Panel Width="10" IsVisible="{Binding IsExcluded}" />
+        </StackPanel>
+      </views:TagChipBorder>
+    </search:OptionToggleButton>
+    <Button x:Name="LeaveOutButton"
+            Classes="leaveOut chipEnd"
+            Command="{Binding ToggleExcludedCommand}"
+            ToolTip.Tip="{Binding ExcludeName}"
+            AutomationProperties.Name="{Binding ExcludeName}">
+      <Panel>
+        <mi:MaterialIcon Kind="Cancel" Width="12" Height="12" IsVisible="{Binding !IsExcluded}" />
+        <mi:MaterialIcon Kind="Undo" Width="12" Height="12" IsVisible="{Binding IsExcluded}" />
+      </Panel>
+    </Button>
+  </Grid>
+</search:FilterOptionControl>

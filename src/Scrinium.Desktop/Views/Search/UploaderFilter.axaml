@@ -11,14 +11,7 @@
     <ItemsControl x:Name="FilterUploaders" ItemsSource="{Binding Search.Filters.UploaderOptions}">
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:UploaderFilterOption">
-          <Grid>
-            <CheckBox Classes="counted"
-                      Content="{Binding Label}"
-                      MinHeight="28"
-                      IsChecked="{Binding IsSelected}"
-                      AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} uploaded by filter'}" />
-            <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
-          </Grid>
+          <search:FilterOptionRow FilterName="uploaded by filter" />
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>

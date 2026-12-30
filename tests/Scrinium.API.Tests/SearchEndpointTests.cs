@@ -446,6 +446,25 @@ public sealed class SearchEndpointTests : IClassFixture<ScriniumApiFactory>
     Assert.Contains("are ignored", SearchEndpoints.Description, StringComparison.Ordinal);
   }
 
+  // SEARCH-23
+  [Fact]
+  public async Task Search_ExcludedValuesAndTagMode_ReachTheSearch()
+  {
+    Guid tag = Guid.NewGuid();
+    SearchCall call = SetupSearch(new SheetSearchResult(0, []));
+
+    using (HttpResponseMessage response = await GetAsync("/api/search?tag=" + tag + "&tagMode=all&excludeTag=none&excludeUploadedBy=p-1", DevUserToken()))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    SheetSearchFilters? filters = call.Filters;
+    Assert.Equal([tag], filters?.TagIds);
+    Assert.Equal(TagMatchMode.All, filters?.TagMode);
+    Assert.True(filters?.Excluded.Untagged);
+    Assert.Equal(["p-1"], filters?.Excluded.UploadedBy);
+  }
+
   [Fact]
   public async Task Search_RoutedToMe_FiltersOnTheAccessTagsTheCallersGroupsMayRemove()
   {

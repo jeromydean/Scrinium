@@ -2,7 +2,7 @@ namespace Scrinium.Core.Models;
 
 /// <summary>
 /// The structured filters of a search, already parsed and checked. Every filter is optional; different
-/// filters must all match, and the values of one repeatable filter are alternatives.
+/// filters must all match, and the values of one repeatable filter are alternatives, except tags under <see cref="TagMatchMode.All"/>.
 /// </summary>
 public sealed record SheetSearchFilters
 {
@@ -48,8 +48,17 @@ public sealed record SheetSearchFilters
   /// <summary>Whether documents without a type match too (the API's <c>documentType=none</c>).</summary>
   public bool IncludeUntyped { get; init; }
 
-  /// <summary>Tag ids, any of which matches (POC-5).</summary>
+  /// <summary>Tag ids (POC-5), combined as <see cref="TagMode"/> says.</summary>
   public IReadOnlyList<Guid> TagIds { get; init; } = [];
+
+  /// <summary>Whether a document needs any or all of <see cref="TagIds"/> (SEARCH-23).</summary>
+  public TagMatchMode TagMode { get; init; } = TagMatchMode.Any;
+
+  /// <summary>Whether documents without tags of any kind match too (the API's <c>tag=none</c>, SEARCH-23).</summary>
+  public bool IncludeUntagged { get; init; }
+
+  /// <summary>The values to leave out (SEARCH-23).</summary>
+  public SheetSearchExclusions Excluded { get; init; } = SheetSearchExclusions.None;
 
   /// <summary>
   /// "Routed to me" (POC-5b, the API's <c>routedToMe=true</c>): only documents carrying an Access tag the caller's

@@ -30,6 +30,7 @@ public static class KeyboardShortcuts
       new("F5", "Refresh the results"),
       new("Ctrl+Shift+F", "Open or close the filters"),
       new("Ctrl+Shift+X", "Clear all filters"),
+      new("Minus", "Leave the focused filter option out, or stop leaving it out"),
       new("Ctrl+Shift+1, 2, 3", "Show the results as a list, table or grid"),
       new("Esc", "Close the filters when they lie over the results, then the preview"),
     ]),

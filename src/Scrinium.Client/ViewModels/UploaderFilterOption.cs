@@ -3,7 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace Scrinium.Client.ViewModels;
 
 /// <summary>One "Uploaded by" check box of the filter panel (POC-6, UI-11): "Me" or an uploader by name, with a count.</summary>
-public sealed partial class UploaderFilterOption : CountedFilterOption
+public sealed partial class UploaderFilterOption : SelectableFilterOption
 {
   /// <summary>The label of the caller's own option.</summary>
   public const string MeLabel = "Me";
@@ -28,7 +28,7 @@ public sealed partial class UploaderFilterOption : CountedFilterOption
 
   /// <summary>The uploader's display name.</summary>
   [ObservableProperty]
-  [NotifyPropertyChangedFor(nameof(Label), nameof(AccessibleLabel))]
+  [NotifyPropertyChangedFor(nameof(Label), nameof(AccessibleLabel), nameof(ExcludeName))]
   public partial string Name { get; set; }
 
   /// <summary><c>true</c> for the caller.</summary>
@@ -36,8 +36,4 @@ public sealed partial class UploaderFilterOption : CountedFilterOption
 
   /// <summary>The text shown: "Me" for the caller, else the name.</summary>
   public override string Label => IsMe ? MeLabel : Name;
-
-  /// <summary><c>true</c> when the option is ticked.</summary>
-  [ObservableProperty]
-  public partial bool IsSelected { get; set; }
 }

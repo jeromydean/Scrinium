@@ -1,0 +1,47 @@
+<!-- SEARCH-23: one row of a filter list: the check box with its label, the count over its right end, and the "Leave out"
+     button over the count while the pointer or the keyboard focus is on the row. Used by every list. Its data context is an
+     IFilterRow: an option, a file type group or a status category. -->
+<search:FilterOptionControl xmlns="https://github.com/avaloniaui"
+                            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                            xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+                            xmlns:vm="using:Scrinium.Client.ViewModels"
+                            xmlns:views="using:Scrinium.Desktop.Views"
+                            xmlns:search="using:Scrinium.Desktop.Views.Search"
+                            x:Class="Scrinium.Desktop.Views.Search.FilterOptionRow"
+                            x:DataType="vm:IFilterRow">
+  <Grid Background="Transparent">
+    <search:OptionCheckBox x:Name="OptionBox"
+                           Classes="counted"
+                           Classes.leftOut="{Binding IsExcluded}"
+                           Content="{Binding Label}"
+                           MinHeight="28"
+                           IsChecked="{Binding IsChecked, Mode=OneWay}"
+                           Command="{Binding ToggleCommand}">
+      <AutomationProperties.Name>
+        <MultiBinding StringFormat="{}{0} {1}">
+          <Binding Path="AccessibleLabel" />
+          <Binding Path="$parent[search:FilterOptionRow].FilterName" />
+        </MultiBinding>
+      </AutomationProperties.Name>
+      <CheckBox.ContentTemplate>
+        <DataTemplate x:DataType="x:String">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <TextBlock Text="{Binding}" />
+            <mi:MaterialIcon Kind="AccountGroupOutline"
+                             Width="13"
+                             Height="13"
+                             IsVisible="{Binding $parent[search:FilterOptionRow].IsGroup}"
+                             Foreground="{DynamicResource ScMutedForegroundBrush}" />
+          </StackPanel>
+        </DataTemplate>
+      </CheckBox.ContentTemplate>
+    </search:OptionCheckBox>
+    <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
+    <Button x:Name="LeaveOutButton"
+            Classes="leaveOut"
+            Content="{Binding ExcludeText}"
+            Command="{Binding ToggleExcludedCommand}"
+            ToolTip.Tip="{Binding ExcludeName}"
+            AutomationProperties.Name="{Binding ExcludeName}" />
+  </Grid>
+</search:FilterOptionControl>

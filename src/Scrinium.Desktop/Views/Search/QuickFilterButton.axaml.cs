@@ -135,12 +135,12 @@ public sealed partial class QuickFilterButton : UserControl
     _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "This filter has no quick button."),
   };
 
-  // The Find box, or the first option; an empty list keeps the focus on the card, so Escape works.
+  // The Find box, or the first option (not the tags' All / Any switch above them); an empty list keeps the focus on the card, so Escape works.
   private void FocusFirst()
   {
     if (_filter?.Panel.IsOpen == true && !ListCard.IsKeyboardFocusWithin)
     {
-      (FocusableOptions().FirstOrDefault() ?? ListCard).Focus();
+      (FocusableOptions().FirstOrDefault(c => !c.Classes.Contains("tagMode")) ?? ListCard).Focus();
     }
   }
 

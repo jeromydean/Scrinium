@@ -46,8 +46,14 @@ public sealed record SearchFilters
   /// <summary>Whether documents without a type match too (<c>documentType=none</c>).</summary>
   public bool IncludeUntyped { get; init; }
 
-  /// <summary>Tag ids (<c>tag</c>), any of which matches.</summary>
+  /// <summary>Tag ids (<c>tag</c>), any of which matches unless <see cref="AllTags"/>.</summary>
   public IReadOnlyList<Guid> TagIds { get; init; } = [];
+
+  /// <summary>Whether a document needs every tag of <see cref="TagIds"/> (<c>tagMode=all</c>, SEARCH-23).</summary>
+  public bool AllTags { get; init; }
+
+  /// <summary>Whether documents without tags match too (<c>tag=none</c>, SEARCH-23).</summary>
+  public bool IncludeUntagged { get; init; }
 
   /// <summary>Only documents carrying an Access tag the caller's groups may remove (POC-5b, <c>routedToMe=true</c>).</summary>
   public bool RoutedToMe { get; init; }
@@ -75,4 +81,7 @@ public sealed record SearchFilters
 
   /// <summary>The document date (<c>documentDate</c>, <c>documentDateFrom</c>, <c>documentDateTo</c>, WORK-1).</summary>
   public DaySelection DocumentDate { get; init; } = DaySelection.None;
+
+  /// <summary>The values left out (SEARCH-23).</summary>
+  public SearchExclusions Excluded { get; init; } = SearchExclusions.None;
 }

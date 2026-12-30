@@ -16,14 +16,7 @@
         <DataTemplate x:DataType="vm:StatusCategoryOption">
           <StackPanel>
             <Grid ColumnDefinitions="*,24">
-              <CheckBox x:Name="StatusCategoryBox"
-                        Classes="counted"
-                        Content="{Binding Label}"
-                        MinHeight="28"
-                        IsChecked="{Binding IsChecked, Mode=OneWay}"
-                        Command="{Binding ToggleCommand}"
-                        AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} status category filter'}" />
-              <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
+              <search:FilterOptionRow FilterName="status category filter" />
               <ToggleButton x:Name="StatusCategoryExpander"
                             Grid.Column="1"
                             Classes="ghost"
@@ -42,14 +35,7 @@
             <ItemsControl x:Name="StatusCategoryStatuses" Margin="24,0,24,0" ItemsSource="{Binding VisibleStatuses}" IsVisible="{Binding IsExpanded}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:MetadataFilterOption">
-                  <Grid>
-                    <CheckBox Classes="counted"
-                              Content="{Binding Label}"
-                              MinHeight="28"
-                              IsChecked="{Binding IsSelected}"
-                              AutomationProperties.Name="{Binding AccessibleLabel, StringFormat='{}{0} status filter'}" />
-                    <TextBlock Classes="muted small facetCount" Classes.zero="{Binding IsZeroCount}" Text="{Binding CountText}" />
-                  </Grid>
+                  <search:FilterOptionRow FilterName="status filter" />
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -58,13 +44,7 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
     <Grid ColumnDefinitions="*,24" IsVisible="{Binding IsNoStatusVisible}">
-      <CheckBox x:Name="FilterNoStatus"
-                Classes="counted"
-                Content="{Binding NoStatus.Label}"
-                MinHeight="28"
-                IsChecked="{Binding NoStatus.IsSelected}"
-                AutomationProperties.Name="{Binding NoStatus.AccessibleLabel, StringFormat='{}{0} filter'}" />
-      <TextBlock Classes="muted small facetCount" Classes.zero="{Binding NoStatus.IsZeroCount}" Text="{Binding NoStatus.CountText}" />
+      <search:FilterOptionRow x:Name="FilterNoStatus" DataContext="{Binding NoStatus}" />
     </Grid>
   </StackPanel>
 </UserControl>
