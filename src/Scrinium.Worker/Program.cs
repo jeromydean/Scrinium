@@ -137,12 +137,15 @@ namespace Scrinium.Worker
       builder.Services.AddSingleton<IIdGenerator, UuidV7IdGenerator>();
       builder.Services.Configure<OutboxOptions>(builder.Configuration.GetSection(OutboxOptions.SectionName));
       builder.Services.AddSingleton(WorkerInstanceId);
-      // Several Workers may run: index writes are serialized per sheet and bundle in PostgreSQL (ARCH-2c).
+      // Several Workers may run: index writes are serialized per bundle in PostgreSQL (ARCH-2c).
       builder.Services.AddScoped<IIndexWriteLock, PostgresIndexWriteLock>();
       builder.Services.AddSingleton<SearchMappingState>();
       builder.Services.AddScoped<SheetIndexEntryBuilder>();
       builder.Services.AddScoped<IOutboxConsumer, SearchIndexConsumer>();
       builder.Services.AddScoped<IOutboxConsumerGate, SearchIndexerGate>();
+      // One per process: the pause outlives the batch that found OpenSearch unavailable (ISSUE-21).
+      builder.Services.AddSingleton<SearchOutagePause>();
+      builder.Services.AddSingleton<IOutboxConsumerGate>(sp => sp.GetRequiredService<SearchOutagePause>());
       builder.Services.AddScoped<IAccessTagReapplyService, AccessTagReapplyService>();
       builder.Services.AddScoped<IOutboxConsumer, AccessTagReapplyConsumer>();
       builder.Services.AddScoped<OutboxDispatcher>();

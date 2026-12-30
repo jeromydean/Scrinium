@@ -160,33 +160,65 @@ public sealed class BundleEntryTests
       OpenSearchIndexAdmin admin = new(client, _alias);
       string? oldIndex = await admin.GetLiveIndexAsync(Ct);
 
-      await using (ScriniumDbContext context = Database.CreateContext())
-      {
-        SearchIndexRebuildRepository rebuilds = new(context, new UuidV7IdGenerator(TimeProvider.System), TestActors.PersonOrigin, TimeProvider.System);
-        Assert.NotNull(await rebuilds.RequestAsync(1, 0, "1s", Ct));
-        SearchIndexRebuild? claimed = await rebuilds.ClaimAsync("worker-a", TimeSpan.FromMinutes(2), Ct);
-        Assert.NotNull(claimed);
-        SheetRepository sheetRepository = new(context);
-        SearchIndexRebuildRunner runner = new(
-          rebuilds,
-          new SearchRebuildSource(context),
-          sheetRepository,
-          new BundleRepository(context),
-          new SheetIndexEntryBuilder(new SourceFileRepository(context), sheetRepository),
-          TestSearchService.Create(client, _alias),
-          admin,
-          new PostgresIndexWriteLock(context),
-          new CurrentWork(),
-          TimeProvider.System,
-          NullLogger<SearchIndexRebuildRunner>.Instance);
-        Assert.Equal(SearchIndexRebuildState.Done, await runner.RunAsync(claimed, "worker-a", Ct));
-      }
+      await RebuildAsync(client);
 
       Assert.NotEqual(oldIndex, await admin.GetLiveIndexAsync(Ct));
       Assert.All(before, Assert.NotNull);
       Assert.Equal(before, [(await EntryAsync(client, first))?.ToJsonString(), (await EntryAsync(client, second))?.ToJsonString()]);
       // The page texts aren't in _source, so search for them.
       Assert.Equal((2L, 1L), (await TotalAsync(client, "acme warranty"), await TotalAsync(client, "\"acme warranty\"")));
+    }
+  }
+
+  [ContainerFact]
+  public async Task RunAsync_IndexerWritesTheSameBundlesMeanwhile_TheNewIndexHasTheirCurrentEntries()
+  {
+    using (HttpClient client = await StartAsync())
+    {
+      List<Identity> bundles = [];
+      for (int i = 0; i < 5; i++)
+      {
+        Identity bundle = await AddBundleAsync();
+        bundles.Add(bundle);
+        await HandleAsync(client, [.. (await AddFileAsync(bundle, "synthetic.pdf", SheetPositions.First, "acme", "warranty")).Select(Indexed)]);
+      }
+
+      Task rebuild = RebuildAsync(client);
+      int round = 0;
+      do
+      {
+        round++;
+        await using (ScriniumDbContext context = Database.CreateContext())
+        {
+          foreach (Bundle bundle in await context.Bundles.ToListAsync(Ct))
+          {
+            bundle.ChangeProperties(new BundlePropertiesChange(true, "Round " + round, false, null), UploadedAt, TestPrincipals.Alice);
+          }
+
+          await context.SaveChangesAsync(Ct);
+        }
+
+        await HandleAsync(client, [.. bundles.Select(b => Message(OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(b)))]);
+      }
+      while (!rebuild.IsCompleted);
+
+      await rebuild;
+      List<string?> rebuilt = await EntriesAsync();
+      await HandleAsync(client, [.. bundles.Select(b => Message(OutboxMessageTypes.BundleIndexed, OutboxPayload.ForEntity(b)))]);
+
+      Assert.All(rebuilt, entry => Assert.Contains("Round " + round, entry, StringComparison.Ordinal));
+      Assert.Equal(await EntriesAsync(), rebuilt);
+
+      async Task<List<string?>> EntriesAsync()
+      {
+        List<string?> entries = [];
+        foreach (Identity bundle in bundles)
+        {
+          entries.Add((await EntryAsync(client, bundle))?.ToJsonString());
+        }
+
+        return entries;
+      }
     }
   }
 
@@ -205,6 +237,32 @@ public sealed class BundleEntryTests
     await HandleAsync(client, Message(OutboxMessageTypes.SheetRemoved, OutboxPayload.ForSheet(sheet.Id, sheet.BundleId)));
   }
 
+  private async Task RebuildAsync(HttpClient client)
+  {
+    OpenSearchIndexAdmin admin = new(client, _alias);
+    await using (ScriniumDbContext context = Database.CreateContext())
+    {
+      SearchIndexRebuildRepository rebuilds = new(context, new UuidV7IdGenerator(TimeProvider.System), TestActors.PersonOrigin, TimeProvider.System);
+      Assert.NotNull(await rebuilds.RequestAsync(1, 0, "1s", Ct));
+      SearchIndexRebuild? claimed = await rebuilds.ClaimAsync("worker-a", TimeSpan.FromMinutes(2), Ct);
+      Assert.NotNull(claimed);
+      SheetRepository sheetRepository = new(context);
+      SearchIndexRebuildRunner runner = new(
+        rebuilds,
+        new SearchRebuildSource(context),
+        sheetRepository,
+        new BundleRepository(context),
+        new SheetIndexEntryBuilder(new SourceFileRepository(context), sheetRepository),
+        TestSearchService.Create(client, _alias),
+        admin,
+        new PostgresIndexWriteLock(context),
+        new CurrentWork(),
+        TimeProvider.System,
+        NullLogger<SearchIndexRebuildRunner>.Instance);
+      Assert.Equal(SearchIndexRebuildState.Done, await runner.RunAsync(claimed, "worker-a", Ct));
+    }
+  }
+
   // Runs the consumer as the Worker does, then makes its writes searchable.
   private async Task HandleAsync(HttpClient client, params OutboxMessage[] messages)
   {
@@ -219,6 +277,7 @@ public sealed class BundleEntryTests
         new PostgresIndexWriteLock(context),
         new SearchIndexRebuildRepository(context, new UuidV7IdGenerator(TimeProvider.System), TestActors.PersonOrigin, TimeProvider.System),
         new SearchMappingState(),
+        new SearchOutagePause(TimeProvider.System),
         NullLogger<SearchIndexConsumer>.Instance);
       IReadOnlyList<DeliveryOutcome> outcomes = await consumer.HandleBatchAsync(messages, Ct);
       Assert.All(outcomes, o => Assert.Null(o.Error));

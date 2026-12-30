@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Time.Testing;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 using Scrinium.Core.Models;
 using Scrinium.Core.Search;
 using Scrinium.Core.ValueObjects;
@@ -700,6 +702,81 @@ public class OpenSearchSearchServiceTests
     Assert.Contains("bad field", ex.Message, StringComparison.Ordinal);
   }
 
+  public static TheoryData<Exception> NoAnswers =>
+    [new HttpRequestException("Connection refused"), new TimeoutRejectedException(), new BrokenCircuitException(), new TaskCanceledException()];
+
+  [Theory]
+  [MemberData(nameof(NoAnswers), DisableDiscoveryEnumeration = true)]
+  public async Task UpdateAsync_NoAnswer_ThrowsSearchUnavailable(Exception cause)
+  {
+    OpenSearchSearchService service = CreateService(new ThrowingHttpMessageHandler(cause));
+
+    SearchUnavailableException ex = await Assert.ThrowsAsync<SearchUnavailableException>(
+      () => service.UpdateAsync(new SearchIndexBatch([Entry()], [], []), TestContext.Current.CancellationToken));
+
+    Assert.Same(cause, ex.InnerException);
+    Assert.False(ex.IsOverloaded);
+  }
+
+  [Theory]
+  [InlineData(HttpStatusCode.RequestTimeout)]
+  [InlineData(HttpStatusCode.TooManyRequests)]
+  [InlineData(HttpStatusCode.BadGateway)]
+  [InlineData(HttpStatusCode.ServiceUnavailable)]
+  [InlineData(HttpStatusCode.GatewayTimeout)]
+  public async Task UpdateAsync_StatusOfAnOutage_ThrowsSearchUnavailable(HttpStatusCode status)
+  {
+    SearchUnavailableException ex = await Assert.ThrowsAsync<SearchUnavailableException>(
+      () => CreateService(new RecordingHttpMessageHandler(statusCode: status)).UpdateAsync(new SearchIndexBatch([Entry()], [], []), TestContext.Current.CancellationToken));
+
+    Assert.Equal((status, status == HttpStatusCode.TooManyRequests), (ex.StatusCode, ex.IsOverloaded));
+  }
+
+  [Theory]
+  [InlineData(HttpStatusCode.BadRequest)]
+  [InlineData(HttpStatusCode.NotFound)]
+  [InlineData(HttpStatusCode.InternalServerError)]
+  public async Task UpdateAsync_AnyOtherErrorStatus_IsARefusal(HttpStatusCode status)
+  {
+    // ThrowsAsync wants the exact type, so this is not a SearchUnavailableException.
+    await Assert.ThrowsAsync<HttpRequestException>(
+      () => CreateService(new RecordingHttpMessageHandler(statusCode: status)).UpdateAsync(new SearchIndexBatch([Entry()], [], []), TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task UpdateAsync_CallerCancels_ThrowsOperationCanceled()
+  {
+    using (CancellationTokenSource cts = new())
+    {
+      await cts.CancelAsync();
+
+      await Assert.ThrowsAnyAsync<OperationCanceledException>(
+        () => CreateService(new ThrowingHttpMessageHandler(new OperationCanceledException(cts.Token))).UpdateAsync(new SearchIndexBatch([Entry()], [], []), cts.Token));
+    }
+  }
+
+  [Theory]
+  [InlineData("green", HttpStatusCode.OK, true)]
+  [InlineData("yellow", HttpStatusCode.OK, true)]
+  [InlineData("red", HttpStatusCode.OK, false)]
+  [InlineData("green", HttpStatusCode.ServiceUnavailable, false)]
+  public async Task IsAvailableAsync_Answer_AsksTheTargetsHealth(string health, HttpStatusCode status, bool expected)
+  {
+    RecordingHttpMessageHandler handler = new(JsonSerializer.Serialize(new { status = health }), status);
+
+    bool available = await CreateService(handler).IsAvailableAsync(new IndexTargets(true, "scrinium-2"), TestContext.Current.CancellationToken);
+
+    Assert.Equal(expected, available);
+    Assert.Equal("http://opensearch.test/_cluster/health/scrinium,scrinium-2?timeout=1s", Assert.Single(handler.Requests).Uri.ToString());
+  }
+
+  [Theory]
+  [MemberData(nameof(NoAnswers), DisableDiscoveryEnumeration = true)]
+  public async Task IsAvailableAsync_NoAnswer_IsFalse(Exception cause)
+  {
+    Assert.False(await CreateService(new ThrowingHttpMessageHandler(cause)).IsAvailableAsync(IndexTargets.LiveOnly, TestContext.Current.CancellationToken));
+  }
+
   [Fact]
   public async Task UpdateAsync_BundleDeletes_RefreshThenDeleteEachBundlesSheetsByQueryRoutedToItsShard()
   {
@@ -929,7 +1006,7 @@ public class OpenSearchSearchServiceTests
     return new SheetIndexEntry(sheet, 3, file, [], ["user_1"]);
   }
 
-  private static OpenSearchSearchService CreateService(RecordingHttpMessageHandler handler) =>
+  private static OpenSearchSearchService CreateService(HttpMessageHandler handler) =>
     TestSearchService.Create(new HttpClient(handler) { BaseAddress = Node }, "scrinium");
 
   private static SheetSearchRequest Request(string query) => new(query, 0, 20, SheetSearchFilters.None);

@@ -1,4 +1,6 @@
+using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
@@ -31,6 +33,8 @@ public class SearchIndexConsumerTests
   private readonly Mock<IIndexWriteLock> _writeLock = new();
   private readonly Mock<ISearchIndexRebuildRepository> _rebuilds = new();
   private readonly SearchMappingState _mapping = new();
+  private readonly FakeTimeProvider _time = new(UploadedAt);
+  private readonly SearchOutagePause _pause;
   private readonly List<SearchIndexBatch> _updates = [];
   private readonly List<IndexTargets> _targets = [];
   private readonly List<IReadOnlyCollection<Identity>> _lockedKeys = [];
@@ -40,6 +44,7 @@ public class SearchIndexConsumerTests
 
   public SearchIndexConsumerTests()
   {
+    _pause = new SearchOutagePause(_time);
     _sheets.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
       .ReturnsAsync((IReadOnlyCollection<Identity> ids, CancellationToken _) =>
       {
@@ -339,18 +344,18 @@ public class SearchIndexConsumerTests
   }
 
   [Fact]
-  public async Task HandleBatchAsync_BundleIndexed_LocksTheBundleAndItsSheets()
+  public async Task HandleBatchAsync_BundleIndexed_LocksTheBundleOnly()
   {
     Bundle bundle = AddBundle();
-    Sheet sheet = AddSheet(bundle, AddOriginal("a.pdf"));
+    AddSheet(bundle, AddOriginal("a.pdf"));
 
     await HandleAsync(BundleEvent(bundle.Id));
 
-    Assert.Equal(new HashSet<Identity> { sheet.Id, bundle.Id }, Assert.Single(_lockedKeys).ToHashSet());
+    Assert.Equal([bundle.Id], Assert.Single(_lockedKeys));
   }
 
   [Fact]
-  public async Task HandleBatchAsync_Batch_LocksItsSheetsAndBundlesBeforeReadingAndReleasesAfterTheUpdate()
+  public async Task HandleBatchAsync_Batch_LocksItsBundlesBeforeReadingAndReleasesAfterTheUpdate()
   {
     Bundle bundle = AddBundle();
     Sheet sheet = AddSheet(bundle, AddOriginal("a.pdf"));
@@ -359,7 +364,7 @@ public class SearchIndexConsumerTests
     await HandleAsync(Indexed(sheet), Indexed(sheet), BundleEvent(otherBundle));
 
     Assert.Equal(["acquire", "read", "rebuild", "update", "release"], _steps);
-    Assert.Equal([sheet.Id, otherBundle, bundle.Id], Assert.Single(_lockedKeys));
+    Assert.Equal([bundle.Id, otherBundle], Assert.Single(_lockedKeys));
   }
 
   [Fact]
@@ -582,10 +587,11 @@ public class SearchIndexConsumerTests
   {
     // null! deliberately violates the contract to test the guard clauses.
     SheetIndexEntryBuilder builder = new(_files.Object, _sheets.Object);
-    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, null!, builder, _search.Object, _writeLock.Object, _rebuilds.Object, _mapping, NullLogger<SearchIndexConsumer>.Instance));
-    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, builder, _search.Object, null!, _rebuilds.Object, _mapping, NullLogger<SearchIndexConsumer>.Instance));
-    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, builder, _search.Object, _writeLock.Object, null!, _mapping, NullLogger<SearchIndexConsumer>.Instance));
-    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, builder, _search.Object, _writeLock.Object, _rebuilds.Object, null!, NullLogger<SearchIndexConsumer>.Instance));
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, null!, builder, _search.Object, _writeLock.Object, _rebuilds.Object, _mapping, _pause, NullLogger<SearchIndexConsumer>.Instance));
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, builder, _search.Object, null!, _rebuilds.Object, _mapping, _pause, NullLogger<SearchIndexConsumer>.Instance));
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, builder, _search.Object, _writeLock.Object, null!, _mapping, _pause, NullLogger<SearchIndexConsumer>.Instance));
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, builder, _search.Object, _writeLock.Object, _rebuilds.Object, null!, _pause, NullLogger<SearchIndexConsumer>.Instance));
+    Assert.Throws<ArgumentNullException>(() => new SearchIndexConsumer(_sheets.Object, _bundles.Object, builder, _search.Object, _writeLock.Object, _rebuilds.Object, _mapping, null!, NullLogger<SearchIndexConsumer>.Instance));
   }
 
   [Fact]
@@ -665,7 +671,7 @@ public class SearchIndexConsumerTests
   }
 
   [Fact]
-  public async Task HandleBatchAsync_SheetJoinsTheBundleWhileWaitingForTheLock_IsInTheEntry()
+  public async Task HandleBatchAsync_SheetJoinsTheBundleWhileWaitingForTheLock_IsIndexedAndInTheEntry()
   {
     Bundle bundle = AddBundle();
     SourceFile file = AddOriginal("a.pdf");
@@ -683,8 +689,145 @@ public class SearchIndexConsumerTests
     SearchIndexBatch batch = Assert.Single(_updates);
     Assert.Equal([known.Id, late?.Id], Assert.Single(batch.Bundles).Sheets.Select(e => e.Sheet.Id));
 
-    // Its own document waits for its own event: the batch doesn't hold its lock.
-    Assert.Equal([known.Id], batch.Sheets.Select(e => e.Sheet.Id));
+    // The bundle's lock covers its document too.
+    Assert.Equal([known.Id, late?.Id], batch.Sheets.Select(e => e.Sheet.Id));
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_SheetMovesToAnotherBundleWhileWaitingForTheLock_IsOnlyRemovedFromTheOldBundle()
+  {
+    Bundle oldBundle = AddBundle();
+    Bundle newBundle = AddBundle();
+    SourceFile file = AddOriginal("a.pdf");
+    Sheet stays = AddSheet(oldBundle, file, position: 1024);
+    Sheet moves = AddSheet(oldBundle, file, position: 2048);
+    _writeLock.Setup(l => l.AcquireAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync((IReadOnlyCollection<Identity> keys, CancellationToken _) =>
+      {
+        _lockedKeys.Add(keys.ToList());
+        moves.MoveTo(newBundle.Id, 1024);
+        return new RecordingRelease(_steps);
+      });
+    OutboxMessage message = Indexed(moves);
+
+    IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(message);
+
+    Assert.Equal([DeliveryOutcome.Success(message.Id)], outcomes);
+    Assert.Equal([oldBundle.Id], Assert.Single(_lockedKeys));
+    SearchIndexBatch batch = Assert.Single(_updates);
+    Assert.Empty(batch.Sheets);
+    Assert.Equal([new SheetDocumentKey(oldBundle.Id, moves.Id)], batch.SheetDeletes);
+    BundleIndexEntry entry = Assert.Single(batch.Bundles);
+    Assert.Equal((oldBundle.Id, stays.Id), (entry.BundleId, Assert.Single(entry.Sheets).Sheet.Id));
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_BundlesOverTheSheetLimit_PostponesTheOnesThatDontFit()
+  {
+    Bundle first = AddBundle();
+    Bundle tooMuch = AddBundle();
+    Bundle small = AddBundle();
+    AddSheet(first, AddOriginal("a.pdf"));
+    AddSheet(small, AddOriginal("c.pdf"));
+    SetSizes((first, SearchIndexConsumer.MaxSheetsPerBatch - 1), (tooMuch, 2), (small, 1));
+    OutboxMessage[] messages = [BundleEvent(first.Id), BundleEvent(tooMuch.Id), BundleEvent(small.Id), BundleEvent(first.Id)];
+
+    IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(messages);
+
+    Assert.Equal(
+      [DeliveryOutcome.Success(messages[0].Id), DeliveryOutcome.Postponed(messages[1].Id), DeliveryOutcome.Success(messages[2].Id), DeliveryOutcome.Success(messages[3].Id)],
+      outcomes);
+    Assert.Equal([first.Id, small.Id], Assert.Single(_lockedKeys));
+    Assert.True(await _pause.IsOpenAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_OldestMessagesBundleIsOverTheLimit_IsIndexedAlone()
+  {
+    Bundle huge = AddBundle();
+    Bundle next = AddBundle();
+    AddSheet(huge, AddOriginal("a.pdf"));
+    SetSizes((huge, SearchIndexConsumer.MaxSheetsPerBatch * 3), (next, 1));
+    OutboxMessage[] messages = [BundleEvent(huge.Id), BundleEvent(next.Id)];
+
+    IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(messages);
+
+    Assert.Equal([DeliveryOutcome.Success(messages[0].Id), DeliveryOutcome.Postponed(messages[1].Id)], outcomes);
+    Assert.Equal([huge.Id], Assert.Single(_updates).Bundles.Select(b => b.BundleId));
+  }
+
+  [Theory]
+  [InlineData(null, false)]
+  [InlineData(HttpStatusCode.ServiceUnavailable, false)]
+  [InlineData(HttpStatusCode.TooManyRequests, true)]
+  public async Task HandleBatchAsync_IndexUnavailable_PostponesEveryMessageAndPausesWithoutSendingMore(HttpStatusCode? status, bool answers)
+  {
+    SetAvailable(answers);
+    SetUpdateFails(_ => true, status);
+    OutboxMessage[] messages = [Indexed(AddSheet(AddBundle(), AddOriginal("a.pdf"))), Indexed(AddSheet(AddBundle(), AddOriginal("b.pdf")))];
+
+    IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(messages);
+
+    Assert.Equal(messages.Select(m => DeliveryOutcome.Postponed(m.Id)), outcomes);
+    _search.Verify(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<IndexTargets>(), It.IsAny<CancellationToken>()), Times.Once);
+    Assert.False(await _pause.IsOpenAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_OneDocumentTimesOutWhileTheIndexAnswers_FailsItsMessageAndIndexesTheOthers()
+  {
+    Sheet good = AddSheet(AddBundle(), AddOriginal("a.pdf"));
+    Sheet slow = AddSheet(AddBundle(), AddOriginal("b.pdf"));
+    SetAvailable(true);
+    SetUpdateFails(b => b.Sheets.Any(e => e.Sheet.Id == slow.Id), null);
+    OutboxMessage goodMessage = Indexed(good);
+    OutboxMessage slowMessage = Indexed(slow);
+
+    IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(slowMessage, goodMessage);
+
+    Assert.Equal([DeliveryOutcome.Failure(slowMessage.Id, "No answer."), DeliveryOutcome.Success(goodMessage.Id)], outcomes);
+    Assert.Contains(_updates, u => u.Sheets.Any(e => e.Sheet.Id == good.Id));
+    Assert.True(await _pause.IsOpenAsync(TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_SingleDocumentTimesOutWhileTheIndexAnswers_Fails()
+  {
+    SetAvailable(true);
+    SetUpdateFails(_ => true, null);
+    OutboxMessage message = Indexed(AddSheet(AddBundle(), AddOriginal("a.pdf")));
+
+    Assert.Equal([DeliveryOutcome.Failure(message.Id, "No answer.")], await HandleAsync(message));
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_IndexGoesAwayWhileSendingParts_PostponesOnlyWhatWasNotWritten()
+  {
+    Sheet refused = AddSheet(AddBundle(), AddOriginal("a.pdf"));
+    Sheet waiting = AddSheet(AddBundle(), AddOriginal("b.pdf"));
+    SetAvailable(false);
+    _search.SetupSequence(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<IndexTargets>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(new HttpRequestException("The index said no."))
+      .ThrowsAsync(new HttpRequestException("The index said no."))
+      .ThrowsAsync(new SearchUnavailableException("No answer."));
+    OutboxMessage refusedMessage = Indexed(refused);
+    OutboxMessage waitingMessage = Indexed(waiting);
+
+    IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(refusedMessage, waitingMessage);
+
+    Assert.Equal([DeliveryOutcome.Failure(refusedMessage.Id, "The index said no."), DeliveryOutcome.Postponed(waitingMessage.Id)], outcomes);
+    _search.Verify(s => s.UpdateAsync(It.IsAny<SearchIndexBatch>(), It.IsAny<IndexTargets>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
+  }
+
+  [Fact]
+  public async Task HandleBatchAsync_UpdateSucceedsAfterOutages_TheNextOutageStartsWithTheFirstPause()
+  {
+    _pause.Start();
+    _pause.Start();
+
+    await HandleAsync(Indexed(AddSheet(AddBundle(), AddOriginal("a.pdf"))));
+
+    Assert.Equal(SearchOutagePause.FirstPause, _pause.Start());
   }
 
   [Fact]
@@ -782,7 +925,18 @@ public class SearchIndexConsumerTests
   }
 
   private SearchIndexConsumer CreateConsumer() =>
-    new(_sheets.Object, _bundles.Object, new SheetIndexEntryBuilder(_files.Object, _sheets.Object), _search.Object, _writeLock.Object, _rebuilds.Object, _mapping, NullLogger<SearchIndexConsumer>.Instance);
+    new(_sheets.Object, _bundles.Object, new SheetIndexEntryBuilder(_files.Object, _sheets.Object), _search.Object, _writeLock.Object, _rebuilds.Object, _mapping, _pause, NullLogger<SearchIndexConsumer>.Instance);
+
+  private void SetSizes(params (Bundle Bundle, int Sheets)[] sizes) =>
+    _sheets.Setup(r => r.CountInBundlesAsync(It.IsAny<IReadOnlyCollection<Identity>>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(sizes.ToDictionary(s => s.Bundle.Id, s => s.Sheets));
+
+  private void SetAvailable(bool available) =>
+    _search.Setup(s => s.IsAvailableAsync(It.IsAny<IndexTargets>(), It.IsAny<CancellationToken>())).ReturnsAsync(available);
+
+  private void SetUpdateFails(Func<SearchIndexBatch, bool> which, HttpStatusCode? status) =>
+    _search.Setup(s => s.UpdateAsync(It.Is<SearchIndexBatch>(b => which(b)), It.IsAny<IndexTargets>(), It.IsAny<CancellationToken>()))
+      .ThrowsAsync(status is { } code ? new SearchUnavailableException("No answer.", null, code) : new SearchUnavailableException("No answer."));
 
   private void SetActiveRebuild(SearchIndexRebuildState state, string? target) =>
     _rebuilds.Setup(r => r.GetActiveAsync(It.IsAny<CancellationToken>())).ReturnsAsync(TestRebuilds.InState(state, target));

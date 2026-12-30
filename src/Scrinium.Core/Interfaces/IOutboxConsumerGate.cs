@@ -1,7 +1,7 @@
 namespace Scrinium.Core.Interfaces;
 
 /// <summary>
-/// Decides whether one outbox consumer may take work now (ADMIN-1). The dispatcher claims nothing for a
+/// Decides whether one outbox consumer may take work now (ADMIN-1, ISSUE-21). The dispatcher claims nothing for a
 /// consumer while any of its gates is closed, so its deliveries wait without using up attempts.
 /// </summary>
 public interface IOutboxConsumerGate

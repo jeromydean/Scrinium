@@ -129,7 +129,7 @@ It uploads a unique PDF as `user` (so de-duplication never reuses an earlier fil
 
 `scrinium` is an alias. Behind it is one concrete index, `scrinium-yyyyMMddHHmmss` (UTC). A rebuild (ADMIN-1) creates a new concrete index from the current mapping (`OpenSearchMapping`) and copies every sheet from PostgreSQL into it. It then gives the new index the live index's replicas and refresh interval, waits until it is as healthy as the live one, moves the alias in one step and deletes the old index. Search keeps answering from the old index the whole time.
 
-While it runs, the indexer writes each change to both indexes. The backfill reads each sheet under the same advisory locks the indexer takes, so a sheet that changes during the rebuild ends up in its current state in the new index.
+While it runs, the indexer writes each change to both indexes. The backfill reads each bundle under the same advisory locks the indexer takes, so a sheet that changes during the rebuild ends up in its current state in the new index.
 
 When to rebuild: the Worker logs "The search index mapping is out of date; index changes wait until an admin rebuilds the index: Field '…' of index '…' is …, not …. Rebuild the search index." (a change OpenSearch can't apply to an existing field), after any change to a field's type or analyzer, to change the number of shards, or whenever the index and PostgreSQL disagree.
 
@@ -172,7 +172,7 @@ dotnet run --project src/Scrinium.Worker --no-build                            #
 dotnet run --project src/Scrinium.Worker --no-build -- --Outbox:BatchSize=10   # terminal 2
 ```
 
-Several Workers can run side by side: the indexer's advisory locks (ARCH-2c) keep one from writing a sheet's older state over a newer one in the index. A rebuild (see "Rebuilding the search index") still repairs an index that drifted for any other reason.
+Several Workers can run side by side: the indexer's advisory locks (ARCH-2c) keep one from writing a bundle's older state over a newer one in the index. A rebuild (see "Rebuilding the search index") still repairs an index that drifted for any other reason.
 
 **Dead letters:** a delivery that failed 5 times is no longer retried. The Worker logs an error when that happens, and a warning with the count at every hourly retention run. List them with:
 

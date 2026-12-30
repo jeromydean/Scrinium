@@ -21,6 +21,8 @@ public sealed class OutboxRepositoryTests : IDisposable
   private const string WorkerB = "host-b";
   private static readonly DateTimeOffset Now = new(2026, 12, 20, 9, 0, 0, TimeSpan.Zero);
 
+  private static readonly int[] WaitSeconds = [10, 20, 40, 80];
+
   private readonly SqliteTestDatabase _database = new();
   private readonly FakeTimeProvider _time = new(Now);
   private readonly SequentialIdGenerator _ids = new();
@@ -139,6 +141,45 @@ public sealed class OutboxRepositoryTests : IDisposable
 
     Assert.Equal(2, attempts);
     Assert.Equal("second", (await GetDeliveryAsync(message.Id)).LastError);
+  }
+
+  [Fact]
+  public async Task FailAsync_FailuresInARow_WaitTwiceAsLongEachTime()
+  {
+    OutboxMessage message = await AddAsync();
+    List<DateTime?> notBefore = [];
+    for (int i = 0; i < 4; i++)
+    {
+      await LockAsync(message.Id, WorkerA);
+      await _repository.FailAsync(Consumer, WorkerA, message.Id, "boom", TestContext.Current.CancellationToken);
+      notBefore.Add((await GetDeliveryAsync(message.Id)).NotBefore);
+    }
+
+    Assert.Equal(WaitSeconds.Select(s => (DateTime?)Now.UtcDateTime.AddSeconds(s)), notBefore);
+  }
+
+  [Fact]
+  public async Task ReleaseAsync_WorkerHoldsLease_OnlyClearsTheLock()
+  {
+    OutboxMessage message = await AddAsync();
+    await LockAsync(message.Id, WorkerA);
+
+    await _repository.ReleaseAsync(Consumer, WorkerA, [message.Id], TestContext.Current.CancellationToken);
+
+    OutboxDelivery delivery = await GetDeliveryAsync(message.Id);
+    Assert.Equal((null, null, 0, null, null, null), (delivery.LockedBy, delivery.LockedUntil, delivery.Attempts, delivery.LastError, delivery.NotBefore, delivery.ProcessedAt));
+  }
+
+  [Fact]
+  public async Task ReleaseAsync_AnotherWorkersIdOrNoMessages_ChangesNothing()
+  {
+    OutboxMessage message = await AddAsync();
+    await LockAsync(message.Id, WorkerA);
+
+    await _repository.ReleaseAsync(Consumer, WorkerB, [message.Id], TestContext.Current.CancellationToken);
+    await _repository.ReleaseAsync(Consumer, WorkerA, [], TestContext.Current.CancellationToken);
+
+    Assert.Equal(WorkerA, (await GetDeliveryAsync(message.Id)).LockedBy);
   }
 
   [Fact]

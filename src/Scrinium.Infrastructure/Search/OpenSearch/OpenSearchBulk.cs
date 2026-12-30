@@ -1,6 +1,8 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Scrinium.Core.Models;
+using Scrinium.Core.Search;
 
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
@@ -15,22 +17,33 @@ public static class OpenSearchBulk
   public const int MaxReportedFailures = 5;
 
   /// <summary>
-  /// Builds the NDJSON body: one <c>index</c> action per sheet document and bundle entry, then one <c>delete</c> per
-  /// removed one, each line serialized by <see cref="JsonSerializer"/> and ending in a newline.
-  /// Returns <c>null</c> when the batch indexes and deletes no document.
+  /// The most bytes one body holds (ISSUE-21), well under the 100 MB OpenSearch accepts. A document with a bigger
+  /// action is sent alone.
   /// </summary>
-  /// <exception cref="ArgumentNullException"><paramref name="batch"/> is null.</exception>
-  /// <exception cref="ArgumentException">A document is both indexed and deleted.</exception>
-  public static string? BuildBody(SearchIndexBatch batch) => Build(batch, [null]);
+  public const int MaxBodyBytes = 10 * 1024 * 1024;
 
   /// <summary>
-  /// Builds the NDJSON body for the node's <c>_bulk</c> that writes the batch to every index in
+  /// Builds the NDJSON bodies for one index's own <c>_bulk</c>: one <c>index</c> action per sheet document and bundle entry, then one <c>delete</c> per
+  /// removed one, each line serialized by <see cref="JsonSerializer"/> and ending in a newline.
+  /// Each body is built when it is read, so only one is in memory at a time. There are none when the batch indexes
+  /// and deletes no document.
+  /// </summary>
+  /// <param name="batch">The batch.</param>
+  /// <param name="maxBytes">The most bytes a body holds, unless it holds a single action.</param>
+  /// <exception cref="ArgumentNullException"><paramref name="batch"/> is null.</exception>
+  /// <exception cref="ArgumentException">A document is both indexed and deleted.</exception>
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxBytes"/> is below 1.</exception>
+  public static IEnumerable<string> BuildBodies(SearchIndexBatch batch, int maxBytes = MaxBodyBytes) => Build(batch, [null], maxBytes);
+
+  /// <summary>
+  /// Builds the NDJSON bodies for the node's <c>_bulk</c> that writes the batch to every index in
   /// <paramref name="indexes"/> (ADMIN-1: the live alias and a rebuild's target): each action is repeated per
-  /// index with its <c>_index</c>. Returns <c>null</c> when the batch indexes and deletes no document.
+  /// index with its <c>_index</c>. Otherwise like <see cref="BuildBodies(SearchIndexBatch, int)"/>.
   /// </summary>
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
   /// <exception cref="ArgumentException"><paramref name="indexes"/> is empty or has a blank name, or a document is both indexed and deleted.</exception>
-  public static string? BuildBody(SearchIndexBatch batch, IReadOnlyList<string> indexes)
+  /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxBytes"/> is below 1.</exception>
+  public static IEnumerable<string> BuildBodies(SearchIndexBatch batch, IReadOnlyList<string> indexes, int maxBytes = MaxBodyBytes)
   {
     ArgumentNullException.ThrowIfNull(indexes);
     if (indexes.Count == 0 || indexes.Any(string.IsNullOrWhiteSpace))
@@ -38,12 +51,14 @@ public static class OpenSearchBulk
       throw new ArgumentException("Name at least one index, none blank.", nameof(indexes));
     }
 
-    return Build(batch, [.. indexes.Distinct(StringComparer.Ordinal)]);
+    return Build(batch, [.. indexes.Distinct(StringComparer.Ordinal)], maxBytes);
   }
 
-  private static string? Build(SearchIndexBatch batch, IReadOnlyList<string?> indexes)
+  // Checks everything now; the bodies themselves are built as they are read.
+  private static IEnumerable<string> Build(SearchIndexBatch batch, IReadOnlyList<string?> indexes, int maxBytes)
   {
     ArgumentNullException.ThrowIfNull(batch);
+    ArgumentOutOfRangeException.ThrowIfLessThan(maxBytes, 1);
 
     List<(string Id, string Routing, Dictionary<string, object> Document)> documents =
     [
@@ -63,27 +78,51 @@ public static class OpenSearchBulk
       throw new ArgumentException("A document cannot be both indexed and removed in one update.", nameof(batch));
     }
 
-    if (documents.Count == 0 && deletes.Count == 0)
-    {
-      return null;
-    }
+    return Split(Actions(documents, [.. deletes.Distinct()], indexes), maxBytes);
+  }
 
-    StringBuilder body = new();
+  // One string per action: its line and, when it indexes, its document's line, which must stay in the same body.
+  private static IEnumerable<string> Actions(
+    List<(string Id, string Routing, Dictionary<string, object> Document)> documents,
+    List<(string Id, string Routing)> deletes,
+    IReadOnlyList<string?> indexes)
+  {
     foreach (string? index in indexes)
     {
       foreach ((string id, string routing, Dictionary<string, object> document) in documents)
       {
-        AppendLine(body, new { index = new BulkTarget(index, id, routing) });
-        AppendLine(body, document);
+        yield return Line(new { index = new BulkTarget(index, id, routing) }) + Line(document);
       }
 
-      foreach ((string id, string routing) in deletes.Distinct())
+      foreach ((string id, string routing) in deletes)
       {
-        AppendLine(body, new { delete = new BulkTarget(index, id, routing) });
+        yield return Line(new { delete = new BulkTarget(index, id, routing) });
       }
     }
+  }
 
-    return body.ToString();
+  private static IEnumerable<string> Split(IEnumerable<string> actions, int maxBytes)
+  {
+    StringBuilder body = new();
+    long bytes = 0;
+    foreach (string action in actions)
+    {
+      int actionBytes = Encoding.UTF8.GetByteCount(action);
+      if (body.Length > 0 && bytes + actionBytes > maxBytes)
+      {
+        yield return body.ToString();
+        body.Clear();
+        bytes = 0;
+      }
+
+      body.Append(action);
+      bytes += actionBytes;
+    }
+
+    if (body.Length > 0)
+    {
+      yield return body.ToString();
+    }
   }
 
   /// <summary>
@@ -93,6 +132,7 @@ public static class OpenSearchBulk
   /// failure: the document is gone either way.
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="responseJson"/> is null.</exception>
+  /// <exception cref="SearchUnavailableException">An item was answered 429 or 503: the index couldn't take it now.</exception>
   /// <exception cref="HttpRequestException">An item failed; the message names up to <see cref="MaxReportedFailures"/>.</exception>
   /// <exception cref="JsonException">The response isn't JSON.</exception>
   public static void ThrowIfAnyItemFailed(string responseJson)
@@ -109,6 +149,7 @@ public static class OpenSearchBulk
 
       List<string> failures = [];
       int failed = 0;
+      HttpStatusCode? unavailable = null;
       foreach (JsonElement item in items.EnumerateArray())
       {
         foreach (JsonProperty action in item.EnumerateObject())
@@ -121,6 +162,11 @@ public static class OpenSearchBulk
           }
 
           failed++;
+          if (status is 429 or 503 && unavailable != HttpStatusCode.TooManyRequests)
+          {
+            unavailable = (HttpStatusCode)status;
+          }
+
           if (failures.Count < MaxReportedFailures)
           {
             failures.Add(Describe(action.Name, status, action.Value));
@@ -130,7 +176,10 @@ public static class OpenSearchBulk
 
       if (failed > 0)
       {
-        throw new HttpRequestException("OpenSearch rejected " + failed + " of " + items.GetArrayLength() + " bulk items: " + string.Join("; ", failures));
+        string message = "OpenSearch rejected " + failed + " of " + items.GetArrayLength() + " bulk items: " + string.Join("; ", failures);
+        throw unavailable is { } statusCode
+          ? new SearchUnavailableException(message, null, statusCode)
+          : new HttpRequestException(message);
       }
     }
   }
@@ -145,8 +194,7 @@ public static class OpenSearchBulk
     return action + " " + id + index + " (" + status + "): " + reason;
   }
 
-  private static void AppendLine(StringBuilder body, object value) =>
-    body.Append(JsonSerializer.Serialize(value)).Append('\n');
+  private static string Line(object value) => JsonSerializer.Serialize(value) + "\n";
 
   // Serialized as {"_index":"…","_id":"…","routing":"…"}, without _index when the body is sent to an index's own _bulk.
   private sealed record BulkTarget(

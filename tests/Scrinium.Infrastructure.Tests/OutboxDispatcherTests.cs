@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
@@ -8,6 +9,7 @@ using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Outbox;
+using Scrinium.Infrastructure.Search;
 
 namespace Scrinium.Infrastructure.Tests;
 
@@ -156,6 +158,50 @@ public class OutboxDispatcherTests
     bool full = await CreateDispatcher(_consumer.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
 
     Assert.Equal(expectedFull, full);
+  }
+
+  [Fact]
+  public async Task DispatchBatchAsync_PostponedMessages_AreReleasedWithoutAFailureAndMoreIsWaiting()
+  {
+    OutboxMessage done = NewMessage();
+    OutboxMessage waits = NewMessage();
+    SetupClaim(done, waits);
+    SetupOutcomes(DeliveryOutcome.Success(done.Id), DeliveryOutcome.Postponed(waits.Id));
+
+    bool more = await CreateDispatcher(_consumer.Object).DispatchBatchAsync(TestContext.Current.CancellationToken);
+
+    Assert.True(more);
+    _repository.Verify(r => r.ReleaseAsync(
+      "indexer", WorkerId.Value, It.Is<IReadOnlyCollection<Identity>>(ids => ids.SequenceEqual(new[] { waits.Id })), It.IsAny<CancellationToken>()), Times.Once);
+    _repository.Verify(r => r.FailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Identity>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+  }
+
+  [Fact]
+  public async Task DispatchBatchAsync_FullBatchPostponedByAnOutage_ReportsNoMoreWaitingAndClaimsNothingUntilThePauseEnds()
+  {
+    FakeTimeProvider time = new(new DateTimeOffset(2026, 12, 30, 9, 0, 0, TimeSpan.Zero));
+    SearchOutagePause pause = new(time);
+    OutboxMessage[] messages = [.. Enumerable.Range(0, BatchSize).Select(_ => NewMessage())];
+    _consumer.Setup(c => c.Name).Returns(pause.Consumer);
+    _repository
+      .Setup(r => r.ClaimAsync(pause.Consumer, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(messages);
+    _consumer
+      .Setup(c => c.HandleBatchAsync(It.IsAny<IReadOnlyList<OutboxMessage>>(), It.IsAny<CancellationToken>()))
+      .Callback(() => pause.Start())
+      .ReturnsAsync([.. messages.Select(m => DeliveryOutcome.Postponed(m.Id))]);
+    OutboxDispatcher dispatcher = CreateDispatcher([pause], _consumer.Object);
+
+    Assert.False(await dispatcher.DispatchBatchAsync(TestContext.Current.CancellationToken));
+    await dispatcher.DispatchBatchAsync(TestContext.Current.CancellationToken);
+    VerifyClaims(Times.Once());
+
+    time.Advance(SearchOutagePause.FirstPause);
+    await dispatcher.DispatchBatchAsync(TestContext.Current.CancellationToken);
+    VerifyClaims(Times.Exactly(2));
+
+    void VerifyClaims(Times times) =>
+      _repository.Verify(r => r.ClaimAsync(pause.Consumer, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()), times);
   }
 
   [Fact]

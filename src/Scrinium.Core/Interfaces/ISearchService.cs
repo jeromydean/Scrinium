@@ -66,15 +66,24 @@ public interface ISearchService
   /// <param name="ct">Cancels the update.</param>
   /// <exception cref="ArgumentNullException"><paramref name="batch"/> is null.</exception>
   /// <exception cref="ArgumentException">A document is both indexed and deleted.</exception>
+  /// <exception cref="SearchUnavailableException">The index is unreachable, too slow or overloaded; the batch may be partly written.</exception>
   /// <exception cref="HttpRequestException">The index rejected the update.</exception>
   Task UpdateAsync(SearchIndexBatch batch, CancellationToken ct = default);
 
   /// <summary>
   /// Writes one batch to the indexes in <paramref name="targets"/> (ADMIN-1): the live index through the alias,
-  /// a rebuild's target, or both in one request. A failed item on either fails the update.
+  /// a rebuild's target, or both. A failed item on either fails the update.
   /// </summary>
   /// <exception cref="ArgumentNullException"><paramref name="batch"/> or <paramref name="targets"/> is null.</exception>
   /// <exception cref="ArgumentException">A document is both indexed and deleted.</exception>
+  /// <exception cref="SearchUnavailableException">An index is unreachable, too slow or overloaded; the batch may be partly written.</exception>
   /// <exception cref="HttpRequestException">An index rejected the update.</exception>
   Task UpdateAsync(SearchIndexBatch batch, IndexTargets targets, CancellationToken ct = default);
+
+  /// <summary>
+  /// Asks for a sign of life (ISSUE-21): whether the indexes in <paramref name="targets"/> answer and can take writes. After
+  /// an update timed out, it tells an outage from an update that is itself the problem. Never throws for an outage.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="targets"/> is null.</exception>
+  Task<bool> IsAvailableAsync(IndexTargets targets, CancellationToken ct = default);
 }

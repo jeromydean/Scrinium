@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Scrinium.Core.Audit;
 using Scrinium.Core.Constants;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Outbox;
@@ -24,6 +25,7 @@ public sealed class OutboxRepository : IOutboxRepository
         AND "ProcessedAt" IS NULL
         AND "Attempts" < @maxAttempts
         AND ("LockedUntil" IS NULL OR "LockedUntil" < @now)
+        AND ("NotBefore" IS NULL OR "NotBefore" <= @now)
       ORDER BY "CreatedAt"
       LIMIT @batchSize
       FOR UPDATE SKIP LOCKED)
@@ -130,16 +132,40 @@ public sealed class OutboxRepository : IOutboxRepository
       return null;
     }
 
+    // Failures wait like the ingestion stages do, so a problem that lasts a few seconds doesn't use up every attempt.
+    DateTime? notBefore = _timeProvider.GetUtcNow().UtcDateTime + IngestionRetry.DelayAfter(attempts.Value + 1);
     string error = OutboxDelivery.TruncateError(errorMessage);
     int updated = await held.ExecuteUpdateAsync(
       s => s
         .SetProperty(d => d.Attempts, d => d.Attempts + 1)
         .SetProperty(d => d.LastError, error)
+        .SetProperty(d => d.NotBefore, notBefore)
         .SetProperty(d => d.LockedBy, (string?)null)
         .SetProperty(d => d.LockedUntil, (DateTime?)null),
       ct);
 
     return updated == 0 ? null : attempts + 1;
+  }
+
+  public async Task ReleaseAsync(string consumer, string worker, IReadOnlyCollection<Identity> messageIds, CancellationToken ct = default)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(consumer);
+    ArgumentException.ThrowIfNullOrWhiteSpace(worker);
+    ArgumentNullException.ThrowIfNull(messageIds);
+
+    if (messageIds.Count == 0)
+    {
+      return;
+    }
+
+    List<Identity> ids = messageIds.ToList();
+    await _dbContext.OutboxDeliveries
+      .Where(d => d.Consumer == consumer && d.LockedBy == worker && ids.Contains(d.MessageId))
+      .ExecuteUpdateAsync(
+        s => s
+          .SetProperty(d => d.LockedBy, (string?)null)
+          .SetProperty(d => d.LockedUntil, (DateTime?)null),
+        ct);
   }
 
   private sealed record SheetInBundle(Identity SheetId, Identity BundleId);

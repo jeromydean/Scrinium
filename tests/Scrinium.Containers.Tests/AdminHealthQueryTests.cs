@@ -156,6 +156,7 @@ public sealed class AdminHealthQueryTests
       {
         Assert.Contains(await repository.ClaimAsync(_consumer, Worker, 10, OutboxDispatcher.MaxAttempts, Lease, Ct), m => m.Id == messageId);
         await repository.FailAsync(_consumer, Worker, messageId, "failure " + attempt, Ct);
+        _time.Advance(IngestionRetry.MaxDelay);
       }
     }
   }

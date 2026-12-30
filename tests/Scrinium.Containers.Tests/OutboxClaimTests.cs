@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Time.Testing;
+using Scrinium.Core.Health;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Ids;
@@ -234,6 +236,56 @@ public sealed class OutboxClaimTests
     OutboxDelivery delivery = await OutboxTestData.GetDeliveryAsync(database, messages[0].Id, _consumer, ct);
     Assert.Null(delivery.ProcessedAt);
     Assert.Equal(WorkerB, delivery.LockedBy);
+  }
+
+  [ContainerFact]
+  public async Task ClaimAsync_FailedDelivery_IsSkippedUntilItsWaitIsOver()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+    OutboxMessage message = (await OutboxTestData.AddAsync(database, _consumer, [Minutes(-1)], ct))[0];
+    await FailAsync(database, message.Id, 1, ct);
+
+    _time.Advance(IngestionRetry.FirstDelay - TimeSpan.FromSeconds(1));
+    Assert.Empty(await ClaimAsync(database, WorkerA, 10, ct));
+
+    _time.Advance(TimeSpan.FromSeconds(1));
+    Assert.Equal(message.Id, Assert.Single(await ClaimAsync(database, WorkerA, 10, ct)).Id);
+  }
+
+  [ContainerFact]
+  public async Task RetryDeadLettersAsync_DeliveryStillWaiting_IsClaimableAtOnce()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+    OutboxMessage message = (await OutboxTestData.AddAsync(database, _consumer, [Minutes(-1)], ct))[0];
+    await FailAsync(database, message.Id, MaxAttempts, ct);
+    Assert.True((await OutboxTestData.GetDeliveryAsync(database, message.Id, _consumer, ct)).NotBefore > _time.GetUtcNow().UtcDateTime);
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      Assert.Equal(1, await new OutboxAdminRepository(context).RetryDeadLettersAsync([new DeadLetterKey(message.Id, _consumer)], ct));
+    }
+
+    Assert.Equal(message.Id, Assert.Single(await ClaimAsync(database, WorkerA, 10, ct)).Id);
+  }
+
+  // Claims and fails the delivery this many times, waiting between the attempts but not after the last.
+  private async Task FailAsync(PostgresTestDatabase database, Identity messageId, int times, CancellationToken ct)
+  {
+    for (int i = 0; i < times; i++)
+    {
+      if (i > 0)
+      {
+        _time.Advance(IngestionRetry.MaxDelay);
+      }
+
+      Assert.Single(await ClaimAsync(database, WorkerA, 10, ct));
+      await using (ScriniumDbContext context = database.CreateContext())
+      {
+        await Repository(context).FailAsync(_consumer, WorkerA, messageId, "synthetic failure", ct);
+      }
+    }
   }
 
   private static DateTime Minutes(int offset) => Now.UtcDateTime.AddMinutes(offset);

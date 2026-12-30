@@ -85,6 +85,7 @@ public sealed class OutboxAdminRepository : IOutboxAdminRepository
         .ExecuteUpdateAsync(
           s => s
             .SetProperty(d => d.Attempts, 0)
+            .SetProperty(d => d.NotBefore, (DateTime?)null)
             .SetProperty(d => d.LockedBy, (string?)null)
             .SetProperty(d => d.LockedUntil, (DateTime?)null),
           ct);

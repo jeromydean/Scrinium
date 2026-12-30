@@ -1,11 +1,14 @@
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Polly;
 using Scrinium.Core.Interfaces;
 using Scrinium.Core.Models;
 using Scrinium.Core.Search;
 using Scrinium.Core.ValueObjects;
+using Scrinium.Infrastructure.Http;
 
 namespace Scrinium.Infrastructure.Search.OpenSearch;
 
@@ -621,7 +624,8 @@ public sealed class OpenSearchSearchService : ISearchService
   public Task UpdateAsync(SearchIndexBatch batch, CancellationToken ct = default) => UpdateAsync(batch, IndexTargets.LiveOnly, ct);
 
   /// <summary>
-  /// Writes the batch: one <c>_bulk</c> for the sheet documents and bundle entries to index and delete (on the one index's path, or
+  /// Writes the batch: a <c>_bulk</c> for the sheet documents and bundle entries to index and delete, or several of at
+  /// most <see cref="OpenSearchBulk.MaxBodyBytes"/> each (on the one index's path, or
   /// on the node's <c>_bulk</c> with <c>_index</c> on every action when there are two), then, when bundles were
   /// deleted, per index a <c>_refresh</c> (so the query sees every document written so far) and one
   /// <c>_delete_by_query</c> per bundle on <c>bundle_id</c>, routed to the bundle's shard. Any failure throws.
@@ -631,31 +635,18 @@ public sealed class OpenSearchSearchService : ISearchService
     ArgumentNullException.ThrowIfNull(batch);
     ArgumentNullException.ThrowIfNull(targets);
 
-    List<string> indexes = [];
-    if (targets.Live)
-    {
-      indexes.Add(_indexName);
-    }
-
-    if (targets.RebuildIndex is { } rebuildIndex && !string.Equals(rebuildIndex, _indexName, StringComparison.Ordinal))
-    {
-      indexes.Add(rebuildIndex);
-    }
-
+    List<string> indexes = IndexesOf(targets);
     if (indexes.Count == 0)
     {
       return;
     }
 
-    string? body = indexes.Count == 1 ? OpenSearchBulk.BuildBody(batch) : OpenSearchBulk.BuildBody(batch, indexes);
-    if (body is not null)
+    string bulkUrl = indexes.Count == 1 ? IndexPath(indexes[0]) + "_bulk" : "_bulk";
+    foreach (string body in indexes.Count == 1 ? OpenSearchBulk.BuildBodies(batch) : OpenSearchBulk.BuildBodies(batch, indexes))
     {
-      string url = indexes.Count == 1 ? IndexPath(indexes[0]) + "_bulk" : "_bulk";
       using (StringContent content = new(body, Encoding.UTF8, "application/x-ndjson"))
-      using (HttpResponseMessage response = await _httpClient.PostAsync(url, content, ct))
       {
-        response.EnsureSuccessStatusCode();
-        OpenSearchBulk.ThrowIfAnyItemFailed(await response.Content.ReadAsStringAsync(ct));
+        OpenSearchBulk.ThrowIfAnyItemFailed(await PostUpdateAsync(bulkUrl, content, ct));
       }
     }
 
@@ -668,16 +659,94 @@ public sealed class OpenSearchSearchService : ISearchService
     foreach (string index in indexes)
     {
       string indexPath = IndexPath(index);
-      using (HttpResponseMessage response = await _httpClient.PostAsync(indexPath + "_refresh", null, ct))
-      {
-        response.EnsureSuccessStatusCode();
-      }
-
+      await PostUpdateAsync(indexPath + "_refresh", null, ct);
       foreach (Identity bundleId in bundleDeletes)
       {
         await DeleteBundleSheetsAsync(indexPath, bundleId, ct);
       }
     }
+  }
+
+  /// <inheritdoc />
+  /// <remarks>
+  /// Asks <c>_cluster/health</c> of the indexes once, on the same connection settings and circuit breaker as the updates:
+  /// a red index answers, but its writes only time out, so it counts as unavailable.
+  /// </remarks>
+  public async Task<bool> IsAvailableAsync(IndexTargets targets, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(targets);
+
+    string names = string.Join(',', IndexesOf(targets).Select(Uri.EscapeDataString));
+    try
+    {
+      using (HttpRequestMessage request = new(HttpMethod.Get, "_cluster/health/" + names + "?timeout=1s"))
+      {
+        HttpResilience.DisableRetry(request);
+        using (HttpResponseMessage response = await _httpClient.SendAsync(request, ct))
+        {
+          if (!response.IsSuccessStatusCode)
+          {
+            return false;
+          }
+
+          using (JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)))
+          {
+            return doc.RootElement.TryGetProperty("status", out JsonElement status) && status.GetString() is "green" or "yellow";
+          }
+        }
+      }
+    }
+    catch (Exception ex) when (IsNoAnswer(ex, ct))
+    {
+      return false;
+    }
+  }
+
+  // Posts one request of an update and returns the answer; tells "can't take it now" from "refused".
+  private async Task<string> PostUpdateAsync(string url, HttpContent? content, CancellationToken ct)
+  {
+    try
+    {
+      using (HttpResponseMessage response = await _httpClient.PostAsync(url, content, ct))
+      {
+        if (response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
+          or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout)
+        {
+          throw new SearchUnavailableException("OpenSearch is unavailable: it answered " + (int)response.StatusCode + ".", null, response.StatusCode);
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(ct);
+      }
+    }
+    catch (Exception ex) when (IsNoAnswer(ex, ct))
+    {
+      throw new SearchUnavailableException("OpenSearch is unavailable: " + ex.Message, ex);
+    }
+  }
+
+  // No connection (a request error without a status), a timeout or an open circuit, but not the caller's cancel.
+  private static bool IsNoAnswer(Exception exception, CancellationToken ct) => exception switch
+  {
+    HttpRequestException { StatusCode: null } or ExecutionRejectedException => true,
+    OperationCanceledException => !ct.IsCancellationRequested,
+    _ => false,
+  };
+
+  private List<string> IndexesOf(IndexTargets targets)
+  {
+    List<string> indexes = [];
+    if (targets.Live)
+    {
+      indexes.Add(_indexName);
+    }
+
+    if (targets.RebuildIndex is { } rebuildIndex && !string.Equals(rebuildIndex, _indexName, StringComparison.Ordinal))
+    {
+      indexes.Add(rebuildIndex);
+    }
+
+    return indexes;
   }
 
   private string IndexPath(string index) =>
@@ -704,10 +773,8 @@ public sealed class OpenSearchSearchService : ISearchService
   private async Task DeleteBundleSheetsAsync(string indexPath, Identity bundleId, CancellationToken ct)
   {
     using (StringContent content = new(BuildDeleteByQueryBody(bundleId).ToJsonString(), Encoding.UTF8, "application/json"))
-    using (HttpResponseMessage response = await _httpClient.PostAsync(indexPath + BuildDeleteByQueryUrl(bundleId), content, ct))
     {
-      response.EnsureSuccessStatusCode();
-      using (JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)))
+      using (JsonDocument doc = JsonDocument.Parse(await PostUpdateAsync(indexPath + BuildDeleteByQueryUrl(bundleId), content, ct)))
       {
         if (doc.RootElement.TryGetProperty("failures", out JsonElement failures)
           && failures.ValueKind == JsonValueKind.Array

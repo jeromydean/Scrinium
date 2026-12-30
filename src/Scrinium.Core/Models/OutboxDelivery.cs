@@ -32,6 +32,9 @@ public sealed class OutboxDelivery
   /// <summary>The error from the most recent failed attempt.</summary>
   public string? LastError { get; private set; }
 
+  /// <summary>When the delivery may be claimed again after a failure (ISSUE-21); <c>null</c> when it may be at once.</summary>
+  public DateTime? NotBefore { get; private set; }
+
   /// <summary>When the current claim's lease runs out; <c>null</c> when nobody holds it.</summary>
   public DateTime? LockedUntil { get; private set; }
 

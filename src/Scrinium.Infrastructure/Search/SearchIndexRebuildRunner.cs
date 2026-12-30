@@ -29,8 +29,8 @@ public sealed partial class SearchIndexRebuildRunner
   public const int BundlesPerRead = 500;
 
   /// <summary>
-  /// The most sheets one write takes (and locks: each sheet and bundle is a PostgreSQL advisory lock, and the
-  /// shared lock table holds about 6,400 by default). A bundle is never split, so a bigger bundle is one chunk.
+  /// The most sheets one write takes, so that a chunk's page texts fit in memory and the indexer never waits long for
+  /// its bundles' locks. A bundle is never split, so a bigger bundle is one chunk.
   /// </summary>
   public const int SheetsPerChunk = 500;
 
@@ -232,7 +232,7 @@ public sealed partial class SearchIndexRebuildRunner
       IReadOnlyList<SheetDocumentKey> keys = await _sheets.GetKeysInBundlesAsync(bundleIds, ct);
       foreach (IReadOnlyList<Identity> chunk in Chunk(bundleIds, keys))
       {
-        done += await CopyAsync(chunk, keys, target, ct);
+        done += await CopyAsync(chunk, target, ct);
         lastKey = chunk[^1];
         SearchIndexRebuild? saved = await _rebuilds.SaveProgressAsync(current.Id, worker, done, lastKey, Lease, ct);
         if (saved is null)
@@ -285,11 +285,10 @@ public sealed partial class SearchIndexRebuildRunner
   }
 
   // Writes the chunk's bundles' current sheets and entries to the target under the indexer's locks. Returns the sheets written.
-  private async Task<int> CopyAsync(IReadOnlyList<Identity> bundleIds, IReadOnlyList<SheetDocumentKey> keys, string target, CancellationToken ct)
+  private async Task<int> CopyAsync(IReadOnlyList<Identity> bundleIds, string target, CancellationToken ct)
   {
     HashSet<Identity> inChunk = bundleIds.ToHashSet();
-    List<Identity> sheetIds = keys.Where(k => inChunk.Contains(k.BundleId)).Select(k => k.SheetId).Distinct().ToList();
-    await using (await _writeLock.AcquireAsync([.. sheetIds, .. bundleIds], ct))
+    await using (await _writeLock.AcquireAsync(bundleIds, ct))
     {
       // Read under the locks: a change committed after this reaches the target through the indexer. Which sheets the
       // bundles have is read again too: an entry is written whole, so a sheet that joined since would be missing from it.

@@ -11,6 +11,12 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+      migrationBuilder.AddColumn<DateTime>(
+          name: "NotBefore",
+          table: "OutboxDeliveries",
+          type: "timestamp with time zone",
+          nullable: true);
+
       migrationBuilder.AddColumn<Guid>(
           name: "AssignedToId",
           table: "Bundles",
@@ -176,6 +182,10 @@ namespace Scrinium.Infrastructure.Persistence.Migrations
       migrationBuilder.DropColumn(
           name: "StatusId",
           table: "Bundles");
+
+      migrationBuilder.DropColumn(
+          name: "NotBefore",
+          table: "OutboxDeliveries");
     }
   }
 }

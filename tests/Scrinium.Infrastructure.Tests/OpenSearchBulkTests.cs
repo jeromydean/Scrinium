@@ -1,5 +1,7 @@
+using System.Text;
 using System.Text.Json;
 using Scrinium.Core.Models;
+using Scrinium.Core.Search;
 using Scrinium.Core.Security;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Search.OpenSearch;
@@ -14,11 +16,11 @@ public class OpenSearchBulkTests
   private static readonly int[] ActionLines = [0, 2, 3, 5];
 
   [Fact]
-  public void BuildBody_Sheet_IsIndexedRoutedByItsBundleWithItsBundlesTokens()
+  public void BuildBodies_Sheet_IsIndexedRoutedByItsBundleWithItsBundlesTokens()
   {
     (Bundle bundle, SheetIndexEntry sheet) = CreateBundle();
 
-    string? body = OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [], []));
+    string? body = OnlyBody(new SearchIndexBatch([sheet], [], []));
 
     string[] lines = Lines(body);
     Assert.Equal(2, lines.Length);
@@ -30,11 +32,11 @@ public class OpenSearchBulkTests
   }
 
   [Fact]
-  public void BuildBody_BundleEntry_IsIndexedUnderItsOwnIdAfterTheSheetRoutedByTheBundle()
+  public void BuildBodies_BundleEntry_IsIndexedUnderItsOwnIdAfterTheSheetRoutedByTheBundle()
   {
     (Bundle bundle, SheetIndexEntry sheet) = CreateBundle();
 
-    string[] lines = Lines(OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [], []) { Bundles = BundleIndexEntry.FromSheets([sheet]) }));
+    string[] lines = Lines(OnlyBody(new SearchIndexBatch([sheet], [], []) { Bundles = BundleIndexEntry.FromSheets([sheet]) }));
 
     Assert.Equal(4, lines.Length);
     AssertAction(lines[2], "index", bundle.Id.Value + "!bundle", bundle.Id.Value.ToString());
@@ -42,31 +44,31 @@ public class OpenSearchBulkTests
   }
 
   [Fact]
-  public void BuildBody_BundleEntryDelete_DeletesItByItsId()
+  public void BuildBodies_BundleEntryDelete_DeletesItByItsId()
   {
     Identity bundle = Identity.FromGuid(Guid.NewGuid());
 
-    string[] lines = Lines(OpenSearchBulk.BuildBody(SearchIndexBatch.Empty with { BundleEntryDeletes = [bundle, bundle] }));
+    string[] lines = Lines(OnlyBody(SearchIndexBatch.Empty with { BundleEntryDeletes = [bundle, bundle] }));
 
     AssertAction(Assert.Single(lines), "delete", bundle.Value + "!bundle", bundle.Value.ToString());
   }
 
   [Fact]
-  public void BuildBody_BundleEntryIndexedAndDeleted_ThrowsArgumentException()
+  public void BuildBodies_BundleEntryIndexedAndDeleted_ThrowsArgumentException()
   {
     (Bundle bundle, SheetIndexEntry sheet) = CreateBundle();
 
-    Assert.Throws<ArgumentException>(() => OpenSearchBulk.BuildBody(SearchIndexBatch.Empty with { Bundles = BundleIndexEntry.FromSheets([sheet]), BundleEntryDeletes = [bundle.Id] }));
+    Assert.Throws<ArgumentException>(() => OnlyBody(SearchIndexBatch.Empty with { Bundles = BundleIndexEntry.FromSheets([sheet]), BundleEntryDeletes = [bundle.Id] }));
   }
 
   [Fact]
-  public void BuildBody_Deletes_RouteEachByTheBundleItWasFiledUnderAndDropDuplicatesButLeaveBundleDeletesOut()
+  public void BuildBodies_Deletes_RouteEachByTheBundleItWasFiledUnderAndDropDuplicatesButLeaveBundleDeletesOut()
   {
     Identity bundle = Identity.FromGuid(Guid.NewGuid());
     Identity oldBundle = Identity.FromGuid(Guid.NewGuid());
     Identity sheet = Identity.FromGuid(Guid.NewGuid());
 
-    string? body = OpenSearchBulk.BuildBody(new SearchIndexBatch([], [new SheetDocumentKey(oldBundle, sheet), new SheetDocumentKey(oldBundle, sheet)], [bundle]));
+    string? body = OnlyBody(new SearchIndexBatch([], [new SheetDocumentKey(oldBundle, sheet), new SheetDocumentKey(oldBundle, sheet)], [bundle]));
 
     string[] lines = Lines(body);
     // A bundle's sheets go by _delete_by_query (OpenSearchSearchService), not by id.
@@ -74,12 +76,12 @@ public class OpenSearchBulkTests
   }
 
   [Fact]
-  public void BuildBody_TwoIndexes_RepeatsEveryActionWithEachIndexName()
+  public void BuildBodies_TwoIndexes_RepeatsEveryActionWithEachIndexName()
   {
     (Bundle bundle, SheetIndexEntry sheet) = CreateBundle();
     SheetDocumentKey gone = new(bundle.Id, Identity.FromGuid(Guid.NewGuid()));
 
-    string? body = OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [gone], []), ["scrinium", "scrinium-20261223100000"]);
+    string? body = OnlyBody(new SearchIndexBatch([sheet], [gone], []), ["scrinium", "scrinium-20261223100000"]);
 
     string[] lines = Lines(body);
     Assert.Equal(6, lines.Length);
@@ -88,21 +90,21 @@ public class OpenSearchBulkTests
   }
 
   [Fact]
-  public void BuildBody_OneIndex_LeavesTheIndexOutOfTheActions()
+  public void BuildBodies_OneIndex_LeavesTheIndexOutOfTheActions()
   {
     (_, SheetIndexEntry sheet) = CreateBundle();
 
-    string[] lines = Lines(OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [], [])));
+    string[] lines = Lines(OnlyBody(new SearchIndexBatch([sheet], [], [])));
 
     Assert.Null(IndexOf(lines[0]));
   }
 
   [Fact]
-  public void BuildBody_NoIndexes_ThrowsArgumentException()
+  public void BuildBodies_NoIndexes_ThrowsArgumentException()
   {
     (_, SheetIndexEntry sheet) = CreateBundle();
 
-    Assert.Throws<ArgumentException>(() => OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [], []), []));
+    Assert.Throws<ArgumentException>(() => OnlyBody(new SearchIndexBatch([sheet], [], []), []));
   }
 
   private static string? IndexOf(string actionLine)
@@ -115,23 +117,23 @@ public class OpenSearchBulkTests
   }
 
   [Fact]
-  public void BuildBody_EmptyBatch_ReturnsNull()
+  public void BuildBodies_EmptyBatch_ReturnsNull()
   {
-    Assert.Null(OpenSearchBulk.BuildBody(SearchIndexBatch.Empty));
+    Assert.Null(OnlyBody(SearchIndexBatch.Empty));
   }
 
   [Fact]
-  public void BuildBody_OnlyBundleDeletes_ReturnsNull()
+  public void BuildBodies_OnlyBundleDeletes_ReturnsNull()
   {
-    Assert.Null(OpenSearchBulk.BuildBody(new SearchIndexBatch([], [], [Identity.FromGuid(Guid.NewGuid())])));
+    Assert.Null(OnlyBody(new SearchIndexBatch([], [], [Identity.FromGuid(Guid.NewGuid())])));
   }
 
   [Fact]
-  public void BuildBody_DocumentIndexedAndDeleted_ThrowsArgumentException()
+  public void BuildBodies_DocumentIndexedAndDeleted_ThrowsArgumentException()
   {
     (Bundle bundle, SheetIndexEntry sheet) = CreateBundle();
 
-    Assert.Throws<ArgumentException>(() => OpenSearchBulk.BuildBody(new SearchIndexBatch([sheet], [new SheetDocumentKey(bundle.Id, sheet.Sheet.Id)], [])));
+    Assert.Throws<ArgumentException>(() => OnlyBody(new SearchIndexBatch([sheet], [new SheetDocumentKey(bundle.Id, sheet.Sheet.Id)], [])));
   }
 
   [Fact]
@@ -170,7 +172,7 @@ public class OpenSearchBulkTests
   [Fact]
   public void ThrowIfAnyItemFailed_ManyFailures_NamesOnlyTheFirstFew()
   {
-    string response = JsonSerializer.Serialize(new { errors = true, items = Enumerable.Range(0, 8).Select(i => new { index = new { _id = "id" + i, status = 429 } }) });
+    string response = JsonSerializer.Serialize(new { errors = true, items = Enumerable.Range(0, 8).Select(i => new { index = new { _id = "id" + i, status = 400 } }) });
 
     HttpRequestException ex = Assert.Throws<HttpRequestException>(() => OpenSearchBulk.ThrowIfAnyItemFailed(response));
 
@@ -184,6 +186,51 @@ public class OpenSearchBulkTests
   {
     Assert.Throws<HttpRequestException>(() => OpenSearchBulk.ThrowIfAnyItemFailed("""{"error":"bad"}"""));
   }
+
+  [Theory]
+  [InlineData(429, true)]
+  [InlineData(503, false)]
+  public void ThrowIfAnyItemFailed_ItemNotTakenNow_ThrowsSearchUnavailable(int status, bool overloaded)
+  {
+    string response = $$$"""{"errors":true,"items":[{"index":{"_id":"a","status":400,"error":"bad"}},{"index":{"_id":"b","status":{{{status}}},"error":"later"}}]}""";
+
+    SearchUnavailableException ex = Assert.Throws<SearchUnavailableException>(() => OpenSearchBulk.ThrowIfAnyItemFailed(response));
+
+    Assert.Equal(overloaded, ex.IsOverloaded);
+  }
+
+  [Fact]
+  public void BuildBodies_OverTheLimit_SplitsBetweenActionsAndKeepsEveryLine()
+  {
+    SearchIndexBatch batch = new([.. Enumerable.Range(0, 5).Select(_ => CreateBundle().Sheet)], [], []);
+    string whole = OnlyBody(batch) ?? string.Empty;
+    int twoActions = (whole.Length / 5 * 2) + 20;
+
+    List<string> bodies = [.. OpenSearchBulk.BuildBodies(batch, twoActions)];
+
+    Assert.Equal([4, 4, 2], bodies.Select(b => Lines(b).Length));
+    Assert.All(bodies, b => Assert.True(Encoding.UTF8.GetByteCount(b) <= twoActions));
+    Assert.All(bodies, b => Assert.StartsWith("""{"index":""", b, StringComparison.Ordinal));
+    Assert.Equal(whole, string.Concat(bodies));
+  }
+
+  [Fact]
+  public void BuildBodies_DocumentOverTheLimit_IsSentAlone()
+  {
+    SearchIndexBatch batch = new([CreateBundle().Sheet, CreateBundle().Sheet], [], []);
+
+    Assert.Equal([2, 2], OpenSearchBulk.BuildBodies(batch, 1).Select(b => Lines(b).Length));
+  }
+
+  [Fact]
+  public void BuildBodies_LimitBelowOne_ThrowsArgumentOutOfRangeException()
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => OpenSearchBulk.BuildBodies(SearchIndexBatch.Empty, 0));
+  }
+
+  // The bodies of a batch that fits in one, or null when there are none.
+  private static string? OnlyBody(SearchIndexBatch batch, IReadOnlyList<string>? indexes = null) =>
+    (indexes is null ? OpenSearchBulk.BuildBodies(batch) : OpenSearchBulk.BuildBodies(batch, indexes)).SingleOrDefault();
 
   private static string[] Lines(string? body)
   {

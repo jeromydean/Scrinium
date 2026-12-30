@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-30: ISSUE-21 index updates survive outages and large bulk edits
+
+Spec `docs/tasks/ISSUE-21.md`. The build, all tests, the format check and the container tests (266) passed. Tried on the dev stack: OpenSearch stopped, a status changed, OpenSearch started after 5 minutes; the change became searchable by itself, with no attempt used and no dead letter. **Needs a dev stack reset:** the new column `OutboxDeliveries.NotBefore` was added to the latest existing migration, not in a new one (decided by the user: no new migrations during development).
+
+- [x] **ISSUE-21** ([spec](tasks/ISSUE-21.md)) While OpenSearch is unavailable (`SearchUnavailableException`), the indexer releases its deliveries without counting an attempt and pauses 5 seconds, doubling to 1 minute (`SearchOutagePause`). A document that times out while OpenSearch answers still counts. Failed deliveries of every consumer wait 10, 20, 40, then 80 seconds. The indexer and the rebuild lock bundles only; a batch takes at most 2,000 sheets and a `_bulk` request 10 MiB. 100 bundles of 250 sheets changed at once ended as 100 dead letters ("out of shared memory") before, and are all indexed now. Tests: `SearchIndexerOutboxTests`, `SearchIndexConsumerTests`, `SearchOutagePauseTests`, `OutboxDispatcherTests`, `OpenSearchSearchServiceTests`, `OpenSearchBulkTests`, `OutboxRepositoryTests`, `OutboxClaimTests`, `BundleEntryTests`.
+
 ## 2026-12-30: ING-13 page PDFs cut by PDFium
 
 Spec `docs/tasks/ING-13.md`. The build, all tests, the format check and the container tests (261) passed. The `render` command also ran on Linux (published for linux-x64, in a container): 157 page PDFs of three samples equal the Windows ones apart from random ids and dates. No schema or mapping change, so no reset is needed; page PDFs already stored stay as they are.

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Scrinium.Core.Constants;
+using Scrinium.Core.Ingestion;
 using Scrinium.Core.Models;
 using Scrinium.Core.ValueObjects;
 using Scrinium.Infrastructure.Ids;
@@ -47,6 +48,7 @@ public sealed class DeadLetterViewTests
       {
         Assert.Single(await repository.ClaimAsync(_consumer, WorkerA, 10, OutboxDispatcher.MaxAttempts, Lease, ct));
         await repository.FailAsync(_consumer, WorkerA, message.Id, "failure " + attempt, ct);
+        _time.Advance(IngestionRetry.MaxDelay);
       }
     }
 

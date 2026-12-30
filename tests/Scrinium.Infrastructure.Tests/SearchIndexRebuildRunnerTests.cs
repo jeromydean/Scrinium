@@ -178,6 +178,16 @@ public class SearchIndexRebuildRunnerTests
   }
 
   [Fact]
+  public async Task RunAsync_Chunk_LocksItsBundlesOnly()
+  {
+    Identity bundle = AddBundleWithSheets(2)[0].BundleId;
+
+    await RunAsync(NewRow());
+
+    _writeLock.Verify(l => l.AcquireAsync(It.Is<IReadOnlyCollection<Identity>>(keys => keys.SequenceEqual(new[] { bundle })), It.IsAny<CancellationToken>()), Times.Once);
+  }
+
+  [Fact]
   public async Task RunAsync_SheetJoinsBeforeTheLock_IsWrittenAndInTheBundlesEntry()
   {
     Sheet first = AddBundleWithSheets(1)[0];

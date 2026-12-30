@@ -50,10 +50,13 @@ public sealed partial class OutboxDispatcher
   }
 
   /// <summary>Claims and processes up to one batch for each consumer whose gates (<see cref="IOutboxConsumerGate"/>) are all open.</summary>
-  /// <returns><c>true</c> when any consumer's claim filled the batch, so more work is likely waiting.</returns>
+  /// <returns>
+  /// <c>true</c> when more work is likely waiting for a consumer that may take it: its claim filled the batch, or it
+  /// postponed messages and its gates are still open. A consumer that postpones because it can't work must close its gate.
+  /// </returns>
   public async Task<bool> DispatchBatchAsync(CancellationToken ct)
   {
-    bool anyFull = false;
+    bool moreWaiting = false;
     foreach (IOutboxConsumer consumer in _consumers)
     {
       ct.ThrowIfCancellationRequested();
@@ -69,14 +72,18 @@ public sealed partial class OutboxDispatcher
         continue;
       }
 
-      anyFull |= messages.Count >= _options.BatchSize;
       LogClaimed(_logger, messages.Count, consumer.Name, _workerId.Value);
 
       IReadOnlyList<DeliveryOutcome> outcomes = await HandleAsync(consumer, messages, ct);
-      await RecordOutcomesAsync(consumer.Name, messages, outcomes, ct);
+      bool anyPostponed = await RecordOutcomesAsync(consumer.Name, messages, outcomes, ct);
+      if (anyPostponed || messages.Count >= _options.BatchSize)
+      {
+        // The batch may have closed the gate itself, e.g. because the search index is unavailable.
+        moreWaiting |= await IsOpenAsync(consumer.Name, ct);
+      }
     }
 
-    return anyFull;
+    return moreWaiting;
   }
 
   private async Task<bool> IsOpenAsync(string consumer, CancellationToken ct)
@@ -105,7 +112,8 @@ public sealed partial class OutboxDispatcher
     }
   }
 
-  private async Task RecordOutcomesAsync(string consumer, IReadOnlyList<OutboxMessage> messages, IReadOnlyList<DeliveryOutcome> outcomes, CancellationToken ct)
+  // Returns whether any message was postponed.
+  private async Task<bool> RecordOutcomesAsync(string consumer, IReadOnlyList<OutboxMessage> messages, IReadOnlyList<DeliveryOutcome> outcomes, CancellationToken ct)
   {
     Dictionary<Identity, DeliveryOutcome> byMessage = new();
     foreach (DeliveryOutcome outcome in outcomes)
@@ -114,12 +122,19 @@ public sealed partial class OutboxDispatcher
     }
 
     List<Identity> succeeded = new();
+    List<Identity> postponed = new();
     foreach (OutboxMessage message in messages)
     {
       DeliveryOutcome outcome = byMessage.GetValueOrDefault(message.Id) ?? DeliveryOutcome.Failure(message.Id, MissingOutcomeError);
       if (outcome.Succeeded)
       {
         succeeded.Add(message.Id);
+        continue;
+      }
+
+      if (outcome.Result == DeliveryResult.Postponed)
+      {
+        postponed.Add(message.Id);
         continue;
       }
 
@@ -140,10 +155,20 @@ public sealed partial class OutboxDispatcher
     }
 
     await _outboxRepository.CompleteAsync(consumer, _workerId.Value, succeeded, ct);
+    if (postponed.Count > 0)
+    {
+      LogPostponed(_logger, postponed.Count, consumer);
+      await _outboxRepository.ReleaseAsync(consumer, _workerId.Value, postponed, ct);
+    }
+
+    return postponed.Count > 0;
   }
 
   [LoggerMessage(Level = LogLevel.Information, Message = "Claimed {Count} outbox deliveries for {Consumer} as {Worker}")]
   private static partial void LogClaimed(ILogger logger, int count, string consumer, string worker);
+
+  [LoggerMessage(Level = LogLevel.Information, Message = "{Consumer} postponed {Count} outbox deliveries; they keep their attempts")]
+  private static partial void LogPostponed(ILogger logger, int count, string consumer);
 
   [LoggerMessage(Level = LogLevel.Error, Message = "Outbox consumer {Consumer} failed on a batch of {Count}; every message in it is recorded as failed")]
   private static partial void LogConsumerFailed(ILogger logger, Exception exception, string consumer, int count);
