@@ -28,7 +28,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
   public const int CacheCapacity = 10;
 
   /// <summary>How many thumbnails are fetched at the same time.</summary>
-  public const int ThumbnailConcurrency = 4;
+  public const int ThumbnailConcurrency = 8;
 
   /// <summary>The sentence shown for a bundle without sheets.</summary>
   public const string NoPagesMessage = "This bundle has no sheets.";

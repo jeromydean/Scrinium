@@ -339,6 +339,118 @@ public sealed class SheetRepositoryTests : IDisposable
     await Assert.ThrowsAsync<ArgumentNullException>(() => _repository.GetPageNumbersAsync([], null!, TestContext.Current.CancellationToken));
   }
 
+  [Theory]
+  [InlineData(0)]
+  [InlineData(3)]
+  public async Task FindVisiblePageAsync_BundleGrantsACallerToken_ReturnsTheSheetsBundleFileAndIndex(int sourceIndex)
+  {
+    Bundle bundle = await AddBundleAsync();
+    await GrantAsync(bundle, "dept_a");
+    Sheet sheet = await AddSheetAsync(bundle, (sourceIndex + 1) * 1024, sourceIndex);
+    await AddSheetAsync(bundle, 9000, sourceIndex: 4);
+
+    SheetPage? page = await _repository.FindVisiblePageAsync(sheet.Id, ["user_alice", "dept_a"], TestContext.Current.CancellationToken);
+
+    Assert.Equal(new SheetPage(bundle.Id, _sourceFile.Id, sourceIndex), page);
+  }
+
+  [Fact]
+  public async Task FindVisiblePageAsync_OtherTokensUnknownSheetOrNoTokens_ReturnsNull()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    Bundle hidden = await AddBundleAsync();
+    await GrantAsync(hidden, "user_bob");
+    Sheet sheet = await AddSheetAsync(hidden, 1024);
+
+    Assert.Null(await _repository.FindVisiblePageAsync(sheet.Id, Tokens, ct));
+    Assert.Null(await _repository.FindVisiblePageAsync(Identity.FromGuid(Guid.NewGuid()), ["user_bob"], ct));
+    Assert.Null(await _repository.FindVisiblePageAsync(sheet.Id, [], ct));
+    Assert.Null(await _repository.FindVisiblePageAsync(sheet.Id, ["", " "], ct));
+  }
+
+  [Fact]
+  public async Task FindVisiblePageAsync_MovedSheet_FollowsItsNewBundlesAcl()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    Bundle source = await AddBundleAsync();
+    Bundle target = await AddBundleAsync();
+    await GrantAsync(source, "user_alice");
+    await GrantAsync(target, "user_bob");
+    Sheet moved = await AddSheetAsync(source, 1024);
+    moved.MoveTo(target.Id, 2048);
+    await _repository.UpdateAsync(moved, ct);
+
+    Assert.Null(await _repository.FindVisiblePageAsync(moved.Id, ["user_alice"], ct));
+    Assert.Equal(new SheetPage(target.Id, _sourceFile.Id, 0), await _repository.FindVisiblePageAsync(moved.Id, ["user_bob"], ct));
+  }
+
+  [Fact]
+  public async Task FindVisiblePageAsync_AclRowRemoved_ReturnsNullOnTheNextCall()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    Bundle bundle = await AddBundleAsync();
+    await GrantAsync(bundle, "dept_a");
+    Sheet sheet = await AddSheetAsync(bundle, 1024);
+    Assert.NotNull(await _repository.FindVisiblePageAsync(sheet.Id, Tokens, ct));
+
+    _database.Context.Acls.RemoveRange(await _database.Context.Acls.Where(a => a.ResourceId == bundle.Id).ToListAsync(ct));
+    await _database.Context.SaveChangesAsync(ct);
+
+    Assert.Null(await _repository.FindVisiblePageAsync(sheet.Id, Tokens, ct));
+  }
+
+  [Fact]
+  public async Task FindVisiblePageAsync_SeveralMatchingAclRows_ReturnsOnePage()
+  {
+    Bundle bundle = await AddBundleAsync();
+    await GrantAsync(bundle, "dept_a");
+    await GrantAsync(bundle, "user_alice");
+    Sheet sheet = await AddSheetAsync(bundle, 1024);
+
+    SheetPage? page = await _repository.FindVisiblePageAsync(sheet.Id, ["dept_a", "user_alice"], TestContext.Current.CancellationToken);
+
+    Assert.Equal(new SheetPage(bundle.Id, _sourceFile.Id, 0), page);
+  }
+
+  [Fact]
+  public async Task FindVisiblePageAsync_NullArgument_ThrowsArgumentNullException()
+  {
+    // null! deliberately violates the contract to test the guard clauses.
+    await Assert.ThrowsAsync<ArgumentNullException>(() => _repository.FindVisiblePageAsync(null!, Tokens, TestContext.Current.CancellationToken));
+    await Assert.ThrowsAsync<ArgumentNullException>(() => _repository.FindVisiblePageAsync(Identity.FromGuid(Guid.NewGuid()), null!, TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetIdsInBundleAsync_SheetsAddedOutOfOrder_ReturnsOnlyThatBundlesIdsByPosition()
+  {
+    Bundle bundle = await AddBundleAsync();
+    Sheet third = await AddSheetAsync(bundle, 9000);
+    Sheet first = await AddSheetAsync(bundle, 1024);
+    Sheet second = await AddSheetAsync(bundle, 1500);
+    await AddSheetAsync(await AddBundleAsync(), 1);
+
+    IReadOnlyList<Identity> ids = await _repository.GetIdsInBundleAsync(bundle.Id, TestContext.Current.CancellationToken);
+
+    Assert.Equal([first.Id, second.Id, third.Id], ids);
+  }
+
+  [Fact]
+  public async Task GetIdsInBundleAsync_EmptyOrUnknownBundle_ReturnsEmpty()
+  {
+    Bundle empty = await AddBundleAsync();
+    await AddSheetAsync(await AddBundleAsync(), 1024);
+
+    Assert.Empty(await _repository.GetIdsInBundleAsync(empty.Id, TestContext.Current.CancellationToken));
+    Assert.Empty(await _repository.GetIdsInBundleAsync(Identity.FromGuid(Guid.NewGuid()), TestContext.Current.CancellationToken));
+  }
+
+  [Fact]
+  public async Task GetIdsInBundleAsync_NullBundle_ThrowsArgumentNullException()
+  {
+    // null! deliberately violates the contract to test the guard clause.
+    await Assert.ThrowsAsync<ArgumentNullException>(() => _repository.GetIdsInBundleAsync(null!, TestContext.Current.CancellationToken));
+  }
+
   [Fact]
   public async Task UpdateAsync_MovedSheet_PersistsNewBundleAndPosition()
   {

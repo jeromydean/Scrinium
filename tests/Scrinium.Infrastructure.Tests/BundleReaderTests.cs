@@ -30,14 +30,14 @@ public class BundleReaderTests
     Bundle bundle = SetupBundle(BundleAcl);
     Sheet first = CreateSheet(bundle, 1024);
     Sheet second = CreateSheet(bundle, 5000);
-    _sheets.Setup(s => s.GetByBundleAsync(bundle.Id, It.IsAny<CancellationToken>())).ReturnsAsync([first, second]);
+    _sheets.Setup(s => s.GetIdsInBundleAsync(bundle.Id, It.IsAny<CancellationToken>())).ReturnsAsync([first.Id, second.Id]);
 
     BundleSheetsResult result = await CreateReader().GetSheetsAsync(bundle.Id, CallerTokens, TestContext.Current.CancellationToken);
 
     BundleSheetsResult.Found found = Assert.IsType<BundleSheetsResult.Found>(result);
     Assert.Equal(bundle.Id, found.Bundle.BundleId);
     Assert.Equal(10423, found.Bundle.DocumentNumber);
-    Assert.Equal([first.Id, second.Id], found.Bundle.Sheets.Select(s => s.Id));
+    Assert.Equal([first.Id, second.Id], found.Bundle.SheetIds);
   }
 
   [Fact]
@@ -56,7 +56,7 @@ public class BundleReaderTests
     BundleSheetsResult result = await CreateReader().GetSheetsAsync(bundle.Id, CallerTokens, TestContext.Current.CancellationToken);
 
     Assert.IsType<BundleSheetsResult.NotFound>(result);
-    _sheets.Verify(s => s.GetByBundleAsync(It.IsAny<Identity>(), It.IsAny<CancellationToken>()), Times.Never);
+    _sheets.Verify(s => s.GetIdsInBundleAsync(It.IsAny<Identity>(), It.IsAny<CancellationToken>()), Times.Never);
   }
 
   [Fact]
@@ -399,6 +399,10 @@ public class BundleReaderTests
   {
     Sheet sheet = CreateSheet(bundle, position, sourceIndex);
     _sheets.Setup(s => s.GetByIdAsync(sheet.Id, It.IsAny<CancellationToken>())).ReturnsAsync(sheet);
+    // Like the real query: the page only for tokens the bundle grants; Moq answers null for any others.
+    _sheets
+      .Setup(s => s.FindVisiblePageAsync(sheet.Id, It.Is<IReadOnlyCollection<string>>(tokens => PrincipalTokens.Grants(bundle.AllowedAccessTokens, tokens)), It.IsAny<CancellationToken>()))
+      .ReturnsAsync(new SheetPage(bundle.Id, sheet.SourceFileId, sheet.SourceIndex));
     return sheet;
   }
 

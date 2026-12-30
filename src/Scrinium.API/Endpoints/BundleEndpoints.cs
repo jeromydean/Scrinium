@@ -213,8 +213,8 @@ public static class BundleEndpoints
   private static BundleSheetsResponse ToResponse(BundleSheets bundle)
   {
     // The sheets come in position order; page numbers are dense, whatever gaps the positions have.
-    List<BundleSheetResponse> sheets = bundle.Sheets
-      .Select((s, index) => new BundleSheetResponse(s.Id.Value, index + 1))
+    List<BundleSheetResponse> sheets = bundle.SheetIds
+      .Select((id, index) => new BundleSheetResponse(id.Value, index + 1))
       .ToList();
     return new BundleSheetsResponse(bundle.BundleId.Value, bundle.DocumentNumber, sheets);
   }

@@ -1,14 +1,14 @@
 # STOR-2: Lean rendition delivery through the API
 
-**PLAN item:** Backlog §2, STOR-2 (replaces decision D11). **Status:** ready. Written 2026-12-24. The user's answers are in **Decisions already made**. One session, no slices. Anything still unclear during the build is decided the way that best fits those decisions and noted under **Decided during build** at the end of this file.
+**PLAN item:** Backlog §2, STOR-2 (replaces decision D11). **Status:** done 2026-12-30. Written 2026-12-24, updated 2026-12-30 (barcode queries from ING-8; the bundle id for AUDIT-1). The user's answers are in **Decisions already made**. One session, no slices. Anything still unclear during the build is decided the way that best fits those decisions and noted under **Decided during build** at the end of this file.
 
-**Goal:** Fetching a stored thumbnail, preview or page PDF costs the API one small database query instead of five, listing a document's pages no longer reads their text, and the desktop loads 8 thumbnails at a time instead of 4. Images keep streaming through the API; there are no signed URLs.
+**Goal:** Fetching a stored thumbnail, preview or page PDF costs the API one small database query instead of six, listing a document's pages no longer reads their text or barcodes, and the desktop loads 8 thumbnails at a time instead of 4. Images keep streaming through the API; there are no signed URLs.
 
 **What exists (read before writing code):**
 - `BundleReader` (`src/Scrinium.Infrastructure/Services/`):
-  - `OpenRenditionAsync` runs five queries before it opens the blob: the sheet, its page text (`SheetRepository.GetByIdAsync` always loads the whole text), then the bundle, its ACL rows and its tags (`BundleRepository.GetByIdAsync`). It uses only the sheet's `SourceFileId` and `SourceIndex`.
+  - `OpenRenditionAsync` runs six queries before it opens the blob: the sheet, its page text and its barcodes (`SheetRepository.GetByIdAsync` always loads both), then the bundle, its ACL rows and its tags (`BundleRepository.GetByIdAsync`). It uses only the sheet's `SourceFileId` and `SourceIndex`.
   - A missing blob goes on to `CanRenderAsync` and `RequestAsync` (RENDER-1).
-  - `GetSheetsAsync` loads the bundle, then `ISheetRepository.GetByBundleAsync`, which reads the text of every page.
+  - `GetSheetsAsync` loads the bundle, then `ISheetRepository.GetByBundleAsync`, which reads the text and the barcodes of every page.
 - `SheetRepository.GetPageNumbersAsync`: the model to copy. It checks access inside the query (`_context.Acls.Any(a => a.ResourceId == s.BundleId && tokens.Contains(a.PrincipalToken))`) after `PrincipalTokens.Normalize`.
 - `BundleSheets(BundleId, DocumentNumber, IReadOnlyList<Sheet> Sheets)` (`src/Scrinium.Core/Models/`). Its two readers, `BundleEndpoints.ToResponse(BundleSheets)` and `SimilarEndpoints.GetSimilarAsync`, use only the sheets' ids and their order.
 - The caller's tokens are cached for the access token's lifetime (`PrincipalResolver`), so authentication adds no query to a repeated request.
@@ -43,13 +43,13 @@ Settled while writing the spec:
 ## Changes
 
 1. **Core.**
-   - New `Models/SheetPage.cs`: `public sealed record SheetPage(Identity SourceFileId, int SourceIndex)`, "the page of a source file that a sheet shows".
+   - New `Models/SheetPage.cs`: `public sealed record SheetPage(Identity BundleId, Identity SourceFileId, int SourceIndex)`, "the page of a source file that a sheet shows, and the bundle the sheet is in". Nothing reads `BundleId` yet: it is there so AUDIT-1 can record a view without another query to find the bundle.
    - `ISheetRepository` gains two documented members:
      ```csharp
      Task<SheetPage?> FindVisiblePageAsync(Identity sheetId, IReadOnlyCollection<string> callerTokens, CancellationToken ct = default);
      Task<IReadOnlyList<Identity>> GetIdsInBundleAsync(Identity bundleId, CancellationToken ct = default);
      ```
-     - `FindVisiblePageAsync`: `null` when the sheet doesn't exist or its bundle grants none of the tokens. One query; the page text isn't read.
+     - `FindVisiblePageAsync`: `null` when the sheet doesn't exist or its bundle grants none of the tokens. One query; the page text and barcodes aren't read.
      - `GetIdsInBundleAsync`: the ids of a bundle's sheets ordered by position; empty for an empty or unknown bundle. It doesn't check access; the caller has.
      - Both throw `ArgumentNullException` for a null argument.
    - `BundleSheets.Sheets` becomes `IReadOnlyList<Identity> SheetIds` ("in viewing order; page 1 first").
@@ -82,17 +82,17 @@ Settled while writing the spec:
 ## Done when
 
 - **`SheetRepositoryTests`** (SQLite):
-  - `FindVisiblePageAsync` returns the source file and index of a sheet whose bundle grants a caller token, for a later page as well as the first;
+  - `FindVisiblePageAsync` returns the bundle, source file and index of a sheet whose bundle grants a caller token, for a later page as well as the first;
   - it returns `null` for a bundle that grants only other tokens, an unknown sheet, no tokens and only blank tokens;
-  - after a sheet moves to another bundle, the new bundle's ACL decides;
+  - after a sheet moves to another bundle, the new bundle's ACL decides and the new bundle's id is returned;
   - after the ACL row is removed, the next call returns `null`;
   - several matching ACL rows for one bundle still give one result;
   - `GetIdsInBundleAsync` returns ids by position for sheets added out of order, leaves out other bundles' sheets, and is empty for an empty and an unknown bundle;
   - null arguments throw `ArgumentNullException`.
 - **Query counts**, in a new `BundleReaderQueryTests` in `tests/Scrinium.Ingestion.Tests/`. It uses the real `BundleReader` and repositories over SQLite with `InMemoryStorage`, and a small `CommandRecorder` (an EF `DbCommandInterceptor` that keeps each command's text). `SqliteTestDatabase` gets a way to create a second context with an interceptor; its existing members don't change.
-  - `OpenRenditionAsync` for a stored thumbnail runs exactly **one** command, and it doesn't mention `PageTexts`;
+  - `OpenRenditionAsync` for a stored thumbnail runs exactly **one** command, and it mentions neither `PageTexts` nor `PageBarcodes`;
   - `OpenRenditionAsync` for a sheet the caller may not see runs exactly one command and opens no blob;
-  - `GetSheetsAsync` runs the same number of commands for 1 page and for 20, and none mentions `PageTexts`.
+  - `GetSheetsAsync` runs the same number of commands for 1 page and for 20, and none mentions `PageTexts` or `PageBarcodes`.
 - **`BundleReaderTests`:** the rendition and page-list cases are set up through the new members (matching on the caller's tokens) and keep every assertion they have. The "without loading sheets" check verifies `GetIdsInBundleAsync` is never called.
 - **`BundleEndpointTests`** and the Similar endpoint tests pass with **no change**, which shows the HTTP contract held.
 - **Client:**
@@ -121,3 +121,9 @@ Settled while writing the spec:
 - Fewer queries for the bundle itself, the inspector (`GetDetailsAsync`, `GetMetadataAsync`) or a page's text (`GetSheetTextAsync`).
 - Load measurements (TEST-6) and rate limiting (OPS-3).
 - Upload paths (STOR-3).
+
+## Decided during build
+
+- `ResultThumbnailLoaderTests.Hide_BeforeItsFetchStarts_SkipsTheFetch` showed five rows so that the last one waited; it now shows one more than the limit.
+- `README.md` no longer mentioned signed URLs, so it didn't change.
+- `e2e-smoke.ps1` fails two checks of the search index that predate SEARCH-24's bundle entries. They have nothing to do with renditions, so the script was left as it is (TEST-16).

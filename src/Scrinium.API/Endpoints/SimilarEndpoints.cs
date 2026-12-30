@@ -74,7 +74,7 @@ public static class SimilarEndpoints
       return Results.Problem(BundleEndpoints.BundleNotFoundDetail, statusCode: StatusCodes.Status404NotFound);
     }
 
-    List<Identity> compared = found.Bundle.Sheets.Take(MaxComparedPages).Select(s => s.Id).ToList();
+    List<Identity> compared = found.Bundle.SheetIds.Take(MaxComparedPages).ToList();
     if (compared.Count == 0)
     {
       return Results.Ok(new SimilarResponse(bundleId, []));

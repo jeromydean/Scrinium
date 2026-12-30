@@ -22,12 +22,12 @@ public sealed class ResultThumbnailLoaderTests
   }
 
   [Fact]
-  public async Task Show_SixRows_FetchesFourAtOnceAndTheNewestWaitingNext()
+  public async Task Show_TenRows_FetchesEightAtOnceAndTheNewestWaitingNext()
   {
     Mock<IScriniumApiClient> apiClient = new();
     Dictionary<Guid, TaskCompletionSource<byte[]>> gates = new();
     List<Guid> calls = [];
-    TaskCompletionSource fifthCall = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    TaskCompletionSource ninthCall = new(TaskCreationOptions.RunContinuationsAsynchronously);
     bool released = false;
     apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
       .Returns((Guid id, CancellationToken _) =>
@@ -35,9 +35,9 @@ public sealed class ResultThumbnailLoaderTests
         lock (calls)
         {
           calls.Add(id);
-          if (calls.Count == 5)
+          if (calls.Count == 9)
           {
-            fifthCall.SetResult();
+            ninthCall.SetResult();
           }
 
           if (released)
@@ -51,14 +51,14 @@ public sealed class ResultThumbnailLoaderTests
         }
       });
     using ResultThumbnailLoader loader = new(apiClient.Object);
-    List<SearchResultItem> rows = Enumerable.Range(0, 6).Select(_ => Row()).ToList();
+    List<SearchResultItem> rows = Enumerable.Range(0, 10).Select(_ => Row()).ToList();
 
     rows.ForEach(loader.Show);
-    Assert.Equal(rows.Take(ResultThumbnailLoader.Concurrency).Select(r => r.SheetId), calls);
+    Assert.Equal(rows.Take(8).Select(r => r.SheetId), calls);
     gates[rows[0].SheetId].SetResult([1]);
-    await fifthCall.Task;
+    await ninthCall.Task;
 
-    Assert.Equal(rows[5].SheetId, calls[4]);
+    Assert.Equal(rows[9].SheetId, calls[8]);
 
     // Lets the rest finish, including the row still waiting (it starts once a slot frees).
     List<TaskCompletionSource<byte[]>> open;
@@ -80,15 +80,16 @@ public sealed class ResultThumbnailLoaderTests
     TaskCompletionSource<byte[]> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
     apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).Returns(gate.Task);
     using ResultThumbnailLoader loader = new(apiClient.Object);
-    List<SearchResultItem> rows = Enumerable.Range(0, 5).Select(_ => Row()).ToList();
+    List<SearchResultItem> rows = Enumerable.Range(0, ResultThumbnailLoader.Concurrency + 1).Select(_ => Row()).ToList();
     rows.ForEach(loader.Show);
 
-    loader.Hide(rows[4]);
+    SearchResultItem waiting = rows[^1];
+    loader.Hide(waiting);
     gate.SetResult([1]);
     await loader.WhenIdleAsync();
 
-    apiClient.Verify(c => c.GetThumbnailAsync(rows[4].SheetId, It.IsAny<CancellationToken>()), Times.Never);
-    Assert.Null(rows[4].Image);
+    apiClient.Verify(c => c.GetThumbnailAsync(waiting.SheetId, It.IsAny<CancellationToken>()), Times.Never);
+    Assert.Null(waiting.Image);
   }
 
   [Fact]

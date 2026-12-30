@@ -2,6 +2,12 @@
 
 Completed work and past hand-off notes, moved out of [PLAN.md](../PLAN.md) so it stays short. Not read by default; newest first. Add an entry when you move finished items here.
 
+## 2026-12-30: STOR-2 lean rendition delivery
+
+Spec `docs/tasks/STOR-2.md`. The build, all tests, the format check and the container tests (260) passed. UI live check: 38 of 39 checks passed, screenshots looked at; `document-properties` failed as described in TEST-15. `e2e-smoke.ps1`: every rendition, sheet list and search API check passed (RENDER-1's missing thumbnail included); two checks of the search index failed because the script predates SEARCH-24 (TEST-16). No schema or mapping change, so no reset is needed.
+
+- [x] **STOR-2** ([spec](tasks/STOR-2.md)) Thumbnails, previews and page PDFs keep streaming through the API (replaces D11, signed URLs). A stored one costs one query instead of six: `ISheetRepository.FindVisiblePageAsync` checks access and finds the page (`SheetPage`, with the bundle id for AUDIT-1). `GetIdsInBundleAsync` lists a bundle's sheets without their texts or barcodes. The desktop loads 8 thumbnails at a time instead of 4. The HTTP contract didn't change. Tests: `BundleReaderQueryTests` (query counts), `SheetRepositoryTests`, `BundleReaderTests`, `RepositoryTests`, `ResultThumbnailLoaderTests`, `DocumentViewModelTests`.
+
 ## 2026-12-30: "bundle" and "sheet" in the UI
 
 No spec: a change the user asked for directly. The build, all tests and the format check passed; no container tests, because nothing in persistence, the outbox, search or storage changed. UI live check: 38 of 39 checks passed (`ocr-search` and `barcodes` after their expected texts were updated); `document-properties` failed as described in TEST-15.

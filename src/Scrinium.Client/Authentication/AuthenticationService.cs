@@ -18,7 +18,7 @@ public sealed partial class AuthenticationService : IAuthenticationService, IAcc
   private readonly TimeProvider _timeProvider;
   private readonly ILogger<AuthenticationService> _logger;
 
-  // Concurrent API calls (e.g. 4 thumbnail downloads) share one renewal.
+  // Concurrent API calls (e.g. 8 thumbnail downloads) share one renewal.
   private readonly Lock _renewalGate = new();
   private Task<RenewalResult>? _renewal;
 

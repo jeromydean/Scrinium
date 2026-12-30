@@ -61,6 +61,23 @@ public interface ISheetRepository
   /// <exception cref="ArgumentNullException">An argument is null.</exception>
   Task<IReadOnlyList<SheetPageNumber>> GetPageNumbersAsync(IReadOnlyCollection<Identity> sheetIds, IReadOnlyCollection<string> callerTokens, CancellationToken ct = default);
 
+  /// <summary>
+  /// Returns the page a sheet shows, or <c>null</c> when the sheet doesn't exist or its bundle grants none
+  /// of <paramref name="callerTokens"/>. One query, without the page's text or barcodes (STOR-2).
+  /// </summary>
+  /// <param name="sheetId">The sheet.</param>
+  /// <param name="callerTokens">The caller's access tokens.</param>
+  /// <param name="ct">Cancels the read.</param>
+  /// <exception cref="ArgumentNullException">An argument is null.</exception>
+  Task<SheetPage?> FindVisiblePageAsync(Identity sheetId, IReadOnlyCollection<string> callerTokens, CancellationToken ct = default);
+
+  /// <summary>
+  /// Returns the ids of a bundle's sheets ordered by <see cref="Sheet.Position"/>, without loading the sheets
+  /// (STOR-2); empty for an empty or unknown bundle. It doesn't check access: the caller has.
+  /// </summary>
+  /// <exception cref="ArgumentNullException"><paramref name="bundleId"/> is null.</exception>
+  Task<IReadOnlyList<Identity>> GetIdsInBundleAsync(Identity bundleId, CancellationToken ct = default);
+
   /// <summary>Adds a sheet. Saves immediately.</summary>
   Task AddAsync(Sheet sheet, CancellationToken ct = default);
 

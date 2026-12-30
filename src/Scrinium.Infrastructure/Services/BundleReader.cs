@@ -52,8 +52,8 @@ public sealed class BundleReader : IBundleReader
       return new BundleSheetsResult.NotFound();
     }
 
-    IReadOnlyList<Sheet> sheets = await _sheets.GetByBundleAsync(bundle.Id, ct);
-    return new BundleSheetsResult.Found(new BundleSheets(bundle.Id, bundle.DocumentNumber, sheets));
+    IReadOnlyList<Identity> sheetIds = await _sheets.GetIdsInBundleAsync(bundle.Id, ct);
+    return new BundleSheetsResult.Found(new BundleSheets(bundle.Id, bundle.DocumentNumber, sheetIds));
   }
 
   /// <inheritdoc />
@@ -155,20 +155,20 @@ public sealed class BundleReader : IBundleReader
     ArgumentNullException.ThrowIfNull(sheetId);
     ArgumentNullException.ThrowIfNull(callerTokens);
 
-    Sheet? sheet = await _sheets.GetByIdAsync(sheetId, ct);
-    if (sheet is null || await LoadVisibleBundleAsync(sheet.BundleId, callerTokens, ct) is null)
+    SheetPage? page = await _sheets.FindVisiblePageAsync(sheetId, callerTokens, ct);
+    if (page is null)
     {
       return new RenditionResult.NotFound();
     }
 
-    string blobKey = RenditionKeys.For(sheet.SourceFileId, sheet.SourceIndex, kind);
+    string blobKey = RenditionKeys.For(page.SourceFileId, page.SourceIndex, kind);
     StoredBlob? blob = await _storage.OpenBlobAsync(blobKey, ct);
     if (blob is not null)
     {
       return new RenditionResult.Found(blob);
     }
 
-    return await CanRenderAsync(sheet, kind, ct) ? await RequestAsync(sheet, kind, ct) : new RenditionResult.RenditionMissing();
+    return await CanRenderAsync(page, kind, ct) ? await RequestAsync(page, kind, ct) : new RenditionResult.RenditionMissing();
   }
 
   /// <inheritdoc />
@@ -234,17 +234,17 @@ public sealed class BundleReader : IBundleReader
   }
 
   // A page of a ready file that has not failed to render before.
-  private async Task<bool> CanRenderAsync(Sheet sheet, RenditionKind kind, CancellationToken ct)
+  private async Task<bool> CanRenderAsync(SheetPage page, RenditionKind kind, CancellationToken ct)
   {
-    SourceFile? file = await _sourceFiles.GetByIdAsync(sheet.SourceFileId, ct);
+    SourceFile? file = await _sourceFiles.GetByIdAsync(page.SourceFileId, ct);
     return file is { Status: SourceFileStatus.Ready, PageCount: int pageCount }
-      && sheet.SourceIndex < pageCount
-      && !await _renditionRequests.HasFailedAsync(sheet.SourceFileId, sheet.SourceIndex, kind, ct);
+      && page.SourceIndex < pageCount
+      && !await _renditionRequests.HasFailedAsync(page.SourceFileId, page.SourceIndex, kind, ct);
   }
 
-  private async Task<RenditionResult> RequestAsync(Sheet sheet, RenditionKind kind, CancellationToken ct)
+  private async Task<RenditionResult> RequestAsync(SheetPage page, RenditionKind kind, CancellationToken ct)
   {
-    await _renditionRequests.AddIfMissingAsync(sheet.SourceFileId, sheet.SourceIndex, kind, ct);
+    await _renditionRequests.AddIfMissingAsync(page.SourceFileId, page.SourceIndex, kind, ct);
     return new RenditionResult.Rendering();
   }
 

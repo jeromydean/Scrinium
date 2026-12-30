@@ -155,6 +155,44 @@ public sealed class RepositoryTests
   }
 
   [ContainerFact]
+  public async Task SheetRepositoryFindVisiblePageAsync_VisibleHiddenAndUnknownSheet_FindsOnlyTheVisiblePage()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+    Seeded visible = await AddBundleAsync(database, pages: 2, ["user_test-a", "role_test"], ct);
+    Seeded hidden = await AddBundleAsync(database, pages: 1, ["user_test-b"], ct);
+    string[] tokens = ["user_test-a", "role_test"];
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      SheetRepository repository = new(context);
+
+      Assert.Equal(new SheetPage(visible.Bundle.Id, visible.File.Id, 1), await repository.FindVisiblePageAsync(visible.Sheets[1].Id, tokens, ct));
+      Assert.Null(await repository.FindVisiblePageAsync(hidden.Sheets[0].Id, tokens, ct));
+      Assert.Null(await repository.FindVisiblePageAsync(Identity.FromGuid(Guid.NewGuid()), tokens, ct));
+    }
+  }
+
+  [ContainerFact]
+  public async Task SheetRepositoryGetIdsInBundleAsync_SheetMovedIn_ReturnsPositionOrder()
+  {
+    CancellationToken ct = TestContext.Current.CancellationToken;
+    PostgresTestDatabase database = await DatabaseAsync(ct);
+    string[] tokens = ["user_test-a"];
+    Seeded source = await AddBundleAsync(database, pages: 3, tokens, ct);
+    Seeded target = await AddBundleAsync(database, pages: 2, tokens, ct);
+    await MoveAsync(database, source.Sheets[0].Id, target.Bundle.Id, tokens, ct);
+
+    await using (ScriniumDbContext context = database.CreateContext())
+    {
+      SheetRepository repository = new(context);
+
+      Assert.Equal([source.Sheets[1].Id, source.Sheets[2].Id], await repository.GetIdsInBundleAsync(source.Bundle.Id, ct));
+      Assert.Equal([target.Sheets[0].Id, target.Sheets[1].Id, source.Sheets[0].Id], await repository.GetIdsInBundleAsync(target.Bundle.Id, ct));
+    }
+  }
+
+  [ContainerFact]
   public async Task BundleRepositoryGetByIdsAsync_KnownUnknownAndRepeatedIds_ReturnsEachKnownBundleOnceWithItsTokens()
   {
     CancellationToken ct = TestContext.Current.CancellationToken;

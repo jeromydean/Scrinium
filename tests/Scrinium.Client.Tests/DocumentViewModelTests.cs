@@ -414,9 +414,9 @@ public sealed class DocumentViewModelTests : IDisposable
   }
 
   [Fact]
-  public async Task ShowThumbnail_ManyEntries_FetchesAtMostFourAtOnce()
+  public async Task ShowThumbnail_ManyEntries_FetchesAtMostEightAtOnce()
   {
-    List<Guid> sheets = SetupBundle(10423, 10);
+    List<Guid> sheets = SetupBundle(10423, 12);
     List<TaskCompletionSource<byte[]>> pending = [];
     List<Guid> fetched = [];
     _apiClient.Setup(c => c.GetThumbnailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -442,7 +442,7 @@ public sealed class DocumentViewModelTests : IDisposable
       _viewer.ShowThumbnail(item);
     }
 
-    Assert.Equal(DocumentViewModel.ThumbnailConcurrency, fetched.Count);
+    Assert.Equal(8, fetched.Count);
     foreach (TaskCompletionSource<byte[]> answer in pending.ToList())
     {
       answer.SetResult([1]);

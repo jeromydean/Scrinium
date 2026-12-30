@@ -165,6 +165,38 @@ public sealed class SheetRepository : ISheetRepository
   }
 
   /// <inheritdoc />
+  public async Task<SheetPage?> FindVisiblePageAsync(Identity sheetId, IReadOnlyCollection<string> callerTokens, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(sheetId);
+    ArgumentNullException.ThrowIfNull(callerTokens);
+
+    List<string> tokens = PrincipalTokens.Normalize(callerTokens).ToList();
+    if (tokens.Count == 0)
+    {
+      return null;
+    }
+
+    // Every thumbnail runs this, so access and the page come from one query, and nothing else is read.
+    return await _context.Sheets
+      .AsNoTracking()
+      .Where(s => s.Id == sheetId
+        && _context.Acls.Any(a => a.ResourceId == s.BundleId && tokens.Contains(a.PrincipalToken)))
+      .Select(s => new SheetPage(s.BundleId, s.SourceFileId, s.SourceIndex))
+      .SingleOrDefaultAsync(ct);
+  }
+
+  /// <inheritdoc />
+  public async Task<IReadOnlyList<Identity>> GetIdsInBundleAsync(Identity bundleId, CancellationToken ct = default)
+  {
+    ArgumentNullException.ThrowIfNull(bundleId);
+    return await _context.Sheets
+      .Where(s => s.BundleId == bundleId)
+      .OrderBy(s => s.Position)
+      .Select(s => s.Id)
+      .ToListAsync(ct);
+  }
+
+  /// <inheritdoc />
   public async Task AddAsync(Sheet sheet, CancellationToken ct = default)
   {
     ArgumentNullException.ThrowIfNull(sheet);
